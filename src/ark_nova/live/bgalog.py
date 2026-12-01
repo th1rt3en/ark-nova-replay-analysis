@@ -216,6 +216,10 @@ def texts(old: GameState, act: Action, new: GameState, names: list) -> dict:
         if len(L.items) == n0:                                               # (the deck was reshuffled or extended: what went and what came)
             c0, c1 = Counter(c for c in old.display if c), Counter(c for c in new.display if c)
             gone, came = list((c0 - c1).elements()), list((c1 - c0).elements())
+            taken = Counter()                                                # (cards that went into a hand were taken, not discarded: Sponsors Magnet, owner 2026-12-01; the move's own line says so)
+            for p0, p1 in zip(old.players, new.players):
+                taken += Counter(p1.hand) - Counter(p0.hand)
+            gone = list((Counter(gone) - taken).elements())
             if gone or came:
                 L.add(f"The display is replenished" + (f": {names_of(gone)} discarded" if gone else "") + (f"{',' if gone else ':'} {names_of(came)} revealed" if came else ""))
     moved = new.break_position - old.break_position
