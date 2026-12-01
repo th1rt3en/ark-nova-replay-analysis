@@ -591,6 +591,24 @@ function effectButton(e) {
       return wrap;
     }
   }
+  if (FORK && e.kind === 'rep_bonus') {                                         // Marine Worlds, at 15 reputation: the bonus on the 16 space, or 1 appeal and the bonus stays (asked every time; owner 2026-12-01: one "Rep Bonus" button took the bonus without asking)
+    const takes = forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && 'rep_bonus' in a.args);
+    const skip = forkActs((a) => a.kind === 'skip_effect' && a.args.index === e.index);
+    if (takes.length) {
+      const wrap = el('span', 'tilebtns');
+      const t = el('span', 'abtn deckbtn');
+      t.title = 'Take the bonus of the 16 reputation space (it leaves the board)';
+      t.append(el('b', '', 'Take the 16 reputation bonus'));
+      wrap.append(bindActs(t, takes));
+      if (skip.length) {
+        const s = el('span', 'abtn deckbtn');
+        s.title = 'Gain 1 appeal now; the bonus stays on the 16 reputation space for later';
+        s.append(el('b', '', 'Take 1 appeal instead'));
+        wrap.append(bindActs(s, skip));
+      }
+      return wrap;
+    }
+  }
   if (e.kind === 'take' || e.kind === 'build') return null;                      // shown as the deck button / the pieces
   if (FORK && e.kind === 'search_discard' && forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && a.args.card).length) return null;       // (Horse Whisperer: the animal is taken in the lightbox, reveal.js `horseFork`)
   if (FORK && e.kind === 'adapt' && forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && Array.isArray(a.args.discard)).length) return null;       // (Adapt: the cards are discarded in the lightbox, reveal.js `adaptFork`)
