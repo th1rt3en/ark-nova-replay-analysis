@@ -619,8 +619,18 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         name = ACTION_NAMES.get(a["multiplier"], str(a["multiplier"]))
         L.add(f"{who} put a multiplier token on the {name} action", None, f"You put a multiplier token on the {name} action")
     elif kind == "marketing" and isinstance(a.get("card"), str):                  # the sponsor and its price are public
-        spent = max(-delta["money"], 0)
-        L.add(f"{who} marketed {card(a['card'])} for {spent} money", None, f"You marketed {card(a['card'])} for {spent} money")
+        # two lines (owner, 2026-12-01): the price, then what the sponsor gives when it is played (Federal Grants: pays 4, gains 3), never the two netted into one number
+        from ark_nova.engine import sponsors_action
+        c = a["card"]
+        try:
+            price = 0 if e.get("free") else int(sponsors_action.level_for(old, seat, c))
+        except Exception:                                                   # noqa: BLE001 (the price as the change of money, as before)
+            price = max(-delta["money"], 0)
+        paid = f"for {price} money" if price else "for free"
+        L.add(f"{who} plays {card(c)} {paid} (Marketing)", None, f"You plays {card(c)} {paid} (Marketing)")
+        got = _gain_words({kk: delta[kk] + (price if kk == "money" else 0) for kk in delta})
+        if got:
+            L.add(f"{who} gains {' and '.join(got)} ({card(c)})", None, f"You gains {' and '.join(got)} ({card(c)})")
     elif kind == "store":
         c = a.get("store")
         L.secret(f"{who} stored {card(c) if c else 'a card'}", f"{who} stored a card", f"You stored {card(c) if c else 'a card'}")
