@@ -16,7 +16,7 @@ def _deploy():
 
 def test_production_shows_only_the_replay_and_the_import_page(tmp_path):
     d = _deploy()
-    assert d.ONLY_REPLAY and d.PUBLIC_PAGES == {"replay.html", "import.html"}
+    assert d.ONLY_REPLAY and d.PUBLIC_PAGES == {"replay.html", "import.html", "stats.html", "online.html"}      # (the statistics page needs the admin secret)
     site = tmp_path / "site"
     for name in [p.relative_to(ROOT / "web").as_posix() for p in (ROOT / "web").rglob("*.html")]:
         (site / name).parent.mkdir(parents=True, exist_ok=True)

@@ -14,6 +14,14 @@ export const PAGES = ["replay", "fork", "play", "sandbox", "other"] as const;
 type Page = (typeof PAGES)[number];
 
 const ID = /^[A-Za-z0-9_-]{16,40}$/;
+const TABLE = /^(\d{1,12}|E\d{1,9})$/;                     // a BGA table id or a live table
+export const VIEW_GAP_MS = 30 * 60 * 1000;           // the same visitor opening the same replay again within this time is one view
+export const MAX_VIEWS_PER_DAY = 100000;              // (a flood of made-up views cannot grow the table without end)
+
+/** The players' names of a view: at most 4 strings of at most 40 characters. */
+function cleanNames(v: unknown): string[] {
+    return (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, 40)).filter((x) => x.length > 0).slice(0, 4);
+}
 
 export class Presence extends DurableObject<Env> {
     /** Tests move the clock with this (milliseconds). */
@@ -27,6 +35,71 @@ export class Presence extends DurableObject<Env> {
         const fresh = ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'hourly'").toArray().length === 0;
         ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS hourly (hour INTEGER PRIMARY KEY, users INTEGER NOT NULL, replay INTEGER NOT NULL, fork INTEGER NOT NULL, play INTEGER NOT NULL, sandbox INTEGER NOT NULL, other INTEGER NOT NULL)");
         if (fresh) ctx.storage.sql.exec("INSERT INTO hourly SELECT (at / 3600000) * 3600000, MAX(users), MAX(replay), MAX(fork), MAX(play), MAX(sandbox), MAX(other) FROM history GROUP BY (at / 3600000)");       // (once: the samples taken before this table existed)
+        // The replays watched (2026-12-01): one row per replay page opened (`src` "page": the anonymous visitor id of the heartbeat) or per replay found in Cloud Run's request
+        // logs before the pages sent views (`src` "log", scripts/backfill_view_stats.py: no visitor). `names`: the players of the table (JSON list). Kept for good (a few hundred rows a day).
+        ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS views (at INTEGER NOT NULL, table_id TEXT NOT NULL, vid TEXT NOT NULL, names TEXT NOT NULL, src TEXT NOT NULL)");
+        ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS views_at ON views (at)");
+        ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS views_vid ON views (vid, table_id, at)");
+    }
+
+    private viewStats = new Map<string, { at: number; value: unknown }>();      // (the answer of `stats` per (days, tz), kept for a minute and dropped by every new view)
+
+    /** A replay page was opened: { id (the visitor id of the heartbeat), table, names }. The same visitor on the same table within VIEW_GAP_MS is the same view (a reload). */
+    private view(body: Record<string, unknown>): Response {
+        const vid = typeof body.id === "string" ? body.id : "", table = typeof body.table === "string" ? body.table : String(body.table ?? "");
+        if (!ID.test(vid)) return Response.json({ error: "bad id" }, { status: 422 });
+        if (!TABLE.test(table)) return Response.json({ error: "bad table" }, { status: 422 });
+        const now = this.now(), sql = this.ctx.storage.sql;
+        if (sql.exec("SELECT 1 FROM views WHERE vid = ? AND table_id = ? AND at > ? LIMIT 1", vid, table, now - VIEW_GAP_MS).toArray().length) return Response.json({ ok: true, counted: false });
+        if (sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM views WHERE at > ?", now - 24 * 3600 * 1000).one().n >= MAX_VIEWS_PER_DAY) return Response.json({ error: "full" }, { status: 429 });
+        sql.exec("INSERT INTO views (at, table_id, vid, names, src) VALUES (?, ?, ?, ?, 'page')", now, table, vid, JSON.stringify(cleanNames(body.names)));
+        this.viewStats.clear();
+        return Response.json({ ok: true, counted: true });
+    }
+
+    /** The backfill (signed): { rows: [{at, table, names}], clear } with src "log"; `clear` first removes the earlier backfill, so running the script again does not count twice. */
+    private importViews(body: Record<string, unknown>): Response {
+        const rows = Array.isArray(body.rows) ? body.rows : [], sql = this.ctx.storage.sql;
+        if (body.clear === true) sql.exec("DELETE FROM views WHERE src = 'log'");
+        let n = 0;
+        for (const r of rows as Record<string, unknown>[]) {
+            const at = Number(r.at), table = String(r.table ?? "");
+            if (!Number.isFinite(at) || at <= 0 || !TABLE.test(table)) continue;
+            sql.exec("INSERT INTO views (at, table_id, vid, names, src) VALUES (?, ?, '', ?, 'log')", Math.floor(at), table, JSON.stringify(cleanNames(r.names)));
+            n++;
+        }
+        this.viewStats.clear();
+        return Response.json({ result: { imported: n } });
+    }
+
+    /** The replays watched: { days (1-3650), tz (the page's offset from UTC in minutes, days are the viewer's days) } -> totals of the range and of all time, one row per day,
+     *  the 10 players whose tables were watched most in the range. */
+    private stats(args: Record<string, unknown>) {
+        const days = Math.min(Math.max(Math.floor(Number(args.days)) || 30, 1), 3650), tz = Math.min(Math.max(Math.floor(Number(args.tz)) || 0, -900), 900) * 60000;
+        const key = days + "/" + tz, hit = this.viewStats.get(key);
+        if (hit && Date.now() - hit.at < 60000) return hit.value;
+        const now = this.now(), DAY = 86400000, sql = this.ctx.storage.sql;
+        const today = Math.floor((now + tz) / DAY), since = (today - days + 1) * DAY - tz;           // (the start of the first day of the range, in the viewer's time)
+        type T = { views: number; tables: number; viewers: number };
+        const totals = (from: number): T => sql.exec<T>("SELECT COUNT(*) AS views, COUNT(DISTINCT table_id) AS tables, COUNT(DISTINCT CASE WHEN src = 'page' THEN vid END) AS viewers FROM views WHERE at >= ?", from).one();
+        const perDay = sql.exec<{ day: number; views: number; tables: number; viewers: number; logged: number }>(
+            "SELECT CAST(at + ? AS INTEGER) / 86400000 AS day, COUNT(*) AS views, COUNT(DISTINCT table_id) AS tables, COUNT(DISTINCT CASE WHEN src = 'page' THEN vid END) AS viewers, SUM(src = 'log') AS logged FROM views WHERE at >= ? GROUP BY day ORDER BY day", tz, since).toArray();
+        const players = new Map<string, { views: number; tables: Set<string> }>();
+        for (const r of sql.exec<{ table_id: string; names: string }>("SELECT table_id, names FROM views WHERE at >= ?", since)) {
+            let names: unknown = [];
+            try { names = JSON.parse(r.names); } catch { /* none */ }
+            for (const name of new Set(Array.isArray(names) ? (names as string[]) : [])) {
+                const p = players.get(name) ?? { views: 0, tables: new Set<string>() };
+                p.views++; p.tables.add(r.table_id); players.set(name, p);
+            }
+        }
+        const top = [...players.entries()].sort((a, b) => b[1].views - a[1].views || b[1].tables.size - a[1].tables.size || a[0].localeCompare(b[0])).slice(0, 10)
+            .map(([name, p]) => ({ name, views: p.views, tables: p.tables.size }));
+        const span = sql.exec<{ first: number | null; pages_from: number | null; logs_to: number | null }>("SELECT MIN(at) AS first, MIN(CASE WHEN src = 'page' THEN at END) AS pages_from, MAX(CASE WHEN src = 'log' THEN at END) AS logs_to FROM views").one();
+        const value = { now, days, tz_min: tz / 60000, range: totals(since), all_time: totals(0), per_day: perDay.map((d) => ({ ...d, start: d.day * DAY - tz })), top_players: top,
+                        first_at: span.first, pages_from: span.pages_from, logs_to: span.logs_to, view_gap_s: VIEW_GAP_MS / 1000 };
+        this.viewStats.set(key, { at: Date.now(), value });
+        return value;
     }
 
     private seenSize: number | null = null;                                  // (the number of ids in `seen`, kept in memory: counting them with every new id read the whole table)
@@ -40,6 +113,9 @@ export class Presence extends DurableObject<Env> {
         if (request.method !== "POST") return Response.json({ error: "wrong method" }, { status: 405 });
         if (op === "beat") return this.beat(await request.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>));
         if (op === "online") return Response.json({ result: this.online(await request.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)) });
+        if (op === "view") return this.view(await request.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>));
+        if (op === "stats") return Response.json({ result: this.stats(await request.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)) });
+        if (op === "import") return this.importViews(await request.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>));
         return Response.json({ error: "no such operation" }, { status: 404 });
     }
 

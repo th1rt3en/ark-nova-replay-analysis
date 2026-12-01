@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Online now</title>
+<title>Site statistics</title>
 <style>
   :root { --bg: #1b1f1a; --card: #262c24; --ink: #e8e6d8; --dim: #9aa38f; --accent: #8fc46a; --line: #38402f; }
   * { box-sizing: border-box; }
@@ -32,11 +32,21 @@
   button { padding: 8px 14px; border: 0; border-radius: 6px; background: var(--accent); color: #12200a; font: inherit; font-weight: 600; cursor: pointer; }
   .err { color: #e8907a; }
   .axis { display: flex; justify-content: space-between; margin-top: 4px; }
+  h2 { font-size: 16px; margin: 28px 0 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile b { display: block; font-size: 34px; line-height: 1.1; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .tile small { display: block; color: var(--dim); font-size: 12px; margin-top: 4px; }
+  .players { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .players td { padding: 5px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .players td.n { width: 28px; color: var(--dim); }
+  .players td.v { width: 150px; text-align: right; white-space: nowrap; padding-left: 10px; }
+  .players .bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--accent); margin-top: 4px; }
+  .players .name { overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Online now</h1>
+  <h1>Site statistics</h1>
   <div class="card" id="login" hidden>
     <p class="dim">Admin secret (the service's <code>INTERNAL_SECRET</code>). It stays in this tab only.</p>
     <form id="form"><input id="secret" type="password" autocomplete="off" placeholder="Admin secret"><button>Show</button></form>
@@ -56,6 +66,25 @@
       <div class="chart" id="chart"></div>
       <div class="legend" id="legend"></div>
       <p class="dim" id="chartnote"></p>
+    </div>
+    <h2>Replays watched</h2>
+    <div class="card">
+      <div class="head">
+        <span class="dim" id="vrange"></span>
+        <span class="ranges" id="vranges"></span>
+      </div>
+      <div class="tiles" id="vtiles" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <b>Per day</b> <span class="dim">· replays watched and different tables</span>
+      <div class="chart" id="vchart"></div>
+      <div class="legend"><span><i style="background:#8fc46a"></i>Replays watched</span><span><i style="background:#e0b252;height:3px;vertical-align:3px"></i>Different tables</span></div>
+      <p class="dim" id="vnote"></p>
+    </div>
+    <div class="card">
+      <b>Players whose replays were watched most</b> <span class="dim" id="toprange"></span>
+      <table class="players" id="top"></table>
+      <p class="dim">A replay counts for each of its players. Views: replays opened; tables: different tables of the player among them.</p>
     </div>
     <p class="dim" id="status"></p>
   </div>
@@ -134,6 +163,97 @@
     $('status').textContent = 'Updated ' + new Date().toLocaleTimeString() + ' · refreshes every 30 s while this tab is in focus';
   }
 
+  // ---- replays watched (GET /api/admin/stats: the replay pages send a view to the Worker; before that, Cloud Run's request logs) ----
+  const VRANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [3650, 'All']];
+  let vdays = 30, vseq = 0;
+  const num = (n) => Number(n || 0).toLocaleString();
+  const dayFmt = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  function drawVRanges() {
+    $('vranges').replaceChildren(...VRANGES.map(([d, label]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = d === vdays ? 'on' : ''; b.addEventListener('click', () => { vdays = d; drawVRanges(); loadStats(); }); return b; }));
+  }
+  function tile(value, label, sub) { const d = document.createElement('div'); d.className = 'tile'; d.innerHTML = '<b></b><span></span><small></small>'; d.querySelector('b').textContent = value; d.querySelector('span').textContent = label; d.querySelector('small').textContent = sub || ''; return d; }
+  function niceStep(top) {
+    if (top <= 4) return 1;
+    const raw = top / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    return mag * ([1, 2, 5, 10].find((m) => raw <= m * mag) || 10);
+  }
+  function vchart(d) {
+    // every day of the range is a bar (zero when nothing was watched), from the first recorded day when the range reaches further back
+    const DAY = 86400e3, off = d.tz_min * 60e3, byDay = new Map(d.per_day.map((r) => [r.day, r]));
+    const today = Math.floor((d.now + off) / DAY), firstRec = d.first_at ? Math.floor((d.first_at + off) / DAY) : today;
+    const from = Math.max(today - d.days + 1, firstRec);
+    const pts = [];
+    for (let k = from; k <= today; k += 1) { const r = byDay.get(k) || {}; pts.push({ start: k * DAY - off, views: r.views || 0, tables: r.tables || 0, viewers: r.viewers || 0, logged: r.logged || 0 }); }
+    const W = 720, H = 240, ml = 40, mr = 8, mt = 8, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
+    const top = Math.max(1, ...pts.map((p) => p.views)), step = niceStep(top), niceTop = Math.ceil(top / step) * step;
+    const y = (v) => mt + ph - (v / niceTop) * ph;
+    const slot = pw / pts.length, bw = Math.max(1, Math.min(28, slot - 2)), x = (i) => ml + slot * i + slot / 2;
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Replays watched per day' });
+    for (let v = 0; v <= niceTop; v += step) svg.append(el('line', { x1: ml, x2: W - mr, y1: y(v), y2: y(v), stroke: '#38402f', 'stroke-width': 1 }), el('text', { x: ml - 6, y: y(v) + 4, 'text-anchor': 'end' }, num(v)));
+    const every = Math.max(1, Math.ceil(pts.length / 7));
+    pts.forEach((p, i) => { if (i % every === 0) svg.append(el('text', { x: x(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : 'middle' }, dayFmt(p.start))); });
+    pts.forEach((p, i) => {
+      if (!p.views) return;
+      const x0 = x(i) - bw / 2, y0 = y(p.views), yb = mt + ph, r = Math.min(4, bw / 2, yb - y0);
+      svg.append(el('path', { d: `M${x0},${yb}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + bw - r}Q${x0 + bw},${y0} ${x0 + bw},${y0 + r}V${yb}Z`, fill: '#8fc46a' }));
+    });
+    if (pts.length > 1) svg.append(el('path', { d: pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.tables).toFixed(1)}`).join(''), fill: 'none', stroke: '#e0b252', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+    const cursor = el('line', { y1: mt, y2: mt + ph, stroke: '#e8e6d8', 'stroke-width': 1, 'stroke-dasharray': '3 3', visibility: 'hidden' });
+    const hit = el('rect', { x: ml, y: mt, width: pw, height: ph, fill: 'transparent' });
+    svg.append(cursor, hit);
+    const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true;
+    const move = (e) => {
+      const r = svg.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W, i = Math.max(0, Math.min(pts.length - 1, Math.floor((px - ml) / slot))), p = pts[i];
+      cursor.setAttribute('x1', x(i)); cursor.setAttribute('x2', x(i)); cursor.setAttribute('visibility', 'visible');
+      tip.innerHTML = `<div class="dim">${new Date(p.start).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</div><b>${num(p.views)}</b> replays watched<div>${num(p.tables)} different tables</div>`
+        + (p.logged < p.views ? `<div>${num(p.viewers)} visitors</div>` : '') + (p.logged ? `<div class="dim">${num(p.logged)} from the request logs</div>` : '');
+      tip.hidden = false;
+      const cw = $('vchart').clientWidth, left = (x(i) / W) * cw;
+      tip.style.left = Math.min(Math.max(left, 80), cw - 80) + 'px';
+    };
+    hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
+    hit.addEventListener('pointerleave', () => { tip.hidden = true; cursor.setAttribute('visibility', 'hidden'); });
+    $('vchart').replaceChildren(svg, tip);
+  }
+  function drawStats(d) {
+    const label = vdays >= 3650 ? 'all time' : 'the last ' + vdays + ' days';
+    const date = (t, y) => new Date(t).toLocaleDateString([], y ? { year: 'numeric', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' });
+    $('vrange').textContent = 'In ' + label + (d.first_at ? ' · recorded since ' + date(d.first_at, true) : ' · nothing recorded yet');
+    $('vtiles').replaceChildren(
+      tile(num(d.range.views), 'replays watched', num(d.all_time.views) + ' all time'),
+      tile(num(d.range.tables), 'different tables', num(d.all_time.tables) + ' all time'),
+      tile(num(d.range.viewers), 'visitors', d.pages_from ? 'counted since ' + date(d.pages_from) : 'counted once the pages send views'));
+    vchart(d);
+    const parts = [];
+    if (d.logs_to) parts.push('Until ' + date(d.logs_to) + ' the views come from the server\'s request logs: a table opened again within 30 minutes is one view, and there is no visitor count.');
+    if (d.pages_from) parts.push('Since ' + date(d.pages_from) + ' each replay page reports its view: the same visitor on the same table within 30 minutes is one view.');
+    $('vnote').textContent = parts.join(' ');
+    $('toprange').textContent = '· ' + label;
+    const max = Math.max(1, ...d.top_players.map((p) => p.views));
+    const rows = d.top_players.map((p, i) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td class="n"></td><td><div class="name"></div><div class="bar"></div></td><td class="v"></td>';
+      tr.children[0].textContent = String(i + 1);
+      tr.querySelector('.name').textContent = p.name;
+      tr.querySelector('.bar').style.width = (100 * p.views / max).toFixed(1) + '%';
+      tr.children[2].textContent = num(p.views) + (p.views === 1 ? ' view' : ' views') + ' · ' + num(p.tables) + (p.tables === 1 ? ' table' : ' tables');
+      return tr;
+    });
+    if (!rows.length) { const tr = document.createElement('tr'); tr.innerHTML = '<td class="dim">No named views in this range yet.</td>'; rows.push(tr); }
+    $('top').replaceChildren(...rows);
+  }
+  async function loadStats() {
+    const secret = get();
+    if (!secret) return;
+    const seq = ++vseq;
+    try {
+      const res = await fetch('/api/admin/stats?days=' + vdays + '&tz=' + (-new Date().getTimezoneOffset()), { headers: { 'X-Admin-Secret': secret }, cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const d = await res.json();
+      if (seq === vseq) drawStats(d);
+    } catch (e) { $('vnote').textContent = 'Could not read the replay statistics (' + e.message + ').'; }
+  }
+
   function drawRanges() {
     $('ranges').replaceChildren(...RANGES.map(([h, label]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = h === hours ? 'on' : ''; b.addEventListener('click', () => { hours = h; drawRanges(); clearTimeout(timer); load(); }); return b; }));
   }
@@ -147,6 +267,7 @@
       if (!res.ok) throw new Error('HTTP ' + res.status);
       draw(await res.json());
       $('login').hidden = true; $('view').hidden = false;
+      loadStats();                                                          // (with the count, every 30 s while the tab is in focus; the Worker keeps its answer a minute)
     } catch (e) {
       $('view').hidden = false; $('status').textContent = 'Could not read the count (' + e.message + '). Trying again in 30 s.';
     }
@@ -166,6 +287,7 @@
 
   $('form').addEventListener('submit', (e) => { e.preventDefault(); put($('secret').value.trim()); $('loginerr').textContent = ''; load(); });
   drawRanges();
+  drawVRanges();
   load();
 })();
 </script>

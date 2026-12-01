@@ -76,7 +76,7 @@ def coming_soon(site: Path) -> None:
 # While ONLY_REPLAY is on, the production copy keeps only the pages of the extension's way in (import.html, which hands the log over and goes on to replay.html) and the replay;
 # every other page, the start page included, is a plain "not available" page without links (pages/hidden.html). Set it to False to go back to the coming-soon copy above.
 ONLY_REPLAY = True
-PUBLIC_PAGES = {"replay.html", "import.html"}
+PUBLIC_PAGES = {"replay.html", "import.html", "stats.html", "online.html"}      # (stats.html: the site statistics, owner 2026-12-01; it shows nothing without the admin secret, INTERNAL_SECRET; online.html sends there)
 
 
 def only_replay(site: Path) -> None:

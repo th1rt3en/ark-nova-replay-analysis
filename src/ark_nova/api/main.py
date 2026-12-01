@@ -258,6 +258,18 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         except LiveError as e:
             return _error(502, "presence_unavailable", str(e))
 
+    @app.get("/api/admin/stats")
+    async def admin_stats(request: Request, days: int = 30, tz: int = 0):
+        """The replays watched (web/stats.html): totals of the range and of all time, one row per day, the 10 players watched most. `tz`: the page's offset from UTC in
+        minutes (days are the viewer's days). Needs the header `X-Admin-Secret` = `INTERNAL_SECRET`."""
+        given = request.headers.get("x-admin-secret", "")
+        if not st.internal_secret or not hmac.compare_digest(given.encode(), st.internal_secret.encode()):
+            return _error(403, "forbidden", "Send the admin secret.")
+        try:
+            return JSONResponse(await run_in_threadpool(app.state.presence.stats, max(1, min(days, 3650)), max(-900, min(tz, 900))), headers={"Cache-Control": "no-store"})
+        except LiveError as e:
+            return _error(502, "stats_unavailable", str(e))
+
     @app.get("/api/lookup")
     def lookup(q: str = ""):
         """Landing page: table id or BGA url -> what to do next (`ready` | `needs_log` | `not_indexed` | `unsupported` | `invalid`)."""

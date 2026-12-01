@@ -14,7 +14,7 @@ import { cycleDockTab, renderDock, toggleDock } from './dock.js';
 import { beforeRender, afterRender } from './card-motion.js';
 import { fitPlayed, renderCards, renderZoo, tabbedLayout } from './zoo.js';
 import { engineBadge, labelNode, warmLabelIcons } from './log-labels.js';
-import { startPresence } from './presence.js';
+import { recordView, startPresence } from './presence.js';
 import { setupLogSearch, refreshLogSearch } from './log-search.js';
 import { setupLogFilter, refreshLogFilter } from './log-filter.js';
 import { fitDisplay, fitScale } from './layout.js';
@@ -89,6 +89,7 @@ export function renderZoos() {
   const st = povState(frameState());
   const zoos = $('zoos');
   zoos.replaceChildren(...zooBoards(st));
+  fitPlayed();                                                           // (an open drawer's shifts and card size, before the browser paints: without it the boards were drawn unfitted for a frame or two after each turn of a building, owner 2026-12-01: "the entire board jitters and flashes")
   refreshBar();
   window.scrollTo(scrollX, scrollY);
 }
@@ -306,6 +307,7 @@ function boot() {
       init();
       warmLabelIcons();                                                     // (the pictures of the step texts are decoded before a step needs them: no icon arrives after its text)
       startPresence();                                                      // (an anonymous heartbeat while the tab is on show: how many people are on the site)
+      if (!FORK && !MINIGAME) recordView(table, (S.replay.players || []).map((p) => p && p.name));       // (a replay watched: the table and its players, for the statistics page web/stats.html)
       if (data.partial) loadRest();
     });
   }).catch((err) => {

@@ -7,7 +7,9 @@
 //   /internal/chat/<L12|E7>/<post|list> -> the chat of a lobby or a table (the Chat Durable Object of the room), same rule
 //   /internal/store/<op>              -> the accounts and mini game tables in D1 (src/store.ts), same signature rule
 //   /presence                         -> a page's anonymous heartbeat (the Presence Durable Object, src/presence.ts); Cloud Run is not involved
+//   /presence/view                    -> a replay page was opened (table, players), for the statistics page
 //   /internal/presence/online         -> the count now and its history, signed by Cloud Run
+//   /internal/presence/stats|import   -> the replays watched (web/stats.html) / the backfill from Cloud Run's request logs, signed
 //   /api/*                            -> Cloud Run
 import { verify, verifyTicket } from "./auth";
 export { Table } from "./table";
@@ -36,10 +38,19 @@ export default {
             const res = await env.PRESENCE.get(env.PRESENCE.idFromName("presence")).fetch(new Request(new URL("/beat", request.url), { method: "POST", body: text }));
             return new Response(null, { status: res.ok ? 204 : res.status, headers: cors });
         }
-        if (path === "/internal/presence/online") {
+        if (path === "/presence/view") {                               // a replay page was opened: text/plain JSON { id, table, names } (no preflight), the answer is not read
+            const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" };
+            if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+            if (request.method !== "POST") return new Response(null, { status: 405, headers: cors });
+            const text = (await request.text()).slice(0, 600);
+            const res = await env.PRESENCE.get(env.PRESENCE.idFromName("presence")).fetch(new Request(new URL("/view", request.url), { method: "POST", body: text }));
+            return new Response(null, { status: res.ok ? 204 : res.status, headers: cors });
+        }
+        const pm = /^\/internal\/presence\/(online|stats|import)$/.exec(path);
+        if (pm) {
             if (request.method !== "POST") return json({ status: "error", message: "wrong method" }, 405);
             if (!(await verify(env.INTERNAL_SECRET, request, path))) return json({ status: "error", message: "forbidden" }, 403);
-            return env.PRESENCE.get(env.PRESENCE.idFromName("presence")).fetch(rewrite(request, "/online", ""));
+            return env.PRESENCE.get(env.PRESENCE.idFromName("presence")).fetch(rewrite(request, "/" + pm[1], ""));
         }
 
         let m = /^\/ws\/([^/]+)$/.exec(path);
