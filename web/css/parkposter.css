@@ -867,6 +867,10 @@ body.viewer .assocbar svg { display: block; overflow: visible; }
 body.viewer .assocbar .abs > svg.abtag { position: absolute; right: -5px; bottom: -6px; z-index: 6; width: 28.6px; height: 30.5px; }          /* the bonus of an empty partner zoo / university slot (slotBonusTag, association.js), 26 px high pentagon at the slot's lower right corner */
 body.viewer .assocbar svg.abset-lines { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; overflow: visible; }          /* the upgrade set lines hanging below the bar (assocbar.js setLines) */
 body.viewer .assocbar .abg.off svg { opacity: .34; filter: saturate(.35); }
+body.viewer .assocbar .abg.abpick { cursor: var(--cur-hand); border-radius: 10px; outline: 3px dashed #f5a800; outline-offset: 2px; background: rgba(245, 197, 66, .18); }          /* a bonus space that can be unlocked now (assocbar.js, the choice of a supported project) */
+body.viewer .assocbar .abg.abpick svg { opacity: 1; filter: none; }
+body.viewer .assocbar .abg.abpick:hover { background: rgba(245, 197, 66, .32); }
+body.viewer .assocbar .abg.abpick-on { outline-style: solid; outline-width: 4px; background: rgba(245, 197, 66, .4); }
 body.viewer .zoo.foot-in .assocbar { animation: assocbar-in 320ms 120ms cubic-bezier(.3, .7, .2, 1) both; }
 body.viewer .zoo.closing .assocbar { animation: assocbar-out 200ms ease-in forwards; }
 @keyframes assocbar-in { from { transform: translateY(-14px); opacity: 0; } }

@@ -102,7 +102,7 @@ function labelIcon(name, amount) {
 // "gains 5 money", "pays 1 xtoken", "to get 2 conservation": the amounts of the five counters are shown as their icon with the number inside (the same as the
 // <MONEY:5> markup), whichever way the line was worded (BGA's log, the engine, a live game). Only a number directly in front of the word counts.
 const AMOUNT_WORD = { money: 'MONEY', xtoken: 'XTOKEN', xtokens: 'XTOKEN', 'x-token': 'XTOKEN', 'x-tokens': 'XTOKEN', reputation: 'REPUTATION', appeal: 'APPEAL', conservation: 'CONSERVATION' };
-const AMOUNT_RE = /(^|[^\w<:-])(\d+) (money|x-?tokens?|reputation|appeal|conservation(?: points?)?)(?![\w-])/gi;
+const AMOUNT_RE = /(^|[^\w<:-])(-?)(\d+) (money|x-?tokens?|reputation|appeal|conservation(?: points?)?)(?![\w-])/gi;     // (a loss, "releases African Ostrich (-8 appeal)": the minus stays in front of the icon)
 const PLAYS_FOR_RE = /\b((?:plays|buys) [^<>\n]*? for )(\d+)(?= and places\b|\s*$)/gm;           // "X plays Malayan Tapir for 14 and places it ...", "X buys Sand Tiger Shark from display for 32 and places it ...": the price is money
 const PAYS_BUILDING_RE = /\b(pays )(\d+)( (?:for building|to buy)\b)/g;               // BGA leaves the word out here: "pays 4 for building a size-2 enclosure" is always money
 // "chooses action card Animals with strength 4": the word and the number are the strength icon with the number inside
@@ -193,9 +193,9 @@ function amountMarkup(text, step) {
   text = text.replace(STRENGTH_RE, (all, pre, n) => `${pre}<STRENGTH:${n}>`).replace(POSITION_RE, (all, pre, n) => `${pre}<STRENGTH:${n}>`);
   if (S.iconNames.money) text = text.replace(PAYS_BUILDING_RE, (all, a, n, b) => `${a}<MONEY:${n}>${b}`);
   if (S.iconNames.money) text = text.replace(PLAYS_FOR_RE, (all, a, n) => `${a}<MONEY:${n}>`);
-  return text.replace(AMOUNT_RE, (all, pre, n, word) => {
+  return text.replace(AMOUNT_RE, (all, pre, minus, n, word) => {
     const key = AMOUNT_WORD[word.toLowerCase().replace(/ points?$/, '')];
-    return key && S.iconNames[key.toLowerCase()] ? `${pre}<${key}:${n}>` : all;
+    return key && S.iconNames[key.toLowerCase()] ? `${pre}${minus}<${key}:${n}>` : all;
   });
 }
 // The icon of a counter with its amount inside, for the buttons of the move bar ("Gain" + this); null when the icon is not known yet.

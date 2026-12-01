@@ -4122,3 +4122,7 @@ The page as it is now; earlier versions (a "Shake the drawer" button, Matter.js,
 
 ## Live game: the page follows the moves that came in a gap (2026-12-01, owner's game against the bot)
 - `play.js` `fillGap` / `pushLive`: whether the player was on the last step is decided BEFORE the gap's text steps are added (`wasLast` passed with the view). Before, `pushLive` saw the new text steps after the current step, took the player for someone looking back, and left the page on the old position ("Waiting for Bot…" with the player's own turn waiting) until a reload. It happened whenever the other player made two or more moves between two polls, which the bot nearly always does.
+
+## Live game: two fixes from the owner's game against the bot (2026-12-01)
+- `log-labels.js` `AMOUNT_RE`: a loss is an amount too: "releases African Ostrich (-8 appeal)" shows the minus in front of the appeal icon with the 8 (the rule took only numbers without a sign, so the line stayed text).
+- `assocbar.js` `bonusSpace` (+ `parkposter.css` `.abpick`): the bonus of a supported project can be chosen on the bar under the zoo while the played-cards drawer is open. The drawer hides the bonus panel, which was the only place to click, so the bar said "must choose a bonus to unlock" with no way to choose. The spaces that can be unlocked get a dashed orange outline; a click marks one (solid outline, `S.forkBonus`, the same as the panel) and Confirm in the bar plays it.
