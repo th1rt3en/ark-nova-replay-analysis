@@ -86,6 +86,27 @@ def _gain_words(delta: dict) -> list:
     return words
 
 
+def _hired(old: GameState, new: GameState, seat: int) -> bool:
+    """A worker was hired in this step (one fewer in the supply)."""
+    from ark_nova.engine import bonuses
+    return len(bonuses.worker_tokens(new.players[seat], "supply_")) < len(bonuses.worker_tokens(old.players[seat], "supply_"))
+
+
+BONUS_NAMES = {"Worker": "worker", "Fac": "university", "Partner-Zoo": "partner zoo", "size-2": "free size-2 enclosure", "special-enclosure": "free special enclosure",
+               "take-in-range-or-deck": "take a card", "upgrade-card": "action card upgrade", "bonus-sponsor": "Marketing", "bonus-scoring-cards": "scoring cards",
+               "sponsor-person-card": "person sponsor", "animal-magnet": "animal magnet", "cut-down": "cut down", "continent": "continent"}
+
+
+def _bonus_words(b: dict) -> str:
+    """A notepad bonus in words: "2 reputation", "worker", "Clever 2"."""
+    t, v = str(b.get("type", "")), b.get("value")
+    if t in ("money", "reputation", "conservation", "xtoken", "appeal"):
+        return f"{v} {'X token' if t == 'xtoken' else t}"
+    if t in BONUS_NAMES:
+        return BONUS_NAMES[t]
+    return f"{t} {v}" if v and v != 1 else t
+
+
 def _placement_gains(old: GameState, seat: int, a: dict) -> dict:
     """The money / X tokens / reputation that the placement bonuses under a new building pay at once ({} with several bonuses: each is an effect of its own, or none)."""
     from ark_nova.engine import build_action
@@ -372,6 +393,11 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         pr = ((old.prompt.args.get("project") if old.prompt is not None else None) or {})
         key = pr.get("key")
         L.add(f"{who} supports a conservation project : {card(key)}" if key else f"{who} supports a conservation project")
+    elif k == "choose_bonus":                                                # the notepad bonus a supported project unlocks (was the engine's "choose bonus: bonus 4")
+        from ark_nova.engine import association
+        b = dict(association.notepad_bonuses(old, old.players[seat])).get(a.get("bonus")) or {}
+        what = _bonus_words(b) if b else f"bonus {a.get('bonus')}"
+        L.add(f"{who} unlocks the {what} bonus", None, f"You unlock the {what} bonus")
     elif k == "skip_effect":
         e = _effect(old, act)
         if e.get("kind") == "search_discard" and not e.get("optional"):          # Horse Whisperer with no Petting Zoo animal in the discard pile
@@ -550,6 +576,14 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         L.add(f"{who} chooses the {label} bonus of conservation space {e.get('t')}", None, f"You choose the {label} bonus of conservation space {e.get('t')}")
         if _gain_words(delta):
             L.add(f"{who} gains {' and '.join(_gain_words(delta))} (conservation bonus)")
+    elif kind == "project_bonus" and _hired(old, new, seat):
+        # the bonus is a worker (owner 2026-12-01: "You gains 2 conservation (project bonus)" was the map's last worker space): the worker, then what its space pays
+        from ark_nova.engine import bonuses
+        L.add(f"{who} gets a worker (project bonus)", None, "You get a worker (project bonus)")
+        if _gain_words(delta):
+            left = len(bonuses.worker_tokens(new.players[seat], "supply_"))
+            space = "last worker" if left == 0 else "worker space"
+            L.add(f"{who} gains {' and '.join(_gain_words(delta))} ({space})", None, f"You gains {' and '.join(_gain_words(delta))} ({space})")
     elif kind in ("pbonus", "project_bonus", "take_tile", "rep_bonus") and _gain_words(delta):
         label = {"pbonus": "placement bonus", "project_bonus": "project bonus", "take_tile": "association", "rep_bonus": "reputation bonus"}[kind]
         L.add(f"{who} gains {' and '.join(_gain_words(delta))} ({label})")
