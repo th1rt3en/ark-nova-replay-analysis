@@ -4119,3 +4119,6 @@ The page as it is now; earlier versions (a "Shake the drawer" button, Matter.js,
 
 ## Live game: no gaps in the log (2026-11-25, owner's games against the bot)
 - `play.js` `pushLive` / `fillGap`: a view more than one version ahead (the page polls every 2 s without a socket, or a socket came back after a gap) first reads the server's log and adds the moves in between as text steps (like the moves before the page was opened). Before, only the newest step came in: the other player's appeal gains, snaps and draws of the moves in between were missing from the log.
+
+## Live game: the page follows the moves that came in a gap (2026-12-01, owner's game against the bot)
+- `play.js` `fillGap` / `pushLive`: whether the player was on the last step is decided BEFORE the gap's text steps are added (`wasLast` passed with the view). Before, `pushLive` saw the new text steps after the current step, took the player for someone looking back, and left the page on the old position ("Waiting for Bot…" with the player's own turn waiting) until a reload. It happened whenever the other player made two or more moves between two polls, which the bot nearly always does.

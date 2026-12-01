@@ -199,7 +199,7 @@ def texts(old: GameState, act: Action, new: GameState, names: list) -> dict:
             words = _gain_words({"money": v.get("money", 0), "appeal": v.get("appeal", 0), "reputation": v.get("reputation", 0), "conservation": v.get("conservation", 0), "x_tokens": v.get("xtoken", 0)})
             if not words:
                 continue
-            label = "Money sponsors effect" if list(v) == ["money"] else card(ag["source"])
+            label = card(ag["source"])
             oname = names[owner] if 0 <= owner < len(names) else f"Player {owner + 1}"
             text = f"{oname} gains {' and '.join(words)} ({label})"
             if owner == seat:
@@ -230,6 +230,12 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
     k, a = act.kind, act.args
     seat = act.player
     delta = _delta(old, new, seat)
+    for ag in getattr(new, "auto_gains", ()):                               # (the gains of the sponsors that pay at once have lines of their own, `texts`: not counted here too,
+        if ag["seat"] == seat:                                              #  e.g. Ornithologist's own bird icon logged twice, or an animal's price shown lower by the gain)
+            for kk, vv in ag["gain"].items():
+                kk = "x_tokens" if kk == "xtoken" else kk
+                if kk in delta:
+                    delta[kk] -= vv
     p0 = old.players[seat]
     other = names[1 - seat] if len(names) > 1 else "the other player"
     if k == "concede":

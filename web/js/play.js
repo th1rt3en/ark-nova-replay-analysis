@@ -168,6 +168,7 @@ async function fillGap(p) {
   if (P.filling) { if (!P.pendingPush || p.version > P.pendingPush.version) P.pendingPush = p; return; }
   P.filling = true;
   const from = P.version;
+  const onLast = S.replay.steps.slice(S.step + 1).every(personStep);      // (before the text steps below are added after it: else the page stayed on the old step, "Waiting for Bot", until a reload)
   try {
     const r = await playApi('/log' + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
     const lines = r.ok && Array.isArray(r.body.log) ? r.body.log.filter((e) => e && typeof e.label === 'string' && e.version > from && e.version < p.version) : [];
@@ -182,7 +183,7 @@ async function fillGap(p) {
   P.filling = false;
   const next = P.pendingPush && P.pendingPush.version > p.version ? P.pendingPush : p;
   P.pendingPush = null;
-  pushLive({ ...next, gapFilled: true });
+  pushLive({ ...next, gapFilled: true, wasLast: onLast });
 }
 export function pushLive(p) {
   if (p.version <= P.version) return;
@@ -192,7 +193,7 @@ export function pushLive(p) {
   P.version = p.version;
   if (p.status) P.status = p.status;
   if (p.view && p.view.clock) setClock(p.view.clock);
-  const wasLast = S.replay.steps.slice(S.step + 1).every(personStep);          // (on the last step, or on a person sponsor step of a Lagoon deal that is still being played on)
+  const wasLast = p.wasLast !== undefined ? p.wasLast : S.replay.steps.slice(S.step + 1).every(personStep);          // (on the last step, or on a person sponsor step of a Lagoon deal that is still being played on; after a gap: where the page was before its text steps were added)
   const hadMove = S.replay.steps.some((st) => (st.actions || []).length > 0);
   for (const st of S.replay.steps) st.actions = [];                          // (only the latest position can be played)
   const lastState = S.replay.steps[S.replay.steps.length - 1].state;
