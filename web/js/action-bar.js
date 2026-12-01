@@ -554,6 +554,14 @@ const EFFECT_TEXT = {
 const AUTOMATIC_GAINS = new Set(['money', 'xtoken']);
 // the option of an effect with several buttons (Marine Research Expedition: "send" a person sponsor away, or "scuba" Scuba Dive 3)
 const effectOption = (a, e) => (e.option === 'send' ? a.args.send !== undefined : e.option === 'scuba' ? !!a.args.scuba : true);
+// the marketing placement bonus of the step (a Marketing token to take) and the Marketing effect that can be used now, when there is such a bonus; else null
+function marketingPair() {
+  const effs = ((S.replay.steps[S.step] || {}).options || {}).effects || [];
+  const bonus = effs.find((x) => x.kind === 'pbonus' && x.bonus && /^bonus-sponsor/.test(String(x.bonus.type || '')));
+  if (!bonus) return null;
+  const market = effs.find((x) => x.kind === 'marketing' && forkActs((a) => a.kind === 'choose_effect' && a.args.index === x.index && typeof a.args.card === 'string').length) || null;
+  return { bonus, market };
+}
 function effectButton(e) {
   if (e.kind === 'gain' && AUTOMATIC_GAINS.has(e.res) && !(FORK && forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index).length)) return null;       // (a money / X token gain that happens by itself has no button; one the player has to collect does)
   if (e.kind === 'build' && FORK && /^Crane:/.test(e.name || '')) {                 // BDW2: the enclosure next to the crane may be repositioned, in any order with the animal's ability and gains
@@ -608,6 +616,26 @@ function effectButton(e) {
       }
       return wrap;
     }
+  }
+  // Marketing (owner 2026-12-01): a marketing placement bonus and a Marketing waiting to be used were two "Marketing" buttons, and the first only turned the bonus into
+  // another Marketing. Now the bonus's button is the only one: it opens the choice of the sponsor at once (the Marketing that waits, else the bonus is taken first and the
+  // choice opens with the next step, `S.autoMarket`, fork.js).
+  if (FORK && (e.kind === 'pbonus' || e.kind === 'marketing') && marketingPair()) {
+    const { bonus, market } = marketingPair();
+    if (e !== bonus) return null;
+    const b = el('span', 'abtn deckbtn choosable');
+    const id = ICON_IDS['bonus:bonus-sponsor'];
+    if (id) { const i = el('img', 'icon'); i.decoding = 'sync'; i.src = iconUrl(id); i.alt = ''; i.height = 28; b.append(i); }
+    b.append(el('b', '', 'Marketing'));
+    b.title = 'Marketing: play a sponsor from your hand for its level in money';
+    const take = forkActs((a) => a.kind === 'choose_effect' && a.args.index === bonus.index);
+    b.onclick = () => {
+      if (S.forkBusy) return;
+      if (market) { S.marketMode = market.index; S.forkDockStep = -1; refreshBar(); renderDock(curState()); }
+      else if (take.length) { S.autoMarket = S.step + 1; playFork(take[0]); }
+    };
+    for (const a of take) S.forkClaimed.add(a);
+    return b;
   }
   if (e.kind === 'take' || e.kind === 'build') return null;                      // shown as the deck button / the pieces
   if (FORK && e.kind === 'search_discard' && forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && a.args.card).length) return null;       // (Horse Whisperer: the animal is taken in the lightbox, reveal.js `horseFork`)
@@ -711,6 +739,10 @@ function effectButton(e) {
   } else if (FORK && forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && effectOption(a, e)).length && forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && effectOption(a, e)).every(cardPickAct)) {
     b.classList.add('choosable');                                      // (select the card in the hand / display, then confirm: see forkBar)
   } else bindActs(b, forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && effectOption(a, e)));
+  if (FORK && e.kind === 'expedition' && e.option === 'scuba' && b.onclick) {      // Marine Research Expedition: choosing Scuba Dive 3 also reveals the 3 cards (owner 2026-12-01: it took a second click on a second "Scuba Dive 3"; fork.js `S.autoReveal`)
+    const orig = b.onclick;
+    b.onclick = (ev) => { if (S.forkBusy) return; S.autoReveal = { step: S.step + 1, index: e.index }; return orig.call(b, ev); };
+  }
   if (FORK && (e.kind === 'pbonus' || e.kind === 'project_bonus') && e.bonus && /^size-\d/.test(String(e.bonus.type || '')) && b.onclick) {          // a bonus that is a building: its placement starts when the button is clicked
     const orig = b.onclick;
     b.onclick = (ev) => { S.autoPlace = String(e.bonus.type); return orig.call(b, ev); };

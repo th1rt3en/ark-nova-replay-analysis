@@ -508,7 +508,17 @@ export function forkBar() {
   const discardActs = acts.filter((a) => a.kind === 'discard_cards');
   const marketActs = acts.filter((a) => a.kind === 'choose_effect' && typeof a.args.card === 'string' && ((cur.options && cur.options.effects) || []).some((e) => e.index === a.args.index && e.kind === 'marketing'));
   for (const a of marketActs) S.forkClaimed.add(a);
-  if (S.marketMode !== null && marketActs.some((a) => a.args.index === S.marketMode)) {   // Marketing: choose the sponsor in the hand (or pass), then confirm
+  if (S.autoReveal && S.autoReveal.step <= S.step) {                       // Scuba Dive 3 was chosen (action-bar.js): the reveal it leaves is played at once, after the usual warning that it cannot be taken back
+    const want = S.autoReveal;
+    S.autoReveal = null;
+    const rev = acts.find((a) => a.kind === 'choose_effect' && a.args.index === want.index && a.args.reveal);
+    if (rev && !S.forkBusy) { setTimeout(() => playFork(rev), 0); return; }
+  }
+  if (S.autoMarket !== undefined && S.autoMarket !== null) {               // the marketing bonus was just taken with the Marketing button (action-bar.js `effectButton`): its choice opens by itself
+    const idx = marketActs.length ? marketActs[0].args.index : null;
+    if (S.autoMarket <= S.step) { if (idx !== null && S.marketMode === null) { S.marketMode = idx; S.forkDockStep = -1; } S.autoMarket = null; }
+  }
+  if (S.marketMode !== null && marketActs.some((a) => a.args.index === S.marketMode)) {   // Marketing: only this choice in the bar (owner 2026-12-01): a sponsor of the hand (the others are greyed in the hand), then confirm; Pass, or Cancel back to the other effects
     const mine = marketActs.filter((a) => a.args.index === S.marketMode), p0 = mine[0].player;
     bar.replaceChildren();
     const who0 = el('span', 'who', seatName(p0));
@@ -517,8 +527,18 @@ export function forkBar() {
     const match = mine.find((a) => a.args.card === pickedKey);
     const ok = match ? btn(match, 'Confirm: market ' + cardName(pickedKey), true) : el('button', 'forkmove forkconfirm', 'Confirm');
     ok.type = 'button'; ok.disabled = !match || S.forkBusy;
-    bar.append(who0, el('b', '', ' may spend money to play a sponsor from their hand'), ok);
+    bar.append(who0, el('b', '', ' must choose a sponsor from their hand to market'), ok);
     for (const a of acts.filter((x) => x.kind === 'skip_effect' && x.args.index === S.marketMode)) { S.forkClaimed.add(a); bar.append(btn(a, 'Pass', false)); }
+    const back = el('button', 'forkmove', 'Cancel');
+    back.type = 'button'; back.title = 'Back to the other effects (the Marketing stays)';
+    back.onclick = () => { S.marketMode = null; cardMarks.clear(); render(); };
+    bar.append(back);
+    if (S.forkDockStep !== S.step) {                                         // (the hand of the player is open, with the sponsors that can be marketed)
+      S.forkDockStep = S.step;
+      if (S.dockSel.seat !== p0 || S.dockSel.kind !== 'hand' || S.dockHidden) { S.dockSel = { seat: p0, kind: 'hand' }; S.dockHidden = false; renderDock(curState()); }
+    }
+    S.forkSolo = true;
+    return;
   }
   const thrActs = acts.filter((a) => a.kind === 'choose_effect' && (a.args.upgrade || a.args.hire) && ((cur.options && cur.options.effects) || []).some((e) => e.index === a.args.index && (e.kind === 'threshold2' || e.kind === 'upgrade')));
   for (const a of thrActs) S.forkClaimed.add(a);

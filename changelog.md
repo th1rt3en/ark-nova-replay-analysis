@@ -4134,3 +4134,8 @@ The page as it is now; earlier versions (a "Shake the drawer" button, Matter.js,
 
 ## Live game: the 16 reputation bonus asks (2026-12-01)
 - `action-bar.js` `effectButton`: the `rep_bonus` effect (Marine Worlds, a reputation gain at 15 while the 16 space still holds its bonus) is two buttons, "Take the 16 reputation bonus" and "Take 1 appeal instead". Before, one "Rep Bonus" button played the only `choose_effect` at once and the bar hid the `skip_effect` of an effect that has a button, so the player was never asked. The engine already asks again at every such gain.
+
+## Live game: Marketing and Scuba Dive without the extra clicks (2026-12-01)
+- `action-bar.js` `effectButton` + `marketingPair`: a marketing placement bonus (`pbonus` of type `bonus-sponsor`) is the only Marketing button of the bar, with the marketing icon; a Marketing effect that waits beside it has no button of its own. A click opens the choice of the sponsor at once: on the Marketing that waits, else the bonus is taken and the choice opens with the next step (`S.autoMarket`, `fork.js`). Before, the bonus's button only turned the bonus into a second "Marketing" button.
+- `fork.js` Marketing choice: the bar holds only "must choose a sponsor from their hand to market", Confirm, Pass and Cancel (back to the other effects); the hand opens with the sponsors that cannot be played greyed (`dock.js`, as before).
+- `action-bar.js` + `fork.js` `S.autoReveal`: choosing Scuba Dive 3 on the Marine Research Expedition plays the reveal it leaves at once (with the warning that revealing cannot be taken back); it took a second click on a second "Scuba Dive 3".
