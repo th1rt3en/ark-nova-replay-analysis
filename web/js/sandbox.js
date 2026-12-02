@@ -327,12 +327,8 @@ export function initSandbox() {
     return;
   }
   S.replay.sandbox = S.replay.sandbox || S.replay.steps[0].sandbox;
-  const box = $('forkinfo');
-  box.hidden = false;
+  const box = $('forkinfo');                                                  // (2026-12-02, owner: the "Sandbox · New sandbox" note box is removed, here and on every page that runs the sandbox viewer)
   box.replaceChildren();
-  const fresh = el('a', '', 'New sandbox');
-  fresh.href = '/sandbox.html';
-  fresh.onclick = () => { sessionStorage.removeItem('sandboxGame'); };
-  box.append(el('b', '', 'Sandbox'), document.createTextNode(' · '), fresh, el('div', 'forknote', 'The other seat is a bot that only passes. Set the empty base projects and conservation bonuses, then play; the tools below change the game at any time. Going back a step undoes an edit or a move.'));
+  box.hidden = true;
   document.body.classList.add('forkpage');
 }
