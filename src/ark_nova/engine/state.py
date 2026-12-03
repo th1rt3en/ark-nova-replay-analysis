@@ -57,6 +57,8 @@ class GameConfig:
     confirm_turns: bool = False           # live play: a turn ends with an explicit confirm, undo / restart turn are offered meanwhile (engine/turns.py)
     strict_actions: bool = False          # an action card must do something: an Animals action plays an animal, an Association action does a task (an Extra Shift token has to be used
                                           # when no worker is free); always on in live play, self-play turns it on, replays leave it off (old BGA logs have such turns)
+    bga_break_tokens: bool = False        # BGA lets a notepad token (Marketing, Extra Shift) be used during the break's income; the rules do not. Only the states built from
+                                          # a BGA log turn it on (replay/config.py game_from_log), so the replays follow the log; a fork turns it off again (replay/fork.py reorder_decks)
     peaceful: bool = False                # the game variant where the hostile effects (Venom, Constriction, Pilfering, Hypnosis) are replaced
     map_options: dict = field(default_factory=dict)   # a new game: which maps are in the pool, see engine/map_select.py `normalize` ({pack1, pack2, alt}); empty = the maps 1-8
     bdw_maps: bool = False                # a new game: the Board Design Workshop maps BDW1..BDW4 (data/bdw_maps.json) are in the pool of the map selection

@@ -491,6 +491,10 @@ def _apply(state: GameState, action: Action) -> GameState:
         handler(new, action)
     except effects.IllegalEffect as ex:
         raise IllegalAction(str(ex))
+    late = (new.current_action or {}).get("late_token") if (new.current_action or {}).get("type") == "break" else None
+    if late is not None and not (new.prompt is not None and new.prompt.kind == "effects" and any(e.get("player") == late for e in new.prompt.args["pending"])):
+        new.current_action.pop("late_token")                # the token of the first player is done: its gaps are refilled now (927726814 turn 60)
+        _refill_display(new)
     icons.sync_all(new)
     return new
 

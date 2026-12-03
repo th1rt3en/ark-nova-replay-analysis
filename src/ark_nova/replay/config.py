@@ -307,7 +307,8 @@ def game_from_log(parsed: ParsedLog, maps: Optional[list[str]] = None, base_proj
         options["99"] = cb.random["99"][:1]                  # the bonus on 16 reputation (Marine Worlds)
     cfg = GameConfig(marine_worlds=marine_worlds, player_ids=setup.seats, maps=maps, base_projects=base_projects,
                      action_cards=[[ActionCardChoice(t, v) for t, v in setup.action_cards[p]] for p in setup.seats],
-                     conservation_bonuses=options, map_known=known, peaceful=peaceful if peaceful is not None else (False if arena else infer_peaceful(parsed)), table_id=int(parsed.table_id or 0))
+                     conservation_bonuses=options, map_known=known, peaceful=peaceful if peaceful is not None else (False if arena else infer_peaceful(parsed)), table_id=int(parsed.table_id or 0),
+                     bga_break_tokens=True)                 # (BGA lets a token be used in the break's income, the rules do not: the log's games may do it)
     seed = SeedSpec(tail_seed=1, main_order=main, endgame_order=endgame)
     if infer_bp and cfg.marine_worlds is not None:
         cfg.base_projects = refine_base_projects(parsed, setup, cfg, seed)

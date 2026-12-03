@@ -127,6 +127,8 @@ def use_token(state, action) -> None:
         eff["optional"] = False                                # strict: the token was the only way to go on with the Association action, the worker has to come back
     if state.current_action is not None and state.current_action.get("type") == "break" and state.prompt is not None and state.prompt.kind == "effects":
         state.prompt.args["pending"].append(eff)               # in the break either player may use a token
+        if state.prompt.player != p.seat and (state.prompt.args.get("resume") or {}).get("step") == "end":
+            state.current_action["late_token"] = p.seat        # the first player's income is over: BGA counts the token to it, so the gaps it leaves are refilled before the other player goes on (927726814 turn 60)
     elif state.current_action is not None and state.current_action.get("seat") == p.seat and state.prompt is not None and state.prompt.kind == "effects":
         state.prompt.args["pending"].append(eff)
     elif state.current_action is not None and state.current_action.get("seat") == p.seat and state.prompt is not None and state.prompt.player == p.seat:
@@ -143,20 +145,22 @@ def use_token(state, action) -> None:
 def unstore_window(state, p) -> bool:
     """A stored card (map 11) may come back into the hand while the player's tokens can be used, or while a Pilfering of the other player asks this one for a card
     (835478006 turn 56: the victim takes cards out of the storage to give one)."""
-    if _token_window(state, p):
+    if _token_window(state, p, token=False):
         return True
     pr = state.prompt
     return pr is not None and pr.kind == "effects" and any(e["kind"] == "pilfer" and e.get("player") == p.seat for e in pr.args["pending"])
 
 
-def _token_window(state, p) -> bool:
-    """Tokens are used during the player's own action, or in the moment after their turn."""
+def _token_window(state, p, token: bool = True) -> bool:
+    """Tokens are used during the player's own action, or in the moment after their turn. `token` False: the same moments for taking a stored card back (map 11)."""
     if state.prompt is None:
         return False
     if state.prompt.kind in ("final_window", "break_window"):
         return state.prompt.player == p.seat                  # (the last turn is over, the game is not scored yet)
     if state.current_action is not None:
         if state.current_action.get("type") == "break":
+            if token and not state.config.bga_break_tokens:
+                return False                               # the rules: no notepad token while the break is resolved (the income is nobody's turn); BGA allows it, its logs replay with the flag
             return state.prompt.kind == "effects"
         return state.current_action.get("seat") == p.seat and state.prompt.player == p.seat
     if state.prompt.kind == "choose_action_card" and state.prompt.player == p.seat and state.active_player == p.seat:

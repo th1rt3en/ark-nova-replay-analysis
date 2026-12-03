@@ -45,6 +45,7 @@ FIXED = {
     "823017370": "Kiosk Build: the first kiosk was taken for the additional one though it used strength (BGA's list after the next building shows it, turn 40)",
     "646866721": "a Green Sea Turtle that moves into a new Reptile House left its small aquarium, though the log names the large one (turns 49, 71)",
     "824357500": "an Association extra action goes before the Boosts, the Clever and the Snap Sponsor's optional take of the animals action (turn 82)",
+    "927726814": "a Marketing token of the first player used in the break after its income (Field Research Type D Orcas, a take from the reputation track): its gaps are refilled before the other player snaps (turn 60)",
 }
 
 
@@ -153,3 +154,34 @@ def test_a_release_that_frees_no_enclosure_is_replayed():
     rep = run_differential(parsed, replay, {pid: i for i, pid in enumerate(setup.seats)})
     assert not rep.illegal and not rep.mismatches, rep.illegal + rep.mismatches
     assert all(r.status == "ok" for r in rep.results.values()), {k: r.detail for k, r in rep.results.items() if r.status != "ok"}
+
+
+@pytest.mark.skipif(not (LOGS / "927726814.json").exists(), reason="log not available")
+def test_no_notepad_token_in_the_break_by_the_rules_but_in_a_bga_replay(monkeypatch):
+    """The rules allow no notepad token while the break is resolved; BGA does (927726814 turn 60: a Marketing token plays Field Research Type D Orcas in the income).
+    The states of a BGA log carry `bga_break_tokens` (the replay follows the log); a fork turns it off."""
+    import copy
+    from ark_nova.engine import bonuses
+    from ark_nova.replay import differential as d
+    from ark_nova.replay.fork import reorder_decks
+    parsed = parse_log(str(LOGS / "927726814.json"))
+    setup, cfg, seed = game_from_log(parsed)
+    assert cfg.bga_break_tokens
+    replay = build_replay(parsed, setup, cfg, seed)
+    seen = []
+    orig = d.apply
+
+    def ap(state, act):
+        if act.kind == "use_token" and (state.current_action or {}).get("type") == "break" and not seen:
+            seen.append((copy.deepcopy(state), act))
+        return orig(state, act)
+
+    monkeypatch.setattr(d, "apply", ap)
+    run_differential(parsed, replay, {pid: i for i, pid in enumerate(setup.seats)})
+    assert seen, "the log's token in the break was not replayed"
+    state, act = seen[0]
+    p = state.players[act.player]
+    assert any(a.kind == "use_token" for a in bonuses.token_actions(state, p))
+    ruled = reorder_decks(state, state.seed.tail_seed)
+    assert not ruled.config.bga_break_tokens
+    assert not any(a.kind == "use_token" for a in bonuses.token_actions(ruled, ruled.players[act.player]))

@@ -36,6 +36,7 @@ def random_seed() -> int:
 def reorder_decks(state: GameState, seed: int) -> GameState:
     """A copy of the state whose draw pile and endgame deck follow `seed` (see the module text). The seed 1 changes nothing."""
     st = copy.deepcopy(state)
+    st.config.bga_break_tokens = False                                      # a fork plays by the rules: no notepad token in the break's income (BGA's logs may have one)
     if seed == st.seed.tail_seed:
         return st
     rng = Rng(seed)
