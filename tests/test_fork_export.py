@@ -149,3 +149,78 @@ def test_the_file_store_counts_per_table(tmp_path):
     s = FileForkStore(tmp_path)
     assert [s.save("5", {"a": 1}), s.save("5", {"a": 2}), s.save("6", {"a": 3})] == [1, 2, 1]
     assert s.load("5", 2)["a"] == 2 and s.load("5", 3) is None
+
+
+def test_exporting_is_off_when_switched_off_even_with_a_bucket():
+    """Production (owner 2026-12-06): FORK_GCS_BUCKET is set, DISABLED_FEATURES has fork_export, so exporting answers coming soon."""
+    c = TestClient(create_app(Settings(cache_dir="off", fork_gcs_bucket="some-bucket", disabled_features=frozenset({"fork_export"})), Idx(), Logs({}), fork_store=MemoryForkStore()))
+    r = c.post("/api/tables/1/forks", json={})
+    assert r.status_code == 404 and r.json()["status"] == "coming_soon" and c.get("/api/tables/1/forks/1/replay").status_code == 404
+
+
+@pytest.mark.parametrize("make", [lambda tmp: MemoryForkStore(), lambda tmp: FileForkStore(tmp)])
+def test_the_daily_count_is_per_player_and_per_day(tmp_path, make):
+    s = make(tmp_path)
+    assert [s.take("address:1.2.3.4", "2026-12-06", 2) for _ in range(3)] == [True, True, False]
+    assert s.take("address:5.6.7.8", "2026-12-06", 2) and s.take("address:1.2.3.4", "2026-12-07", 2)       # (another player, another day)
+    assert all(s.take("account:7", "2026-12-06", 0) for _ in range(5))                                       # (0 = no limit)
+
+
+def test_the_gcs_count_writes_only_over_the_count_it_read():
+    """Two exports at the same moment: the second write finds the file changed (generation) and counts again from the new value."""
+    from google.api_core.exceptions import PreconditionFailed
+
+    from ark_nova.storage.forks import GcsForkStore
+
+    class Blob:
+        def __init__(self, files, name):
+            self.files, self.name = files, name
+            self.generation = files[name][1] if name in files else None
+
+        def download_as_bytes(self, if_generation_match=None):
+            return self.files[self.name][0]
+
+        def upload_from_string(self, data, content_type=None, if_generation_match=None):
+            if (self.files[self.name][1] if self.name in self.files else 0) != if_generation_match:
+                raise PreconditionFailed("changed")
+            if bucket.race:                                                # (another export writes first, once)
+                bucket.race = False
+                self.files[self.name] = (b"1", 1)
+                raise PreconditionFailed("changed")
+            self.files[self.name] = (data.encode(), (self.files[self.name][1] if self.name in self.files else 0) + 1)
+
+    class Bucket:
+        def __init__(self):
+            self.files, self.race = {}, True
+
+        def get_blob(self, name):
+            return Blob(self.files, name) if name in self.files else None
+
+        def blob(self, name):
+            return Blob(self.files, name)
+
+    bucket = Bucket()
+    s = GcsForkStore.__new__(GcsForkStore)
+    s.bucket = bucket
+    assert s.take("address:1", "2026-12-06", 3) and s.take("address:1", "2026-12-06", 3)       # (the first write lost the race: 1 by the other export, then 2 and 3)
+    assert [int(v[0]) for v in bucket.files.values()] == [3]
+    assert not s.take("address:1", "2026-12-06", 3)
+
+
+def test_an_export_over_the_daily_limit_is_refused(world):
+    fk, start, actions = _fork(world, moves=2)
+    import dataclasses
+    before = world.app.state.settings
+    world.app.state.settings = dataclasses.replace(before, fork_export_daily_limit=1)
+    try:
+        world.headers["x-forwarded-for"] = "1.1.1.1"
+        ok = _export(world, fk, start, actions)
+        world.headers["x-forwarded-for"] = "9.9.9.9, 10.0.0.1"
+        other = _export(world, fk, start, actions)                                   # (another address: its own count)
+        world.headers["x-forwarded-for"] = "1.1.1.1"
+        over = _export(world, fk, start, actions)
+    finally:
+        world.app.state.settings = before
+        del world.headers["x-forwarded-for"]
+    assert ok.status_code == 200 and other.status_code == 200
+    assert over.status_code == 429 and over.json()["status"] == "daily_limit" and "1 forks today" in over.json()["message"]

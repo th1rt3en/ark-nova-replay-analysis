@@ -10,6 +10,7 @@ import re
 import threading
 import zlib
 from collections import OrderedDict
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -18,7 +19,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from ark_nova.api.ratelimit import BodyLimitMiddleware, rate_limit_middleware
+from ark_nova.api.ratelimit import BodyLimitMiddleware, client_key, rate_limit_middleware
 from ark_nova.api.tableid import parse_table_id
 from ark_nova.config import Settings
 from ark_nova.parser.verify import verify_log
@@ -201,7 +202,9 @@ class PageFiles(StaticFiles):
 def create_app(settings: Settings | None = None, index: TableIndex | None = None, logs: LogStore | None = None, live=None, minigames=None, accounts=None, contributions=None, fork_store=None) -> FastAPI:
     app = FastAPI(title="Ark Nova replay")
     app.state.settings = settings or Settings.from_env()
-    if fork_store is None and app.state.settings.fork_gcs_bucket:                # exporting a fork as a replay: only where a bucket is set (develop)
+    if "fork_export" in app.state.settings.disabled_features:                     # (production until further notice, owner 2026-12-06: the bucket is set but exporting stays off)
+        fork_store = None
+    elif fork_store is None and app.state.settings.fork_gcs_bucket:              # exporting a fork as a replay: only where a bucket is set
         from ark_nova.storage.forks import GcsForkStore
         fork_store = GcsForkStore(app.state.settings.fork_gcs_bucket)
     app.state.fork_store = fork_store
@@ -728,6 +731,13 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             return _error(422, "not_implemented", f"The engine does not implement this rule yet: {e}")
         except (ValueError, KeyError, TypeError) as e:
             return _error(422, "invalid", f"Could not read the fork ({type(e).__name__}).", table_id=table_id)
+        limit = app.state.settings.fork_export_daily_limit                       # (a limit per player per day, owner 2026-12-06: only forks that could be exported count)
+        if limit > 0:
+            acc = await run_in_threadpool(app.state.accounts.account_for, request.cookies.get("ark_session")) if app.state.accounts is not None else None
+            player = f"account:{acc.id}" if acc is not None else f"address:{client_key(request)}"
+            day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            if not await run_in_threadpool(app.state.fork_store.take, player, day, limit):
+                return _error(429, "daily_limit", f"You have exported {limit} forks today, the most a player can. Try again tomorrow (the day changes at midnight UTC).")
         n = await run_in_threadpool(app.state.fork_store.save, str(table_id), record)
         return JSONResponse({"id": n, "table_id": table_id, "url": f"/observation-tower?table={table_id}&fork={n}", "n_actions": record["n_actions"], "stopped": record["result"]["stopped"]})
 
