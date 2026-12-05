@@ -5,6 +5,7 @@ tries the next number when another export took the one it wanted at the same mom
 
 `take(player, day, limit)` counts the exports of one player on one day (UTC) and says whether one more is allowed (owner 2026-12-06: a limit per player per day). The count is a
 small file next to the forks, `fork_quota/<day>/<hash of the player>`, so it survives a restart of the server; the player (an account id or an address) is stored only as a hash.
+`give_back(player, day)` undoes one `take` when the export could not be saved, so a failure never uses up the player's day.
 """
 import gzip
 import hashlib
@@ -19,6 +20,7 @@ class ForkStore(Protocol):
     def save(self, table_id: str, record: dict) -> int: ...
     def load(self, table_id: str, n: int) -> dict | None: ...
     def take(self, player: str, day: str, limit: int) -> bool: ...
+    def give_back(self, player: str, day: str) -> None: ...
 
 
 def quota_path(player: str, day: str) -> str:
@@ -51,6 +53,11 @@ class MemoryForkStore:
             self.counts[key] = self.counts.get(key, 0) + 1
             return True
 
+    def give_back(self, player: str, day: str) -> None:
+        with self._lock:
+            key = quota_path(player, day)
+            self.counts[key] = max(0, self.counts.get(key, 0) - 1)
+
     def save(self, table_id: str, record: dict) -> int:
         with self._lock:
             n = 1 + max([int(p.rsplit("/", 1)[1].split(".")[0]) for p in self.files if p.startswith(f"forks/{table_id}/")], default=0)
@@ -78,6 +85,12 @@ class FileForkStore:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(str(n + 1))
             return True
+
+    def give_back(self, player: str, day: str) -> None:
+        p = self.root / quota_path(player, day)
+        with self._lock:
+            if p.is_file():
+                p.write_text(str(max(0, int(p.read_text()) - 1)))
 
     def save(self, table_id: str, record: dict) -> int:
         folder = self.root / table_id
@@ -128,6 +141,12 @@ class GcsForkStore:
     def take(self, player: str, day: str, limit: int) -> bool:
         """One more export of `player` today, if under the limit. The count is written only if the file is still the one that was read (generation match), so two exports
         at the same moment cannot both take the last one."""
+        return self._add(player, day, 1, limit)
+
+    def give_back(self, player: str, day: str) -> None:
+        self._add(player, day, -1, 0)
+
+    def _add(self, player: str, day: str, delta: int, limit: int) -> bool:
         from google.api_core.exceptions import NotFound, PreconditionFailed
         for _ in range(25):
             try:
@@ -135,10 +154,12 @@ class GcsForkStore:
             except NotFound:
                 blob = None
             n, gen = (int(blob.download_as_bytes(if_generation_match=blob.generation)), blob.generation) if blob is not None else (0, 0)
-            if limit and n >= limit:
+            if delta > 0 and limit and n >= limit:
                 return False
+            if delta < 0 and n <= 0:
+                return True                                          # (nothing to give back)
             try:
-                self.bucket.blob(quota_path(player, day)).upload_from_string(str(n + 1), content_type="text/plain", if_generation_match=gen)
+                self.bucket.blob(quota_path(player, day)).upload_from_string(str(n + delta), content_type="text/plain", if_generation_match=gen)
                 return True
             except (PreconditionFailed, NotFound):
                 continue

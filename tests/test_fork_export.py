@@ -162,6 +162,10 @@ def test_exporting_is_off_when_switched_off_even_with_a_bucket():
 def test_the_daily_count_is_per_player_and_per_day(tmp_path, make):
     s = make(tmp_path)
     assert [s.take("address:1.2.3.4", "2026-12-06", 2) for _ in range(3)] == [True, True, False]
+    s.give_back("address:1.2.3.4", "2026-12-06")                                                            # (a failed save gives its count back)
+    assert [s.take("address:1.2.3.4", "2026-12-06", 2) for _ in range(2)] == [True, False]
+    s.give_back("address:0.0.0.0", "2026-12-06")                                                            # (nothing to give back: no count below 0)
+    assert s.take("address:0.0.0.0", "2026-12-06", 1) and not s.take("address:0.0.0.0", "2026-12-06", 1)
     assert s.take("address:5.6.7.8", "2026-12-06", 2) and s.take("address:1.2.3.4", "2026-12-07", 2)       # (another player, another day)
     assert all(s.take("account:7", "2026-12-06", 0) for _ in range(5))                                       # (0 = no limit)
 
@@ -205,6 +209,8 @@ def test_the_gcs_count_writes_only_over_the_count_it_read():
     assert s.take("address:1", "2026-12-06", 3) and s.take("address:1", "2026-12-06", 3)       # (the first write lost the race: 1 by the other export, then 2 and 3)
     assert [int(v[0]) for v in bucket.files.values()] == [3]
     assert not s.take("address:1", "2026-12-06", 3)
+    s.give_back("address:1", "2026-12-06")
+    assert [int(v[0]) for v in bucket.files.values()] == [2] and s.take("address:1", "2026-12-06", 3)
 
 
 def test_an_export_over_the_daily_limit_is_refused(world):
@@ -224,3 +230,25 @@ def test_an_export_over_the_daily_limit_is_refused(world):
         del world.headers["x-forwarded-for"]
     assert ok.status_code == 200 and other.status_code == 200
     assert over.status_code == 429 and over.json()["status"] == "daily_limit" and "1 forks today" in over.json()["message"]
+
+
+def test_a_fork_that_could_not_be_saved_does_not_count(world):
+    """Owner 2026-12-06: the first export on develop failed in the save after its count was taken; a failed save gives the count back."""
+    import dataclasses
+    fk, start, actions = _fork(world, moves=2)
+    before, save = world.app.state.settings, world.store.save
+    world.app.state.settings = dataclasses.replace(before, fork_export_daily_limit=1)
+
+    def broken(*a, **k):
+        raise RuntimeError("storage is down")
+    try:
+        world.headers["x-forwarded-for"] = "2.2.2.2"
+        world.store.save = broken
+        with pytest.raises(RuntimeError):
+            _export(world, fk, start, actions)
+        world.store.save = save
+        again = _export(world, fk, start, actions)                                  # (the failure did not use up the day's only export)
+    finally:
+        world.app.state.settings, world.store.save = before, save
+        del world.headers["x-forwarded-for"]
+    assert again.status_code == 200

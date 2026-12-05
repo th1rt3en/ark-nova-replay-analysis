@@ -731,14 +731,24 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             return _error(422, "not_implemented", f"The engine does not implement this rule yet: {e}")
         except (ValueError, KeyError, TypeError) as e:
             return _error(422, "invalid", f"Could not read the fork ({type(e).__name__}).", table_id=table_id)
-        limit = app.state.settings.fork_export_daily_limit                       # (a limit per player per day, owner 2026-12-06: only forks that could be exported count)
+        limit = app.state.settings.fork_export_daily_limit                       # (a limit per player per day, owner 2026-12-06: only forks that are saved count)
+        taken = None
         if limit > 0:
             acc = await run_in_threadpool(app.state.accounts.account_for, request.cookies.get("ark_session")) if app.state.accounts is not None else None
             player = f"account:{acc.id}" if acc is not None else f"address:{client_key(request)}"
             day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             if not await run_in_threadpool(app.state.fork_store.take, player, day, limit):
                 return _error(429, "daily_limit", f"You have exported {limit} forks today, the most a player can. Try again tomorrow (the day changes at midnight UTC).")
-        n = await run_in_threadpool(app.state.fork_store.save, str(table_id), record)
+            taken = (player, day)
+        try:
+            n = await run_in_threadpool(app.state.fork_store.save, str(table_id), record)
+        except Exception:
+            if taken is not None:                                                # (the export was not saved: it does not count, owner 2026-12-06)
+                try:
+                    await run_in_threadpool(app.state.fork_store.give_back, *taken)
+                except Exception:                                                # noqa: BLE001 (the save's error is the one to report)
+                    logging.getLogger(__name__).exception("could not give back the export count")
+            raise
         return JSONResponse({"id": n, "table_id": table_id, "url": f"/observation-tower?table={table_id}&fork={n}", "n_actions": record["n_actions"], "stopped": record["result"]["stopped"]})
 
     @app.get("/api/tables/{table_id}/forks/{n}/replay")
