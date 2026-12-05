@@ -1,31 +1,27 @@
-"""GCS_USER_PROJECT: off = the calls are unchanged; on = every bucket is opened with the billing project (Requester Pays)."""
+"""GCS_USER_PROJECT: off = the calls are unchanged; on = every bucket is opened with the billing project (Requester Pays).
+
+Checked with the real storage client (anonymous, no request is sent: a listing only goes out when it is iterated). A fake client that accepted any argument hid
+that `Client.list_blobs` takes no `user_project` (2026-12-06)."""
+from google.cloud import storage
+
 from ark_nova.storage import gcs
 
 
-class FakeClient:
-    def __init__(self):
-        self.calls = []
-
-    def bucket(self, name, **kw):
-        self.calls.append(("bucket", name, kw))
-        return self
-
-    def list_blobs(self, name, **kw):
-        self.calls.append(("list_blobs", name, kw))
-        return []
+def _client():
+    return storage.Client.create_anonymous_client()
 
 
 def test_off_sends_nothing(monkeypatch):
     monkeypatch.delenv("GCS_USER_PROJECT", raising=False)
-    c = FakeClient()
-    gcs.bucket(c, "b")
-    gcs.list_blobs(c, "b", prefix="p/")
-    assert c.calls == [("bucket", "b", {}), ("list_blobs", "b", {"prefix": "p/"})]
+    c = _client()
+    assert gcs.bucket(c, "b").user_project is None
+    it = gcs.list_blobs(c, "b", prefix="p/")
+    assert it.extra_params.get("prefix") == "p/" and "userProject" not in it.extra_params
 
 
 def test_on_sends_the_billing_project(monkeypatch):
     monkeypatch.setenv("GCS_USER_PROJECT", "my-project")
-    c = FakeClient()
-    gcs.bucket(c, "b")
-    gcs.list_blobs(c, "b", prefix="p/")
-    assert c.calls == [("bucket", "b", {"user_project": "my-project"}), ("list_blobs", "b", {"prefix": "p/", "user_project": "my-project"})]
+    c = _client()
+    assert gcs.bucket(c, "b").user_project == "my-project"
+    it = gcs.list_blobs(c, "b", prefix="p/")
+    assert it.extra_params.get("prefix") == "p/" and it.extra_params.get("userProject") == "my-project"

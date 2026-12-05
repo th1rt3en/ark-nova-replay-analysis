@@ -17,5 +17,6 @@ def bucket(client, name: str):
 
 
 def list_blobs(client, bucket_name: str, **kw):
-    project = user_project()
-    return client.list_blobs(bucket_name, user_project=project, **kw) if project else client.list_blobs(bucket_name, **kw)
+    """The blobs of a bucket, listed through `bucket(...)`, which carries the billing project (`Client.list_blobs` takes no `user_project`: with it set, the call
+    raised TypeError, 2026-12-06, the first fork export on develop)."""
+    return bucket(client, bucket_name).list_blobs(**kw)
