@@ -311,7 +311,7 @@ def _reveal_hidden(e, effect: str) -> str:
         except Exception:                                    # noqa: BLE001 (a line that does not match the template: the count)
             text = None
         if text:
-            return ability_caps(text.replace("You keep ", "You keeps ", 1).replace(f" for {effect} effect", f" for the {effect} effect"))
+            return ability_caps(re.sub(rf" for {re.escape(effect)} effect", f" for the {effect} effect", text.replace("You keep ", "You keeps ", 1), count=1, flags=re.I))          # (BGA writes "for hunter effect" or "for Hunter effect")
     n = len(a.get("cards2") or []) or 1
     return ability_caps(f"You keeps {n} card{'' if n == 1 else 's'} for the {effect} effect")
 

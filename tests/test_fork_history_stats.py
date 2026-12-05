@@ -18,8 +18,15 @@ from ark_nova.storage.logs import LogNotFound
 LOG_DIR = Path(__file__).resolve().parents[1] / "log_examples"
 
 
+def _log(table) -> Path:
+    path = LOG_DIR / f"{table}.json"
+    if not path.exists():
+        pytest.skip(f"log {table} not available")              # (log_examples/ differs between machines, like the other log-based tests)
+    return path
+
+
 def _view(table: str):
-    raw = json.loads((LOG_DIR / f"{table}.json").read_text(encoding="utf-8"))
+    raw = json.loads(_log(table).read_text(encoding="utf-8"))
     return build_replay_view(raw, TableRecord(int(table), f"{table}.json"), with_states=True)
 
 
@@ -97,7 +104,7 @@ class Logs:
 @pytest.fixture(scope="module")
 def client():
     tid = 953650099
-    c = TestClient(create_app(Settings(cache_dir="off"), Idx(TableRecord(tid, "x.json")), Logs({"x.json": (LOG_DIR / f"{tid}.json").read_bytes()})))
+    c = TestClient(create_app(Settings(cache_dir="off"), Idx(TableRecord(tid, "x.json")), Logs({"x.json": _log(tid).read_bytes()})))
     c.tid = tid
     return c
 
