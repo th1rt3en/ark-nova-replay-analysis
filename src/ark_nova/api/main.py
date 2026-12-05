@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+import stat
 import re
 import threading
 import zlib
@@ -17,7 +18,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from ark_nova.api.ratelimit import rate_limit_middleware
+from ark_nova.api.ratelimit import BodyLimitMiddleware, rate_limit_middleware
 from ark_nova.api.tableid import parse_table_id
 from ark_nova.config import Settings
 from ark_nova.parser.verify import verify_log
@@ -30,7 +31,7 @@ from ark_nova.replay import preview as building_preview
 from ark_nova.replay import sandbox
 from ark_nova.replay.view import build_replay_view
 from ark_nova.storage.index import NotConfiguredIndex, TableIndex, TableRecord
-from ark_nova.storage.tableinfo import elo_changes_from_tableinfo, elos_after_from_tableinfo, elos_from_tableinfo, is_known_map, maps_from_tableinfo, marine_worlds_of, peaceful_of, record_from_tableinfo, same_map_of
+from ark_nova.storage.tableinfo import elo_changes_from_tableinfo, elos_after_from_tableinfo, elos_from_tableinfo, is_known_map, maps_from_tableinfo, marine_worlds_of, peaceful_of, same_map_of
 from ark_nova.storage.logs import ByteLru, CachedLogStore, LogNotFound, LogStore, NotConfiguredLogStore, default_cache_dir
 from ark_nova.storage.contributions import Contributions
 from ark_nova.storage.requests import request_log
@@ -50,10 +51,15 @@ def _default_index(settings: Settings) -> TableIndex:
 
 
 def _code_version() -> str:
-    """Changes whenever the code or its data does (the newest .py / .json under src), so a cached replay of older code is never served."""
+    """Changes whenever the code or its data does, so a cached replay of older code is never served: a hash of the path and the content of every .py / .json
+    under src (the newest modification time missed a file restored to an older version, or a deploy that keeps the timestamps). About 6 MB, read once at start."""
     src = Path(__file__).resolve().parents[1]
-    newest = max((f.stat().st_mtime_ns for pattern in ("*.py", "*.json") for f in src.rglob(pattern)), default=0)
-    return format(newest // 1000, "x")
+    h = hashlib.sha1()
+    for f in sorted(f for pattern in ("*.py", "*.json") for f in src.rglob(pattern) if "__pycache__" not in f.parts):
+        h.update(f.relative_to(src).as_posix().encode() + b"\0")
+        h.update(f.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()[:12]
 
 
 VERSION = _code_version()
@@ -73,9 +79,27 @@ def _not_modified(request: Request, tag: str) -> Response | None:
 MAX_BODY = 64 * 1024 * 1024
 
 
+def _json_object(raw) -> dict:
+    """The body as a JSON object: valid JSON of another shape ([], "x", 3, null) is a ValueError, so every route answers it with its 422 instead of failing on `.get`."""
+    obj = json.loads(raw)
+    if not isinstance(obj, dict):
+        raise ValueError("the body must be a JSON object")
+    return obj
+
+
+def _objects(body: dict, *keys: str) -> list:
+    """The members `keys` of a body, each of which must be a JSON object (a ValueError, so a 422, when one is missing or of another shape)."""
+    out = [body.get(k) for k in keys]
+    if not all(isinstance(v, dict) for v in out):
+        raise ValueError(f"{', '.join(keys)} must be JSON objects")
+    return out
+
+
 async def _body(request: Request) -> bytes:
     """The request body; one that starts with the gzip magic bytes is unpacked (the page sends a 10 MB log as a few hundred KB; a ValueError when it is not gzip or too large)."""
-    raw = await request.body()
+    raw = await request.body()                                  # (at most MAX_UPLOAD_BYTES: BodyLimitMiddleware has counted them)
+    if len(raw) > MAX_BODY:
+        raise ValueError("body too large")
     if raw[:2] != b"\x1f\x8b":
         return raw
     unpacker = zlib.decompressobj(31)
@@ -85,6 +109,10 @@ async def _body(request: Request) -> bytes:
         raise ValueError("not a gzip body") from e
     if len(out) > MAX_BODY:
         raise ValueError("body too large")
+    if not unpacker.eof:                                        # (a cut-off stream: the start of a log is not the log, even when it happens to be valid JSON)
+        raise ValueError("the gzip body is incomplete")
+    if unpacker.unused_data.strip(b"\x00"):                     # (bytes after the end of the stream: one gzip member is what the page sends)
+        raise ValueError("the gzip body has data after its end")
     return out
 
 
@@ -157,6 +185,19 @@ def _error(status: int, code: str, message: str, **extra) -> JSONResponse:
     return JSONResponse(status_code=status, content={"status": code, "message": message, **extra})
 
 
+class PageFiles(StaticFiles):
+    """web/ with the addresses the live site (Cloudflare Pages) uses: /observation-tower serves web/observation-tower.html, /arcade/daily-hand web/arcade/daily-hand.html
+    (a path whose last part has no dot and names an .html file); everything else as StaticFiles serves it."""
+
+    async def get_response(self, path, scope):
+        last = path.rstrip("/").rsplit("/", 1)[-1]
+        if last and "." not in last and not path.endswith("/"):
+            _, st = self.lookup_path(path + ".html")
+            if st is not None and stat.S_ISREG(st.st_mode):
+                path += ".html"
+        return await super().get_response(path, scope)
+
+
 def create_app(settings: Settings | None = None, index: TableIndex | None = None, logs: LogStore | None = None, live=None, minigames=None, accounts=None, contributions=None, fork_store=None) -> FastAPI:
     app = FastAPI(title="Ark Nova replay")
     app.state.settings = settings or Settings.from_env()
@@ -176,6 +217,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     app.state.forks_lock = threading.Lock()
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.middleware("http")(rate_limit_middleware)
+    app.add_middleware(BodyLimitMiddleware)                                    # (added last, so it runs first: the bytes that arrive are counted, whatever the headers say)
     # Features switched off (DISABLED_FEATURES): their public routes answer "coming soon". The replay and the fork stay; the internal routes (the daily rollover) keep working.
     gated = {"live": ("/api/games", "/api/live", "/api/lobbies", "/api/chat"), "accounts": ("/api/auth", "/api/players", "/api/leaderboard", "/api/maps"), "minigames": ("/api/minigames",), "sandbox": ("/api/sandbox",)}
     blocked = tuple(path for name, paths in gated.items() if name in st.disabled_features for path in paths)
@@ -280,7 +322,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             if row is None:
                 return _error(404, "not_found", "No live game has this id.", table_id=gid)
             if row.get("status") in ("finished", "conceded") and row.get("gcs_path"):
-                return {"status": "ready", "table_id": gid, "next": f"/replay.html?table={gid}"}
+                return {"status": "ready", "table_id": gid, "next": f"/observation-tower?table={gid}"}
             return _error(409, "not_replayable", "This game is not over yet: its replay opens when it has ended." if row.get("status") in ("waiting", "playing")
                           else "This game ended without a record to replay.", table_id=gid, game_status=row.get("status"))
         table_id = parse_table_id(q)
@@ -289,12 +331,12 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         rec = app.state.index.find(table_id)
         if rec is None:
             request_log(table_id)
-            return _error(404, "not_indexed", "This table has not been indexed yet. A request to index it has been raised, please check back later.",
+            return _error(404, "not_indexed", "This table is not in our index yet. You can still replay it: bring its log from Board Game Arena with the browser extension or the upload guide (/guide.html).",
                           table_id=table_id)
         if not rec.two_players:
             return _error(422, "unsupported", "Only finished 2-player Ark Nova tables are supported.", table_id=table_id)
         if rec.logged:
-            return {"status": "ready", "table_id": table_id, "next": f"/replay.html?table={table_id}"}
+            return {"status": "ready", "table_id": table_id, "next": f"/observation-tower?table={table_id}"}
         return {"status": "needs_log", "table_id": table_id, "next": f"/submit.html?table={table_id}"}
 
     @app.get("/api/tables/{table_id}")
@@ -365,10 +407,10 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
                 return _error(404, "not_logged", "No log has been collected for this table.", table_id=table_id)
         kept = rec.gcs_path.startswith(KEPT)
         digest = hashlib.sha1(json.dumps([rec.player_maps, rec.marine_worlds, rec.same_map, rec.elos, rec.elos_after, rec.elo_changes, rec.base_projects, rec.peaceful], sort_keys=True).encode()).hexdigest()[:10]
-        tag = _etag("replay", f"{table_id}-{digest}" if kept else table_id)       # (a kept table gets a new row when more is known about it: a new tag)
+        tag = _etag("replay", f"{table_id}-{digest}")       # (the tag follows what the replay is built from: a corrected row of the index or a kept table's new row is a new tag)
         if (cached := _not_modified(request, tag)) is not None:                     # the browser has it: nothing is read or built
             return cached
-        key = (VERSION, rec.gcs_path, table_id, rec.marine_worlds, tuple(sorted((rec.player_maps or {}).items())), digest if kept else "")
+        key = (VERSION, rec.gcs_path, table_id, digest)
         body = app.state.replays.get(key)
         if body is None:
             try:
@@ -401,7 +443,14 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
                 app.state.forks.popitem(last=False)
         return entry
 
-    async def _fork_of_fork(table_id: int, body: dict, step: int, seed):
+    def _same_move(first: dict, replay_step: dict) -> None:
+        """The fork's first step is the replay's step it starts from: it keeps that step's move number, so the page numbers the fork point as the replay does (#145.2, not
+        the next move) and finds the replay's address of it without `at` in its own address (web/js/forksave.js)."""
+        for k in ("move_id", "move_from"):
+            if replay_step.get(k) is not None:
+                first[k] = replay_step[k]
+
+    async def _fork_of_fork(table_id: int, body: dict, step: int | None, seed, move: str | None = None):
         if app.state.fork_store is None:
             return _error(404, "coming_soon", "This feature is coming soon.")
         try:
@@ -411,23 +460,50 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         record = await run_in_threadpool(app.state.fork_store.load, str(table_id), n)
         if record is None:
             return _error(404, "not_found", "There is no such fork.", table_id=table_id)
+        replay = from_record.replay_from_record(record, table_id=str(table_id))
+        if move is not None:                                                # (the address of the fork's replay: its steps as that replay page numbers them)
+            step = forking.step_of_move(replay["steps"], move)
+            if step is None:
+                return _error(422, "not_forkable", f"This fork has no move #{move}.", table_id=table_id)
         offset = int((record.get("origin") or {}).get("step") or 0) if record.get("prefix") else 0         # (the replay of a fork starts with the steps of the game up to the fork point: its own moves come after them)
         if step < offset:
             return _error(422, "not_forkable", "That step belongs to the game the fork began from: fork the table at that step instead.", table_id=table_id)
         try:
-            state = await run_in_threadpool(fork_export.position_at, record, step - offset)
+            if not 0 <= step < len(replay["steps"]):
+                raise fork_export.ForkExportError("this fork has no such step")
+            if replay["steps"][step].get("sub"):
+                raise fork_export.ForkExportError("this step is a line of a move, not a position to fork from")
+            moves = sum(1 for s in replay["steps"][offset + 1:step + 1] if not s.get("sub"))          # (the lines of a move are steps of their own, not moves: from_record.py)
+            state = await run_in_threadpool(fork_export.position_at, record, moves)
         except fork_export.ForkExportError as e:
             return _error(422, "not_forkable", str(e), table_id=table_id)
         default_seed = state.seed.tail_seed
-        seed = forking.random_seed() if seed in (None, "", 0) else int(seed)
-        if not 0 <= seed <= forking.MAX_SEED:
-            return _error(422, "invalid", "The seed must be a number between 0 and 2^63 - 1.", table_id=table_id)
-        replay = from_record.replay_from_record(record, table_id=str(table_id))
+        try:
+            seed = forking.FIRST_SEED if seed in (None, "", 0) else int(seed)
+        except (ValueError, TypeError):
+            return _error(422, "invalid", "Send {step, seed}.", table_id=table_id)
+        if not 1 <= seed <= forking.MAX_SEED:
+            return _error(422, "invalid", f"The seed must be a number from 1 to {forking.MAX_SEED}.", table_id=table_id)
         label = replay["steps"][step]["label"].split("\n")[0]
-        first = forking.step_payload(forking.reorder_decks(state, seed), f"Fork of fork #{n} of table #{table_id} after step {step}: {label}")
+        move_at = forking.move_addresses(replay["steps"])[step]
+        first = forking.step_payload(forking.reorder_decks(state, seed), f"Fork of fork #{n} of table #{table_id} after move {move_at}: {label}")
+        _same_move(first, replay["steps"][step])
         skeleton = {k: v for k, v in replay.items() if k not in ("steps", "post_stats", "fork_replay", "recorded", "engine")}
-        return JSONResponse({**skeleton, "setup_steps": 0, "steps": [first], "shapes": forking.shapes(),
-                             "fork": {"table_id": table_id, "step": step, "seed": seed, "default_seed": default_seed, "label": label, "parent_fork": n}})
+        history = replay["steps"][:step]
+        return JSONResponse({**_fork_skeleton(skeleton), "steps": [first], "history": history, "shapes": forking.shapes(),
+                             "fork": {"table_id": table_id, "step": step, "move": move_at, "seed": seed, "default_seed": default_seed, "label": label, "parent_fork": n,
+                                      "history": len(history), "stats_missing": _stats_missing(history)}})
+
+    def _fork_skeleton(skeleton: dict) -> dict:
+        """What a fork keeps of the replay it starts from: not what describes the rest of that game (its turns, breaks, map statistics and result: the fork plays its own)."""
+        out = {k: v for k, v in skeleton.items() if k not in ("normal_turns", "turn_start", "break_markers", "map_stats", "result")}
+        out["result"] = []
+        out["setup_steps"] = 0                                          # (the fork's own steps: none of them is a setup step of the replay; the history keeps its own)
+        return out
+
+    def _stats_missing(history: list) -> int:
+        """The steps before the fork point that the engine did not play (skipped, illegal or not matching the log): the statistics of the fork miss what happened in them."""
+        return sum(1 for st in history if ((st.get("engine") or {}).get("status") or "ok") not in ("ok", "log"))
 
     async def _fork_source(table_id: int, body: dict):
         """Where the replay of a table comes from for a fork or an export: (record, raw log, cache key), or an error response. The log is the server's (indexed, or kept in GCS) or the one the page brings."""
@@ -469,32 +545,44 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
 
     @app.post("/api/tables/{table_id}/fork")
     async def fork_table(table_id: int, request: Request):
-        """Fork a replay: the position after `step` (where the engine played it) with the deck order of `seed` (a random one when none is sent). Everything the viewer needs comes back; the engine state travels with each step."""
+        """Fork a replay: the position of `move` (the address the fork page shows, "145.2": `forking.step_of_move`; or the step index `step`) where the engine played it, with the
+        deck order of `seed` (FIRST_SEED, the page's #001, when none is sent). Everything the viewer needs comes back, with `fork.move` = the address of the fork point; the engine
+        state travels with each step."""
         try:
-            body = json.loads(await _body(request))
-            step = int(body["step"])
-            seed = int(body["seed"]) if body.get("seed") else forking.random_seed()
+            body = _json_object(await _body(request))
+            move = body.get("move")
+            move = None if move in (None, "") else str(move)
+            step = int(body["step"]) if move is None else None
+            seed = int(body["seed"]) if body.get("seed") else forking.FIRST_SEED
         except (ValueError, KeyError, TypeError):
-            return _error(422, "invalid", "Send {step, seed}.", table_id=table_id)
-        if not 0 <= seed <= forking.MAX_SEED:
-            return _error(422, "invalid", "The seed must be a number between 0 and 2^63 - 1.", table_id=table_id)
+            return _error(422, "invalid", "Send {move, seed}.", table_id=table_id)
+        if not 1 <= seed <= forking.MAX_SEED:
+            return _error(422, "invalid", f"The seed must be a number from 1 to {forking.MAX_SEED}.", table_id=table_id)
         if body.get("fork_id") is not None:                    # a fork of an exported fork: the position is made by playing the moves of that fork again
-            return await _fork_of_fork(table_id, body, step, body.get("seed"))
+            return await _fork_of_fork(table_id, body, step, body.get("seed"), move)
         src = await _fork_source(table_id, body)
         if isinstance(src, Response):
             return src
         rec, raw, key = src
         try:
-            skeleton, states, labels, _ = await run_in_threadpool(_fork_entry, table_id, rec, raw, key)
+            skeleton, states, labels, view_steps = await run_in_threadpool(_fork_entry, table_id, rec, raw, key)
         except Exception:  # noqa: BLE001
             log.exception("fork build failed for table %s", table_id)
             return _error(500, "replay_failed", "The replay could not be built.", table_id=table_id)
+        if move is not None:
+            step = forking.step_of_move(view_steps, move)
+            if step is None:
+                return _error(422, "not_forkable", f"The replay has no move #{move}.", table_id=table_id)
         if not 0 <= step < len(states) or states[step] is None or states[step].prompt is None:
             return _error(422, "not_forkable", "The engine did not play this step, so it cannot be forked. Pick a step marked as played by the engine.", table_id=table_id)
         state = forking.reorder_decks(states[step], seed)
-        first = forking.step_payload(state, f"Fork of table #{table_id} after step {step}: {labels[step]}")
-        return JSONResponse({**skeleton, "setup_steps": 0, "steps": [first], "shapes": forking.shapes(),
-                             "fork": {"table_id": table_id, "step": step, "seed": seed, "default_seed": forking.DEFAULT_SEED, "label": labels[step]}})
+        move_at = forking.move_addresses(view_steps)[step]
+        first = forking.step_payload(state, f"Fork of table #{table_id} after move {move_at}: {labels[step]}")
+        _same_move(first, view_steps[step])
+        history = view_steps[:step]                                     # (the game up to the fork point: the page shows it read-only before the fork's own steps, whose numbering goes on from it)
+        return JSONResponse({**_fork_skeleton(skeleton), "steps": [first], "history": history, "shapes": forking.shapes(),
+                             "fork": {"table_id": table_id, "step": step, "move": move_at, "seed": seed, "default_seed": forking.DEFAULT_SEED, "label": labels[step],
+                                      "history": len(history), "stats_missing": _stats_missing(history)}})
 
     @app.post("/api/preview/placements")
     async def preview_placements(request: Request):
@@ -504,8 +592,8 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         if len(raw_body) > 200_000:
             return _error(413, "too_large", "That request is too large.")
         try:
-            result = await run_in_threadpool(building_preview.from_view, json.loads(raw_body))
-        except (ValueError, KeyError, TypeError) as e:
+            result = await run_in_threadpool(building_preview.from_view, _json_object(raw_body))
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
             return _error(422, "invalid", f"Could not preview this building ({type(e).__name__}: {e}).")
         return JSONResponse(result)
 
@@ -524,7 +612,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         """Start a sandbox game: {marine_worlds, maps: [seat 0, seat 1], controller: 0 | 1}. With {marine_worlds, setup: true} a game on placeholder maps comes back with
         `setup`: the viewer then lets the controller choose the seat and the maps, and starts the real game with this call."""
         try:
-            body = json.loads(await request.body())
+            body = _json_object(await request.body())
             setup = bool(body.get("setup"))
             placeholder = (sandbox.available_maps(bool(body.get("marine_worlds")), bool(body.get("bdw_maps")), body.get("map_options")) or [{"id": "1"}])[0]["id"]          # (the setup starts on the first map the options allow)
             state, meta = sandbox.new_game(bool(body.get("marine_worlds")), [placeholder, placeholder] if setup else [str(m) for m in body["maps"]], 0 if setup else int(body["controller"]), bdw_maps=bool(body.get("bdw_maps")), map_options=body.get("map_options"))
@@ -541,8 +629,8 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         if len(raw_body) > 3_000_000:
             return _error(413, "too_large", "That state is too large.")
         try:
-            body = json.loads(raw_body)
-            steps = await run_in_threadpool(sandbox.play, body["state"], body["meta"], body["action"])
+            body = _json_object(raw_body)
+            steps = await run_in_threadpool(sandbox.play, *_objects(body, "state", "meta", "action"))
         except IllegalAction as e:
             return _error(422, "illegal", str(e))
         except NotImplementedError as e:
@@ -558,8 +646,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         if len(raw_body) > 3_000_000:
             return _error(413, "too_large", "That state is too large.")
         try:
-            body = json.loads(raw_body)
-            step = await run_in_threadpool(sandbox.edit_payload, body["state"], body["meta"], str(body["op"]), dict(body.get("args") or {}))
+            body = _json_object(raw_body)
+            state_in, meta_in = _objects(body, "state", "meta")
+            step = await run_in_threadpool(sandbox.edit_payload, state_in, meta_in, str(body["op"]), dict(body.get("args") or {}))
         except sandbox.SandboxError as e:
             return _error(422, "invalid", str(e))
         except (IllegalAction, NotImplementedError) as e:
@@ -575,9 +664,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         if len(raw_body) > 3_000_000:
             return _error(413, "too_large", "That state is too large.")
         try:
-            body = json.loads(raw_body)
+            body = _json_object(raw_body)
             names = [str(n) for n in body.get("names") or []]
-            step = await run_in_threadpool(forking.play, body["state"], body["action"], names)
+            step = await run_in_threadpool(forking.play, *_objects(body, "state", "action"), names)
         except IllegalAction as e:
             return _error(422, "illegal", str(e))
         except NotImplementedError as e:
@@ -619,7 +708,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             return _error(404, "coming_soon", "This feature is coming soon.")
         raw_body = await request.body()
         try:
-            body = json.loads(await _body(request))
+            body = _json_object(await _body(request))
             players = [{"id": str(p.get("id")), "name": str(p.get("name") or ""), "color": p.get("color")} for p in body["players"]]
             origin = {**{k: body["origin"].get(k) for k in ("step", "seed", "label", "parent_fork")}, "table_id": str(table_id)}
             actions = list(body["actions"])
@@ -640,7 +729,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         except (ValueError, KeyError, TypeError) as e:
             return _error(422, "invalid", f"Could not read the fork ({type(e).__name__}).", table_id=table_id)
         n = await run_in_threadpool(app.state.fork_store.save, str(table_id), record)
-        return JSONResponse({"id": n, "table_id": table_id, "url": f"/replay.html?table={table_id}&fork={n}", "n_actions": record["n_actions"], "stopped": record["result"]["stopped"]})
+        return JSONResponse({"id": n, "table_id": table_id, "url": f"/observation-tower?table={table_id}&fork={n}", "n_actions": record["n_actions"], "stopped": record["result"]["stopped"]})
 
     @app.get("/api/tables/{table_id}/forks/{n}/replay")
     def get_fork_replay(table_id: int, n: int, request: Request):
@@ -731,7 +820,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         players and stands in for the index, so a table that is not indexed yet can be replayed. With `kept: true` the log is not in the body: it is read from
         the copy kept in GCS (409 `not_kept` when there is none: the page then sends the log)."""
         try:
-            body = json.loads(await _body(request))               # (gzip or plain)
+            body = _json_object(await _body(request))               # (gzip or plain)
             kept = bool(body.get("kept"))
             raw = None if kept else body["log"]
             index_info = body.get("index")
@@ -779,7 +868,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
                 return _error(404, "not_found", "No such API route.")
             return RedirectResponse(pages_url + "/" + path + (("?" + request.url.query) if request.url.query else ""), status_code=307)
     elif WEB_DIR.is_dir():
-        app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
+        app.mount("/", PageFiles(directory=WEB_DIR, html=True), name="web")
     return app
 
 

@@ -1,4 +1,4 @@
-// [module] The list of the open lobbies and of the games in progress of the custom games, and the form to open a lobby (web/lobbies.html). Anybody can look (no account needed);
+// [module] The list of the open lobbies and of the games in progress of the custom games, and the form to open a lobby (web/adventure-playground.html). Anybody can look (no account needed);
 // opening a lobby and, in a lobby, taking a seat or writing in the chat need an account: without one the page asks to log in.
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -51,7 +51,7 @@ async function refresh() {
     $('minebtn').onclick = () => { location.href = '/lobby.html?id=' + encodeURIComponent(mine); };
     render(d.lobbies);
     renderGames(d.games || []);
-  } catch (e) { $('rows').textContent = e.status === 404 ? 'Custom games are not available here.' : e.message; }
+  } catch (e) { $('rows').textContent = e.status === 404 ? 'The Adventure Playground is not available here.' : e.message; }
   if (!document.hidden) timer = setTimeout(refresh, pushReady() ? SAFETY_MS : POLL_MS);       // (with the push socket the hub says when the list changed)
 }
 onPush('list', () => refresh());
@@ -69,7 +69,7 @@ function setAccount(a) {
 async function boot() {
   options = await fetch('/api/live/options').then((r) => (r.ok ? r.json() : Promise.reject(r))).catch(() => ({ game_modes: [] }));          // (live games off: 404, read as no options)
   const ark = [...options.game_modes.filter((m) => ['original', 'random-mirrored', 'free-select', 'ark360'].includes(m.id)),             // (the modes that can be played from a lobby: Normal first; the options leave custom-map out: it is not for a table made by link)
-    { id: 'custom-map', label: 'Custom map', description: 'Both players play one of your own maps, made in the map editor. Everything else is as in a normal game.' }];
+    { id: 'custom-map', label: 'Custom map', description: 'Both players play one of your own maps, made in the Drawing Board. Everything else is as in a normal game.' }];
   const mode = $('mode');
   for (const m of ark) mode.append(el('option', { value: m.id, title: m.description }, m.label));
   const hint = () => { const m = ark.find((x) => x.id === mode.value); setHelp($('modehelp'), m ? m.description : ''); };
@@ -78,7 +78,7 @@ async function boot() {
     $('mapbox').hidden = !custom;
     if (!custom || !account) return;
     const d = await fetch('/api/maps', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { maps: [] })).catch(() => ({ maps: [] }));
-    $('mapsel').replaceChildren(...(d.maps.length ? d.maps.map((m) => el('option', { value: m.id }, m.name + ' (' + m.id + ')')) : [el('option', { value: '' }, 'No saved maps yet: make one in the map editor')]));
+    $('mapsel').replaceChildren(...(d.maps.length ? d.maps.map((m) => el('option', { value: m.id }, m.name + ' (' + m.id + ')')) : [el('option', { value: '' }, 'No saved maps yet: make one in the Drawing Board')]));
   };
   const mapOpts = mapOptionControls();
   $('mw').parentElement.after(...mapOpts.nodes);

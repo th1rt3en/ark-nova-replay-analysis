@@ -157,10 +157,10 @@ def test_action_card_catalog_uses_the_requested_names_and_preserves_money_varian
     cards = {(c['category'], c['variant']): c for c in json.loads((data.DATA_DIR / 'action_cards.json').read_text('utf-8'))}
     assert cards['sponsors', 1]['name'] == 'Trade Sponsors'
     assert cards['sponsors', 2]['name'] == 'Money Sponsors'
-    assert cards['sponsors', 4]['name'] == 'Marketing Sponsor'
+    assert cards['sponsors', 4]['name'] == 'Marketing Sponsors'
     english = json.loads((Path(__file__).resolve().parents[1] / 'scripts/cardgen/site/locales/en/common.json').read_text('utf-8'))
     assert english['actions']['sponsors_1_name'] == 'Trade Sponsors'
-    assert english['actions']['sponsors_4_name'] == 'Marketing Sponsor'
+    assert english['actions']['sponsors_4_name'] == 'Marketing Sponsors'
 
 
 def test_action_variant_hover_rendering():

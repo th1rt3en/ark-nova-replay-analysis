@@ -39,6 +39,30 @@ def load_json(path: str | Path) -> dict:
     return json.loads(Path(path).read_text("utf8"))
 
 
+_DRAFT_CHOICES = ("updateInitialActionCardSelection", "updateInitialActionCardsKeep")
+
+
+def _drop_retracted_draft_choices(by_move: dict) -> None:
+    """In the action card draft a player can select a card, take the selection back (BGA sends the event again with `selection` null) or select
+    another one until the round is over: only the last choice of each player in each round counts (pick 1 / pick 2 told by the cards passed so far,
+    `previous`; the keep round). The earlier ones are dropped, so the replay shows one pick per player and round (953650099: Tsong Chen selects
+    Mark Animals, takes it back twice, then selects it again)."""
+    def round_of(e) -> tuple:
+        a = e.args if isinstance(e.args, dict) else {}
+        inner = a.get("args")
+        pv = (inner.get("_private") if isinstance(inner, dict) else None) or a
+        if e.type == "updateInitialActionCardsKeep":
+            return (e.player, "keep")
+        return (e.player, len(pv.get("previous") or []) if isinstance(pv, dict) else 0)
+    last: dict = {}
+    for mv in by_move.values():
+        for e in mv.events:
+            if e.type in _DRAFT_CHOICES and e.player is not None:
+                last[round_of(e)] = e.order
+    for mv in by_move.values():
+        mv.events = [e for e in mv.events if not (e.type in _DRAFT_CHOICES and e.player is not None and last.get(round_of(e)) != e.order)]
+
+
 def parse_log(raw: dict | str | Path) -> ParsedLog:
     """`raw` is the decoded JSON of a log file (or a path to it)."""
     if not isinstance(raw, dict):
@@ -120,6 +144,16 @@ def parse_log(raw: dict | str | Path) -> ParsedLog:
                 if mv0 is None:
                     mv0 = by_move[key] = Move(index=-1, move_id=key, time=int(p["time"]))
                 mv0.checks.append({"player": player, "active": str(a.get("active_player")), "order": order, "bonus_spaces": [int(x) for x in a["args"]["bonusesSpaces"] if isinstance(x, int)]})
+            if t == "gameStateChange" and isinstance(a, dict) and a.get("id") == 91 and isinstance(a.get("args"), dict) and a.get("active_player") is not None:
+                ch = a["args"].get("choices") or []
+                ch = list(ch.values()) if isinstance(ch, dict) else ch
+                inc = [(str(c["args"].get("type")).lower().replace("-", "").replace("_", ""), c["args"].get("n")) for c in ch
+                       if isinstance(c, dict) and isinstance(c.get("args"), dict) and c["args"].get("sourceType") == "incomeBonusSpace" and c["args"].get("type")]
+                if inc:                                     # the break's income prompt lists the notepad income spaces whose cube is gone, also the optional ones the player then skips (a free size-2 enclosure: 953775603 move 349)
+                    mv0 = by_move.get(key)
+                    if mv0 is None:
+                        mv0 = by_move[key] = Move(index=-1, move_id=key, time=int(p["time"]))
+                    mv0.checks.append({"player": player, "active": str(a.get("active_player")), "order": order, "income_offer": inc})
             if t == "midmessage" and isinstance(a, dict) and a.get("source") == "map bonus space" and "extra action" in str(e.get("log", "")) and a.get("player_id") is not None:
                 mv0 = by_move.get(key)                      # "X gets an extra action (map bonus space)": the Determination space of maps 3 / 3a, sent right after the cleanup of the action that supported the project
                 if mv0 is None:
@@ -132,6 +166,7 @@ def parse_log(raw: dict | str | Path) -> ParsedLog:
                 mv = by_move[key] = Move(index=-1, move_id=key, time=int(p["time"]))
             mv.events.append(Event(type=t, args=a, log=e.get("log", ""), player=player, packet_id=int(p["packet_id"]), order=order))
 
+    _drop_retracted_draft_choices(by_move)
     moves = []
     for mv in by_move.values():
         if not mv.events:

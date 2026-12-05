@@ -18,7 +18,7 @@ assert.deepEqual(textRows(result('build', 3, { extra_strength: 1, identical: 3 }
 ]);
 assert.equal(result('sponsors', 1, {})[0].text, 'Trade Sponsors');
 assert.equal(result('sponsors', 2, {})[0].text, 'Money Sponsors');
-assert.equal(result('sponsors', 4, {})[0].text, 'Marketing Sponsor');
+assert.equal(result('sponsors', 4, {})[0].text, 'Marketing Sponsors');
 assert.deepEqual(textRows(result('sponsors', 4, { snap: 2, play: 3 })), [
   ['2', 'Sponsors discarded to snap a sponsor (side I)'], ['3', 'Marketing'],
 ]);

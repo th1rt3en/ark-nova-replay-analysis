@@ -6,13 +6,14 @@ export const table = params.get('table');
 // every move is posted with the state it applies to.
 export const FORK = !!window.FORK_MODE;
 export const PLAY = !!window.PLAY_MODE;                                         // play.html: a live game (fork mode: the bar is the way to play; the steps are the states the server pushes)
-export const MINIGAME = !!window.MINIGAME_MODE;                                 // minigames/<key>.html: one redacted position of a finished game, no stepping, no point of view switch (js/minigames/)
+export const MINIGAME = !!window.MINIGAME_MODE;                                 // arcade/<key>.html: one redacted position of a finished game, no stepping, no point of view switch (js/minigames/)
 export const SHOW_ELO = false;                                                // the Elo pills (player box, zoo tab) are switched off for now: set to true to show them again
-export const SANDBOX = !!window.SANDBOX_MODE;                                   // sandbox.html: a game that is set up and edited freely against a bot that passes (fork mode, with the tools of the sandbox)
+export const SANDBOX = !!window.SANDBOX_MODE;                                   // reconstruction.html: a game that is set up and edited freely against a bot that passes (fork mode, with the tools of the sandbox)
 // Mutable viewer state shared by the modules: `S.replay` (the loaded replay package), `S.step` (the index of the step on show), `S.pov` and the fork / sandbox
 // bits. Everything here used to be a `let` inside the one big function of the old replay.js.
 export const S = {
   forkInfo: null,
+  forkAt: 0,         // a fork: the index of its first step (the position it was forked at). The steps before it are the game it was forked from, shown read-only (the history the server sends)
   minigame: null,    // a mini game page sets {decorate(row, 'seat:kind')}: dock.js calls it for every row of cards it draws (js/minigames/daily_hand.js)
   lastBoard: null,   // replay: {st, pov} the boards on show were drawn from (render() skips redrawing identical boards)
   animalEnc: null,   // {card, x, y}: the enclosure clicked for the animal that is selected (not yet confirmed)
@@ -47,6 +48,11 @@ export const S = {
   forkClaimed: new Set(),
   forkMenu: null,
   tradeMode: false,
+  takeOpen: null,
+  incomeMenu: false,                                                        // the break: the All income button's list is open (action-bar.js `allIncomeButton`)
+  incomeAllRun: false,                                                      // the All income button is taking the money incomes one by one
+  takeDone: null,
+  reopenTake: null,                                      // after Undo of a card taken in a take's menu: that take (kind:source:snap) opens again on the position before (action-bar.js)                                        // the break's income in the fork: a card just taken from the display in a take's menu ({from, eff, card}): Confirm / Undo (action-bar.js `incomeBar`)                                        // the break's income bar: the card take (Science Lab, the map's Snapping, map T1's card) whose choice is open (its effect index; action-bar.js `incomeBar`)
   pickOpen: null,                                        // the Digging effect (its index) whose card choice is open: it opens when the player clicks the Digging button
   snapMode: null,                                        // Sponsors variant 4: null | 'discard' (choose the sponsor to discard) | 'snap' (choose the sponsor of the display)
   snapCard: null,
@@ -57,6 +63,7 @@ export const S = {
   forkBonus: null,   // fork: the bonus slot of the player board the viewer picked to unlock
   thresholdMode: null,   // fork: the upgrade / worker choice the viewer opened ({index, stage: 'choose' | 'upgrade'})
   marketMode: null,
+  harborMode: null,    // fork / sandbox / live: the seat whose Commercial Harbor sale is open ("Sell 1 card for 3" was clicked): a hand card is picked, then Confirm Sell
   autoMarket: null,
   autoReveal: null,   // fork / live game: {step, index}: the reveal of a Scuba Dive chosen on the Marine Research Expedition is played by itself on that step   // fork / live game: the step at which the Marketing choice opens by itself (the marketing bonus was taken with the Marketing button)
   autoPlace: false,       // fork: the building bonus that was just clicked starts its placement by itself (set by the bonus button, used by fork.js renderPlacementControls)
@@ -77,6 +84,7 @@ export const S = {
   // for each (hand: r4c7, endgame cards: r4c11, ringed in the colour of the player) opens that player's cards above the dock; the same button closes them.
   dockSel: null,
   dockHidden: false,   // the panel is folded away (the selection stays)
+  mapFold: null,       // the dock was folded because a move is made on the zoo map ({was: folded before, manual: folded / opened by hand since}, dock.js `syncMapFold`)
   dockActive: null,    // fork: the seat whose turn it was at the last render (the hand of the seat whose turn starts opens by itself, dock.js `autoSeat`)
   // Scaled desktop mode (see fitScale in layout.js): the page is laid out at DESIGN_W px and zoomed by `scale` to fill the window. scale = 1 / scaled = false on phones.
   scale: 1,

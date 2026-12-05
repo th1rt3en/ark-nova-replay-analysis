@@ -10,7 +10,7 @@ Side actions (`sponsor_side`, one per action, before or after the sponsors are p
   play a sponsor of the hand and pay money equal to its level.
 """
 from ark_nova import data
-from ark_nova.engine import sponsors_action
+from ark_nova.engine import gamestats, sponsors_action
 from ark_nova.engine.actions import Action
 
 SIDE_VARIANTS = (1, 3, 4)
@@ -105,6 +105,7 @@ def apply(state, action: Action) -> None:
                 i = state.display.index(args["take"])
                 state.display[i] = None
                 p.hand.append(args["take"])
+                gamestats.count(state, p.seat, "snapped")
         elif args["play"] is None:
             pass
         else:

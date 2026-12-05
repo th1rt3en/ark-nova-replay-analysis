@@ -17,7 +17,7 @@ from pathlib import Path
 
 from ark_nova import data
 from ark_nova.data.map_quirks import base_map_id
-from ark_nova.engine import animal_abilities, bonuses, cards_action, cubes, gamestats, map_rules, marks, sponsor_extras
+from ark_nova.engine import animal_abilities, bonuses, cards_action, cubes, gamestats, map_rules, marks, sponsor_extras, recorder
 from ark_nova.engine.actions import Action
 from ark_nova.engine.board import board_of, footprint_cells, neighbours
 from ark_nova.engine.icons import icon_counts, requirement
@@ -442,6 +442,8 @@ def play(state: GameState, action: Action) -> None:
             if need <= 0:
                 break
             need -= 1
+            if name == "institute":                          # maps 6 / 6a: an animal played with the Research Institute
+                gamestats.map_count(state, p.seat, "ignore_animals")
             if name == "ignore":
                 a["capped"] = True                           # Ignore Animals: that was the only animal of the action
         if need > 0:                                         # the bonus token that ignores the conditions is used up
@@ -466,7 +468,9 @@ def play(state: GameState, action: Action) -> None:
     else:
         p.hand.remove(k)
     p.money -= price
-    gamestats.spent(state, p.seat, price)
+    rng_part = min(folder, max(price, 0))                       # (the price includes the folder number of a card of the display: that part is spent on the range)
+    gamestats.spent(state, p.seat, price - rng_part, "animals")
+    gamestats.spent(state, p.seat, rng_part, "range")
     b = None if action.args.get("flock") else next(b for b in p.buildings if (b.x, b.y) == (action.args["x"], action.args["y"]))
     if b is None:
         pass                                                  # Flock Animal: it lives with the herd, no enclosure is flipped
@@ -477,6 +481,7 @@ def play(state: GameState, action: Action) -> None:
     p.animals.append(k)
     gamestats.count(state, p.seat, "animals_played")
     a["played"].append(k)
+    recorder.mark(state, "animal")  # (fork / sandbox: a board per log line, recorder.py)
     own = own_gain(k)
     waza = p.flags.get("waza")                                # Waza Special Assignment: appeal for every animal of the chosen kind (an effect of its own)
     waza_effect = []

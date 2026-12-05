@@ -56,18 +56,17 @@ const DIGITS = {
     }
 };
 
-// a white number with a black sticker outline as an SVG <g>, centred on x with its baseline at y (like text-anchor: middle)
+// a white number as an SVG <g>, centred on x with its baseline at y (like text-anchor: middle); no outline any more (the black sticker outline made the white dots of the X token look crooked), the outline paths stay in DIGITS
 export function outlinedNumber(value, x, y, size, style = 'xnum', cls = '') {
   const chars = String(value).split('').filter((c) => DIGITS[c]);
   const width = chars.reduce((w, c) => w + DIGITS[c].adv, 0);
   const g = svg('g', { class: ('outlined-number ' + cls).trim(), stroke: 'none', transform: `translate(${x} ${y}) scale(${size}) translate(${-width / 2} 0)`, 'pointer-events': 'none' });
   let dx = 0;
-  const back = [], front = [];
+  const front = [];
   for (const c of chars) {
-    back.push(svg('path', { d: DIGITS[c][style], transform: `translate(${dx} 0)`, style: 'fill:#000;stroke:none' }));
     front.push(svg('path', { d: DIGITS[c].glyph, transform: `translate(${dx} 0)`, style: 'fill:#fff;stroke:none' }));
     dx += DIGITS[c].adv;
   }
-  g.append(...back, ...front);                    // every outline first, so a digit's outline never covers its neighbour
+  g.append(...front);
   return g;
 }

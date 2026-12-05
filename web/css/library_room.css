@@ -1,8 +1,8 @@
-/* The two rooms of the library hall behind its Bonus tiles and Maps bays (library/tiles/, library/maps/; js/library_tiles.js, js/library_maps.js):
+/* The two rooms of the library hall behind its Bonus tiles and Maps bays (science-library/tiles/, science-library/maps/; js/library_tiles.js, js/library_maps.js):
    one stage drawn at a fixed size and fitted to the window, the brass back plate and the round brass buttons of the hall (css/library.css) at the top. */
 :root { --cur-arrow: url(/cursors/arrow.svg) 3 2, default; --cur-hand: url(/cursors/hand.svg) 10 1, pointer; --ink: #2A1210; }
 html { cursor: var(--cur-arrow); background: #120A08; }
-a:any-link, button { cursor: var(--cur-hand); }
+a:any-link, a[data-href], button { cursor: var(--cur-hand); }
 body.roompage { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; overflow: hidden;
   background: radial-gradient(1200px 700px at 50% 0%, #5A2418 0%, #2E120C 50%, #120A08 100%) fixed #120A08; font: 15px/1.4 'Park Label', 'Barlow', system-ui, sans-serif; }
 body.roompage .stage { position: relative; width: min(100vw, calc(100vh * var(--ar))); width: min(100vw, calc(100dvh * var(--ar))); aspect-ratio: var(--ar); }

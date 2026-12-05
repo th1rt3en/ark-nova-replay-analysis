@@ -210,6 +210,23 @@ def _break_lines(old: GameState, new: GameState, L: Lines) -> None:
 
 
 def texts(old: GameState, act: Action, new: GameState, names: list) -> dict:
+    """The text of the step for every viewer (`ROLES`) and the record (`full`): its lines joined, the lines a viewer may not read left out."""
+    built = _build(old, act, new, names)
+    return built if isinstance(built, dict) else built.render()
+
+
+def rows(old: GameState, act: Action, new: GameState, names: list) -> list | None:
+    """The lines of the step one by one, each as every viewer reads it: [{"full": ..., "0": ..., "1": ..., "spectator": ...}], "" where a viewer has no line
+    (the same texts as `texts`, which joins them). None when the step has no lines of its own (the engine's sentence stands in for them)."""
+    built = _build(old, act, new, names)
+    if isinstance(built, dict):
+        return None
+    seat = built.seat
+    return [{"full": x[2] or "", str(seat): x[1] or "", str(1 - seat): (x[3] if x[3] is not None else x[0]) or "", "spectator": x[0] or ""} for x in built.items]
+
+
+def _build(old: GameState, act: Action, new: GameState, names: list):
+    """The `Lines` of the step, or (a step the sentences cannot describe) the engine's sentence for every viewer as `texts` returns it."""
     seat, who = act.player, names[act.player] if 0 <= act.player < len(names) else f"Player {act.player + 1}"
     L = Lines(seat, who)
     L.names = names
@@ -248,7 +265,7 @@ def texts(old: GameState, act: Action, new: GameState, names: list) -> dict:
         L.add(f"{who} advances the break by {moved}, now ({new.break_position}/9)")
     if not L.items and not L.quiet:
         L.fallback(old, act, new)
-    return L.render()
+    return L
 
 
 def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, who: str) -> None:
@@ -294,13 +311,18 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         return
     if k == "sponsor_side" and a.get("op") == "discard_snap":                  # Sponsors, variant 4: the discarded sponsor is secret, the one snapped from the display is public
         text = f"{who} discards {card(a['card'])} to snap {card(a['take'])}"
-        L.secret(text, f"{who} discards a sponsors to snap {card(a['take'])}", text)
+        L.secret(text, f"{who} discards a sponsor to snap {card(a['take'])}", text)
         return
     if k == "sponsor_side" and a.get("op") in ("discard_money", "discard_strength"):          # Sponsors, variant 3 (Sunbathing): the discarded card is secret
         what = "4 money" if a["op"] == "discard_money" else "2 strength"
         upgraded = (old.prompt.args.get("level", 1) if old.prompt is not None else 1) >= 2
         text = f"{who} discards {card(a['card'])} for {what} (Sunbathing Sponsors effect)"
-        L.secret(text, f"{who} discards a {'card' if upgraded else 'sponsors'} for {what} (Sunbathing Sponsors effect)", text)
+        L.secret(text, f"{who} discards a {'card' if upgraded else 'sponsor'} for {what} (Sunbathing Sponsors effect)", text)
+        return
+    if k == "sponsor_side" and a.get("op") == "discard_play":                 # Sponsors, variant 4 upgraded: the discarded card is secret, the sponsor played is public
+        play = f" to play {card(a['play'])}" if a.get("play") else ""
+        text = f"{who} discards {card(a['card'])}{play} (Marketing Sponsors effect)"
+        L.secret(text, f"{who} discards a card{play} (Marketing Sponsors effect)", text)
         return
     if k == "choose_action_card" and a.get("hypnosis"):                         # Hypnosis: one of the first 3 action cards of the other player is used
         other = old.players[1 - seat]
@@ -320,6 +342,9 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         if got:
             L.add(f"{who} gains {' and '.join(got)} ({ACTION_NAMES.get(c.type, c.type)}{LEVEL.get(c.level, '')})", None, f"You gain {' and '.join(got)} ({ACTION_NAMES.get(c.type, c.type)}{LEVEL.get(c.level, '')})")
         return
+    if k == "harbor_sell":                                  # Commercial Harbor (maps 4 / 4a), BGA's words ("You sell Shoebill cards for 3"); the card stays hidden from the other viewers, as in the replay
+        L.secret(f"{who} sells {card(a.get('card'))} cards for 3 money", f"{who} sells 1 card for 3 money")
+        return
     if k == "skip_action" and a.get("hypnosis"):
         t = ACTION_NAMES.get(a.get("type"), str(a.get("type")))
         L.add(f"{who} gains 1 xtoken (skipping a turn)")
@@ -328,7 +353,13 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
     if k == "skip_action":
         t = ACTION_NAMES.get(a.get("type"), str(a.get("type")))
         L.add(f"{who} gains 1 xtoken (skipping a turn)")
+        if not (new.prompt is not None and new.prompt.args.get("xback")):          # (a Multiplier on the card: it stays until the second X-back or the Pass, BGA)
+            L.add(f"{who} places action card {t} at position 1 (finishing action)")
+        return
+    if k == "skip_extra" and old.prompt is not None and (old.prompt.args.get("xback") or old.prompt.args.get("repeat")):          # Pass after an X-back with a Multiplier, or on a Multiplier repetition of the action: the card goes back now, the Multiplier stays on it
+        t = ACTION_NAMES.get(old.prompt.args.get("type"), str(old.prompt.args.get("type")))
         L.add(f"{who} places action card {t} at position 1 (finishing action)")
+        _break_lines(old, new, L)                                            # (the first run filled the break track: the break starts with the Pass)
         return
     if k == "place_building":
         t = a.get("type", "?")
@@ -420,7 +451,9 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         _display_refill(old, new, L)
     # the end of an action: BGA moves the action card to the first slot
     ca = old.current_action
-    if ca and new.current_action is None and k not in ("undo_last", "restart_turn") and ca.get("seat") == seat and not ca.get("skipped") and ca.get("type") in ACTION_NAMES:
+    repeat = new.prompt is not None and new.prompt.kind == "choose_action_card" and bool(new.prompt.args.get("repeat"))          # (a Multiplier on the card: the action may be done again, the card stays until the last repetition or the Pass, as on BGA)
+    ended = new.current_action is None or (new.current_action.get("type") == "break" and ca is not None and ca.get("type") != "break")          # (an action that triggers the break: the break is the new current action)
+    if ca and ended and not repeat and k not in ("undo_last", "restart_turn") and ca.get("seat") == seat and not ca.get("skipped") and ca.get("type") in ACTION_NAMES:
         t = ACTION_NAMES.get(ca.get("type"), str(ca.get("type")))
         L.add(f"{who} places action card {t} at position 1 (finishing action)")
     _break_lines(old, new, L)
@@ -548,7 +581,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         if a.get("reveal"):
             return
         if pname == "scuba dive" and not kept:                                 # none of the revealed cards is a sponsor: all of them are discarded
-            L.add(f"{who} discards {len(top)} cards from scuba dive effect (No sponsors)", None, f"You discard {len(top)} cards from scuba dive effect (No sponsors)")
+            L.add(f"{who} discards {len(top)} cards from Scuba Dive effect (no sponsor)", None, f"You discard {len(top)} cards from Scuba Dive effect (no sponsor)")
             return
         if pname == "perception":                                              # (the sheet: the opponent sees nothing of a Perception)
             L.secret(f"{who} keeps {names_of(kept)} and discards {names_of(rest)}", f"{who} keeps {n_cards(len(kept))}", f"You keep {names_of(kept)} and discard {names_of(rest)}")
@@ -592,17 +625,17 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         L.secret(f"{who} discards {card(c) if c else 'a scoring card'} (scoring card)", f"{who} discards 1 scoring card(s)", f"You discard {card(c) if c else 'a scoring card'} (scoring card)")
     elif kind == "pouch":
         c = a.get("card")
-        L.secret(f"{who} discards {card(c) if c else 'a card'} for the pouch ability", f"{who} discards 1 card for the pouch ability", f"You discard {card(c) if c else 'a card'} for the pouch ability")
+        L.secret(f"{who} discards {card(c) if c else 'a card'} for the Pouch ability", f"{who} discards 1 card for the Pouch ability", f"You discard {card(c) if c else 'a card'} for the Pouch ability")
     elif kind == "adapt":
         drawn = list((Counter(new.players[seat].endgame_hand) - Counter(old.players[seat].endgame_hand)).elements())
         gone = list(a.get("discard") or [])
         if drawn:
-            L.secret(f"{who} draws {names_of(drawn)} for the adapt ability", f"{who} draws {len(drawn)} scoring cards for the adapt ability", f"You draw {names_of(drawn)} for the adapt ability")
-        L.secret(f"{who} discards {names_of(gone)} for the adapt ability", f"{who} discards {len(gone)} scoring cards for the adapt ability", f"You discard {names_of(gone)} for the adapt ability")
+            L.secret(f"{who} draws {names_of(drawn)} for the Adapt ability", f"{who} draws {len(drawn)} scoring cards for the Adapt ability", f"You draw {names_of(drawn)} for the Adapt ability")
+        L.secret(f"{who} discards {names_of(gone)} for the Adapt ability", f"{who} discards {len(gone)} scoring cards for the Adapt ability", f"You discard {names_of(gone)} for the Adapt ability")
     elif kind == "scavenge":
         c = a.get("keep")
-        L.secret(f"{who} takes {card(c) if c else 'a card'} from the discard pile for the scavenging ability", f"{who} takes a card from the discard pile for the scavenging ability",
-                 f"You take {card(c) if c else 'a card'} from the discard pile for the scavenging ability")
+        L.secret(f"{who} takes {card(c) if c else 'a card'} from the discard pile for the Scavenging ability", f"{who} takes a card from the discard pile for the Scavenging ability",
+                 f"You take {card(c) if c else 'a card'} from the discard pile for the Scavenging ability")
     elif kind == "mark" and isinstance(a.get("card"), str):
         L.add(f"{who} marks {card(a['card'])} from display")
     elif kind == "shark" and a.get("cards"):
@@ -645,7 +678,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         L.add(f"{who} released {card(a['release'])}{where}{tail}", None, f"You released {card(a['release'])}{where}{tail}")
     elif kind == "magnet":
         got = _hand_change(old, new, seat)[0]
-        nm = "Sponsors Magnet" if e.get("name") == "Sponsor Magnet" else str(e.get("name") or "Magnet")
+        nm = str(e.get("name") or "Magnet")
         listed = names_of(got) if got else "no card"
         L.add(f"{who} draw {listed} with {nm} effect", None, f"You draw {listed} with {nm} effect")
     elif kind == "gain_worker":
@@ -677,7 +710,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         L.secret(f"{who} keeps {card(c)} from the discard", f"{who} keeps 1 petting zoo animal from the discard", f"You keep {card(c)} from the discard")
     elif kind == "assertion" and a.get("card"):
         c = a["card"]
-        L.secret(f"{who} kept {card(c)} with the assertion effect", f"{who} kept a card with the assertion effect", f"You kept {card(c)} with the assertion effect")
+        L.secret(f"{who} kept {card(c)} with the Assertion effect", f"{who} kept a card with the Assertion effect", f"You kept {card(c)} with the Assertion effect")
     elif kind == "dominance":
         if "P108" in old.base_projects_unused:
             L.add(f"{who} put the Primates project into their hand", None, f"You put the Primates project into your hand")
@@ -686,8 +719,8 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
     elif kind == "sell":
         cards = list(a.get("cards", []))
         m = max(delta["money"], 0)
-        L.secret(f"{who} discards {names_of(cards)} for the sunbathing ability and gained {m} money", f"{who} discards {len(cards)} cards for the sunbathing ability and gained {m} money",
-                 f"You discard {names_of(cards)} for the sunbathing ability and gained {m} money")
+        L.secret(f"{who} discards {names_of(cards)} for the Sunbathing ability and gained {m} money", f"{who} discards {len(cards)} cards for the Sunbathing ability and gained {m} money",
+                 f"You discard {names_of(cards)} for the Sunbathing ability and gained {m} money")
     elif kind == "digging":
         drawn, gone = _hand_change(old, new, seat)
         if a.get("rescue"):                                                    # Map 10: the animal goes to the Rescued zone, which everybody sees: also a card of the hand is named

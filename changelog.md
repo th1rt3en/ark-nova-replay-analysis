@@ -1,6 +1,1544 @@
+## Hand tray: no squashed cards after the final scoring show — 5 December 2026
+
+Owner (replay 956931920). The final scoring show opens the results screen, which hides the boards; the tray was drawn then and measured the hidden boards (`trayBox` gave its minimum, 300 px), so the cards overlapped when "Final board" brought the boards back. The End button never opened the results screen first, so it showed no fault. `dock.js`: `trayBox` returns null while the boards have no width (`placeTray` then keeps the last width) and a ResizeObserver on `.shared` places the tray again when the boards change size.
+
+## Points per turn: only the turn's own points — 5 December 2026
+
+Owner (game 956931920, vinny_boy turn 28 showed 30, the turn scored 29: 1 appeal came from the free size-2 enclosure of the break before it). The turn rows of `normal_turns` (`replay/view.py`) carry `start`, the metrics of the state the turn starts from (after the break, if one came before it). The Points per turn chart (`racePerTurn`, `results.js`) shows a player's points of turn n as the score at the end of its own turn n minus the score at its start; points of a break and of the other player's turn count for no turn, so the sum can be below the final score. A payload without `start` keeps the old difference.
+
+## Break income: sources without brackets, 2 px more gap — 5 December 2026
+
+Owner. The income buttons name their source without parentheses: "All", "Science Lab", "Map 4a", and the rows of the All list ("Appeal", "Kiosk"). The gap between a button's icon and its text is 8 px (was 6): income buttons, the All button and the list rows. Not changed: the step text of a card take ("takes X (Science Lab)") and the gain sources in the move list.
+
+## Break income: no "(Bonus)", shorter step text — 5 December 2026
+
+Owner. The step text "must choose an effect to resolve" is now "must choose an effect" (both places in `action-bar.js`). The income list's Snapping and size-2 enclosure buttons (source "Bonus") show only their icon; the "(Bonus)" label is gone. Buttons with another source (Appeal, Kiosk, a card, a map) keep their "(source)" label.
+
+## Break income: the All list's rows — 5 December 2026
+
+Owner (mock option A, brightness B0 = unchanged). The list of the single money incomes starts at the All button's left edge; every row is 36 px high like the button, shaded like every button of the bar (the 22 % gradient) with a 2 px dark line between the rows; the money icons are at the x of the All icon and the texts at the x of "(All)" (the same left padding and a 24 px icon column). The rows are square (`border-radius: 0`): each one had the page's 6 px button corners, which let the page show through as small wedges between two rows; the outline of the list rounds its outer corners. Hover: #fafafa.
+
+## Break income: "[money] (All)" with a list of the single money incomes — 5 December 2026
+
+Owner (concept A, arrow S4, list D1 of the mocks), gameplay modes. The money incomes of the break (appeal, kiosk, the map's money income, a sponsor that pays only money, the 5 money income bonus: action-bar.js `moneyIncomes`) have no buttons of their own any more. One split button, the rightmost income button before Undo / Restart (`allIncomeButton`, `.incsplit`): "[money icon with the total] (All)" takes them one after the other, each as its own step (`takeAllMoney`: plays the first money income, waits for the step, live play's push included, and for the bar's line of it, bar-pass.js `passBusy`, so the animation speed sets the pace; the bar's buttons are greyed while it runs). Its blue arrow part (shown when there are two or more) opens a list in BGA's grey (`.incmenu`): one row per money income, "[money icon] (source)", the icons in one column, rows 32 px (the button is 36 px); a row takes that income, the total of All follows; a click elsewhere closes the list (`S.incomeMenu`, kept in live play like the other choices). Undo takes back one income at a time. The old "Take all money income:" button (engine `apply: income_all`, live play / sandbox only) is no longer drawn in the income bar.
+
+## Move bar buttons: lighter shading — 5 December 2026
+
+Owner (option 1 of the mock), every mode with the move bar. The one shading of every button of the bar (action cards, effect / prompt / income buttons, Pass, Confirm, Undo, Restart, "card : X", the - / + of the X token counter; parkposter.css, "one shading for every button") runs from nothing at the top to 22 % black at the bottom (was 35 %).
+
+## Break income buttons get the bar's shading — 5 December 2026
+
+Owner (option A of the mock), gameplay modes. The income buttons (`.abtn.incbtn`, parkposter.css) keep their size, icons and text but no longer switch off the shading gradient every button of the move bar has (they set `background-image: none`; now only `background-color` #f2f2f2 / #fafafa on hover is set, so the bar's `linear-gradient(transparent, rgba(0,0,0,.35))` applies).
+
+## Break income: Undo and Restart in the income list too — 5 December 2026
+
+Owner, gameplay modes. The break's income list ("X must choose an effect to resolve") ends with Undo and Restart (`incomeTurnButtons`, the take menu's buttons). Undo takes back the last income of this player's break (fork: `takeBack` of the previous main step; sandbox / live play: the engine's `undo_last`); it is greyed out when nothing was taken yet or a deck draw came since. Restart goes back to the player's first break step, as before.
+
+## Break income: the size-2 enclosure uses the take menu's buttons — 5 December 2026
+
+Owner, gameplay modes (fork, sandbox, live play). After the enclosure's income button: "X may place a size-2 enclosure" ("must" only when it cannot be skipped; no "(Bonus)"), then the existing Pass (`forkmove passbtn`, skips the enclosure), Undo and Restart (`incomeTurnButtons`, the same as in the Science Lab / Snapping take: Undo = back to the income list, what Cancel did; Restart = back to this player's first break step). Gone: Cancel, "Skip: Build", the "size 2" label and "Place the building" (fork.js no longer draws `renderPlacementControls` in the income bar; the ✓ on the zoo map places the enclosure).
+
+## Break income: a snap names no source, a display card goes to the hand at once — 5 December 2026
+
+Owner, for every gameplay mode (fork, sandbox, live play: every mode where the user makes the moves, i.e. all but the replay).
+- The opened snap of the break income (the map's Snapping) reads "X must snap 1 card from the display" (no "(Bonus)"); after the card is taken the bar reads "X snaps Common Agama" (was "takes Common Agama (Bonus)"), then Confirm / Undo / Restart. A take that is not a snap keeps its source ("takes Rhesus Monkey Park (Science Lab)").
+- A display card clicked while an income take is open (`shared.js` `takeIncome`) is played at once: it is no longer marked first, so the green check tag no longer shows for a moment before the card goes to the hand. The Confirm of the menu is the confirmation. The marking path in `fork.js` stays as a fallback.
+
+## Fork, sandbox, live play: no free highlight of cards — 4 December 2026
+
+- The replay lets the viewer highlight any card with a click (the green check tag). In a fork, the sandbox and live play that was confusing: there a card can now only be selected when a decision takes it. `web/js/action-bar.js` `forkCardChoosable(key)`: the card is named by a legal move of the step (`card`, `cards`, `keep`, `take`, `play`, `display`, `hand`, `discard`), the Commercial Harbor sale only while it is open (`S.harborMode`), the Sponsors discards only while their choice is open (`S.snapMode`), the card picks behind a button (Sunbathing, Glide, Shark Attack, Digging, Pouch, Store, Pilfering) only once opened (`S.pickOpen`). Used by the hand / endgame / stored cards (`cards.js`, a selected card can always be deselected) and the display (`shared.js`). The action card draft (`action-bar.js`) and the reveal lightboxes of the replay (`reveal.js`) no longer add the free highlight in these modes; their real choices (the draft pick / keep, the reveal keeps) are unchanged. The initial hand selection, playing a card, the discards and every other decision work as before.
+
+## Break income: Undo / Restart in a take's menu — 5 December 2026
+
+Owner: fork, sandbox and live play. A take's menu (Science Lab, the map's Snapping, T1's card) has Undo and Restart (BGA's colours), the income list itself has none.
+- Undo with nothing taken yet: back to the income list (the incomes already taken stay).
+- A card of the display is taken with one click (fork.js: the selected card plays at once, `S.takeDone`); the menu stays: "X takes Rhesus Monkey Park (Science Lab)", Confirm (ends the menu), Undo (the card goes back, the menu opens again: `S.reopenTake`, matched by kind / source / snap), Restart.
+- A draw from the deck cannot be taken back (the fork's warning, the engine's checkpoint): the take ends at once.
+- Restart: back to the start of this player's break income, every income taken back (never over a draw from the deck or the display refill).
+- The fork steps back itself (`takeBack`, `incomeStart`); live play and the sandbox send the engine's `undo_last` / `restart_turn`. Engine: `engine/turns.py`, each player's break income has a checkpoint of its own (`seat` = that player, `break: True`), made when their income is laid out, dropped when the break ends; Undo / Restart are that player's; the live warning before a move that cannot be taken back follows it (`service.preview`). Test `tests/test_turns.py` (`test_a_players_break_income_can_be_taken_back_but_not_a_draw`).
+- fork.js: in live play / sandbox the general Undo / Restart (`playTurnButtons`) is not drawn beside the income bar.
+
+## Break income: the opened card take, BGA's view — 5 December 2026
+
+`incomeBar` (action-bar.js), a take opened with its button: "X must take 1 card from deck or display (Science Lab)" (no "in reputation range"; only the places the take can use; a snap stays "must snap 1 card from the display (Bonus)"), then the deck button in Confirm's dark blue (`turnbtn confirm incdeck`: the take-in-range-or-deck icon + "from deck", one click draws), Pass when the take is optional, Cancel back to the list. A card of the display is taken by clicking it. The display cards the opened take cannot take are greyed out (shared.js `incOpen`: by `takeAllowed`, because the other pending take, e.g. the map's Snapping, made every display card count as takeable before); before a take is opened nothing is greyed. The replay keeps greying by `options.take` as before. CSS `.turnbtn.incdeck` (parkposter.css, end). The deck button is 36 px high like the effect / income buttons (owner: "the usual height"), not the 30 px of Undo / Restart / Confirm beside it.
+
+## Break income: one button per income, "icon (source)", BGA's grey — 5 December 2026
+
+Owner's choice from the mock (BGA names the source: "Take 1 card in reputation range or draw (Science Lab)"). Fork, sandbox and live play, for a decision whose options are `in_break` (no discard pending): `incomeBar` (action-bar.js, called from `genericBar` before the take / association / sponsors branches) draws "X must choose an effect to resolve" ("may resolve an effect" when every one can be skipped) and one button per pending effect, class `incbtn`: BGA's light grey with dark blue text (#f2f2f2 / #014090, the Cancel / Pass look; parkposter.css, end). Content "icon (source)":
+- what an income pays: the amount icon (money with its number, never the hand-shaped income icon; appeal, conservation, X token...): "(Appeal)", "(Kiosk)", "(Map 7)" for a map's money, a sponsor by its name ("(Federal Grants)", "(Medical Breakthrough)", "(Victory Column)");
+- the card takes: Snapping icon, take-in-range-or-deck icon (Science Lab and map T1's card);
+- the free enclosure: its building icon; Clever, Pouch, Marketing, Cut Down, map 13's Hunter (the Hunter icon with its number, `.incnum`) and gains.
+Source rule (`incomeSource`): a card's name; Appeal / Kiosk; the map ("Map 13", "T1") for the map's income, its own 4th income bonus (Marketing on 1, Clever on 6, Pouch on 7) and the areas of 13 and T1's card; "Bonus" for the income bonuses every map has (Snapping, size-2, 5 money).
+A take is opened with its button (`S.takeOpen`, reset with the step; `play.js` keeps it as a choice): "must take 1 card from deck or display in reputation range (Science Lab)" / "must snap 1 card from the display (Bonus)" with the deck button and Cancel; only that take's moves count (`takeAllowed`, used by `forkCardChoosable` and fork.js `dispActs`), so before it is opened the display cannot be clicked for it, and the two takes no longer share one sentence. The enclosure's button starts its placement ("must place a size-2 enclosure (Bonus)", the placement controls, Skip, Cancel); fork.js no longer draws the placement pieces in this bar before that. The other effects' moves are claimed while a take or the placement is open. "Take all money income" stays as it was. `replay/options.py` passes `snap`, `x` and `area` of an effect to the page (the Snapping take and Science Lab's could not be told apart).
+
+## Log: a Multiplier card goes to slot 1 after the last repetition — 4 December 2026
+
+`live/bgalog.py` (the log of the fork, the sandbox and live play). With a Multiplier on the action card, the first run of the action already logged "places action card X at position 1 (finishing action)", although the engine keeps the card where it is for the repetition (the board was right, the line was early). Now that line waits, as for the X-back with a Multiplier: no line while the engine offers the repetition (`choose_action_card` with `repeat`); it comes with the last repetition, or with the Pass (`skip_extra` on the repeat offer, which also gets the break lines when the first run filled the break track). Also fixed: an action that triggers the break logged no slot-1 line at all (the break becomes the current action, so "no current action" never held). Test `tests/test_bgalog.py` (last test).
+
+## Fork: no Undo / Restart during the break — 4 December 2026
+
+Fork UI audit, "The turn confirm appears before a break": once the turn that triggered the break is confirmed, the bar of the break's decisions (hand-limit discard, income) showed Undo and Restart, sometimes active (the break's steps carry the breaking player's turn and seat, so `turnTargets` counted them as that turn). `turnButtons` (action-bar.js) now draws nothing for a step whose options are `in_break`, except in the unconfirmed Confirm gate of the breaking turn (`gateEnd` / `confirmedEnd`: the move that triggered the break can still be taken back there). As on BGA and in live play, where the engine offers no take-back during a break. The break is announced (owner chose option A of the mock): `breakMark` (action-bar.js, run by the bar's MutationObserver after every redraw, whichever code drew the bar) puts the break mug (`/icons/r3c14.webp`, the icon of the break counter) in front of the name on every decision whose options are `in_break` (hand-limit discard, income), not in the Confirm gate (`bar.dataset.gate`, set by `actionBar`'s gate branch), not on a finished step or the history. CSS `img.brkmug` (parkposter.css, end): 34 px high, moved up 12 % so that the dark cup is centred on the text (the icon's cream steam vanishes on the bar), 5 px margin + the bar's gap = about 18 px before the name.
+
+## Move bar: the first sentence follows what is offered — 4 December 2026
+
+Fork UI audit, "The general prompt text does not follow what is offered": the sentence was fixed per kind of decision. A crawl of random fork games (the sentence of every bar next to the engine's legal moves) found these and they now follow the moves:
+- `promptSentence(o)` (action-bar.js, exported, also used by fork.js's fallback): Build "may place a building" when ending the action is offered, else "must"; Animals "must play an animal" when ending is not offered, else "may"; a building from an effect (placement bonus, project) "may" / "must place a building" by whether it can be skipped (was "must resolve an effect").
+- `skippable(e)`: the effect can be passed (fork / live: a `skip_effect` with its index is legal; replay: the engine's `optional`).
+- Effects only: "may resolve an effect" when every effect with a button can be skipped, else "must choose an effect to resolve" (income: "must select income bonus" as before).
+- Sponsors (`sponsorsBar`): built from what is offered: play (from hand / display, only the places with a playable sponsor) and / or break; "cannot play a sponsor card: must break for money"; after the break with the side action left "may use the side action (Trade / Sunbathing / Marketing)"; nothing left "must end the Sponsors action"; "may play another sponsor card" only when another can be played.
+- Association: "may perform an association task" when ending is offered, "may donate" when only the donation and ending are left, "must end the Association action".
+- Taking cards (`takeBar`): "from deck or display in reputation range" names only the places offered (the deck can be empty); "or snap N card(s)" only when a snap is among the moves (was: whenever the action allows snapping); the take / snap of an effect says "may" when it can be skipped and names the deck too when a card can be drawn (was always "take 1 card from display in reputation range").
+- Card picks (fork.js): "may" when Pass / Skip is offered (Mark, Pouch, Store...); "select a card from your hand / on the display" names only where a card can be chosen; the other player's Pilfering in the turn player's bar reads "must choose a card from their hand to give (Pilfering)" (its kind comes from `options.pending`, the summary's effects list only the turn player's).
+
+## Fork, sandbox, live play: arrow cursor on cards that cannot be clicked — 4 December 2026
+
+After the free highlight was removed, hand, display and draft cards still showed the pointing hand. `action-bar.js` sets `nopick` on the hovered card (`pointerover`, fork only) when no decision takes it (`forkCardChoosable`; draft cards: no `choosable` class); `parkposter.css` (end) gives `.nopick` the arrow cursor. `shared.js` sets `data-key` on the display frames. The replay is unchanged.
+
+## Commercial Harbor: Restart in the sale too — 4 December 2026
+
+- The open sale (`web/js/fork.js` `harborBar`) always has Undo and Restart, like BGA ("Undo last step", "Restart turn"). Before, at the start of a turn (nothing to take back) there was only Undo. Mid-turn Restart still goes to the start of the turn; at the start of a turn Restart, like Undo, closes the sale (nothing was played yet).
+
+## Commercial Harbor: Undo after a sale goes back into the sale — 4 December 2026
+
+- Fork (`web/js/fork.js` `takeBack`; the sandbox's steps carry no `action`, live play undoes in the engine). When the move taken back first is a Commercial Harbor sale (`harbor_sell`, the step's `action`), the page goes back to the step before it as before and then opens the sale again (`S.harborMode`, the hand open) with the sold card selected (its sun seal), so another card can be picked or the sale cancelled. Restart and an Undo of any other move are unchanged: `takeBack(target, undo)` reopens the sale only for the Undo button (`action-bar.js` `turnButtons`); before, Restart reopened it too when the sale was the turn's first move, so Restart stopped at the card choice of the sale instead of the start of the turn.
+- A sale made right at the start of a turn, when the step before is the one that ended the turn before (the action card back, e.g. a fork of 941298700 at step 80), had no Undo / Restart at all: `action-bar.js` `turnTargets` refused that step as a target (it belongs to `gateEnd`). The step that ends the turn before is now a target (it is where this turn's player chooses an action card); the other player's sales after it are still not.
+
+## Commercial Harbor: the sell button in icons — 4 December 2026
+
+- The button that opens the sale (`web/js/fork.js` `sellButton`, right end of the move bar) shows BGA's Sunbathing icon (`r7c12`, 28 px) with a white 1 inside it at the bottom left (`.sunone`, a dark text shadow), a colon and the 3 money (`labelNode('3 money')`), like the X-back's Clever : X token, instead of the text "Sell 1 card for [3]": about half as wide. Its `aria-label` keeps the words. CSS `web/css/parkposter.css` next to `.sellbtn`. The sale prompt and Confirm Sell are unchanged.
+
+## Sunbathing: no more cards selected than can be sold — 4 December 2026
+
+- Fork, sandbox and live play. A Sunbathing choice takes at most so many cards (`web/js/action-bar.js` `markLimit`): Commercial Harbor's "Sell 1 card for 3" 1, the Sponsors action card variant 3 (for money or strength) 1, the Sunbathing ability of an animal / sponsor / project its X (the largest card set the engine offers for the open effect, e.g. 2 for the Sea Turtle Tank). With that many selected, a click on another card deselects the earliest selection (`web/js/cards.js`, the click on a hand card; `cardMarks` keeps the order of the clicks); a click on a selected card deselects it.
+- Before, a second card could look selected (the old single choice only cleared the marks inside `.dockpanel`, not those of the hand tray), and a click on such a card did not deselect it. Now every shown card takes its mark from `cardMarks` again after each click (`node._mark`).
+- Animation (`web/js/card-motion-plan.js` `discardKinds`, the other seat's hidden cards): the Sunbathing flight (the sun ray) also for the engine's words of a fork / live game ("discards A for 4 money (Sunbathing Sponsors effect)", "discards 2 cards for the Sunbathing ability", `live/bgalog.py`); before, only BGA's words ("to gain money", "to increase Sponsors action's strength") and "sells" were seen, so the other seat's Sunbathing in a fork flew as a plain discard. `listCount` reads "2 cards". The Marketing Sponsors discards ("to snap", "to play a sponsor") stay plain discards everywhere (the selection's trash mask, the plain discard flight), as before.
+- The engine was right: Commercial Harbor sells exactly one card per action (`harbor_sell`), the variant 3 discard one card, the Sunbathing effect 1 to X cards (`effects.py`, checked again when applied).
+
+## Fork and sandbox: both eyes are open — 4 December 2026
+
+- A fork and the sandbox play both seats and show both hands (`pov.js` `seesAll()`), but the eye of the player the replay was not following was drawn struck through. `eyeOpen` / `eyeLocked` are now true for both seats there, so both eyes are open and a click on one does nothing (`toggleEye` returns); the replay is unchanged (exactly one eye open, a click switches). `S.pov` itself is untouched (the fork address still carries it).
+
+## Turn jumps land where the turn asks for its action card — 4 December 2026
+
+- Shift + Left / Right (`goTurnBy` in `web/js/playback.js`) land on the frame "X must choose an action card" (the 'decision' frame at the end of the step before the turn), not on the step after it ("X chooses action card ..."), the same spot as the round jumps: `turnSpot(t)` = `decisionSpot(t)` (shared with `roundSpot`) or the turn's first step when there is no such frame; the jumps compare [step, frame] positions (`spotBefore`), so Shift + Left from that frame goes to the turn before.
+
+## Sunbathing: a card picked to be sold gets a sun seal — 4 December 2026
+
+- Fork, sandbox and live play (`web/css/parkposter.css` end). Every Sunbathing choice: Commercial Harbor's "Sell 1 card for 3" (body class `harborpick`, set by `web/js/dock.js` `handDim` while `S.harborMode` is set), the Sunbathing ability of an animal, sponsor or project (the effect `sell`) and the Sponsors action card variant 3 (discard for 4 money or for +2 strength, `S.snapMode` `sun_money` / `sun_strength`) (body class `sunpick`, set by `web/js/fork.js` `forkBar`; these were drawn with the trash mask of `discarding` before). The Marketing discard and the other discards keep the trash mask. A card picked to be sold no longer gets the green tint and check tag (those mean a plain, non-committal selection): it gets the draft's orange frame (6 px `--sun` outline) and the draft's seal (`.draftcheck`: orange disc, 4 px ink border, hard ink shadow) at the draft's size on screen, a fixed 50 px (the draft's 20 % of a 250 px card; the same percentage of a 170 px hand card would be 36 px, visibly smaller), placed on the top-right corner of the card (`translate(30%, -58%)`), with a cream sun wearing sunglasses (12 short rays, a big face) at 86 % of the seal instead of the star.
+- While the choice is open the fold button of the hand tray (`.trayfold`) is hidden: it would cover the seal of the last card of the first row; the hand is open anyway.
+
+## Commercial Harbor: BGA's "Sell 1 card for 3", the sale prompt and Confirm Sell — 4 December 2026
+
+- Fork, sandbox and live play (`web/js/fork.js` `sellButton` / `harborBar`, `action-bar.js`, `dock.js`, `state.js` `S.harborMode`, `playback.js`, `play.js`, `parkposter.css`; the mock "Harbor Sell Mock", owner: like BGA). The engine's `harbor_sell` moves are no longer listed as one button per card ("Harbor Sell: Card …"). While the player can sell (the engine offers `harbor_sell`), one button "Sell 1 card for [3 money]" sits at the right end of the move bar (`.sellbtn`, absolute; the bar gets `.hassell` and `padding-right: --sellw`, so the prompt stays centred in the room left of it). In the turn's Confirm gate of a fork it is there for the player whose turn it was (action-bar.js gate).
+- A click opens the sale (`S.harborMode` = the seat; cleared on every step change): "Map 4 effect: X can sell 1 card for [3]" (BGA's words, `.harborq`), the player's hand opens with the cards that can be sold lit (the other seat's greyed, `dock.js handDim`), a card is picked (one at a time, `forkSingleSelect`). With a card picked: Confirm Sell (BGA's yellow #D7AB29, flat, white text, 30 px, `.sellconfirm`) and Cancel (unselects the card), then Undo / Restart. Undo closes the sale (on BGA opening it is a step that Undo takes back; here nothing was played yet); Restart as always. Confirm Sell plays the engine's `harbor_sell`.
+- Step text (`live/bgalog.py`), BGA's words as in the replay: "X sells Giant Panda cards for 3 money" (the move bar and log draw the money icon); the other player and spectators of a live game read "X sells 1 card for 3 money" (the replay hides the card from the other point of view too).
+- Cancel: only the X-back view keeps Cancel as its rightmost button (`.skipcancel.xbackcancel` `order: 1`); every other Cancel of the move bar is in its place in the bar again (the grey style stays).
+- Checked in Chrome: a fork of 941298700 at step 80 (the button, the prompt 137 px from the left and 134 px from the button; open, pick Giant Panda, Confirm Sell 30 px #D7AB29; the step "sells Giant Panda cards for 3"; no Sell button afterwards, once a turn); a fork of 943170782 at step 216 (the gate at 9/9 with Sell, the sale, the gate again with Undo, Confirm to the break); no page errors. `tests/test_bgalog.py`, `test_fork_substeps.py`, `test_live_substeps.py`, `test_harbor_turn.py`, `test_fork.py` pass.
+
+## Commercial Harbor (maps 4 / 4a): a sale only in the player's own turn, never in a break; in a fork also in the Confirm gate — 4 December 2026
+
+- What BGA does (all 35 sales of the three sample logs on map 4a, read from the logs: 904989085 8, 941298700 14, 943170782 13): every sale is in the seller's own turn, none in a break and none in the other player's turn. 27 of them come after the seller's action card went back to slot 1 and before the other player chose a card (e.g. 941298700 moves 77, 85, 103, 109; 943170782 moves 55, 63): BGA's turn ends only when the next one starts, while the engine passes the turn as soon as the card is back.
+- Engine (Thong's area, `engine/game.py` `harbor_ready`, still `0.3.0-dev`): the moment after the card went back stays (the flag `turn_window`, until the next player acts; in live play the turn waits at `confirm_turn`, so there the player is still the active one). Fixed: `turn_window` stayed set through a break, so both players were offered the sale during the break's income and discards; now nobody sells while a break is resolved (`current_action` type `break`), while it waits to start (`break_window`, `final_window`) or after it before the next player acts (`post_break`), except the player whose turn triggered the break, at that turn's Confirm (BGA keeps the Sell button there, before the break; live play waits at `confirm_turn` before the break starts, so there it is the ordinary own-turn sale; a fork has already started the break when the turn's Confirm gate shows, so the engine offers that player the sale during the break and the page shows it in the gate only; it changes nothing in the break: no rule of the break reads the card or the 3 money, and the hand limit is counted again, `_harbor_sell`). The replays play the same (the problem lists of the three map 4a logs unchanged: 0 before and after); no new setting.
+- Fork (`web/js/action-bar.js`, `web/js/fork.js`): the Confirm gate of a turn ("X must confirm or restart your turn") shows the Harbor Sell buttons of that player (the turn is not over until it is confirmed, as on BGA), before Confirm / Undo / Restart. A sale there keeps the gate (`gateEnd`: the turn's end and the sales right after it): Undo takes the sale back, Restart goes to the start of the turn, Confirm passes the turn. After the Confirm the previous player's sale is never shown next to the next player's moves (claimed in `forkBar`), and the next player's Undo / Restart do not reach back into the turn's end or its sales (`turnTargets`, `turnStart`).
+- Checked: `tests/test_harbor_turn.py` (a fork position of 941298700: a sale on the own turn; after the card went back until the next player acts, then no more; once a turn; none in a break, before it or after it); in Chrome, a fork of 941298700 at step 80 played to the end of funny-hamster403's turn: the gate with six Harbor Sell buttons, a sale, the gate again with Undo enabled, Confirm, then LAREINA_jxx's card choice with no sale and no Undo / Restart; no page errors; a fork of 943170782 at step 216 (break at 7/9, map 4a): Xiao Tsong's Cards action brings the break to 9/9, the gate shows three Harbor Sell buttons, a sale keeps the gate (Undo enabled), Confirm starts the break's income with no sale button. The fork, sandbox, live, turn, X-back and problem-fix tests pass (one known environment failure: 941429583 needs `data_manual/sample_maps.json`). Full suite not run.
+
+## Fork: no Confirm at the fork point; Type view cubes as big as in the Order view — 4 December 2026
+
+- Fork (`web/js/action-bar.js` `confirmedEnd`): when the fork point is the step that ended a turn (the action card back on slot 1, e.g. 927726814 #233.1 / #233.1.1), the fork no longer opens on "X must confirm or restart your turn" (Confirm, with Undo / Restart greyed out). That turn was confirmed in the game the fork comes from, so the fork's first step (`S.forkAt`) counts as confirmed, like a turn end the player confirmed in the page (`S.forkConfirmed`); the fork opens on the next player's decision. Before, every fork from such a step and every reload of it (`S.forkConfirmed` is not kept) opened on that Confirm. `openTurnStart` uses the same rule. Sandbox and live play are unchanged. Checked in Chrome: the fork of 927726814 at 233.1 opens on "BDWSSBB must choose an action card", after F5 too, and after a move and F5 the fork keeps its move.
+- Round / Turn panel, the seat cubes: in the Order view each cube is on the middle of its row of action icons (`.mh-cubes2` gap 9 px: the rows are 26 px apart; was 6 px, the cubes 1.5 px off), and the Type view's cubes are as big (21 px, were 18 px) and in exactly the same place (`.mh-cubes` gap 8 px, `.mh-seat` margin -1.5px 0 -1.5px -1px), so they do not move when the view is switched. Measured in Chrome on 927726814 #233.1.1: both views cubes at 14.5-35.5 / 40.5-61.5 px from the top, left edge 209 px; the Order view's icon rows 15-35 / 41-61 px (middles 25 / 51). The Type view's numbers stay where they were (rows 18-36 / 40-58 px).
+
+## Round / Turn panel: its own fonts again (not Roboto) — 4 December 2026
+
+- The panel that the Round / Turn chip opens in the move bar (`move-hover.js`, `.mh`: the Type / Order views) has its own fonts again: the counts in Bowlby One 16 px (`.mh-n`), the Type / Order keys in system-ui 800 9.5 px (`.mh-kt`). The move bar's Roboto rule of 1 December (`body.viewer .movepill *` with `!important`, `parkposter.css`) had replaced them with Roboto, because the panel is drawn inside the move bar; the rule now leaves `.mh` and everything in it out. The sizes of the cubes (18 / 21 px), the action tiles (26 px) and the rest were not changed by it and are as before. Replay (and forks / live games once they have ended, where the chip shows). Checked in Chrome on 927726814 at #233.1.1 against the CSS from before the Roboto change: the same fonts and sizes.
+
+## Every Cancel and Pass of the move bar in BGA's style; Cancel always rightmost — 4 December 2026
+
+- Fork, sandbox and live play. Every Cancel of the move bar has the classes `forkmove passbtn skipcancel` (BGA's light grey with blue text, 30 px, `.88em` text; `web/css/parkposter.css` `.forkmove.passbtn.skipcancel`, which also gives it `order: 1`, so it is the rightmost button of the bar, after Confirm / Pass / Undo / Restart): the X-back view (`action-bar.js` `skipView`) and in `fork.js` the one-prompt bar of a selected card (`ownBar`, e.g. "must confirm: Take Sloth Bear in reputation range"), the menu of a button with several moves (`S.forkMenu`), the Marketing choice, the effect pick of a card, the card pick of an effect group and the remaining one. Before, the fork.js ones were blue action buttons (`forkmove` only) and sat before Undo / Restart.
+- Pass: every Pass of the bar is `passbtn` (grey, blue text, 30 px). The automatic rule of `fork.js` `btn` (a button whose text starts with "Pass") now also catches a Pass with a player's name in front ("Name: Pass", when both players have a move in one bar).
+- Not part of the move bar and unchanged: the Cancel of the irreversible-move warning (`fork.js`, a dialog), of the Assertion lightbox (`reveal.js`), of the lobby, the winner picker and the Cancel on the zoo map while placing a building (`board.js`).
+
+## Fork, sandbox, live play: no Round | Turn chip while the game runs — 4 December 2026
+
+- Owner's decision, to keep the move bar on one line: in the fork, the sandbox and live play (`FORK`) the top row has no Round | Turn chip (and so no panel of breaks / actions that a click on it opened, `move-hover.js`) as long as the game has not ended. The move bar takes the freed width by itself (it is `flex: 1`): 1440 px instead of 1261 px at the 1920 layout. The break chip (x/9) and, in live play, the game menu stay.
+- The chip comes back once the game has ended: when the newest step of the game is its end (`phase === 'over'`: the final board and the results screen; a concession ends the game too), on every step, so the move bar has its replay width again. An abandoned live game never ends this way and keeps the row without the chip. The replay always shows the chip.
+- Code: `web/js/side-panel.js` `headerStats` (the check, `hide` of `move-hover.js` for the panel) and `breakPill` (the break chip, now one function used by both cases). Checked in Chrome: a fork of 714192218 at move 55 without the chip (bar 1440 px), the same fork with its first step marked as ended with the chip (1261 px), the replay with the chip; no page errors. Round and turn number are not shown anywhere else during a running game (accepted by the owner).
+
+## Move bar: Pass, Undo, Restart and Confirm as high as Cancel; the X-back question centred by its letters — 4 December 2026
+
+- `web/css/parkposter.css` (end of the file), every mode with the move bar: Pass (`.forkmove.passbtn`) and the turn buttons Undo / Restart / Confirm (`.turnbtn`) are 30 px high, like Cancel (BGA's prompt and turn buttons); the action card, effect and other prompt buttons stay 36 px. They are centred in the bar (`align-self: center`).
+- The X-back question ("Which card do you want to place in slot 1 to gain 1 [X]?", `.skipq`) has `text-box: trim-both cap alphabetic`: the X token inside the sentence (26 px) made its line taller above the letters, so the words sat 0.8 px below the middle of the bar. The X token in the question sits on the middle of the capitals (`action-bar.js` `skipView`: `vertical-align: calc(.355em - 13px)`, cap height .71em, token 26 px; it was -5px). Measured in Chrome (fork of 714192218 at move 55 with a Multiplier on Build, the X-back view after the first X-back, 3x device pixels): the bar's inside 12-64 px, middle 38; the question's box, the five cards (36 px), Cancel, Pass, Undo and Restart (30 px) all have their middle at 38; the ink of the capitals 0.2 px and the X token 0 px from the middle; the labels inside the buttons 0.3-0.7 px above the middle of the button (the font, as on every button of the bar). `text-box` is in Chrome 133+, Safari 18.2+ and Firefox 154+; an older browser keeps the untrimmed box (the words 0.8 px low).
+
+## X-back with a Multiplier: one X-back at a time, then X-back again or Pass (like BGA) — 3 December 2026
+
+- Rule (engine, `engine/game.py`, still `0.3.0-dev`): an X-back (`skip_action {type}`) of a card with a Multiplier token does not end the action at once. While a Multiplier lies on the card and the player has fewer than 5 X tokens, `_end_turn` opens the prompt `choose_action_card` with `xback: True` (and `only`, `optional`, `repeat`, `type`, `carry`); its only moves are another `skip_action` of that card (uses up one Multiplier, +1 X token) and `skip_extra` (Pass). The card goes to slot 1 after the last X-back or the Pass. A Multiplier that was not used (Pass, or no second X-back possible at 5 X tokens) stays on the card for a later turn. `skip_action` has no `repeat` argument any more (it gave all X tokens in one move and could use up a Multiplier for nothing at 4 X tokens). Unchanged and checked: after an action that was performed, the Multiplier only repeats the action (the `repeat` prompt offers no X-back), so an action and an X-back never mix.
+- Replay: `replay/actions.py` turns a logged Multiplier X-back into one `skip_action` per X token (same move and order). The problem list of the 22 sample logs with a Multiplier is unchanged (26 problems before and after; the two logged double X-backs, 800966139 and 927726814, play through the new prompt).
+- Log lines (`live/bgalog.py`): the first X-back writes only "X gains 1 xtoken (skipping a turn)" while the card waits; the second X-back writes that line and "places action card ... at position 1 (finishing action)"; Pass writes the "places action card" line. `options` carries `xback: True`.
+- Move bar (fork, sandbox, live play): the long extra button ("Skip Build: Put It on Slot 1 and Gain an X Token (Repeat 1)") is gone, the engine no longer offers it. At the `xback` prompt the bar says "<player> may use the action card <Name>" (BGA's words), every action card is greyed out, the X-back button opens the usual X-back view (only that card can be clicked), and the usual Pass button (BGA's grey, `passbtn`) ends the action (`web/js/action-bar.js`, `web/js/fork.js`; `describe_action` no longer writes "(repeat n)").
+- Tests: new `tests/test_xback_multiplier.py` (first X-back waits; the second uses the Multiplier and moves the card; Pass keeps the Multiplier; no second X-back at 5 X tokens; no X-back in the repetition of a performed action); `tests/test_animal_abilities.py` `test_multiplier_can_put_the_card_back_several_times_for_x_tokens` plays three X-backs. 197 tests of the engine, fork, live, sandbox and recorder files pass; full suite not run.
+
+## Action card: "Duplicate Association" — 3 December 2026
+
+- The Association variant 1 (Marine Worlds: take a partner zoo / university from the supply, also one already owned) is called "Duplicate Association" everywhere: `src/ark_nova/data/action_cards.json` (`name`), `scripts/import_data.py` (`action_names`, so a re-import keeps the name instead of upstream's), `web/js/icons.js` `VARIANT_NAMES` (tooltips, labels), `web/js/cards.js` `VARIANT_NAME` (the variant statistics' title; the entry was missing before, so that title was empty), `scripts/cardgen/site/locales/en/common.json` (`association_1_name`), the comment in `engine/association.py`. The engine's argument `supply` (where the tile comes from) keeps its name. Every mode.
+
+## Live play always follows the newest move (`wasLast` removed) — 3 December 2026
+
+- `web/js/play.js`: live play has no stepping back (2 December), so a player is always on the newest step. develop's `wasLast` (follow a new move only when the player was on the newest step; `fillGap` passed it on as `p.wasLast`) is gone, with its "stay where you were" branch and the unused `personStep` import: a new move is always followed. Owner, 3 December: this rule is definitive. Live play only; Thong's version is replaced on purpose at the next PR.
+- Checked: three live games of 70 random moves (two browsers, a quarter of the moves fast enough to cause a gap while polling, seat 1 pressing the back keys all the time): no page moved backwards, every page ended on the newest move.
+- Found while checking, older than this change (not fixed): a move whose effect choice or skip has no log line at all (`bgalog` writes none, nor does BGA) shows as an empty "…" step in the live log, and is left out after a reload; and while polling (no socket), the catch-up of several moves at once once missed lines that a reload shows.
+
+## CLAUDE.md: the fork is public on production — 3 December 2026
+
+- `CLAUDE.md` (the Cloudflare Pages line): production shows the fork (`fork.html`) too, besides the replay and the import page; owner's decision for the next PR, which replaces develop's "Fork soon" version of `scripts/deploy_pages.py` (`soon_fork`). Text only.
+
+## Hidden tooltips removed at the source — 3 December 2026
+
+- Owner: a tooltip that `notips.js` hides is unwanted for good, so the code no longer sets it. Removed: every `title` in the move bar (`action-bar.js` all 39, `fork.js` 17: the fork bar, the building picker, the placement controls; `play.js` the Confirm / Undo / Restart of live play), the ✓ engine badge of the move list (`log-labels.js`; the ≠ ! – badges show text and keep theirs) and the choosable association bonus spaces of a fork (`assocbar.js`). The `title` argument of `blockedCube` (`projects.js`), which was never used, is gone with the texts its callers built (`shared.js`, `projects.js`), and so are the values that only fed a tooltip (the tooltip texts of the Confirm / Undo / Restart lists, `n` of three loops, the imports `ACTION_NAMES` / `moveAddress`, `repRange`). Nothing else changes: the page looked the same before (the titles were stripped). `notips.js` stays as the guard for a title added later; its header says so. Every mode.
+
+## No tooltip in the move bar, even for a moment — 3 December 2026
+
+- `web/js/notips.js`: the move bar (and the pictures) had their `title` removed one frame after they were drawn. Chrome sends its mouse moves at the start of a frame, before that removal, so a mouse move just after the bar was redrawn (a step, a click) reached a new button while it still had its title: our own tooltip (`tooltip.js`, the white box with a pointer) took the text over and showed it 350 ms later: the rare "Association, strength 4 (up to 8 with X tokens)" / "Choose Sponsors" tooltips on the action cards. The observer now strips the new and changed elements at once (same task as the change, before any mouse move); the once-a-frame pass over the page stays. Every mode. (The titles themselves are gone since the next entry; this stays as the guard.)
+
+## Engine: no X-back with 5 X tokens — 3 December 2026
+
+- Rule bug (Thong's area, `engine/game.py` `legal_actions`, still `0.3.0-dev`): the engine always offered `skip_action` (an action card back to slot 1 for an X token) and only capped the gain at 5, so with 5 X tokens a card could go back for nothing. The rules (and BGA) do not allow the X-back with 5 X tokens. Now it is not offered then (`may_skip = p.x_tokens < MAX_X_TOKENS`): the own cards, the opponent's cards of Hypnosis and a second action's. No fallback is needed: a turn always has a card to play (Cards, or Sponsors' break for money). Fork, sandbox and live play; the replay is unchanged (BGA's logs never have it).
+- The page needs no change: the X-back button greys out when the engine offers no `skip_action` (tooltip "Not possible now (the maximum is 5 X tokens)").
+- Checked: the engine problem list of the 41 sample games unchanged (140, none new: no logged BGA game has an X-back with 5 X tokens); new test `tests/test_action_card_choice.py` `test_no_x_back_with_5_x_tokens` (a fresh game, no log needed: offered with 4, not with 5; the old engine offered it with 5). Full suite not run for this change.
+
+## X-back: a view of its own in the move bar, like BGA — 3 December 2026
+
+- Fork, sandbox and live play (the replay has no X-back). Before: the X-back button (`.gainx`) only got a thin blue border and the action cards became X-back targets, still greyed out where the card could not be played (Association), which looked as if they could not go back either.
+- Now (`web/js/action-bar.js` `skipView`, while `S.skipMode` is on): the bar shows BGA's question "Which card do you want to place in slot 1 to gain 1 [X token]?" (one piece of text, the icon inside it), the action cards in slot order without strength (with their tokens; none greyed out, every card the engine lets go back is clickable), and Cancel (closes the view, nothing played). A click plays the engine's `skip_action` as before: the lines "gains 1 X (skipping a turn)" / "places action card ... at 1" and Confirm / Undo / Restart are unchanged. Nothing is logged for the view itself.
+- Cancel has BGA's look: the Pass button's grey with blue text (`forkmove passbtn`), a little smaller (`.skipcancel` in `web/css/parkposter.css`, end of the file), and it is always the rightmost button of the bar, after Pass / Undo / Restart (`order: 1`), as on BGA.
+- Fix the same day: a click on a card turned `S.skipMode` off before the move was sent, so the normal action card bar flashed for about 60 ms before the first line; now the view stays until the move's steps come (going to them ends `S.skipMode`, `playback.js` `go`). Checked by recording the bar every 50 ms after the click: question, then the two lines, then Confirm.
+- Checked in the browser (table 714192218, fork at move 55): the view, Association picked from it, the lines and Confirm, Undo, Cancel back to the normal bar; no page errors; 59 node tests pass.
+
+## Synced with GitHub develop up to d0fd88a — 3 December 2026
+
+- Brought in from GitHub (merged into the local files, local work kept): d0fd88a (Thong: no notepad token during the break by the rules, `GameConfig.bga_break_tokens` on for BGA logs and off in forks; a token used after the first player's income has its display gaps refilled; fixes 927726814 turn 60, the S225 snap) in `engine/bonuses.py`, `game.py`, `state.py`, `replay/config.py`, `replay/fork.py` (next to the local `fix_discard`), `tests/test_problem_fixes.py`, `CLAUDE.md` (its new line only: GitHub's copy has two lines whose backticks were lost, the local ones are kept); 254133c (the sandbox note box removed) in `web/js/sandbox.js`. Everything else of GitHub up to d0fd88a was already here; `library_sound.js` stays deleted (as decided in the 25 November sync).
+- Checked: full suite (only the two environment failures: argon2, 941429583 without sample_maps.json); engine problem lists: 927726814 turn 60 gone, nothing new.
+
+## Live play: one click can no longer be stored twice; patches tell 1, true and 1.0 apart — 3 December 2026
+
+- Bug (server, `live/service.py`): two requests of the same game at once (a double click, a retry over a slow connection) could both be stored. Both were checked on version 0; the first committed and raised the shared cache (`Cached`) to version 1; the second read the version it gave the keeper from that cache at commit time (`keeper.append(game_id, c.version, ...)`), so the keeper took it as version 2. Found as the flaky `test_two_moves_on_the_same_version_let_exactly_one_in` (12 of 60 runs failed). Consequence: the same initial discard stored twice, and a server that reads the table from the keeper (a cold Cloud Run instance) failed with "this player has already discarded": the table could no longer be read. The keeper's check was right; the real Cloudflare keeper would have taken it too.
+- Fix: `_commit` builds everything from `base`, the cached game as the move was checked (`move` takes it before `apply`; other callers a copy at entry), and gives the keeper `base.version`: a move checked on an old version is refused (`StaleVersion`). `move` (now `_move` + one retry) checks a refused move again on the fresh position: the other player's move of a simultaneous decision still goes in, a second copy of the same move gets 409.
+- `live/jsonpatch.py` `diff`: `==` alone took {"a": 1} for {"a": true} (Python: 1 == True == 1.0), so such a change got no patch; equal containers are now also compared as JSON (`_same_json`). No real view changes a field between a number and true / false (checked on 1,927 engine boards and 897 live views; all 897 live patches identical before and after); about 0.3 ms more per view.
+- Tests: `tests/test_live_service.py` (the same move twice at once: one in, the table readable by a cold server; both simultaneous discards at once: both in; forced: both checked, then one waits until the other committed: fails on the old code every time), `tests/test_live_substeps.py` (`test_a_patch_tells_1_true_and_1_point_0_apart`, fails on the old patch maker), `tests/fixtures/live_patch_cases.json` (random cases with true / false again). The formerly flaky test: 0 failures in 30 runs. Full suite: only the 3 known failures.
+
+## Live play: each log line of a move with its own board (L1-L7) — 3 December 2026
+
+- What it does: a move of the other player (or your own) arrives as its lines one by one, 140, 140.1, 140.2, each with its board, stepped through once like in the fork (bar-pass.js); live play never goes back to them (playback.js `openClamp`), the game log is the record. While you are choosing at the same time as the other player, there is no step-through (play.js `sameDecision`, see the entry below). Animations = None: no step-through.
+- Server. `replay/fork.py` `line_boards(lines, marks)`: the line-to-board matching, shared by the fork (`sub_steps`, its output unchanged: checked on 1046 moves) and live play. `live/bgalog.py` `rows(old, act, new, names)`: the lines of a step one by one as every viewer reads them ("" where a viewer has none; `texts` is now `_build` + render, its output unchanged). New `live/substeps.py`: `viewer_subs` gives every viewer (seats and spectators) `subs` ([{label, patch}]: the lines before its last, each board through `projection.project` like the view itself, as a patch against the move's own view in the same message) and `sub_label` (the move's own text); `record_subs` keeps the full lines in the record (the exported fork's format, read by `replay/from_record.py`, so the replay of a finished live game has the lines too). A size guard (`MAX_BYTES`) leaves the lines out for every viewer and never stops a move. `live/service.py`: `move` plays inside `recorder.recording()`; `_commit` adds the lines (not for a concede or an overtime; at the end of the game the end line stays with the move's own step) and `sub_counts` to the record step; `log` sends `subs` (that viewer's count) with each move, so a page opened later splits its history the same way.
+- Page. New `web/js/live-lines.js`: `applyPatch` (live/jsonpatch.py's format), `liveLineSteps` (a pushed move's line steps: `sub`, numbered with `subNext`), `logLines` (the history split as it was shown live). `play.js`: `pushLive` uses them (the map reveal and the Lagoon deal are not split twice), `playLoad` / `fillGap` split the history, and the newest move of a page that opens has its lines too (it was one step before: the history then differed from what an open page showed).
+- No change to the engine rules (no new engine version) and none to the Cloudflare Worker (it passes the payload on unread). Deploy: Cloud Run and Pages.
+- Tests: `tests/test_live_substeps.py` (every viewer a board per line; no in-between board shows a card the viewer could not see before or after the move, with Marine Worlds too, and the test fails when the hiding is broken on purpose; the record; the size guard; sizes; the history counts), `tests/test_bgalog.py` (rows = texts line by line), `tests/test_fork_substeps.py` (`line_boards`), `tests/live-lines.test.mjs` + `tests/fixtures/live_patch_cases.json` (the page's patcher against the server's patches); `test_record_replay.py` / `test_ark360_live.py` count the moves' own steps (their lines are steps of their own now). Full suite: only the 3 known failures; engine problem lists identical; 59 node tests pass.
+- Checked in `scripts/live_demo.py` (two seats, 70 moves through the API with undo / restart, quick pairs of moves through the gap path, one seat pressing the keys back all the time, the other with Animations = None): 38 line steps on each page, walked through, never a step back, both pages end on the newest step, the log after a reload identical (122 / 122); the one-prompt bar and Cancel (Quarantine Lab); the selection kept; the replay of a recorded game steps through its 33 lines; no page errors. Sizes: a viewer's lines of one move 0.4 KB typically, 1.8 KB at most.
+
+## Live play: the other player's move keeps your selection — 2 December 2026
+
+- Bug in live play: when both players decide at once (the initial discard, the draft, the discards of a break), the other player's move cleared everything the viewer had selected (cards, draft picks, an open menu or mode, a building being placed), because going to a new step clears them (`playback.js` `go`). Seen in `scripts/live_demo.py`: 2 of 4 cards picked to keep, the other seat confirmed, back to 0/4.
+- `web/js/play.js` `pushLive`: the selection is saved before the new move is added (`saveChoice`: the 19 `S` fields `go` resets, `cardMarks`, `draftMarks`, `keepSel`) and put back after it (`restoreChoice`) when the viewer's decision is unchanged; then the page goes straight to the new step, without stepping through the other player's lines, so the bar never disappears while the viewer chooses. New `web/js/live-choice.js` `sameDecision(seat, beforeActs, afterActs, beforeState, afterState)`: the viewer had moves to choose from and the new position offers the same moves (any order) on the same hand, endgame hand and display; tests `tests/live-choice.test.mjs` (node --test).
+- Checked in the live demo: the case above (the 2 picked cards stay, 2 more, Confirm plays); a full turn (draw with its warning, discard, confirm) arrives at the waiting seat, which stays on the newest step; all 56 node tests pass.
+
+## Live play: no stepping back — 2 December 2026
+
+- Live play has no replay (owner): the page always stays on the newest step, the game log is the only way to see what happened; Undo / Restart (moves of the engine) are unchanged. Before, the buttons were hidden but the arrow keys, Home, a click on a log line and the other shortcuts still stepped back (to the board before a click, or to the text-only history, with "Waiting for …" in the bar).
+- `web/js/playback.js`: `openClamp` sends every `go()` of live play to the newest step (only `goFree`, the page's own moves, passes through others: a new move's lines, the Lagoon deal's person sponsors, the final scoring show); `stepBy`, `goTurnBy`, `goRoundBy` and autoplay (`setPlaying`) do nothing in live play; the lines of the log are not clickable there (`cursor: default`, no `onclick`).
+- `web/js/play.js` `pushLive`: a move that arrives always takes the page to it (`wasLast` is always true; a running step-through of the last move's lines is stopped, `stopPass`), so the page can never stay behind on an older step; the Lagoon deal and the final scoring show use `goFree`.
+- Checked in `scripts/live_demo.py` (two seats): ←, Home, Ctrl / Shift + ←, PageUp, space, a click on a log line and `go(0)` all stay on the newest step; a turn played (draw with its warning, discard, confirm) and the other seat's move arrives; Undo works; the fork still steps back as before.
+
+## One prompt in the move bar when a card is selected — 2 December 2026
+
+- `web/js/fork.js` `forkBar` (fork, sandbox, live play): a selection with a prompt of its own replaces the general prompt instead of being added after it (`ownBar`: the bar is cleared, the action badge kept, one name and one sentence, the other moves wait: `S.forkSolo`). An animal: "X must select an enclosure for Red Panda" (was "X may play an animal X must select an enclosure for this animal (Red Panda)"). Any other card (a sponsor, a card of the display, a snap bonus): "X must confirm: Play Explorer" + Confirm (was the general prompt, its buttons such as Break, then "Explorer: Confirm: Play Explorer", often on two lines); several ways to use the card: "must choose how to use ..." and a button each. The Cards discard: "X must select 1 card in the hand to discard (0/1)" (was "must discard 1 card(s) select 1 card in the hand (0/1)"). An effect's one-card pick of the same player takes the place of the general sentence (its effect buttons stay) and, once a card is selected, owns the bar. A button with several moves (`S.forkMenu`): "X must choose: <label>" with the choices (Release: "must choose the enclosure to empty for <animal>"). A new Cancel button (selected card, menu) unselects / closes and brings the general prompt and the other moves back; the discard has none (it cannot be skipped). Two prompts of two different players (the other player's Pilfering choice) are kept.
+- Checked in the browser on table 714192218: moves 29 (animal), 213 (sponsor), 26 (Cards, snap), 58 (discard), 147 (snap bonus), a menu, Cancel, and Confirm still playing the move.
+
+## Card names in the fork's buttons no longer in capitals — 2 December 2026
+
+- Server: `replay/fork.py` `_name` (the one-line texts of the legal actions: "Play Zoo School", "Snap Grizzly Bear from the display", "Gain 9 appeal (Grizzly Bear)", "Discard Platypus", association tasks) and `replay/options.py` `_card_name` (the income buttons of a break: "Federal Grants: 3") now write a card's name with `names.nice_name`, the same rule as the page's `title` / `niceNames` (`web/js/util.js`) that the log and the move bar use; before they used the card data's capitals ("Play ZOO SCHOOL", "FEDERAL GRANTS: 3"). Fork, sandbox and live play (the same texts).
+- Checked: the button texts and options of 4,125 positions of the sample games hold no word in capitals any more (the old code: hundreds); full suite unchanged.
+
+## More boards per log line: cards drawn, taken and discarded (step 8) — 2 December 2026
+
+- Engine (Thong's area; no rule changes, still `0.3.0-dev`). New recorder marks: `game.py` `_take_cards` the cards drawn from the deck (`take`), `_discard_for_cards` the Cards action's discard (`discard`); `effects.py` `resolve_take`, a card taken by a bonus or an ability (snap, deck or reputation range: `take`). `replay/fork.py` `_LINE_TAGS`: "draws ... from the deck" -> `take`; "discards ..." -> `discard` (not the break's "during break" nor "for the ... ability" lines).
+- Coverage (`scripts/sub_step_coverage.py`, 35 games): 62 % -> 69 % (76 % without the "chooses action card" lines). Left: the break lines with their hand-limit discards (deferred) and the announcement lines that keep the board before them on purpose.
+- Checked: full suite unchanged but the new test (`tests/test_recorder.py`), engine problem lists the same (35 games identical; 41 games and 41 with the recorder on differ only in the order of parts inside messages, which changes from run to run).
+
+## More boards per log line: animals, Clever, waves, workers and more (step 7) — 2 December 2026
+
+- Engine (Thong's area; no rule changes, still `0.3.0-dev`). New recorder marks: `animals_action.py` `play` once the animal is in its enclosure and paid, before its gains (`animal`); `effects.py` Clever's card to slot 1 (`card_back`); `bonuses.py` `hire_worker` (`worker`), map 9's continent marker (`marker`), a Wave effect's removed card (`wave_out`), the endgame cards an Adapt draws (`adapt`); `game.py` `_refill_display` with Wave cards: the display with the new cards (`refill`) and after the wave's removal (`wave_out`), `_take_cards` a card snapped or taken from the display (`take`). `replay/fork.py` `_LINE_TAGS`: "plays / buys ... and places it" -> `animal`, "gets a worker", "removed a marker", "is removed from the display by the wave", "draws ... for the Adapt ability", "snaps ... / takes ... in reputation range from the display", and "spend 2 money to gain 1 appeal" -> its `gain`. A replenishing with a Wave card had shown the final display on its first line: each of its lines now shows its own display.
+- Coverage (`scripts/sub_step_coverage.py`, 35 games): 55 % -> 62 % (70 % without the "chooses action card" lines). Lines that keep the board before them on purpose (announcements, the change comes on the next line): "chooses action card", "chooses the ... bonus of conservation space", "P1 wave", "has a Wave icon". Still to do: the break lines (deferred), the hand-limit discards before them, the cards drawn from the deck before a Cards discard.
+- Checked: full suite unchanged but the new test (`tests/test_recorder.py`), engine problem lists identical (35 games, 41 games, 41 games with the recorder on; that one differs only in the order of parts inside messages, which changes from run to run). A wave checked line by line (display after each line).
+
+## More boards per log line: sponsors, skipped turns, upgrades (step 6) — 2 December 2026
+
+- Engine (Thong's area; no rule changes, still `0.3.0-dev`). New recorder marks: `game.py` `_play_sponsor` and `play_sponsor_outside_action` once the sponsor is in the zoo and a display card's price is paid, before its own gains (`sponsor`); `_skip_action` and `_put_back_hypnotised` after the X token (`gain`); `bonuses.py` an action card upgrade (`upgrade`). `replay/fork.py` `_LINE_TAGS`: "pays N to buy ... from display", "plays ..." / "buys ..." (not an animal's "... and places it") -> `sponsor`; "upgrades ..." -> `upgrade`; "gains 1 xtoken (skipping a turn)" now finds its `gain` mark.
+- Coverage (`scripts/sub_step_coverage.py`, 35 games): 47 % -> 55 % of the lines before the last of a move have a board of their own (61 % without the "chooses action card" lines). Still sharing: the three break lines (deferred), Clever's "places action card ... at position 1", conservation bonus choices, "gets a worker", smaller ones.
+- Checked: full suite unchanged but the new test (`tests/test_recorder.py`), engine problem lists identical (35 games, 41 games, 41 games with the recorder on; one list differs only in the order of parts inside messages, which changes from run to run).
+
+## More boards per log line: building, X tokens for strength, partner zoos and universities (step 5 of 5) — 2 December 2026
+
+- Engine (Thong's area; no rule changes, still `0.3.0-dev`). New recorder marks: `game.py` `_put_building` after the building is on the map (`build`, before its placement bonuses), the choice of an action card when X tokens raise its strength (`xspend`); `association.py` `place_partner` / `place_university` (`assoc`). `replay/fork.py` `_LINE_TAGS`: "pays N for building ...", "adds a ... for free" -> `build`; "pays N xtoken" -> `xspend`; "takes a new partner zoo / university" -> `assoc`; a donation's line takes the board of the conservation point it gains.
+- New `scripts/sub_step_coverage.py [N | game ids]`: plays the sample logs with the engine and says how many log lines before the last of a move get a board of their own, and which kinds of lines still share one (the to-do list for more marks). On the 35 games whose maps are known: 28 % before this step, 47 % after (53 % without the "chooses action card" lines, which are right as they are: the board before the move). Still sharing, most often: the three break lines (the engine does them in another order than BGA's log), "gains 1 xtoken (skipping a turn)", buying a card from the display, upgrades, playing a sponsor.
+- Checked: full suite unchanged but the new test (`tests/test_recorder.py`), the engine problem lists identical (35 games exactly, 41 games, and 41 games with the recorder on for every move). A building on a bonus space: "pays 4 for building a size-2 enclosure" shows the enclosure and the money paid, "gains 5 money (placement bonus)" the money after.
+
+## Exported forks keep a board per log line (step 4 of 5) — 2 December 2026
+
+- Server (Thong's area). `replay/fork_export.py` `build_record` plays each move inside `recorder.recording()` and stores its lines before the last as `subs` ([{label, patch}], `sub_patches`: each board a patch against the one before). `replay/from_record.py` makes them steps of their own (`sub: true`, `subNext` on every step of the move after its first; the move's own step keeps the last line), so an exported fork shows 78, 78.1, 78.2 like the replay; a record without `subs` reads as before. `replay/fork.py` `move_addresses` numbers `subNext` steps like the page. `api/main.py` fork of an exported fork: the moves to play again are the steps that are not `sub` (a line is no position to fork from: 422), and a step past the end is a 422 again (it had become a 500).
+- Tests: `tests/test_fork_export.py` counts the steps of a move without its lines (two asserts changed), new test in `tests/test_fork_substeps.py` (export round trip, numbering, forking again). Full suite and engine problem list unchanged. Checked in the browser: an exported fork of the break for money shows #78 -> #78.1 -> #78.2 -> results.
+
+## Fork and sandbox: each log line of a move is a step of its own (step 3 of 5) — 2 December 2026
+
+- Fork and sandbox (not the replay, not live play). `fork.js` `expandSubSteps`: a move that comes with `sub_steps` (server, step 2) becomes one step per log line, like the replay's steps: the lines before the last are `sub` steps (their own board, no moves, no engine state), the move's own step comes last with the last line (`sub_label`) as its text. Every step of the move after its first has `subNext` and shares its number (`playback.js` `computeMoveNumbers`, `forksave.js` `moveAddress`): 78, 78.1, 78.2, the later ones without a number in the log, as in the replay.
+- After a move the board walks through the lines with the bar (`bar-pass.js` `passSteps` steps through them with `goFree`; 1 s per line at 1x, the break token and the counters animate as when stepping through a replay); Animations = None goes straight to the prompt. Undo / Restart skip the lines (`action-bar.js` `turnTargets`: the step of the move before). The open turn hides them like its other steps; in a finished turn ‹ › stop on each line. They are kept on F5 (`saveFork`); the export sends moves only, the lines carry none.
+- Checked in the browser on table 714192218: break for money (#78 -> #78.1 -> #78.2 -> confirm), the Cards action (#56 -> #56.1 -> draw), Undo, ‹ › after the turn, F5, Animations = None, no page errors. Not checked: the sandbox (it uses the same `commitSteps`), Restart.
+
+## Fork and sandbox send a board per log line (step 2 of 5) — 2 December 2026
+
+- Server (Thong's area). `replay/fork.py` `play` applies the move inside `recorder.recording()` and `add_sub_steps` adds to the step `sub_steps` ([{label, state}] for every log line but the last: the line and the board after its change) and `sub_label` (the last line, the text of the step itself). The lines are matched to the recorder's boards in order by their kind (`_LINE_TAGS`: break token, gain, action card back, display refill); any other line keeps the board before it, the first line the position before the move. `label` stays the whole text, so a page that does not know sub-steps shows the move as one step as before. One line, or an error: no sub-steps. The sandbox gets them through the same `play`, its bot's moves in `settle`.
+- Size: a step with two extra boards is about 41 KB instead of 19 KB (about 5 KB more compressed). New test `tests/test_fork_substeps.py`; the full suite and the engine's problem list are unchanged. Not used by the page yet (step 3).
+
+## Engine recorder: a board per log line (step 1 of 5) — 2 December 2026
+
+- Engine (Thong's area; no rule changes, engine still `0.3.0-dev`). New module `src/ark_nova/engine/recorder.py`: `with recorder.recording() as rec: apply(...)` keeps a copy of the state at each `recorder.mark(state, tag)`; outside a recording `mark` does nothing. `engine/game.py` marks after the break token moves (`advance_break`, tag `break`), after every gain (`_gain`, now a wrapper around `_gain_now`, tag `gain`), after the action card goes back to slot 1 (`_complete`, `card_back`) and after the display refill (`_refill_display`, `refill`). For a Sponsors break this gives exactly the replay's steps: token, money, card back.
+- Checked: the full test suite has the same results as before, and the engine's differential problem lists on the logs of `log_examples/` are identical with the recorder off and with it switched on for every move. New test `tests/test_recorder.py`. Nothing uses the recorder yet (step 2: the fork / sandbox return a board per line).
+
+## Fork and sandbox: no stepping into the open turn — 2 December 2026
+
+- Fork and sandbox (not the replay, not live play). The turn that is not finished yet (not confirmed and passed on), a break or the setup in progress, is one block (`action-bar.js` `openTurnStart`; the step that puts the action card back belongs to the turn it ends, the fork confirms it with `S.forkConfirmed`, the sandbox with a move of its own). Its steps before the newest one are never shown (`playback.js` `go` -> `openClamp`): stepping back (‹, Shift+‹ the turn before, the round before) lands on the last finished step; anything else (›, autoplay, the log, the timeline, the jump box, the address, Go to the fork) lands on the newest step. `goFree` passes through them for the Lagoon deal's person sponsors.
+- Finished steps of the fork / sandbox are looked at only, like the replay: the bar shows the step's text in one line and nothing to click (`doneBar`, the history bar's look; the server's "Fork of table … after move …:" prefix is cut), `forkActs` gives no moves there (`pastStep`) and `fork.js` `forkBar` draws nothing.
+- Undo / Restart of the fork (`fork.js` `takeBack`) drop the steps after the target instead of only going back to it (they were the open turn, which cannot be stepped into any more; › after an Undo no longer brings them back).
+
+## The move bar steps through what a move did — 1 December 2026
+
+- Fork, sandbox and live play (the replay already shows every step). New module `web/js/bar-pass.js` (`passSteps(from, to)`, `stopPass`): after a move, the move bar shows each line of the new steps' labels in turn ("advances the break token 4 spaces (now at 6/9)", "gains 4 money (break)", "places action card Sponsors at position 1"), 1 s per line at 1x animation speed (`S.animationSpeed`: 2 s at 0.5x, 0.5 s at 2x), then the next prompt. Animations = None skips it; stepping to another step ends it. Like BGA's notifications; chosen from the mock "Fork Bar Step-Through".
+- The line is its own element `#passline` in `.movepill` (styled like the replay's step text, `.current`); while it shows, `body.barpass` hides `#actionbar` / `#current` (`parkposter.css`, block at the end). Calls: `fork.js` `commitSteps` (fork and sandbox, not for a split Lagoon deal or the end-of-game show) and `play.js` `pushLive` (a pushed move while the viewer is on the last step: their own and the other player's). `frames.js` exports `stepText` (the bar's text of a step).
+
+## No automatic scrolling of the page — 1 December 2026
+
+- All modes (fork, sandbox, live play). The page no longer scrolls by itself: choosing a building to place (`fork.js` placement buttons, the building menu and the bonus that starts a placement, `action-bar.js` the crane's Reposition button) no longer centres the zoo map with `scrollIntoView`, and the end of a live game (`play.js`) no longer scrolls to the statistics (on load or on "Show the game statistics"). The viewer keeps full control of where the page is. Scrolling inside panels (the log following the current move, the chat) is unchanged.
+
+## Exported fork: the box is gone, move numbers instead of step numbers — 1 December 2026
+
+- Replay of an exported fork (`observation-tower?table=&fork=`). `fork.js` `initForkReplay` no longer fills the box `#forkinfo` ("Fork #1 of table #… after step 231" + the note and the table link, whose `#231` was read as move 231): the box stays hidden, only the tab title says it is a fork. The helper `collapsible` (only used by that box) is removed.
+- All step numbers shown as numbers are now BGA move numbers (the replay's address, `forksave.js` `moveAddress` / `replay/fork.py` `move_addresses`): the tooltip of "Go to the fork" (`action-bar.js`) says "Move 193: the position this fork starts from …" (was "Step 231: …").
+- Server (Thong's code): the label of a fork's first step says "Fork of table #… after move 193: …" (was "after step 231") in `api/main.py` (fork of a table and fork of an exported fork) and `replay/fork_export.py` (`initial_label`); the export keeps `move` in the record's `origin` (from the prefix's addresses). `replay/from_record.py`: the fork point of an exported fork keeps its BGA `move_id` / `move_from` from the prefix (it was overwritten with None, so the page numbered it and every later move by guessing). `main.js` strips the label's prefix on fork pages and on the replay of an exported fork, old wording ("after step") included.
+
+## Hand folds for Enlarge and Move in, log search field in Roboto — 1 December 2026
+
+- All modes (fork, sandbox, live play). `dock.js` `mapClickPending()`: `enlarge` joins `MAP_FOLD_KINDS` (Cut Down / Reposition / Release / Enlarge fold the hand while the enclosure is clicked on the map). Move in (`bpick` kind `move_in`) folds in its second stage (`bi.stage === 'enc'`, the enclosure to free up is clicked on the map) and in its first stage (the animal among the played cards) unless the setting "Played cards" is the tray (`playedMode() === 'tray'`: the played cards are a tab of the dock, folding would hide them). Archaeologist is unchanged (a choice by buttons, the hex is only highlighted on hover). The fold reopens afterwards as before (`S.mapFold`).
+- All modes. `parkposter.css`, block at the end: the log search field (`.logsearch`) is Roboto, like the log: the typed text and the placeholder Medium 500 at 17 px, the match count Bold 700 / Medium 500, the filter label Bold 700. Fonts already loaded (400 / 500 / 700). The filter panel under the field (`.logfilter`) is still Nunito Sans.
+
+## The log in Roboto — 1 December 2026
+
+- All modes (replay, fork, sandbox, live play). `parkposter.css`, block at the end: the log (`.sidebar .moves`) is Roboto Regular (400) at 18 px (was Nunito Sans 600 at 18 px). The lines of the step on show (`li.on`) and the move numbers (`.n`) keep their 700 (Roboto Bold); the numbers on the icons (`.labelamount`) keep Park Num. The log's search field is unchanged (Nunito Sans). Chosen from the mock "Log in Roboto".
+- New file `web/fonts/roboto-latin-400-normal.woff` (cut like the 500 / 700 ones, see "Move bar in Roboto").
+
+## Move bar in Roboto, BGA's font — 1 December 2026
+
+- All modes (replay, fork, sandbox, live play). `parkposter.css`, block at the end of the file: the move bar's text (`.movepill`, the step text, the player's name) is Roboto Medium (500) at 20 px; every button of the bar (action cards, effect / prompt buttons, Pass, Confirm, Undo, Restart, the X token counter's - / +) is Roboto Bold (700) at 18 px (was Nunito Sans 800 at 20 px; the buttons keep their height). The numbers on the icons (amounts, the strength tag, the X token) keep Park Num and their sizes. BGA's move bar is Roboto Bold (checked in BGA's page: Rendered Fonts, Roboto-Bold, network resource). Chosen from the mocks "Move Bar Roboto", "Move Bar Button Weights", "Move Bar Button Sizes".
+- New files: `web/fonts/roboto-latin-500-normal.woff`, `roboto-latin-700-normal.woff` (static instances of Google Fonts' variable Roboto, cut to Latin / Latin-1 + common punctuation and arrows with fontTools; WOFF, not WOFF2: brotli was not available) and `web/fonts/roboto-OFL.txt` (the font's licence, SIL Open Font License 1.1).
+
+## The action card in front of the prompt is no longer a button — 1 December 2026
+
+- All modes (replay, fork, sandbox, live play). `action-bar.js` `actionBadge`: in front of a prompt like "must play sponsor cards ..." the running action is a `span.acbadge` (was `.abtn.acbtn`, styled as a clickable button): the white action icon at 36 px, then the strength icon of the log (`amountIcon('STRENGTH', n)`, BGA's black tag with the serrated edge) with the strength or what is left of it. `parkposter.css`: `.movepill .acbadge` (no edge, no shadow, no shading). Chosen from the mock "Action Badge Options" (option D). The level of the card (I / II) is no longer shown there; the tooltip still names it.
+
+## Move bar: every button as deep as Restart — 1 December 2026
+
+- `parkposter.css`: one shading for all buttons of the move bar (replay, fork, sandbox, live play): `background-image: linear-gradient(transparent, rgba(0,0,0,.35)) !important` over each button's own colour (action cards, effect / prompt buttons, Pass, Confirm, Undo, Restart, "card : X", the - / + of the X token counter). Restart's own gradient (#db2421 -> #8e2220) is exactly this over #db2421, so Restart looks as before; Pass (#f2f2f2) and "card : X" (#1568ad) lost their own gradients for a plain colour under the shared one.
+
+## No Undo / Restart at the start of a turn — 1 December 2026
+
+- Fork (`action-bar.js` `turnButtons`, new `turnStart`): the first "must choose an action card" of a turn has no Undo / Restart buttons (they were greyed out: nothing can be taken back yet). The first = no earlier step of the same turn (`state.turn` + `state.active_player`, read back into the fork's history too) had the prompt `choose_action_card`; so the choice of an extra action in the same turn (Determination ...) keeps them, and they are hidden only while neither has a target. Sandbox and live play already show them only when the engine offers `undo_last` / `restart_turn` (`play.js` `playTurnButtons`), which it does not at the start of a turn.
+
+## The hand folds away while a move is made on the zoo map — 1 December 2026
+
+- Fork, sandbox and live play (the replay has no moves). While a move is made by clicking the zoo map, the hand (tray or fan) folds away so it does not cover the lower left of the first map, and opens again when that is over: placing a building (Build, also several buildings in one Build; any `place_building` of the step or an open `S.placement`), Cut Down, Reposition and Release (`S.bpick` of kind `cut_down` / `reposition` / `release`) and the enclosure of an animal once the animal is picked (`animalSelection()`). Live play: only for the player's own moves. Not for the history steps of a fork.
+- `dock.js` `syncMapFold()` (called at the start of `renderDock`, after `forkBar` in `main.js` `render` and in `action-bar.js` `refreshBar`), state `S.mapFold = {was, manual}` (`state.js`). A hand that was already folded stays folded; folding / opening by hand (the fold button, the H key) in the meantime is the viewer's choice and is left as it is afterwards. Nothing is saved: `saveDock` keeps the viewer's own choice (`was`) while the map folded the hand.
+
+## Fork pop-up: tooltip of "Export as replay" without "file" — 1 December 2026
+
+- `fork.js`: the tooltip reads "Export this fork (including all your moves) as a replay" (the export is saved on the server and gives a link, not a file).
+
+## Fork page: its own colour, indigo instead of teal — 1 December 2026
+
+- `fork.html` body gets `m-fork` (not the sandbox, which keeps `m-sand`). `style.css`: `body.m-fork { --pg0: #5568B8; --pg1: #3A4A94; --pg2: #2A376F; --fork-band: #1B2352 }`, the Fork button's blue as the middle stop of the page gradient; the turning rays are unchanged. `parkposter.css`: the two hills at the bottom and the band behind the top row are indigo on `m-fork`. The loading box shows on the same body, so the loading screen has the colour too. The replay keeps the teal.
+
+## Fork pop-up: more room between "Fork again" and "Share" — 1 December 2026
+
+- `parkposter.css`: `#forkModal .forkgroup + .forkgroup` margin-top 14px -> 28px (the gap between the "Fork again" switch and the "Share" label). Applies to every mode that opens the Fork pop-up.
+
+## Fork pop-up: design D6 — table and seed in the title bar, "Fork again" switch, "Share" buttons — 1 December 2026
+
+- Chosen by the owner from the mock "Fork Pop-up Options" (option D6). `fork.js` `initFork` / `forkDialog`:
+  - The title bar shows "Fork" and under it `Table #714192218 • Seed #145.2-001` (`.forksub`, the table number is the link to the replay in a new tab; `forkDialog(rows, note, sub)`).
+  - "Fork again" (small label) above a two-part switch: "Same seed" | "New seed" (`forkGroup(..., 'forkseg')`, `.forksegbtns`: indigo #3A4A94 / #4C5DA8, ink border and shadow).
+  - "Share" above two smaller light indigo buttons: "Copy Fork URL" and "Export as replay" (`.forkminorbtns`).
+  - Every button has an icon (`iconButton`: a turning arrow, a die, a link, a download arrow) and its label; `setLabel` changes only the label ("Copied", "Exporting…", "Export again"), so the icon stays. Tooltips unchanged.
+  - The export's answer (the replay's link or the error) is a line of its own under the Share buttons (`.forkexport`, hidden while empty; `exportFork` no longer puts the button in it).
+- `parkposter.css`: the buttons use Nunito Sans instead of the title font, the body is a cool light #EDEFF7 instead of the paper colour, the foot #DDE2F0 without the dashed line, the note in italics (still 3 lines); the close button sits at the height of the title.
+- Backup: `_backup_before_fork_d6_2026-12-01/`.
+
+## Fork pop-up: "Share Fork" is "Copy Fork URL" — 1 December 2026
+
+- `fork.js` `initFork`: the button that copies the fork's address is named "Copy Fork URL" (was "Share Fork"; it goes back to this name after "Copied"). Its tooltip is unchanged.
+- Backup: `_backup_before_copy_fork_url_2026-12-01/`.
+
+## Fork: the seed carries the fork point — `seed=126.2-006`, no `step` in the address — 1 December 2026
+
+- The address of a fork is `/fork.html?table=953775603&seed=126.2-006` (+ `pov=1` / `orient=` when not the default, `fork=`, `source=upload`, then `#…` the move on show). The seed is the fork point and the seed counter (owner's idea, with the step inside the move as in the replay's addresses):
+  - `126.2` = the move as the fork page numbers it (BGA's move number, `.k` for the k-th later step of the same move; every step shown, whatever eye the replay has): `forksave.js` `moveAddress` on the page, `replay/fork.py` `move_addresses` on the server (the same rule as `playback.js` `computeMoveNumbers` + `moveHash` without merged runs). One move can have several fork points (up to 13 in the sample games), hence the `.k`.
+  - `006` = the table's seed counter in this browser (`load.js` `nextForkSeed`, `localStorage`), counted across all moves of the table: a new fork from the same move or from another one takes the next number. The deck order comes from the counter (the server's seed = counter + 1; `…-000` is the game's own order).
+  - The Fork pop-up shows `Seed: #126.2-006` (`forksave.js` `seedText`); `seedLabel` is removed.
+- `step=` is gone from the address. The page sends `{move, seed}` and the server finds the step (`fork.step_of_move`; 422 "The replay has no move #…" when there is none; both fork routes, also a fork of an exported fork) and answers with `fork.move`. The table link of the pop-up goes to `#<fork.move>` in the replay. An old link with `step=` and a plain seed still opens and is rewritten to the new address.
+- The moves kept in the tab's storage are filed under the new seed (`forksave.js` `keyOf`).
+- `tests/test_fork.py`: a fork by `move` lands on the same step and answers the same `move`, an unknown move is 422, and `test_move_addresses_number_like_the_page` checks the numbering. `tests/test_fork*.py` 38 passed, 1 skipped. Browser: the replay's Fork button at 145.2 opens `seed=145.2-001`, the pop-up shows `#145.2-001`, the table link `#145.2`; two moves + F5 come back; player 2's view `seed=145.2-002&pov=1`; the old link `step=182&seed=3` becomes `seed=145.2-003`.
+- `CLAUDE.md` (Fork) and `docs/fork_export.md` (The seed) describe the new address.
+- Backup: `_backup_before_fork_seed_move_2026-12-01/`.
+
+## Fork: a short address, and the moves survive F5 — 1 December 2026
+
+- The address of a fork is `/fork.html?table=953775603&step=222&seed=3#186` (new module `web/js/forksave.js` `forkLink`, used by the replay's Fork button in `main.js` and by the Fork pop-up in `fork.js`):
+  - `step` = the replay's step index the server forks from (as before).
+  - `seed` = the number the Fork pop-up shows (`seed=3` is #003; `load.js` sends the server one more, its seed 1 = #000 the replay's order). Before, the address held the server's number.
+  - `pov=1` only when the replay followed player 2, `orient=` only when the zoo below is not the one of the eye's player (the defaults: player 1, the eye's zoo below). `fork=` (a fork of an exported fork) and `source=upload` (a log kept in this browser) as before.
+  - `at=` is removed: the server now gives the fork's first step the move number of the replay step (`api/main.py` `_same_move`, both fork routes), so the fork page finds the replay's address of the fork point itself (`moveHash(S.forkAt)`, the table link of the Fork pop-up: `#145.2`), and the fork's move box shows 145 there (it showed 146, the next move). `tests/test_fork.py` checks the move number of the fork point.
+  - `#186` = the move on show, as in the replay.
+  - The pop-up writes the short address into the address bar when the fork has opened (old links with `at` / `pov=0` / `orient=0` become short); "Share Fork" and "Fork again" use it.
+- The fork's moves are kept in the tab's storage (`sessionStorage`, this tab only): `forksave.js` `saveFork` after every move (`fork.js` `commitSteps`; one gzipped entry per step, only the changed ones are written, the ones a move after going back replaced are removed), `restoreFork` when the fork opens again in the tab (`load.js`; only when its first step is the same position, else the kept steps are dropped). F5 brings back every move and opens on the move of the address (`main.js`: `S.forkRestored` + `stepOfHash`). "Fork again (same seed)" and "Fork again (new seed)" clear the kept moves (`clearFork`). A step is about 4 KB gzipped, so several hundred steps fit; when the storage is full, the steps that fit are kept and a notice says up to which step the fork comes back (`.forksavefull`, `parkposter.css`).
+- Tests: `tests/test_fork*.py` 37 passed, 1 skipped; in the browser: the short address from the replay (`#145.2` back link), two moves + F5 (both back, same move on show), one step back + F5 (the earlier move on show), Fork again (moves gone), player 2's view (`&pov=1` only).
+- Backup: `_backup_before_fork_url_2026-12-01/`.
+
+## Fork pop-up: new button names and tooltips — 1 December 2026
+
+- `fork.js` `initFork` (owner's wording): "Fork again (same seed)" ("Reload the fork from the same position with the same seed"), "Fork again (new seed)" ("Reload the fork from the same position with a new seed"), "Share Fork" ("Share a link to this fork (same position and seed, but without your moves)"; after a click it says "Copied" and goes back to "Share Fork"), "Export as replay" ("Export this fork (including all your moves) as a replay file"; also the text it goes back to when an export fails). Was: "Fork again with this seed", "New random seed", "Copy link", "Stop and export as a replay".
+- Backup: `_backup_before_fork_buttons_2026-12-01/`.
+
+## Fork pop-up: the note's last sentence on a line of its own — 1 December 2026
+
+- `fork.js` `initFork`: a line break before "The same seed always gives…", so the note's 3 centred lines are the first sentence (2 lines) and the last one.
+- Backup: `_backup_before_fork_note_break_2026-12-01/`.
+
+## Fork pop-up: the note in 3 centred lines — 1 December 2026
+
+- `parkposter.css` `#forkModal .forkfoot .forknote`: 13.4 px (was 14.8 px) and `text-align: center`, so the note is exactly 3 lines (13.7 px and more make 4 lines; 13.6 px is the largest with 3, a little room is kept for the font's rendering on Windows).
+- Backup: `_backup_before_fork_note_center_2026-12-01/`.
+
+## Fork pop-up: the owner's note text, 2 px larger — 1 December 2026
+
+- The note at the bottom of the Fork pop-up (`fork.js` `initFork`) is now only this text (owner's wording): "In a fork state, the order of the entire deck is completely predetermined: Cards that were drawn in the actual game stay in the order they came, the order of the remaining unseen cards is randomized. The same seed always gives the same deck order, whereas a new seed gives a new one." The old sentences (the seed and #000, "You play both seats", going back a step, the moves up to #…) are removed, and with them the move number the pop-up no longer uses (`moveNo`, the `moveNumbers` import).
+- Font size of the note 14.8 px instead of 12.8 px (`replay.css` `.forknote` .8rem): `parkposter.css` `#forkModal .forkfoot .forknote { font-size: 14.8px; }`.
+- Backup: `_backup_before_fork_note_2026-12-01/`.
+
+## Fork seeds: the numbering is the only one, also on the server; the Fork line without the move number — 1 December 2026
+
+- Server (`replay/fork.py`, `api/main.py`): no long random seeds any more. `random_seed` (52 random bits) is removed; a fork request without a seed gets `FIRST_SEED` = 2 (the page's #001), the replay's order stays seed 1 (#000). Seeds are accepted from 1 to `MAX_SEED` = 1,000,000 (was 0 to 2^63 - 1); a long seed is refused with 422. Same for a fork of an exported fork. `tests/test_fork.py`: a fork without a seed gets 2, a long seed gets 422. `docs/fork_export.md` "The seed" describes the numbering.
+- Fork pop-up: the first line is `Table: #714192218 | Seed: #001`, centred (`.forkfrom { text-align: center; }`, `parkposter.css`); "Move number (Fork)" is removed. The note at the bottom still says up to which move the game itself goes.
+- Tests: `tests/test_fork*.py` 37 passed, 1 skipped.
+- Backup: `_backup_before_seed_numbers_2026-12-01/`.
+
+## Fork pop-up: labels, the table link in a new tab, no long seeds left — 1 December 2026
+
+- First line (`fork.js` `initFork`): `Table: #714192218 | Move number (Fork): #195 | Seed: #001`. Only the number `#714192218` is the link back to the replay, and it opens in a new tab (`target="_blank"`). Each part keeps to one line (`.forkpart { white-space: nowrap; }`, `parkposter.css`).
+- No long seed numbers anywhere: a fork that is opened with a long random seed (an old link from before the 3-digit seeds) takes the next number of the table instead (`load.js` `fetchReplay`; its cards that were never seen come up in the order of the new number). `seedLabel` always gives 3 digits. The note no longer names the replay's seed of a fork of an exported fork (that is the exported fork's own seed, which can be a long one); "seed #000 is the replay" stays for a fork of a replay. The tooltip of "New random seed" says "the next seed".
+- Not changed: the label "New random seed"; the server still picks a long random seed when no seed is sent (`replay/fork.py` `random_seed`), which the site never does any more.
+- Backup: `_backup_before_fork_labels_2026-12-01/`.
+
+## Fork pop-up: one line for table, move and seed; seeds count from #001 — 1 December 2026
+
+- The first line of the Fork pop-up is `Table #714192218 | Fork step #195 | Seed #001` (`fork.js` `initFork`, the pipes are `.forksep` in `parkposter.css`). "Table #…" is the link back to the replay at the fork point (as before: `observation-tower?table=…#<move>`, or the exported fork's replay for a fork of a fork). The "Draw pile order seed" row with its input is removed.
+- Fork step = BGA's move number of the fork point, the number the replay's move box shows (the `at` of the fork's address, made by `moveHash`; for an old link without `at`, `moveNumbers().cur` of the fork point). Before, the box showed the replay's internal step index (243 where the replay shows move 195). The note at the bottom says "The moves up to #195 are the game itself" for the same reason.
+- Seeds are small numbers that count up per table in this browser (`load.js` `nextForkSeed` / `noteForkSeed` / `seedLabel`, `localStorage` key `arkForkSeed:<table>[:<fork>]`): #000 is the replay's own order (the server's seed 1, `replay/fork.py` `DEFAULT_SEED`), #001 the first fork, #002 the next… The address and the API keep the server's seed, which is the number + 1 (`seed=2` is #001); no backend change. A fork opened without a seed (the Fork button of the replay) takes the next number; "New random seed" takes the next number too; "Fork again with this seed" restarts with the same one. A fork opened from a link keeps its number, and the next new seed comes after it. Old links with a long random seed still work and show that number.
+- Not changed: the button labels; the exported fork's box (`initForkReplay`, "Fork #n of … after step …") still shows the step index.
+- Backup: `_backup_before_fork_header_2026-12-01/`.
+
+## Fork fully on in production — 1 December 2026
+
+- `scripts/deploy_pages.py`: the production copy no longer pales out the Fork button (`soon_fork`, `FORK_BUTTON`, `FORK_TIP`, `FORK_CSS` and the "Soon" tooltip are removed) and keeps `fork.html` (added to `PUBLIC_PAGES`; its entry in `COMING_SOON` is removed). The production site now has the same Fork button and fork page as develop. The API already kept the fork routes open on production; exporting a fork (`/forks`, fork of a fork) still needs `FORK_GCS_BUCKET`, which only develop has.
+- This also fixes the deploy: since the Fork icon (30 November) the button has no "Fork" text, so `soon_fork` could not find it and stopped the production deploy.
+- `tests/test_deploy_pages.py`: expects `fork.html` among the public pages, no `soonwrap` in `observation-tower.html`, and a working `fork.html`.
+- Backup: `_backup_before_fork_on_production_2026-12-01/`.
+
+## Merge of develop up to f27585f — 1 December 2026
+
+- Taken over from the repo's develop branch (the Desktop copy was at 2269f81, 27 November): e13eb3d (replay: the map T1 discard's own move is an engine step) and the eight commits of 1 December by Thong Bui (live game log and Marketing / Scuba Dive / 16 reputation bonus fixes, the site statistics page `web/stats.html` with `recordView` in `presence.js`, `fitPlayed()` after `renderZoos`). Their changelog entries are further down, after "Live game: no gaps in the log".
+- Merged three ways (base 2269f81, the Desktop copy, develop); local changes kept. Conflicts resolved: `scripts/deploy_pages.py` + `tests/test_deploy_pages.py` `PUBLIC_PAGES` = both sets (`observation-tower.html`, `replay.html`, `import.html`, `stats.html`, `online.html`); `web/js/main.js` imports `recordView` but not `engineBadge` (no longer used here); `live/bgalog.py` the sponsor gain is labelled with the card's name (develop); `replay/differential.py` keeps `stats_carry` and `t1_starts`.
+- Known, not from the merge: `deploy_pages.py` `FORK_BUTTON` still looks for a button with the text "Fork"; since the Fork icon (30 November) the button holds an SVG, so `test_deploy_pages.py` fails and a production deploy would stop at that check.
+- Backup: `_backup_before_develop_sync_2026-12-01/`.
+
+## Fork: indigo header and button — 1 December 2026
+
+Replay, fork and sandbox (the Fork button is on all three; the pop-up is in the fork).
+
+- The Fork pop-up's header no longer shares Settings' grey `#2F4A4F`: it is indigo `#3A4A94` (`parkposter.css` `#forkModal .modalhead`), and so are the Fork button of the control panel (`.forkbtn`, hover `#5063B3`) and the link "replay of table #…" in the pop-up (`.forkfrom a`). Chosen from six mocked colours (plum, forest, crimson, indigo, raspberry, ochre).
+
+## Tooltips: a wrapped tooltip is as wide as its text — 1 December 2026
+
+Every page that loads `tooltip.js`.
+
+- A tooltip whose text wraps (`text-wrap: balance`) kept its box at the full `max-width` (280 px), with empty space on both sides of the shorter balanced lines (the Fork button's "Fork: Play the position for both players in a new tab"). `show()` in `tooltip.js` now measures the lines (`Range.getClientRects`) and sets the box's width to the widest line plus padding and border: the Fork tip is 181 px instead of 280. One-line tooltips are unchanged. (A first attempt that zoomed the tooltips with the page was undone: it made every tooltip smaller.)
+
+## Fork: the Fork box is a pop-up, opened by the Fork button — 30 November 2026
+
+Fork only (`fork.html`; the sandbox keeps its box in the sidebar and its greyed-out Fork button, the replay and the live game are unchanged). First version, to be fine-tuned.
+
+- The Fork button of the control panel (`#fork`) is active in a fork and opens the fork's pop-up (`fork.js` `forkDialog` / `openForkDialog` / `closeForkDialog`, set in `initFork`); `main.js` keeps it enabled in a fork (`fb.disabled = FORK ? SANDBOX : ...`).
+- The box in the sidebar (`#forkinfo`) stays hidden in a fork, so both players' panels fit under the control panel. Its content moved into the pop-up unchanged: "Fork of the replay of table #… after step …" (link back), the row "Draw pile order seed" with the seed field, the buttons Fork again with this seed / New random seed and Copy link / Stop and export as a replay (the export's link and Copy button appear under that button), the explanation at the foot.
+- The window is built like Settings (`parkposter.css` `#forkModal`, at the end of the file): grey header `#2F4A4F` with the title in Bowlby One and the round X, paper body, rows of Nunito Sans 22 px with dashed rules, the seed field and the buttons as white pills with a 4 px ink edge (buttons: Bowlby One 15 px, 50 px high, two equal columns, gold on hover, pressed down on click), the explanation on a light grey-teal strip (`#DCE7E8`). It closes with the X, Esc or a click beside the window.
+- The body of the window has the class `forkdlgbody` (not `forkpanel`, which is the move panel of the fork and has a box of its own).
+
+## Fork: the discard pile of the fork point has a fixed order — 30 November 2026
+
+Fork only (engine + server, no change in `web/`). Replays, the sandbox and live games are unchanged: they still shuffle the discard pile before every Scavenging, as the rulebook says.
+
+- When a fork is created (`replay/fork.py` `reorder_decks`, for every seed incl. seed 1), `fix_discard` shuffles the cards in the discard pile at the fork point once with the seed (its own random stream, `DISCARD_STREAM`) into `GameState.discard_order` (top first). Same seed = same order ("Fork again with this seed"), "New random seed" gives a new one.
+- Scavenging (`engine/animal_abilities.py`, both places, now `engine/cards.py` `take_discard`) takes the top cards of that order without shuffling. Every card discarded after the fork point (incl. the cards not kept from a Scavenging, a card action, Perception, Hunter ...) goes to a random place of the order the next time the pile is read (`settle_discard`, with the game's random state), so the cards of the fork point always come up in their fixed order, wherever the new ones lie. A card taken out of the pile otherwise (Horse Whisperer) simply leaves the order.
+- An empty draw pile (`ensure_main_deck`, `peek_main_deck`) gets the discard pile in its order instead of shuffled.
+- `discard_order` travels in the engine state; it is not in the step view (`replay/view.py` `STATE_DROP`) and never in a live game's projection. `main_discard` keeps its meaning (the cards in the order they were discarded), so the pile viewer and the card animations are unchanged.
+- Tests: `tests/test_fork_discard.py`.
+
+## Fork timeline: the game before the fork is hatched, a mark at the fork point — 30 November 2026
+
+Fork only (`fork.html`; the sandbox and the live game have no history before their first step).
+
+- `playback.js` `buildTimeline` adds two elements to the timeline of a fork, before the head: `.tlhist` (from the left end to the fork point `S.forkAt`, width = `S.forkAt / (n - 1)`, the same scale as the head) and `.tlforkmark` (at the fork point).
+- `parkposter.css` (after `.timeline.dragging`): `.tlhist` hatches that part with 135° stripes, 3 px of `rgba(23, 38, 43, .28)` every 8 px, over the white and the teal fill alike; `.tlforkmark` is a 3 px line in the sun orange `#EE6C2B`, otherwise exactly as the round marks (drawn as a 3 px `border-left`, like the `.tlseg` border, so the page zoom rounds both the same), from the top to the bottom of the bar's inside, never over its edge. Neither takes clicks, the head stays on top.
+
+## Fork log: the fork's first line is neutral, with a double rule above and below — 30 November 2026
+
+Fork only (`fork.html`: the replay has no such line, the sandbox and the live game start without a history).
+
+- The log line where the fork begins ("Fork of table #… after step …: …", the step `S.forkAt`) gets the class `forkline` (`playback.js` `buildMoveList`) and the neutral left bar (`NEUTRAL_COLOR`, as the draft / break / final scoring lines) instead of the colour of the player whose step it is.
+- Above and below it the single dashed rule becomes a double one, to mark the caesura between the game and the fork (`parkposter.css`, after `.moves li > .n + *`): the line draws all four rules itself (its top / bottom border = the outer ones, `::before` / `::after` 3 px inside = the inner ones, same 2 px dashed `rgba(23, 38, 43, .25)` as every log rule) and gets 10 px of padding top and bottom; the neighbour's own rule on the side above is made transparent (the step before in Oldest move first, the step after in Newest move first, `aside.lognewest`).
+
+## Fork and sandbox: the replay's control panel — 30 November 2026
+
+Fork and sandbox (not the live game: `play.html` has its own panel and is unchanged; not the replay, whose panel this is). Fork UI audit: "Settings and the shortcuts help are not reachable in the fork" (first version, to be fine-tuned).
+
+- The Control tab of the fork (`fork.html`) and of the sandbox (`reconstruction.html`) has the replay's whole panel: first / back / Play / forward / last, then the move box, the settings wheel, the shortcuts "?" (F1), full screen and the Fork button. Before, Play, the settings wheel, "?" and Fork were not there (`table.css` hid `#settings` on `.forkpage`, `replay.css` hid `#play`; the two pages had no `#extra` and no `#fork`).
+- Settings and the shortcuts open as in the replay. Play runs the autoplay over the steps (at the last step it starts again from the first step of the game, as in the replay); Space still does not start it in a fork (it keeps pressing the focused button).
+- The timeline too (it was hidden on `.forkpage` by `replay.css`): it shows when the setting "Timeline in the control panel" is on, as in the replay, and is built again whenever a fork / the sandbox adds steps (`playback.js` `buildMoveList` calls `buildTimeline`). A fork's own steps start a new round segment where the engine's round number goes up (the game's steps before the fork point keep the replay's rule). The round jumps (right click on the timeline, Ctrl + Left / Right, Ctrl + 1-9, the Shift layer) work in the fork as in the replay and the sandbox (`roundJumps`, `shortcuts.js` `CTRL_LAYER`: everything but the live game).
+- The timeline row sits where it sits in the replay: the 3 px shift that centres it between the autoplay button's ink and the second row (`parkposter.css`, `.sidebar .timeline, .tldeco`) was for `:not(.forkpage)` only, because the fork had no autoplay button; now every page has it (measured: the same positions in the replay and the fork, 1.7 px above, 7.5 px below).
+- The Fork button is there but off (`main.js`: `fb.disabled = FORK || ...`): a fork of a fork is not wired yet.
+
+Before: `_backup_before_fork_controlpanel_2026-11-30/`; the timeline: `_backup_before_fork_timeline_2026-11-30/`; its position: `_backup_before_fork_timeline_align_2026-11-30/`.
+
+## Move bar: every button 36 px, the icons 32 / 36 px, no check mark — 29 November 2026
+
+All modes with the move bar: replay, fork, sandbox, live play (`web/css/parkposter.css`, `web/js/action-bar.js`, `web/js/fork.js`, `web/js/notips.js`, `web/js/main.js`, `web/fork.html`, `observation-tower.html`, `play.html`, `reconstruction.html`). Fork UI audit, move bar height (first part).
+
+- Every button of the move bar is 36 px high: the action card buttons (were 32 px; icon, number, variant badge and tokens scaled with them, x 36/32), the effect / prompt buttons (were 41 px, 2.04em; Skip Extra, Confirm, the deck button ...), Undo / Restart (were 31 px; text 16 px), the X token counter and "card : X". An amount inside a button is 24 px so that it fits.
+- The icons of the bar's text (step text and prompt): money, appeal, conservation, reputation and X tokens (`.labelamount`, a lone X token `.labelxplain`) are 32 px; the action strength (`.labelstr`), the action card icon (`.acticon`: 30 px icon + 3 px edge) and a lone icon (`.labelicon`, e.g. university, partner zoo: were 30 to 38 px) are 36 px. The numbers grow with their icons. The middle of each icon stays on the middle of the line. The Log is unchanged.
+- The rules are one block at the end of `parkposter.css` ("36 px: every button and every icon of the move bar"), so they win over the older sizes higher up in the file.
+- The X token counter (fork, sandbox, live play; the replay shows none) is one framed control as on BGA: `action-bar.js` wraps − / X token / + in `span.xgroup`; − and + are BGA's blue (light grey when they cannot be used), the number is written on the X token. "card : X" is BGA's dark blue (still faded when not possible).
+- The number on the X token of the counter is centred on the token (`.xgroup .xbtn b`: `translateY(-42%)`; measured on the ink of the token and of the digits 0-5: within half a device pixel). The gaps between the five action cards, the counter, "card : X", the prompt buttons, Undo and Restart are all the bar's 11.2 px: "card : X" no longer has its own left margin (`margin-left: .6rem` of `replay.css`, 20.8 px before).
+- Fonts of the move bar: Undo, Restart and Confirm (`.turnbtn`) and the − / + of the X token counter used the browser's `system-ui`; they now have the font of the prompt buttons (Skip Extra ...): Nunito Sans 800 at the bar's 20 px (− / + 22 px). Checked in every mode (all frames of replay 791369985, 45 steps of a fork, 45 of a sandbox, a live game on the in-memory twins): every text of the bar is Nunito Sans (700 for the text and the effect buttons, 800 for the prompt buttons and Undo / Restart); the numbers on icons keep Park Num, the replay's "Game stats" switch keeps Park Head.
+- Every button of the bar has its text at weight 800 (30 November): the effect buttons (`.abtn`: the action cards, "Break 4, Gain 4", "Draw One Card from Deck", "Take 2", "card : X" ...) were 700, the prompt buttons, Undo / Restart and − / + already 800. The numbers on the action card buttons are 20 px like the rest of the bar (were 19 px). The numbers printed on icons keep Park Num 400; the text of the bar stays 700.
+- A lone icon inside a button (e.g. the university of "Take 2") is 24 px like an amount inside a button, so the button stays 36 px (it was 37 px).
+- One edge for every button of the move bar (30 November): BGA's, a 1 px dark border (`rgba(0, 0, 0, .55)`), 8 px corners and a dark 2 px edge underneath (`0 2px 0 rgba(0, 0, 0, .75)`), on the action cards, the X token counter, "card : X", the effect buttons, the prompt buttons, Pass, Confirm, Undo and Restart (before: a 3 px ink border on most, a navy one on the counter and "card : X", a thin one on Undo / Restart, no shadow). One rule at the end of `parkposter.css`.
+- Pass: declining a second action (Multiplier, "Action: X", Determination; `skip_extra`) is the button "Pass" (it showed the engine's name "Skip extra"; only with Hypnosis it was already "Pass"): `fork.js`. Every Pass of the bar (`.passbtn`: this one, the skips of an effect / a mark / the market, the continent of a building, the Pass of `action-bar.js`) is drawn like BGA's: a light grey gradient with blue text (#014090).
+- Undo and Restart have BGA's colours: Undo #d97050, Restart a red gradient (#db2421 to #8e2220), white text with a small shadow. In the replay too (the greyed buttons of the end of a turn).
+- The numbers of the action card buttons are centred by their digits (30 November): `text-box: trim-both cap alphabetic` on `.abtn.acbtn b` trims the number's box to cap height and baseline, so the flex centring no longer depends on how a system reads the font's ascent / descent (on Windows the digits sat about 1.3 px above the middle of the button, measured on a screenshot; on Linux they were already centred and stay so). The icon was already centred (within half a pixel). Browsers without `text-box` (Chrome before 133, Safari before 18.2, Firefox before 154) keep the old box.
+- No tooltips in the move bar (30 November): no button, icon or text of the move bar shows a tooltip any more, in every mode (the action cards, the X token counter, "card : X", the effect and prompt buttons, Undo / Restart, the icons of the step text). `web/js/notips.js` takes the `title` off everything inside `.movepill` (`SILENT`), buttons included, on every change of the page; the tooltips elsewhere (boards, tracks, sidebar) stay. Checked: no title in the bar on any of the 576 frames of replay 791369985 and after moves in a fork; hovering the buttons shows nothing; a board tooltip still shows.
+- The engine's check mark is no longer in the move bar (it stays in the Log): `#enginemark` is removed from the four pages and from `main.js`; the pill's right padding is 22 px like its left.
+- Checked: every frame of replay 791369985 (576 frames) and 60 steps of a fork of 714192218: every button 36 px, the amounts 32 px, the other icons 36 px, the replay's pill 60 px on every frame (714192218: 60 px except the steps with the engine's debug line, as before). The fork's "must choose the second action" with Skip Extra still takes two lines (it did before too): the next part of the audit item.
+
+Before: `_backup_before_movebar_41px_2026-11-29/` (the files before this change; the folder name is from a first version at 41 px); the centring and the gaps: `_backup_before_movebar_gaps_2026-11-29/`; the fonts: `_backup_before_movebar_fonts_2026-11-29/`; the weight 800: `_backup_before_movebar_weight_2026-11-30/`; the edges, Pass, Undo / Restart: `_backup_before_movebar_edges_2026-11-30/`; the centring of the card numbers: `_backup_before_movebar_valign_2026-11-30/`; the tooltips: `_backup_before_movebar_notips_2026-11-30/`.
+
+## Engine: no animal-enclosure link (`Building.occupied`, `Building.cubes` a count) — 25 to 29 November 2026 (written down 29 November)
+
+All modes (engine, replay, fork, sandbox, live play, viewer). Branch `no-animal-enclosure-link` (111cdd5), described in `docs/no_animal_enclosure_link.md`; this entry only records that it is in this copy.
+
+- Ark Nova has no link between an animal and an enclosure (owner, 2026-11-25). A standard enclosure (`size-1` .. `size-5`) is `Building.occupied: bool`, a special enclosure (petting zoo, reptile house, aviary, aquariums, tunnel) is `Building.cubes: int`; no card keys on a building any more (`engine/state.py`, `engine/cubes.py` rewritten to counts only, `animals_action.py`, `project_effects.py`, `bonuses.py`, `animal_abilities.py`, `breaks.py`, `endgame.py`, `sponsor_extras.py`).
+- A state saved before (records, live tables, forks) is upgraded on load by `state.upgrade_building` (`animal` -> `occupied`, per-card `cubes` -> their sum, `animals` dropped); the viewer reads both shapes (`board.js` `cubeCount` / `isOccupied`, `card-motion-plan.js`). Replay: `builder.py`, `view.py`, `differential.py` (compares occupied / cube counts), `options.py`, `live/bgalog.py`. Tests `tests/test_animal_cubes.py` and the updated enclosure tests.
+- Rulings that came with it: Flock Animal is playable without an enclosure when the zoo has a Herbivore whose card size is X or more (rescued herbivores of map 10 count); the Reef Dweller effect never triggers for animals rescued with the Rescue Station.
+- The planner's Rust port (ark-nova-ai) was switched at the same time (see the status in the doc).
+- Checked on 29 November (review of the copy): the full suite on this code passes; the only failures seen were from a test copy without the sample maps (941429583 needs its map 13 from `data_manual/sample_maps.json`).
+
+## Production deploy shows only the replay — 27 November 2026 (written down 29 November)
+
+`scripts/deploy_pages.py`: `ONLY_REPLAY = True` (owner): the production copy of the static site keeps only `observation-tower.html`, `replay.html` and `import.html`; every other page, the start page included, is replaced by `pages/hidden.html` (`only_replay`), the replay's logo is a plain picture and its Fork is paled out. Test `tests/test_deploy_pages.py`. Switch it off before deploying a site that should show the whole park.
+
+## Arcade: the hall, its sound, the mini games' names — 28 to 29 November 2026 (written down 29 November)
+
+The Arcade page (`web/arcade.html`, the mini games hub; a park page, not the viewer).
+
+- The hall is one SVG drawn by `web/js/arcade_hall.js` (viewBox 1600 x 900) in the manner of the Science Library: ink outlines, shaded fills, every object built from its parts, in one-point perspective (cm world units). The floor is a carpet picture pre-warped to the camera (`assets/arcade/floor.webp`, `scripts/park_render/arcade_hall/floor.py`); the hall pictures `assets/arcade/hall.webp` / `hall-1920.webp`. The two machines with a game (the Daily Grab claw machine, the Emu Derby) and the exit sign are links; `css/arcade.css` holds the faces and the hover glow.
+- Sound: a 15 minute arcade soundscape `sounds/ambience/arcade.mp3` (7.2 MB) through `js/ambience.js` (`PAGE_ONLY = ['arcade']`, not offered by the viewer's settings; `GAIN.arcade = 2`, so its 50 % is the former 100 %) and `js/park-sound.js`.
+- "Who's ahead" is now called "Who will win?" (`minigames/manifest.json` title, `web/arcade/whos_ahead.html`, `js/minigames/whos_ahead.js`).
+- Backups: `_backup_before_arcade_hall_20261129/`, `_backup_before_arcade_svg_20261129/`.
+
+## Science Library: wall maps, tiles drawer, rooms — 28 November 2026 (written down 29 November)
+
+Park pages (`web/science-library.html`, `web/science-library/<room>/`), not the viewer.
+
+- The maps room (`js/library_maps.js`): a school wall map on walnut panelling shows the full player board of one zoo map in clean print (bonus / project panel, map, association strip) without player pieces, with the map's ability under it; pictures `web/wall_maps/` (92 files: `<id>-board`, `-proj`, `-sheet`, `-strip`, made by `scripts/build_library_maps.py`, `index.json`); the maps 1-8 and their `a` sides are the two sides of one sheet (a click turns it over, `js/map_flip.js`), a drawer of cards picks a map, the map is kept in the address (`#8a`). `js/library_tiles.js`, `js/drawer-cabinetry.js`, `js/library_actions.js`, `web/library_data.json` and `web/tile_art/` (new `take-in-range-or-deck`, `xtoken`) changed with it.
+- The icons and cards shown by the library (`js/icons.js`, `js/bonusart.js`, `js/cards.js`, `js/numoutline.js`) were touched on 28 November; `bonusart.js` now exports `SHIELD_DY` (the conservation shield sits 0.8 lower) used by `association.js`, `shared.js` and the map editor.
+
+## Viewer: small changes of 28 November 2026 (written down 29 November)
+
+All modes (the shared viewer): `frames.js`, `log-filter.js`, `log-labels.js`, `side-panel.js`, `fork.js`, `board.js`, `results.js`, `dock.js`, `association.js`, `shortcuts.js`, `main.js`, `playback.js`, `util.js`, `shared.js` and `css/parkposter.css` changed; `names.py` (new) and `replay/sandbox.py`, `replay/options.py`, `replay/view.py`, `data/action_cards.json` changed on the Python side (sponsor action names: "Trade Sponsors", "Money Sponsors", "Marketing Sponsors", see `tests/test_variant_stats_observers.py`). The details of each were not written down when they were made; look at the files if one matters.
+
+## Park Nova start page: the gum and the koala, new pictures — 29 November 2026 (written down 29 November)
+
+`web/js/landing.js`, `web/index.html`, `assets/playground/gum-tree.webp` (gum7) and `koala-mother-hug.webp` (ash-grip2, source kept in `_backup_before_arcade_svg_20261129/`): the playground gum and the mother koala's grip pictures were replaced by the approved ones.
+
+## Association board: the species university has the size of the other universities — 27 November 2026
+
+All modes (`web/js/association.js` `associationBoard`, `web/js/assoc-motion.js` `captureAssoc`).
+
+- The university pictures come in two sizes: 137 x 104 px with a transparent edge (the three fixed universities) and 121 x 86 px with almost none (the blank species university, `fac-generic`); the drawn tile is 119 x 84 px in both. The board drew every picture in the same 230 x 174 box, so the species tile came out about 13 % bigger than the others and off its printed slot. Each picture is now drawn at the same scale with its drawn part centred where the others have theirs, so the four tiles are the same size and sit on the board's printed slots, whether the tile is there or taken (the printed silhouette is the board picture's).
+- The flights read the box of that picture, so they fit it: the break's refill lands exactly on the tile, and a species university taken from the board (the log names the species, e.g. `fac-science-bird`, the board shows `fac-generic`) now flies from the blank tile to the player's slot; before, it faded in from the deck because no tile of that name was on the board. Taken from the supply (the board tile stays), it still comes from the deck.
+- Before: `_backup_before_species_uni_size_2026-11-27/`.
+
+## The species university comes back at every break — 27 November 2026
+
+All modes (engine: `src/ark_nova/engine/breaks.py` `_replenish_board`; test `tests/test_species_university.py` new).
+
+- At a break the engine put a university back on the association board only while one of the players lacked that kind, and it counted every species university as one kind. So once both players had a species university, the blank species tile never came back, although BGA puts it back while a species is free (21 times in the sample logs, e.g. 800966139 move 110). The replay showed the engine's board for the steps the engine played and the log's board for the others, so the tile appeared and disappeared from step to step until the end of the game (265 such steps in the sample logs, up to 25 in one game; after the fix only the break steps that really refill it).
+- Now the species university comes back at every break while a species is free (with 6 species that is always). The three other universities keep the rule (BGA never refills one that both players have).
+- A second species university is possible only with Duplicate Association on its upgraded side (level II), and never of a species the player already has: the engine already does this (checked 3 December 2026).
+- Before: `_backup_before_species_university_2026-11-27/`.
+
+## Merge of develop (Thong's commits up to b0998d7, 25 November) into the local copy — 27 November 2026
+
+The local copy was behind the public `develop` (27a10a6 / 370a35a GCS billing project, c20ec3f release cubes, 5382c75 play-test fixes, 6d279f4 sandbox final scoring, 2888ae1 engine fixes and the log test subset, b0998d7 break markers test). Merged file by file against the version each local file came from: 27 files that had no local change take develop's version, 11 new files come in (`storage/gcs.py`, `tests/_logsel.py`, `tests/conftest.py`, `test_resistance.py`, `test_release_cubes.py` + fixtures, `test_bga_quirks.py`, `test_gcs_user_project.py`, `docs/bga_quirks.md`, `scripts/setup_table_index.py`), 26 files with changes on both sides are merged (engine, fork, sandbox, action bar, tests, CLAUDE.md, this changelog). Kept local on purpose: the pages renamed into the park places (`replay.html`, `sandbox.html`, `lobbies.html`, `map_editor.html`, `minigames/*.html`, `library/*` are redirects here), `.dockerignore` (the local allowlist), and `library_sound.js` / `library-emu-cup-naturalist.webp` stay deleted. Resolved by hand: Thong's magnet is always a pending effect (the stats count moved with it), the GCS billing project in `contributions.py` with the local lazy client, the log tests use `_logsel` and still skip instead of failing on a partial corpus.
+Note: without `data_manual/sample_maps.json` (not versioned, `scripts/fetch_sample_maps.py`) the maps of map 13 games are not inferred any more (map 13's centre is buildable since 0c8875a), so the engine skips most of their turns here; 927726814 has illegal moves from turn 60 on develop too.
+Before: `_backup_before_merge_thong_2026-11-27/`.
+
+## Forks: the whole game before the fork point, the engine counts the results table, a results screen at the end — 27 November 2026
+
+Forks (`fork.html`; not the sandbox or live play, which have no game before them), the engine's statistics everywhere it plays (forks, exported forks, live games), and four counting fixes of the replay's own results table.
+
+**The engine counts every row of the results table** (`src/ark_nova/engine/gamestats.py`, counted where the rule is played):
+- New counters (`gamestats.EXTRA`, a state from before gets them at 0 in `ensure`): income (money gained in a break) and its kiosk part, spent on animals / buildings / donations / display cost (the folder number of a card of the display), drawn (counted in `apply` by comparing the hands: what came from the deck, the discard pile or the unused base projects, not from the display, the other hand or the player's own storage; the initial deal counts, as in the replay), drawn from range, snapped, manual snaps, bonus snaps and bonus draws (the notepad's "map bonus space", marked `map_space` by `bonuses.apply_bonus`), discarded (Cards action, break, Glide, what a Scavenging puts back), donations, workers hired, break advances, Clever, enclosures / kiosks / pavilions / unique buildings, free 2-space enclosures of the bonus space, first player.
+- The map rows (`stats[i]["map"]`, `gamestats.map_count`): Observation Tower appeal, Commercial Harbor money, map income (5 / 7 / 11), animals played with the Research Institute, Clever of the bonus space, map pouches, continent markers, the Drawing Board's quadrant triggers, Shark Attack points of a placement bonus, free person sponsors, T1 discards. `replay/mapstats.from_engine` gives them the replay's format (map 1's points of the sponsors marketed with the tower are not counted: the row shows a dash when there were some).
+- `replay/from_record.post_stats` names them like `countStats` (`POST_STATS_FULL`; a record made before keeps its shorter list).
+- The engine replay of a logged table (`replay/differential.py`): a turn that starts again from a log-built snapshot (after a turn the engine could not play) keeps the engine's statistics of the last turn it played; before, they started again at zero there.
+- Checked on all 39 sample logs against the replay's `countStats`: every row equal except where the engine could not replay the game (714192218, 770429314, 946201490: many turns skipped), two games that end with a concession in the middle of a turn, and one turn of 800966139 whose end the engine did not reach (one turn short). The map rows equal `mapstats.map_stats` on every sample.
+
+**Fixes of the replay's results table** (replays; `web/js/results.js` `countStats`, `src/ark_nova/replay/mapstats.py`), found by that comparison:
+- Map 10: an animal tucked in the rescue station counted as an animal played, with its folder number as display cost (842642602: 3 animals, 11 money too many).
+- Hypnosis: the cleanup of the hypnotised player's card was counted as an X-token pass of that player; now the hypnotiser gets the pass only when the card was put back unused (as in the engine). 795215166, 800966139, 927726814, 930258897, 941429583.
+- Cut Down's money (no `getBonuses` event) was not counted as money gained, and as income when map 13's income slot cuts down in a break (931947993, 954026935).
+- T1: a card taken as the notepad bonus of a supported project is a bonus draw (BGA logs only its take-card state with the source "map bonus space", no `takeBonus`).
+- Map 14: the Archaeologist's Shark Attack whose `takeBonus` names no source counted no Shark Attack points (927683584: 8 instead of 18).
+- Map 13: a quadrant's break income that gains nothing (full reputation track) counted no trigger (945658811, 954026935).
+
+**A fork opens with its history** (`src/ark_nova/api/main.py`, `web/js/load.js`, `state.js`, `main.js`, `action-bar.js`, `fork.js`, `css/replay.css`):
+- `POST /api/tables/{id}/fork` sends `history` (the replay's steps before the fork point; for a fork of an exported fork, that fork's steps) and `fork.history` / `fork.stats_missing` (steps before the fork point the engine did not play). `steps` is still the fork's first step alone. The fork no longer carries what describes the rest of the original game (`normal_turns`, `turn_start`, `break_markers`, `map_stats`, `result`).
+- The page puts the history in front (`S.forkAt` = the index of the fork's first step): the move list and the step numbers are the game's, the fork's steps go on from the fork point, and the page opens on the fork's first step. Nothing is kept in sessionStorage.
+- A step of the history is looked at only: its bar (`historyBar`) shows "History", the step's text and "Go to the fork"; nothing can be played (`playFork`, `commitSteps` refuse). Undo and Restart stop at the fork's first step (`turnTargets`), the export sends the fork's own moves from its first step, "Fork again" asks only when moves were made.
+
+**A results screen at the end of a fork** (`src/ark_nova/replay/fork.py` `end_stats`, `web/js/results.js`, `main.js`, `css/parkposter.css`):
+- The step that ends the game carries `post_stats` and `map_stats` from the engine; at the last step the move bar gets the "Game stats" switch as in a replay: the whole table, the overview rows (first player, triggered end, breaks), the map rows, and the graphs over the history and the fork (the turns are read from the steps, as the replay does without `normal_turns`). No Elo, thinking time N/A. When the engine did not replay some steps of the history, a line above the table says how many.
+- Not done: the free buildings of the key events are not marked in the fork's own steps (they are read from the log's move ids).
+
+Tests: `tests/test_fork_history_stats.py` (new: the table of 953650099, the map rows of five games, the statistics across a log-built snapshot, old statistics, the history of a fork, the results of a fork played to its end); `tests/test_fork_export.py` (the history of a fork of a fork).
+Before: `_backup_before_fork_history_stats_2026-11-27/`.
+
+## Fork, sandbox, live play: "Undo" and "Restart" — 26 November 2026
+
+All modes with the turn buttons (`web/js/action-bar.js` fork / sandbox and the greyed ones of the replay, `web/js/play.js` live play; comments in `fork.js`, `replay.css`, `parkposter.css`).
+
+- The turn buttons are called "Undo" (was "Undo last step") and "Restart" (was "Restart turn"), so the move bar wraps less (Fork UI audit, finding 1). Their tooltips still say what they do.
+- Before: `_backup_before_undo_restart_labels_2026-11-26/`.
+
+## End-of-game show: every endgame sponsor is on the stacks — 26 November 2026
+
+All modes (`web/js/endshow.js`; test `tests/test_endshow_sponsors.py` new).
+
+- The show's list of sponsors with an endgame ability (`EG_SPONSORS`: the face-down sponsor stack, its count badge and the deal from it) came from the data's effectType "endgame", which misses the sponsors the engine scores at the end with appeal or with their Marine Worlds text: S203, S209, S210, S211, S214, S216, S217, S219 (Diversity Researcher, 953650099: scored, but not on QBert's stack and not dealt from it), S220, S221, S251. The list is now every sponsor `engine/endgame.py` scores (`sponsor_points`, `HIDDEN_ICON_TIERS`, Mascot Statue, Arcade); the test keeps the two in step.
+- Before: `_backup_before_endshow_sponsors_2026-11-26/`.
+
+## Draft picks taken back, cards dug from the display — 26 November 2026
+
+All modes for the dig animation (`web/js/card-motion.js`), replays for the draft (`src/ark_nova/parser/log.py`, `src/ark_nova/replay/builder.py`); test `tests/test_draft_retract.py` new.
+
+- Action card draft: a player can select a card, take the selection back (BGA sends `updateInitialActionCardSelection` again with `selection` null) and select again until the round is over; the same for the keep. The replay counted every selection as a pick and the round of a pick by how many the player had made, so in 953650099 (Tsong Chen selects Mark Animals, takes it back twice, selects it again) his later events were read as the second pick: his picks did not show until the keep, the "second pick" step came too early and his first pick was listed three times. `parse_log` now keeps only the last choice of each player in each round (`_drop_retracted_draft_choices`: the round is told by `previous`, the cards passed so far; the keep round), and `_draft_rounds` tells pick 1 / pick 2 by `previous` too. In the sample logs this happens in 953650099 (a pick) and 931947993 (a keep taken back and made again: the keep now shows where it was confirmed, and the engine can replay that draft, so its steps can be forked).
+- Digging from the display ("X digs A from the display", every Digging, BGA's and the live log's wording): the card flew to the player's info box like a card taken from the display. `givenTo` gives a card to a player only when the line's verb is not a discard (`DISCARD_VERB`: digs / discards / removes, and their past forms); a dug card now flies to the deck like the other discards. This was general (every dig from the display, in replays, forks, the sandbox and live games), not only 954026935 move 11.
+- Before: `_backup_before_draft_dig_fix_2026-11-26/`.
+
+## Park Nova: the mother koala hugs the enlarged gum — 26 November 2026
+
+The mother and joey use the approved compact ash-gray pose, registered to the right fork of gum7.
+One paw crosses the front of the branch, the other wraps around its far edge, and the hind foot rests on the lower limb.
+The left koala keeps its existing art and bark mask. Homepage cache version is `gum7-ash-grip1`.
+Files: `web/assets/playground/koala-mother-hug.webp` (new, 154 x 142, drawn at 77 x 71 sprite px without `koalaAt`), `web/js/landing.js` (the mother's `MOTHER_SHIFT`, contact-shadow paths and front-bark clip path removed), `web/index.html`. Clean-up afterwards: the unused `koala-mother-and-joey.webp` and its source are deleted, `make_koalas.py` makes only the perching koala, the koala comment in `landing.js` is updated (copies in `_backup_before_koala_cleanup_2026-11-26/`).
+
+## Park Nova: the tree house is a Fork Cabin in the gum's branches, the fork is repaired — 26 November 2026
+
+Front page only (`web/assets/playground/gum-tree.webp`, `gum-shadow.webp`, `web/js/landing.js` (`gum7`), `web/index.html` (`landing.js?v=gum7`), `scripts/park_render/playground/paint_gum.py`, `gum_roots.py`, `houses/` new).
+
+- The fork where the limbs meet is repaired in `paint_gum.py` (`GUM_NEXUS=fix`, the default): the trunk carries on up into a rounded fork collar (drawn behind the limbs), every main limb starts 6 units inside it and fades in from it over 14 units (`fade_start`), the side branches start 4 units inside their limb and fade in over 3.5, and the creases at limb starts are off. No cut ends, no crossing planes, no hatching; it holds without a house too. (The side branch the mother koala grips keeps its painted foot: `grow=False`.)
+- The deck on two posts is replaced by the Fork Cabin, wedged in the main fork: slab cabin on the collar, iron gable roof with teal barge boards, finial and stove pipe, teal door with a Z brace, shuttered window with a window box, side window, lantern; a small landing on two knee braces bolted into the trunk, rails with a gap for the rope ladder, bunting from the eave to the left limb, a pennant, and a haul bucket on a pulley from the low right limb. Its shadow (landing and roof) is in the new `gum-shadow.webp`.
+- The tree houses are files of their own, run inside `paint_gum.py` (`GUM_HOUSE`, default `fork_cabin`): `houses/fork_cabin.py`, `houses/pedestal.py` (the old deck, unchanged), `houses/_common.py` (rope ladder, rails, decks, windows, doors and walls painted with their openings, shutters, lantern, bunting, gable roof). New painter helpers: `face_masked` (a face with a cut-out shape), `limb(..., texfn=, v0=, dep=, fade_start=)`.
+- The whole picture is now the render (it matched the old shipped picture apart from compression), with `gum_roots.py` run over it (soil line, contact shadow). Shadow: the render's shadow cropped to (658, 1154, +1532, +334).
+- (Replaced the same day by the mother-hug koala, entry above.) The mother koala sits a little further out on her limb (`MOTHER_SHIFT` = translate(11 4) in the tree picture's px, applied to her picture, her contact shadow and the bark in front of her paws), so her paws grip the side branch again.
+- Before: `_backup_before_fork_cabin_2026-11-26/`. The other concepts (mock pages of 26 November) are not in the repo.
+
+## Game-against-the-bot fixes (2026-11-25, owner's play-test of the sandbox; the site and the local bot sandbox share these files)
+- Resistance (`reveal.js` `adaptFork`): the lightbox says "must discard 1 of the 2 drawn endgame cards (Resistance)"; the endgame cards already held are shown but cannot be clicked (the engine now offers only the drawn ones: `keep_hand` on the `adapt` effect). Adapt is unchanged (any card of the endgame hand).
+- Endgame card discard (10 conservation, or the end of the game): a lightbox like Adapt (`reveal.js` `endgameDiscardFork`): the player's endgame cards large, a click marks one with the bin mask, "Discard (1/1)" plays it. The dock flow in `fork.js` is still there underneath.
+- Upgraded Cards action (`action-bar.js` `takeBar`): two buttons, "Draw 1 card from deck" and "Draw all N cards from deck", instead of one button that opened a menu of 1 / 2 / 3. The in-between counts have no button.
+- A free university / partner zoo from a pending effect (map 6 / 6a placement bonus, conservation bonus...): one icon button per tile, like the association task (`action-bar.js` `effectButton`, `take_tile`).
+- The 16 reputation bonus (Marine Worlds): declining it is the button "Take 1 appeal instead (the 16 reputation bonus stays for later)" (`replay/fork.py` text of the `skip_effect`; the engine already paid the appeal); the log says "took 1 appeal instead of the 16 reputation bonus".
+- The sandbox's bonus picker (`sandbox.js` `sbPickBonus`) offers Marketing in one form per game: the token in Marine Worlds, the instant one in the base game (the engine draws the same way: `bonuses.draw_conservation_bonuses`).
+- The final scoring show (`endshow.js`) now also plays at the end of a sandbox game (the `!SANDBOX` guard in `fork.js` `commitSteps` is gone).
+- Stepping forward into the final scoring plays the show in the sandbox too (`playback.js`: the `!SANDBOX` guard is gone), so a sandbox game, or a replay of one, shows the endgame points card by card.
+
+## Park Nova: the gum's roots go into the ground instead of fading out — 25 November 2026
+
+Front page only (`web/assets/playground/gum-tree.webp`, `web/js/landing.js` (`PLAYGROUND_GUM.v` = `gum6`), `scripts/park_render/playground/paint_gum.py`, `scripts/park_render/playground/gum_roots.py` new).
+
+- The roots faded to transparent (and to a sandy colour) over the last 40 % of their length (`fade_end` in `paint_gum.py`), so on the grown tree they smeared into the worn earth. They are painted again without the fade: the ground (y = 0) hides what is below it (`limb`, kinds `root` and `trunk`: the surface's height `hs` from the centre line and the normal, with the crest of a root that runs toward the viewer taken mid-silhouette so its end is rounded, not V-toed), the wood is darker near the soil, and each root's far end runs straighter and slopes gently under the ground (last two control points y -0.6 and -4.6, side jitter damped, tip radius 3.4, no end cap). The other roots' layout (lengths, angles, the rng draws) is unchanged.
+- `gum_roots.py` puts the new render's foot (rows 790+, x 300-900 of the picture, feathered) into the shipped picture (which keeps its hand edits elsewhere), smooths the soil line (alpha median: no notches or spikes; filled pixels take the bark round them, a little shaded) and lays a thin contact shadow on the ground under the roots. Ladder and post untouched.
+- First attempt the same day (a cut-and-shade pass on the old picture) is replaced by this; the picture before both is in `_backup_before_gum_roots_2026-11-25/` (`gum_roots.py` runs on it).
+
+## Park Nova: the twig bridge over the sandbox moat is gone — 25 November 2026
+
+Front page only (`web/assets/reconstruction/sandbox-castle.webp`, `web/js/landing.js` (`SANDBOX_ART.v` = `moat1`), `scripts/park_render/sandbox/README.md`).
+
+- The raft of twigs in front of the Reconstruction's castle gate is removed with everything that came with it: the twigs, their cast and contact shadows, the sand drifted over their ends, the darkened water and the light line along it. The moat is one unbroken band of water again, its banks (dotted lower edge, shadowed upper edge) continuous; the sand under the gate arch is smooth.
+- The water of the gap is the neighbouring moat, copied and shifted to meet both banks (no seam; the donor's sand ball was painted out so it does not appear twice). Nothing outside x 790-997, y 540-693 of the picture changed.
+- The picture before is in `_backup_before_raft_removal_2026-11-25/` (with the raft).
+
+## Park Nova: a settings panel with a "You are here" switch, the tyre swing hangs low — 25 November 2026
+
+Front page only (`web/js/park-sound.js`, `web/css/park-sound.css`, `web/js/landing.js`, `web/index.html`).
+
+- The bush-green settings shield now opens a panel under it (a trail board in the shield's green with a stitched rim; closes with a second click on the shield, Esc or a click elsewhere). `mountSoundCorner(host, { settings: [{ id, label, hint, def }] })` builds one wooden lever switch (sandstone knob, burnt-orange when on) per entry; the state is kept in `localStorage.parkSettings` (`{ id: boolean }`, apart from the viewer's `settings` key, which settings.js rewrites), read with `parkSetting(id, def)`, and a change is announced as the window event `parksetting` `{ id, value }`. Later park pages add their own switches the same way.
+- First switch: "You are here". `followHere()` (landing.js) hides `#here` (the red dot and its label) and ignores the pointer while it is off; switching it back on shows the dot where it was. Remembered between visits.
+- The tyre swing hangs lower: `PLAYGROUND_SWING.ty` 556.667 -> 565.667 (the tyre's bottom is a few units above the worn earth, so a child can climb in); the rope is stretched 9 units longer, the knot `px, py` and the sway are unchanged.
+- Cache keys: `landing.js?v=set1`, `park-sound.css?v=set1`, `park-sound.js?v=set1`. The files before the change are in `_backup_before_here_toggle_2026-11-25/`.
+
+## Park Nova: the playground's gum is 75 % bigger, the swing hangs further in, new worn earth round the roots — 25 November 2026
+
+Front page only (`web/js/landing.js`, `web/assets/playground/ground-tower.webp` and `ground-tower@3.webp`, `scripts/park_render/playground/gum_ground.py` new, `web/index.html`).
+
+- `PLAYGROUND_GUM.k = 1.75`: the gum (its picture with the tree house and the ladder) is drawn 1.75 times its painted size, scaled round the foot of the trunk (1045, 586), so it still stands on the same spot; its dappled ground shadow (`gum-shadow.webp`) is scaled round the same point.
+- The koalas keep their size: each koala, its soft contact shadows and the bark drawn in front of its paws (`koala-front-bark`) are drawn at 1 / k round the point the koala sits on (`koalaAt(fx, fy)`: (492, 452.2) and (774, 522) in the tree picture's px), so they sit on the same spots of the grown branches.
+- The tyre swing is tied further in on the same branch (tree picture px (310, 625.6), map (875.26, 457.43)); the tyre keeps its size and its height above the ground, the rope is the swing picture's rope stretched from the knot down to the tyre (`PLAYGROUND_SWING`: `x`, `ty`, `px`, `py`; two nested `<svg>` crops of `gum-swing.webp` inside `#pg-swing`, which still sways round `data-px` / `data-py`).
+- `gum_ground.py` paints trodden earth (the playground's patch colour, ragged grassy rim, fallen twigs and bark strips) round the grown root flare and further left under the swing, on both copies of the playground ground (`PG_GROUND`, `?v=hd2`). The originals are in `_backup_before_gum_grow_2026-11-25/`.
+
+## Park Nova: a rope pyramid in the playground's northwest corner — 25 November 2026
+
+Front page only (`scripts/park_render/playground/climbing_net.py` new, `web/assets/playground/climbing-net.webp` and `climbing-net-ground.webp` new, `web/js/landing.js`, `web/index.html`).
+
+- A climbing net between the Adventure Playground's tower and the gum: six rust-red main ropes (#8E3B2E) from a crown ring on a galvanised mast (#9AA0A2, red ball cap) down to steel anchors on concrete pads, seven hemp rings (#B58D58) that sag a little between the main ropes, diagonal hemp ropes between the rings and aluminium crossing clamps. The ropes have a twisted three-strand texture.
+- Painted with `equiplib.py` like the seesaw, the roundabout and the spring riders (same view, sun, painted grain and warm contours), 3 px per map unit; foot of the mast at map (858, 500), about 107 x 118 map units.
+- `PLAYGROUND_NET` in `landing.js`: the net stands at the mast's foot (`ay` 500, depth-sorted with the plantings, so the gum's lower branch passes in front of it); its trodden bark mulch with the net's cast shadow is a ground picture (`PLAYGROUND_NET_GROUND`, after the other equipment's ground). Scenery only: no click, no hover, no motion.
+- Rebuild: `python climbing_net.py OUTDIR` in `scripts/park_render/playground/` (about 20 s), then copy the two pictures and the numbers of `climbing-net.json` into `PLAYGROUND_NET`.
+
+## Park Nova: sound and settings patches in the top right corner, the mouse wheel sets the volume — 25 November 2026
+
+Front page and Science Library (`web/js/park-sound.js` new, `web/css/park-sound.css` new, `web/js/landing.js`, `web/index.html`, `web/js/library.js`, `web/js/science-library.js`, `web/science-library.html`).
+
+- Left of the login ticket: a round wattle-gold sound patch (#B98422) and a bush-green settings shield (#4A6B32), both embroidered patches with an ink outline and a dashed gold stitch (#F0DFA0), 58 px, 14 px apart, glyphs #FFF4D6.
+- The sound patch mutes and unmutes on a click or the M key (not while typing in a field). Hovering it (or the keyboard focus on it) opens a sandstone (#D2B47C) basket-weave strip to the left, 190 x 34 px, with a burnt-orange fill and no number; drag it, use the arrow keys / Page Up / Page Down / Home / End on it, or turn the mouse wheel over the patch or the strip (up = louder). The wheel there does not zoom the map. Muted, the strip is empty and greyed.
+- The volume is the site's own setting (`localStorage.settings`: `volume`, `volBack` for M), the same one the viewer's settings pop-up uses; the Park Nova soundscape follows it (volume x ambience volume, as `settings.js`). It was always on at 0.5 before.
+- `park-sound.js` (`mountSoundCorner(host, { ambience, onSettings })`) is meant for every page whose own viewport has a sound button (the Arcade later), not for the replay / play viewer. The settings shield does nothing yet (`onSettings`).
+- The wheel step is shared (`wheelPoints`: a notch = 5 points, a touchpad's small deltas add up the same): the Science Library's volume lever now takes 20 notches end to end instead of 50.
+
+## Park Nova: the Science Library's door is hinged properly, two windows moved, the little bookshelf has no roof — 25 November 2026
+
+Front page only (`web/assets/attractions/booktower.webp`, `web/js/park-rendered.js`, `web/js/landing.js`, `web/index.html`, `scripts/park_render/scene_books.py`).
+- The door of the bottom (blue) book no longer is a flat board in front of a doorway painted on the curved spine. The spine is left open there and a porch of the book's own leather (gilt-lined jambs and lintel) stands proud of it; behind it is a real little room (floor, side walls, ceiling, back wall with lit shelves of books); the oak leaf (iron straps, brass ring) is hung on the left jamb with two iron hinge pins, as tall as the opening, open 48 degrees (`scene_books.py`, "the porch and the door").
+- The first window of the red and of the purple book lay over the book's label; both stand right next to the other window of their book now (`vols`: red (82, 14), purple (64, 12)).
+- The little bookshelf in front has a flat top; its roof is gone.
+- The click area of the tower (`HITS['booktower']`) is traced again from the new sprite; the sprite's anchor / size in `META` changed; the picture version of all attractions is `door1`.
+- To rebuild: `python3 scene_books.py 8 out/books_main main` (about 6 minutes), then crop to the alpha's bounding box and save as `booktower.webp` (what `pack.py` does for `books_main`); the ribbon frames are unchanged.
+
+## Park Nova: the koalas' fur is a realistic ash grey — 25 November 2026
+
+Front page only (`web/assets/playground/koala-perch-one.webp`, `koala-mother-and-joey.webp`, `web/js/landing.js`, `web/index.html`). The tree is unchanged.
+- The tan, saturated fur (about 144/116/96 RGB) became the ash grey with a faint brown cast of a real koala (about 123/114/106), a little darker than the fur was in the mid-tones, and the light parts (chest, chin, ear tufts) are a touch whiter. Face, eyes, nose, claws and the shading are kept; only the colour of the picture was changed (CIELAB: chroma of the fur scaled to 0.22, a small brown cast added, lightness -3 on the fur, +6 on the white parts). The grey koalas stand out from the pale-grey and salmon bark without a change to the tree.
+- Picture version `koalas3`.
+
+## Park Nova: every building takes clicks and hover on its whole body — 25 November 2026
+
+Front page only (`web/js/park-rendered.js`, `web/js/landing.js`, `web/index.html`, new `scripts/park_render/trace_building_hits.py`).
+- Until now only an oval at each building's foot (and, for the Observation Tower, a rectangle) opened the attraction; the roof, walls and props did nothing. The click / hover area of the Observation Tower, Research Institute, Science Library, Drawing Board, Publications and Arcade is now its silhouette, traced from the sprite's alpha (`HITS`, `hit(...)`): the whole building with its roof, props (easel, pencil, telescope dish, weather box, claw machine) and the well's roof take clicks; the baked ground shadow does not. The Adventure Playground and the Reconstruction already had traced areas.
+- `scripts/park_render/trace_building_hits.py` rebuilds the paths (opencv; threshold 150, closing 6 px, simplify 2 px) after a sprite changes; paste its output into `HITS`.
+
+## Park Nova: spring riders rock only when clicked — 25 November 2026
+
+Front page only (`web/js/park-playground-motion.js`, `web/js/landing.js`, `web/index.html`).
+- The riders stand level by default. A click on one rocks it for `RIDE_SECONDS` (5 s) at the earlier pace (1.1-1.45 s per rock), easing in and out; clicking again restarts it.
+- No cursor change: the sprites stay `pointer-events="none"`; a capture-phase click listener on the map tests the pixel under the pointer against the rider's frame image (`riderAt`, alpha), rocks it and stops the click, because the riders lie over the playground's link area. Over a rider's pixels the arrow cursor is kept (`#map.on-rider`).
+- This replaces the slower constant rocking of the entry below (its slower periods are dropped again).
+
+## Park Nova: spring riders in the playground — 25 November 2026
+
+Front page only (`web/js/landing.js`, `web/js/park-playground-motion.js`, `web/index.html`, new `web/assets/playground/rider-*.webp`,
+new `scripts/park_render/playground/riders/`).
+- Three spring riders stand on the lawn between the tree and the seesaw: a zebra, an ibex (thick ridged horns curving back over
+  the neck with round, blunt tips) and a Malayan tapir. Each is a painted plywood profile board in front and a tail board behind
+  (plywood layers on the cut edges, a few chips, grime low down), a grey seat on a blue-grey steel bracket, turned wooden pegs,
+  a matte steel spring with a little rust and a concrete base. Painted with `equiplib.py` like the seesaw and roundabout.
+- They rock nose-up to nose-down (11 frames from -7 to +7 degrees, the spring bending), each at its own pace and a little
+  livelier now and then, with a moving shadow; with reduced motion they stand level. They are `PLAYGROUND_EQUIP['rider-zebra' /
+  'rider-ibex' / 'rider-tapir']` (`rock: 1`); the shadow sprites of all equipment come from `PLAYGROUND_EQUIP_SHADOWS` now
+  (was `PLAYGROUND_SEESAW_SHADOW`, same element id for the seesaw).
+- `landing.js?v=riders1`, `park-playground-motion.js?v=riders1`. Backup: `_backup_before_spring_riders_2026-11-25/`. Reload with Ctrl+F5.
+
+## Park Nova: the sandbox bridge is a raft of twigs — 25 November 2026
+
+Front page only (`web/assets/reconstruction/sandbox-castle.webp`, `SANDBOX_ART.v` in `web/js/landing.js`,
+`scripts/park_render/sandbox/twig_raft/`).
+- The three lolly sticks over the moat looked like biscuits. They are painted out (the moat and banks run on unbroken) and
+  replaced by a raft of eight uneven twigs lying from the gate on the inner bank to the outer bank.
+- Sand drifts over the twig ends on both banks, a little sand sits on the twigs, they take some of the sand's colour, softness
+  and grain, and cast a soft shadow down and to the right (bluish over the water) with a thin light line where they meet it.
+- Nothing else in the picture changed (same size, 1580 x 936). The scripts (`base2.py` paint-out, `raft.py`, `opts.py` the
+  twig drawing; run `base2.py` then `raft.py` on a copy of the old picture named `orig.webp`) are kept for later tweaks.
+- Backup of the old picture: `_backup_before_twig_raft_2026-11-25/`. Reload with Ctrl+F5.
+
+## Park Nova: the playground's grass stays sharp when zoomed in — 25 November 2026
+
+Front page only (`web/js/landing.js`, `web/index.html`, `web/assets/playground/ground-tower.webp`, new
+`web/assets/playground/ground-tower@3.webp`, `scripts/park_render/playground/paint_ground.py`).
+- The ground inside the palisade (`PLAYGROUND_GROUND`, now `id="pg-ground"`) lies over the lawn and carried its own copy of the
+  old 1.25 px meadow, so it stayed blurry at 4x while the meadow tiles around it were sharp. It is painted again from the sharp
+  meadow tiles (`web/assets/meadow-hd`), in two sizes: `ground-tower.webp` (2 px per unit, as before, about the same size) and
+  `ground-tower@3.webp` (3 px, 487 KB).
+- `paint_ground.py` paints at `PG_PX` (default 3) and plans every random mark (leaves, bark curls, sand grain) on the 2 px grid,
+  so both sizes have the same marks in the same places; at `PG_PX=2 PG_GRASS=old` it gives the old picture again (checked: max
+  difference 1/255). It still reads `web/assets/park-reconstruction-sand.webp`, which now lives in
+  `_backup_before_park_cleanup_2026-11-25/assets/` (copy it back to rerun the script).
+- `landing.js`: `meadowSharp` also calls `playgroundSharp`: once the zoom needs more than 2 px per unit and the playground is in
+  view, the 3 px copy is decoded and swapped in; back below that the 2 px one returns. `meadowPrefetch` fetches the 3 px copy
+  first, before the meadow tiles (desktop only, same rules). `index.html`: `landing.js?v=pg-hd1`.
+
+## Park Nova: the lawn stays sharp when zoomed in — 25 November 2026
+
+Front page only (`web/js/landing.js`, `web/index.html`, `web/assets/park-clover-meadow.webp`, new `web/assets/meadow-hd/`,
+`web/assets/ground/meadow@*.webp`, new `scripts/build_park_grass_hd.py`).
+- The lawn had 1.25 px per map unit (buildings and props about 3), so at 4x zoom it was clearly softer than everything else.
+- `scripts/build_park_grass_hd.py [web] [px]` paints the same lawn as `build_park_grass.py clover` (same seed: the same tufts, clover
+  and flowers in the same places) with every mark planned in map units, at 3 px per map unit in 36 tiles of 500 x 500 map units
+  (`assets/meadow-hd/r<row>c<col>.webp`, about 330 KB each, 12 MB in all), and the 1x picture from the same tiles scaled down
+  (`park-clover-meadow.webp?v=hd1`, 2.2 MB, was 2.4; same mean colour, the same lawn in character). Then `ground_tiers.py web` made
+  the portrait copies again (`assets/ground/*?v=2`). Things that were a fixed number of pixels in the old script (line widths, the
+  jitter of a blade's foot, the accent shadows' offset, the number of clover leaves) are in map units now.
+- `landing.js`: once the zoom needs more than the 1x picture has (`meadowSharp`, after `applyZoom`), the tiles in view are laid on
+  the lawn (`#meadow-hd`, inside the lawn's clip, not on the mirrored copies of the big world), each decoded first and faded in
+  (.35 s); back at 1x they are removed again (their memory with them). 1.5 s after the park has appeared, a window that can zoom
+  (not portrait, not with Save-Data) fetches the tiles of what it shows at 1x one after another at low priority into the browser's
+  cache (`meadowPrefetch`: 10 tiles, about 3.3 MB, on a 16:9 window), so zooming in usually finds them there. Phones in portrait
+  load none.
+- When the lawn is repainted: run `build_park_grass_hd.py web`, then `park_render/ground_tiers.py web`, and raise the versions
+  (`MEADOW_HD.v`, the meadow's `?v=` in `GROUND` and in the preload of `index.html`).
+- `landing.js?v=meadow-hd1`. Backup in `_backup_before_meadow_hd_2026-11-25/`.
+
+## Park Nova: two koalas in the playground gum — 25 November 2026
+
+Front page only. Two still koala poses in the gum: one adult in the left fork and a mother with her joey in the right fork.
+Cropped lossless WebPs sit in the gum’s existing depth-sorted group. Contact shadows and a clipped copy of the original bark
+put the supporting branches across parts of the poses. The tree picture and ground layers are reused as before.
+Cache version: `landing.js?v=ground1-koalas1`.
+- Follow-up (same day): the koala pictures now have the gum's own sharpness (one pixel per gum sprite pixel, WebP quality 90,
+  about 6 KB each instead of 84 / 69 KB lossless at three times the detail, which made them look pasted on when zoomed). The mother
+  sits 16 sprite pixels lower, on the lower limb, with a contact shadow under her and a soft shade on the bark to her right (she
+  hung in front of the limb before); the bark clip over her foot is dropped (her feet now rest on top of the limb). Sources:
+  `scripts/park_render/playground/koalas/*-source.webp` (the original lossless pictures), `make_koalas.py` makes the shipped ones.
+  `landing.js?v=ground1-koalas2`, `koala-*.webp?v=koalas2`. Backups: `_backup_before_koalas_2026-11-25/` (before the koalas),
+  `_backup_before_koala_fix_2026-11-25/` (before this follow-up).
+
+## Park Nova: the ground in its own layer; smaller ground pictures on portrait screens — 25 November 2026
+
+Front page only (`web/js/landing.js`, `web/css/landing.css`, `web/js/park-mossbank.js`, `web/js/park-planting.js`,
+`web/js/park-flight-birds.js`, `web/index.html`, new `web/assets/ground/`, new `scripts/park_render/ground_tiers.py`).
+- Ground layer: a second SVG `#map-ground` under `#map` (same box and view box, `groundScene()` in `landing.js`) holds the outback,
+  the outback plants, the meadow, the ridge flights (`#bird-flight-ridge`), the hedge and, shown with the rest
+  (`#park-rest-ground`, revealed together with `#park-rest`), the creek picture (`mossbankCreek()`), the paths, the playground's
+  worn earth and shadows and the entrance courtyard. `#map` (all that moves, `will-change: opacity`, not transform so it stays sharp
+  when zoomed) lies above it in its own layer, so a frame repaints only `#map`'s own pictures. The paths, playground grounds and
+  courtyard used to come after the creek's current and bank plants and the courtyard after the seesaw's shadow; none of them touch
+  those (checked pixel by pixel), so the picture is the same. Measured: drawing work per frame about 45 % lower (everything moving
+  except the pond birds); screenshots at 1x, high-res and four 4x views differ by less than half a level on average.
+- Smaller ground pictures while the park cannot be zoomed (portrait: the banner above the list): `assets/ground/<name>@<ppu>.webp`
+  (0.5 / 0.75 / 1 / 1.5 / 2 pixels per map unit, made by `ground_tiers.py web` from the full pictures; `GROUND` / `groundSrc()` pick
+  the smallest with at least window width / 1920 x pixel ratio). Landscape windows, where the park zooms, keep the full pictures;
+  a window that turns to landscape gets them decoded first, then swapped in (`sharpenGround()` in `fit()`). The full pictures'
+  preloads in `index.html` only apply to landscape windows (`media="(min-aspect-ratio: 9/10)"`). On a phone (iPhone 13 size):
+  about 2.7 MB less to download and about 150-190 MB less memory, the picture the same.
+- Versions: `landing.js` / `landing.css?v=ground1`, `park-mossbank.js` / `park-planting.js?v=ground1`, `park-flight-birds.js?v=flights4`.
+  When a ground picture is repainted, run `python scripts/park_render/ground_tiers.py web` again.
+Backup in `_backup_before_ground_layer_2026-11-25/`.
+
+## Park Nova: the creek's current repaints only along the water — 25 November 2026
+
+Front page only (`web/js/park-mossbank.js`, `web/css/landing.css`; `landing.js?v=creek1`, `park-mossbank.js?v=creek1`, `landing.css?v=creek1`).
+- The four long current ribbons on the creek animated `stroke-dashoffset` with SMIL, which repainted each ribbon's whole box (about
+  1500 x 620 map units, with the large creek picture under it) every frame: the park's largest steady drawing cost.
+- Now each ribbon is drawn as pieces of 12 polyline segments (`ribbonPieces`), each starting its dashes at its distance along the
+  ribbon (`--s0`), in one group carrying the opacity (the round caps where pieces meet are not painted twice). The dashes move by a CSS
+  animation (`.creek-flow` / `@keyframes creekflow`, same duration and start as the old SMIL). The three short inlet ripples keep SMIL.
+  (A first try with one SMIL `<animate>` per piece made Chrome recalculate the page's style once per piece: much slower.)
+- Checked: the same picture at 6 moments of the flow, 1x and 4x zoom, normal and high-res screens (largest difference 9 levels on at
+  most 2 pixels, the anti-aliasing where pieces meet); the dashes move at the same speed and place as before.
+- Measured (Chrome without a graphics card, so relative only): drawing work for the creek alone down from about 14 to 8 ms a frame;
+  with everything on the park moving except the pond birds about 18 % less drawing per frame; main-thread paint unchanged, style
+  about +0.3 to 1 ms a frame.
+- With "reduce motion" switched on in the system, the current now stands still like every other animation of the park (the SMIL one
+  ignored that setting).
+Backup in `_backup_before_creek_flow_2026-11-25/`.
+
+## Park Nova and the Science Library: faster pond start, no sound download before a click, the hall's fire drawn directly — 25 November 2026
+
+Front page and library hall (`web/js/park-pond-birds.js`, `web/js/ambience.js`, `web/js/library.js`; versions `landing.js?v=perf1`,
+`park-pond-birds.js?v=pond8`, `library.js?v=20261125a`). Nothing looks different; each was checked against the old version.
+- Pond depth (`park-pond-birds.js` `depthField`): the three 5 x 5 box blurs run as a row sum then a column sum (exactly the same
+  numbers, checked on every cell) and base64 is decoded with a plain loop (`bytes`): the start-up work of the pond birds drops from
+  about 80-280 ms to about 20-30 ms on the main thread.
+- Ambience (`ambience.js`, every page with a soundscape): `preload="metadata"` until `play()` succeeds (then `auto`). Before, a
+  visit without a click still downloaded about 6.5 MB of the hour-long loop; now about 0.7 MB. After a click the sound starts about
+  0.1 s later than before, inside its 1.5 s fade-in.
+- Library hall fire (`library.js`): the flame canvas sits in a `<foreignObject>` in the hearth instead of being saved as a PNG
+  (`toDataURL`) and loaded into an `<image>` 30 times a second (same picture: max difference 7-9 levels on a few pixels).
+- Looked at and not done (no measurable gain in Chrome, or a visible change): cloud shadows / library glows and motes in their own
+  layers (Chrome already moves CSS-animated SVG elements on the compositor), pond birds redrawn only on a visible change (they
+  change every frame while moving) or at 30 fps, lower fetch priority for the 3D pond and the flying birds (no earlier reveal),
+  smaller flying-bird sheets, sharp-after-zoom layer, re-encoding the emu sheets.
+- Found: the creek's flow lines (`park-mossbank.js`, SMIL `stroke-dashoffset` on four paths about 1500 x 620 map units) repaint
+  that whole box every frame: the park's largest steady cost (not changed yet).
+Backup in `_backup_before_perf_2026-11-25/`.
+
+## Park Nova: the moat touched up (no dotted banks, no streak on the tower) — 25 November 2026
+
+Front page only. `web/assets/reconstruction/sandbox-castle.webp` (`?v=blue-gray-pools3`, 310 KB): the row of white dots along
+both banks of the moat is removed (inpainted) and the pale streak of the old water on the left tower's wall is painted over
+with the wall's own texture. Made by `scripts/park_render/sandbox/moat_touchup.py` (run once on the hand-repainted picture).
+`landing.js?v=moat-touchup1`. Backup in `_backup_before_moat_touchup_2026-11-25/`.
+
+## Park Nova: the roundabout's colours turn with it; the Reconstruction picture lighter, in its own shape, with a closer click area — 25 November 2026
+
+Front page only (`web/js/landing.js`, `web/js/park-playground-motion.js`, `web/index.html`, pictures).
+- Roundabout: its four deck colours jumped one segment every quarter turn (the frames are a quarter-turn loop, but the four
+  colours repeat only once a turn). The deck is now its own picture: `web/assets/playground/roundabout-deck.webp` (400 x 400,
+  19 KB, the deck seen from above) in a nested `<svg id="pg-roundabout-deck">` under the frames, turned by its transform
+  (`deckMatrix` in `landing.js` and `park-playground-motion.js`: the painter's oblique view, u = x + .46 z, v = -y - .30 z, 3 px
+  per map unit) to each frame's angle. `roundabout-frames.webp` now holds only the rails, the hub and the rim, with the rails'
+  shadows and contours on the deck as a dark layer (same grid, 24 frames over a quarter turn, 391 KB). New
+  `PLAYGROUND_EQUIP.roundabout.deck`. Made by `scripts/park_render/playground/split_roundabout.py` (every frame painted twice with
+  the deck in two greys; their difference gives the deck's share and darkening per pixel), run after `paint_equipment.py`.
+- Reconstruction (the other agent's change of 25 November, recorded here: `sandbox-castle.webp` with the moat's water repainted
+  blue-grey all round, `?v=blue-gray-pools1`, and the slide tube brushed pewter, `slide-tower.webp?v=brushed-pewter1`; no script
+  makes either picture):
+  - `sandbox-castle.webp` saved again at WebP quality 90: 315 KB instead of 1.26 MB, no visible change (`?v=blue-gray-pools2`).
+  - Shown at the picture's own shape: 197.7 x 117.1 map units (it was stretched to 133.6 high); the anchor point of the picture
+    is the same (`SANDBOX_ART.ay` 67.94), the ground shade under the frame and the halo (`foot`) follow.
+  - Click area: the traced outline of the frame, the castle and its flag (one path) instead of an ellipse and a rectangle, which
+    missed the frame's corners, caught the air above the castle and reached into the roundabout.
+- Moved to `_to_delete/sandbox_experiments_2026-11-25/`: the sandbox experiments of `scripts/park_render/sandbox/` (castle
+  building animation, concepts A-F, still / big castle renders, their templates and `castle_layers/`) and their three mocks
+  `docs/mocks/reconstruction_castle_*.html`. Kept: `sandbox_paint.py`, `sandbox-castle-oat-beige.webp`, `recolor_sand.py`
+  (new short README).
+- Cache versions: `landing.js?v=roundabout-deck1`, `park-playground-motion.js?v=deck1`, roundabout `v: 'eq3'`, deck `deck1`.
+  Backup in `_backup_before_roundabout_deck_2026-11-25/`.
+
+## Park Nova: back to the old viewport; the big world is switched off, not removed — 25 November 2026
+
+Front page only (`web/js/landing.js`, `web/css/landing.css`, `web/index.html`).
+- `BIG_WORLD = false` at the top of `landing.js` switches the 9 x world off; `true` brings all of it back (the world bounds, the
+  mirrored outback / meadow / hedge, the outer planting and the creek's thicket, dragging at any zoom, zooming out to the whole
+  world, pinch, the taller draggable map above the list on narrow screens, the grab cursor via `body.big-world`).
+- Off (now): the old viewport again: the 1920 x 1080 core fitted to the window with the land round it, zoom 1x to 4x, dragging
+  only while zoomed, the view never leaves what 1x shows, no zoom in portrait, the banner as tall as the core. `WORLD` is then the
+  land the old viewport can show (-1400, -1000 to 3320, 2100), which bounds the outback plants.
+- Kept from the big world work: the random outback (bare desert + scattered plants), the ground-first loading, all the removals.
+- Fix: a press now clears the "just dragged" marker, so a drag whose end fired no click can no longer swallow the next click.
+- Cache versions `landing.js` / `landing.css` `?v=viewport-back1`. Backup in `_backup_before_viewport_back_2026-11-25/`.
+
+## Park Nova: a random outback, the ground first, and the park's leftovers removed — 25 November 2026
+
+Front page only.
+- Outback: the old picture `park-sunbaked-gouache.webp` was itself a mirrored tile, so its bushes formed a grid. Its vegetation is
+  painted out (`web/assets/park-outback-bare.webp`, Uluru kept; 384 KB instead of 1.4 MB) and the plants and rocks are cut out
+  into one atlas (`web/assets/park-outback-plants.webp`, 133 KB: 3 bushes, 9 shrub clusters, 2 spinifex, 4 rock groups, 16 dry
+  tufts). `outbackPlants()` in `landing.js` scatters them at random (a dart-throwing spacing of 70 map units by the hedge growing
+  with the distance from the park, about 150 in the whole outback; near the park more bushes and shrubs, far out mostly dry
+  tufts and stones; none on Uluru; the hedge covers their feet). Made by `scripts/park_render/outback/` (README; the old picture
+  is kept there as the source).
+- Loading: the outback, the meadow and the hedge show as soon as they arrive; everything else (the creek, the paths, the
+  attractions, the planting, the signs) is in `<g id="park-rest" class="loading">` and fades in at once (.45 s) when all its
+  pictures are decoded, the fonts are ready and the emu family is painted, at most after 12 s. Preloads: the bare outback and
+  its plant atlas instead of the old picture.
+- Removed: the pebbles (`rock()` and every call; the old outskirts keep their random draws so nothing else moved), the koala
+  (`koalaSVG`, the koala bush by the Science Library, `PLAYGROUND_GUM.koala`), the animals peeking out of the bushes (`PEEKERS`,
+  `bushLife`, `BUSH_ANIMALS`, the bushes' click targets and empty `behind` / `front` groups, `.bush-target` in the CSS), the
+  kangaroos (the whole switched-off block, about 640 lines), the sand castle building animation (`castles()`), unused helpers
+  (`blob`, `R`, `SH`, `ln`, `person`, `clearingHitArea`) and the unused SVG patterns `mesh` and `reconstruction-sand`.
+  `landing.js` went from 1595 to about 760 lines.
+- The brown oval inside the ring (an early concept) is cut out of the paths picture `park-oat-hardpack-entrance.webp`
+  (`?v=noellipse1`; `scripts/park_render/cut_ring_patch.py`).
+- Deleted assets nothing used: `park-reconstruction-sand.webp`, `park-sunlit-bentgrass.webp`, `library-emu-cup-naturalist.webp`,
+  `park-plants/mixed-flowering-hedge.webp`; the old outback picture moved to `scripts/park_render/outback/`.
+- Cache versions: `landing.js` / `landing.css` `?v=big-world2`, `park-planting.js?v=big-world2`.
+  Backup (incl. the deleted pictures) in `_backup_before_park_cleanup_2026-11-25/`.
+
+## Park Nova: the park is a world 9 times as big that you can drag round (prototype) — 25 November 2026
+
+Front page only (`web/js/landing.js`, `web/css/landing.css`, `web/index.html`).
+- The world is 3 x 3 screens of the 1920 x 1080 core (`WORLD = [-1920, -1080, 3840, 2160]` in map units), the park in the
+  middle: outback to the north, meadow west, east and south. The page still opens on the same view (the core whole and centred).
+- Ground without new downloads: the outback (`park-sunbaked-gouache.webp`), the meadow (`park-clover-meadow.webp`) and the
+  flowering hedge are drawn again as mirror images round their old boxes (`MIRRORS()`), so each picture is still decoded once.
+  The lawn's top edge (`LAWN_TOP`, also `cf.lawnTop`) runs on level to the world's edges. The creek comes out of a thicket at the
+  old west edge (-1335, 296).
+- New land: `outskirts()` plants a second, sparser layer of bushes, wattles and rocks beyond the old outskirts (own seed 909, so
+  nothing in the old outskirts moved). Placeholder planting, to be filled later.
+- Moving round: drag with the mouse or one finger at any zoom (was: only while zoomed in); the wheel / pinch / Ctrl + and -
+  zoom from the whole world (`zmin()`, the world still covers the window) up to 4x; Ctrl 0 goes back to the landing view;
+  the window never shows past the world's edge (`applyZoom`). A drag never opens an attraction, a click still does. The cursor
+  is a grab hand (`#wrap`, `#wrap.dragging`); `touch-action: none` on the map.
+- Narrow / portrait screens: the map above the list is a taller window into the park (up to 58% of the screen, at most 2.2 x
+  the core's height), dragged with one finger and pinched with two; the list scrolls below it.
+- Measured against the old page in the same headless browser: the same frame times idle and while dragging; 31% more map
+  elements (the new planting), no extra memory or downloads.
+- Cache versions: `landing.js?v=big-world1`, `landing.css?v=big-world1`. Backup in `_backup_before_big_world_2026-11-25/`.
+
+## Park Nova: the Reconstruction's sand is yellow play sand, the moat holds water all round — 24 November 2026
+
+- `web/assets/reconstruction/sandbox-castle.webp` (same size, anchor and `SANDBOX_ART` box as the Oat Beige picture) is recoloured
+  by `scripts/park_render/sandbox/recolor_sand.py I` from the delivered picture, kept next to it as `sandbox-castle-oat-beige.webp`:
+  the sand (and the castle) in muted yellow play sand instead of pale beach sand, with rougher grain and a few small pebbles; the
+  moat is a full ring of water (the back part behind the right tower too), 5 px wider each side, with wet sand along its banks.
+  Toys, frame and flag are unchanged. Chosen from the mock "Sandbox Shades" (shade 5). The file is now 329 KB instead of 1.4 MB.
+- Cache versions: picture `yellow-sand1` (`SANDBOX_ART.v`), `index.html` loads `landing.js?v=yellow-sand1`.
+- Backup in `_backup_before_yellow_sand_2026-11-24/`.
+
+## Park Nova: the roundabout turns, the seesaw rocks, the tyre swing sways — 24 November 2026
+
+- The classic steel roundabout moved to map (1245, 503), on the lawn east of the gum by the north-east fence; the bush-log seesaw
+  moved down to (980, 782), near the south fence.
+- Both move (`web/js/park-playground-motion.js`, loaded by `landing.js`): the roundabout turns once every 4.5 s (24 painted frames of a
+  quarter turn, it has four-fold symmetry); the seesaw rocks from stump to stump in 3.8 s, resting a moment on each (21 frames
+  from -8.5 to +8.5 degrees, eased by a clipped sine), with its shadow moving along (a frame grid of its own in the ground layer).
+  The tyre swing sways under its limb (about 4 degrees, a 3.2 s sway plus a slower gust). With reduced motion nothing moves.
+- Frames: `paint_equipment.py` now writes `{seesaw,roundabout}-frames.webp` (frames cropped to their common box, in a grid),
+  `seesaw-shadow.webp`, `{seesaw,roundabout}-ground.webp` (worn earth; the roundabout's with the shadow of its deck and hub) and a
+  `.json` per piece; `landing.js` `PLAYGROUND_EQUIP` holds the boxes and grids, `frameSprite()` draws a frame as a nested `<svg>`
+  whose viewBox the motion module moves from cell to cell. `equiplib.Canvas.R` turns a piece (the roundabout's frames).
+  The old single pictures `seesaw.webp` / `roundabout.webp` are no longer used.
+- The tyre swing is lifted out of the tree picture: `gum-tree.webp?v=gum4` is the tree without it, `gum-swing.webp` the rope and
+  tyre (`PLAYGROUND_SWING`, turned about the rope's knot at map (910.06, 505.88), standing at y 594 in front of the trunk). Made by
+  `scripts/park_render/playground/split_swing.py` from the shipped picture (`gum-tree-with-swing.webp`, kept there) and a render
+  without the swing (`GUM_PART=tree python paint_gum.py tree.png`; `GUM_PART=swing` paints only the swing).
+- `index.html` loads `landing.js?v=motion1`.
+
+## Park Nova: a bush-log seesaw and a classic steel roundabout in the playground — 24 November 2026
+
+- Two new pieces stand on the lawn in the south of the palisade ring, between the Adventure Playground and Reconstruction signs
+  (scenery, no click or hover): a bush-log seesaw at map (1100, 776) (a split log with bark underneath and a worn flat top, on two
+  crossed-log trestles with a steel pin, bolts and an iron strap, wooden peg handles, a stump under each end; the low end rests on
+  its stump) and a classic steel roundabout at (952, 756) (a low disc in four worn paint segments, teal / ochre / rust / green, with
+  chips, rust, tread plate, rivets and a scuffed ring where feet push, four blue-grey handrails worn to bare steel at the top, a
+  capped hub).
+- Painted, not rendered: `scripts/park_render/playground/paint_equipment.py` (the two pieces, their materials and ground; `python
+  paint_equipment.py [seesaw|roundabout|all]` writes the assets) + `equiplib.py` (parametric surfaces in the park's oblique view,
+  shaded in screen space: sun from the upper left with self-shadows from a light map, crease darkness, brush texture, warm contours).
+- Assets `web/assets/playground/{seesaw,roundabout}.webp` (standing, depth-sorted at their anchors: `PLAYGROUND_EQUIP_STAND` in
+  `landing.js`) and `{seesaw,roundabout}-ground.webp` (worn earth from the park's path picture with soft edges + the cast shadow,
+  laid flat after the playground ground: `PLAYGROUND_EQUIP_GROUND`); positions and sizes in `PLAYGROUND_EQUIP` (`?v=eq1`).
+- `index.html` loads `landing.js?v=equip1`. The mock scripts of the five concepts each are in
+  `scripts/park_render/playground/equipment_mock/`.
+
+## Park Nova: no green tufts on the playground ground — 24 November 2026
+
+- The painted grass tufts on the worn earth inside the palisade (they read like a disease) are gone: `ground-tower.webp` is rendered again by
+  `scripts/park_render/playground/paint_ground.py` with `n_t = 0` unless the environment variable `PG_TUFTS=1` is set (everything else in the
+  picture is unchanged: same seed, same `PG_TREE=1045,586 PG_TOWER=752,618 PG_BED=690,636,125,46`, option `dry`). The lawn itself and the leaf and bark litter stay.
+- `landing.js` loads the ground as `?v=notufts1`, `index.html` loads `landing.js?v=notufts1`.
+
+## Park Nova: the Reconstruction looks like a real sandbox — 24 November 2026
+
+- The sandbox picture `web/assets/reconstruction/sandbox-castle.webp` is painted again by `scripts/park_render/sandbox/sandbox_paint.py`
+  (`python sandbox_paint.py 3 out.png`, under a minute; then save as webp). Same size and anchor as before, so `SANDBOX_ART` only
+  changed its version (`castle3`).
+- The sand looks like sand: warm golden, grainy (salt-and-pepper grains, quartz and dark specks), lumpy and scuffed, drifted
+  against the boards, darker and wet round the water; bare footprints walking up to the bridge, a handprint, a starfish pressed
+  out of a mould, scoops, heaps, rake marks, dry gum leaves, a little sand spilled over the front boards onto the lawn.
+- The castle looks built from sand, not carved: bucket-moulded towers with faint ribs, lumps and dents, rounded battlements
+  pinched by fingers, chipped rims and round finger-poked windows; a hand-patted gate wall with pressed cockle shells and an
+  arched gate; the keep in two buckets with a dribbled spire and a paper flag on a lolly stick; crumbs at the feet.
+- The moat is hand-dug: uneven banks, the dug sand piled on the outer bank, shallow muddy water with the sandy bottom showing at
+  the edges; the bridge is lolly sticks.
+- Toys: a blue bucket full of sand (wire bail), a red spade stuck in a heap, a green watering can, a toy dump truck half sunk
+  with sand in its bed, and a freshly turned-out bucket tower; all dusty with sand. The frame is weathered timber.
+- How it is drawn: one height field over the ground; each screen column finds the nearest surface (so walls are drawn from the
+  sand that stands there, no stretching), normals from the drawn positions, sun from the upper left with cast shadows and
+  ambient occlusion; thin things (spade, bail, can spout, flag, leaves, grass) are painted on top in 2D.
+- Backup in `_backup_before_sandbox_real_2026-11-24/`; cache versions `castle3` (picture), `sandbox-castle3` (`landing.js`).
+
+## Park Nova: the Reconstruction is a sandbox with a big sand castle — 24 November 2026
+
+- The old drawn hexagon (flat sand, parasol, digger and bucket drawn in SVG, the castle that built itself piece by piece) is replaced
+  by one painted picture: `web/assets/reconstruction/sandbox-castle.webp` (3 px per map unit), placed by `sandboxArt()` in
+  `web/js/landing.js` (`SANDBOX_ART`, anchored at the sandbox's centre, map 1262, 616; `PARK.att.sandbox` is now
+  `[1262, 616, 1, null, 90]`, the sign stays where it was). The picture takes no clicks; the click area is an ellipse over the sand
+  and a rectangle over the castle.
+- In the picture: the timber hex frame; a big sand castle (two round towers printed with mould staves, the wall between them with
+  an arched gate and battlements, a two-tier keep with a twig flag); a wide moat round it with water at the bottom and the dug sand
+  as a low rim; a plank bridge to the gate; three loose sand heaps grown into the floor; a blue bucket, a red shovel stuck in a heap,
+  a green watering can and a yellow toy dump truck. Shadows on the sand and the lawn are part of the picture.
+- Painted by `scripts/park_render/sandbox/big2_render.py` (about 15 minutes at `PPU=3`): all the sand is one height field
+  ray-marched per pixel, so the castle, the moat and the heaps shade each other; light in soft gouache bands, brush strokes,
+  coloured sand grains, dark contours on what stands. Everything is placed in screen units and checked to stay inside the frame and
+  clear of the moat. The castle-building animation (`castles()`) finds no `.castle-part` any more and does nothing.
+- The parked mocks of the animated version (gantry crane, moulds, post digger) are in `docs/mocks/` and
+  `scripts/park_render/sandbox/README.md`.
+
+## Park Nova: the slide's metal looks assembled — 24 November 2026
+
+- Only the finish of the tube slide changed (`sheet()` in `scripts/park_render/playground/paint_tower.py`, used by `satin` /
+  `cavity` and, for the open run-out, `satin_run` / `cavity_run`); the course, the section, the cut and the exit are untouched.
+- The slide reads as formed stainless sections bolted together: every 23 units a lapped flange ring (bright upstream lip, dark
+  lap and shadow) with a row of bolts; the closed tube is two half shells with a bolted flange and split line along each side;
+  each section has its own brushing direction noise and a slightly warmer or cooler tone; light smudges and hairline scratches,
+  and a polished wear band on the floor inside the run-out.
+- `slide-tower.webp` rebuilt; `index.html` loads `landing.js?v=slide-metal1` (the picture's `?v=slide-metal1`).
+
+## Park Nova: the slide tower moves to the south-west, the slide rebuilt, the gum toward the centre — 24 November 2026
+
+- The slide tower stands at map (752, 618) on the lawn in the ring's south-west (`custom: [752, 618, 1, null, 47, 48]`); its sign
+  stands right in front of it, to the right of the slide. The slide's part of the click area is wider (`rect x="-152" width="96"`).
+- The slide is rebuilt in `scripts/park_render/playground/paint_tower.py` (default `SLIDE=s2`): a swept mesh painted per pixel with
+  its own depth test (`mesh`, `sweep`), so the tube hides itself where it passes behind. A closed stainless tube leaves the landing
+  through a flange, coils twice round an open centre, then opens over a long smooth cut into a chute that levels out over the sand,
+  with a rolled rim on the open edges and two short legs under the run-out. No post stands in or beside the coil.
+- The river red gum moved to (1045, 586), nearer the centre; its shadow moved with it (x 964.33, y 500.67).
+- The ground (`ground-tower.webp?v=tower3`, `PG_TREE=1045,586 PG_TOWER=752,618 PG_BED=690,636,125,46`; `paint_ground.py` takes the
+  sand bed's place and size from `PG_BED`) has the sand bed under the coil and the run-out. The tower's shadow is at x 562, y 373.
+- The tower's cast shadow was a long band cut off at the edge of its picture (it read as a brown patch with straight edges
+  beside the tyre swing). It is now short and soft (a high sun: `G = L / L[1] * .5`, more blur, alpha at most .34), and the tower's
+  canvas is wider to the right (`PAINT_BOX -190,250,-245,70`: picture and shadow 440 x 315 map units), so nothing cuts it.
+- The tyre swing's rope is painted darker and thicker in `gum-tree.webp` (`?v=gum3`): the thin tan rope vanished against the lawn.
+- The plant pocket at (610, 620) in `park-planting.js` (silverleaf, fern, sedge) moved to (660, 745), out of the slide's way
+  (`park-planting.js?v=entrance2`). `index.html` loads `landing.js?v=tower3`.
+
+## Park Nova: the bush animals are off, old simple birds removed, playground scripts portable — 24 November 2026
+
+- The animals that peeked out of the bushes (at random and on a click) are switched off: `BUSH_ANIMALS = false` in `landing.js`
+  makes `bushLife()` return at once (the `PEEKERS` art stays, set it to `true` to bring them back). The koala bushes keep their sitter.
+  The bushes no longer show the hand cursor (`.bush-target`).
+- The old simple 2D birds were dead code and are gone: `SPECIES` (budgie, galah, lorikeet) + `tbird()` in `landing.js` and the `.flap`
+  rule in `landing.css`. Nothing else used them; the park's birds are the 3D pond birds and the painted flights (`park-flight-birds.js`).
+- `scripts/park_render/playground/paint_ground.py` no longer reads from a temporary workspace: it takes the lawn, path and sand pictures
+  from `web/assets/` and the palisade ring from the `CHUNKS` of `web/js/park-fence.js`, relative to the repo.
+- `index.html` loads `landing.js?v=tower2` and `landing.css?v=signs2`.
+
+## Park Nova: the slide tower is the Adventure Playground — 24 November 2026
+
+- The Adventure Playground's attraction is now a painted slide tower (`web/assets/playground/slide-tower.webp`, made by
+  `scripts/park_render/playground/paint_tower.py` + `paintlib.py`): varnished larch walls in a warm amber-orange on blue-grey steel posts,
+  a shingle roof, ladders, a landing with an opening in its rail where the stainless spiral tube slide starts; the tube turns once
+  clear of every post, then runs on as an open chute (painted trough between two polished rims) that levels out over a play-sand bed.
+  It stands at map (785, 590), turned 40°, the slide on its left; the sign stands in front of it (`custom: [785, 590, 1, null, 116, 20]`).
+  Only the tower opens `/adventure-playground` and hovers (`playgroundArt`: three separate pad shapes over the tower, the slide and the foot).
+- The river red gum with its bush cabin moved to (1085, 678) and is scenery: a plain `stand` item (`PLAYGROUND_GUM_STAND`), no click and
+  no hover. `PLAYGROUND_GUM.koala` keeps the koala forks.
+- The ground inside the palisade is `ground-tower.webp` (from `paint_ground.py`, `PG_TREE=1085,678 PG_TOWER=785,590`): the dry summer
+  lawn plus a grainy, warm play-sand bed under the slide with no tufts or leaves on it. The gum's shadow moved with the tree
+  (x 1004.33, y 592.67); the tower's shadow is its own picture (`slide-tower-shadow.webp`) in `PLAYGROUND_GROUND`.
+- `ground-dry.webp` moved to `_to_delete/playground_old/`. `index.html` loads `landing.js?v=tower1`.
+
+## Park Nova: birds fly across the park (six species, review and fixes) — 24 November 2026
+
+The flying birds (`web/js/park-flight-birds.js`, pictures in `web/assets/park-flights/`, started at the end of `landing.js` with the camera's view, `flightView`): a wedge-tailed eagle that sweeps across high above the park on a free, curving course (its shadow far below), and flocks of macaws, rainbow lorikeets, birds of paradise, kookaburras and hornbills (`BIRDS`: count, size, speed, wing beat, formation). The old painted galah flock is gone. Layers in the scene: `#bird-flight-ridge` (behind the far ridge), `#bird-flight-shadows` and `#bird-flight-canopy` (on the ground), `#bird-flight-open` (over everything). The wattles carry `data-flight-obstacle`.
+
+Fixed after review:
+- Courses: every flock now crosses the view from one side to the other, tilting by at most about 17 degrees and bowing gently (never steeper than about 20 degrees in the simulation; before: on windows wider than 16:9 up to 61 % of the flights were steeper than 45 degrees, nearly vertical lines down the side strips that looked like falling out of the sky). The picture (a side view) tilts with the course by at most 15 degrees (`level`, `tilt` in `draw`).
+- Height: flocks that are not passing behind the far ridge fly above the park (60 to 140 units up), drawn over everything with a soft shadow under every bird. Before, each fence log, prop and sign (410 boxes) was an obstacle at ground height: no flock could cross the middle of the park, zoomed views had hardly any birds, and failed plans were retried every second.
+- A bird picture that fails to load no longer keeps all the others from flying (`Promise.allSettled`).
+- The unused `kookaburra.webp`, `lorikeet.webp`, `paradise.webp` (only the `-stroke` sheets are used) moved to `_to_delete/park_flights_unused/`.
+- Cache version `flights3` (`landing.js` -> `park-flight-birds.js`). Backup in `_backup_before_flight_fix_2026-11-24/`.
+
+## Park Nova: the gum's foot and the cabin's ladder — 24 November 2026
+
+- The trunk's foot and the roots now share one rough, fissured bark, laid flat on the map (no stretching into stripes toward the trunk's edges), and it fades up the trunk into the smooth mottled bark over a wide, uneven band (`ROUGH` in `paint_gum.py`); the roots no longer have a darker colour of their own.
+- The smooth bark is less stretched toward a limb's silhouette.
+- The ladder stands under the cabin's door (x -33..-23), its stiles reaching up past the deck as hand holds; the veranda rail has an opening there (`GAP`), with a thicker post on each side; the bunting hangs on either side of the opening.
+- `web/assets/playground/gum-tree.webp`, `gum-shadow.webp` (placement unchanged); cache versions `gum2` (`index.html` -> `landing.js`, the tree and its shadow). Backup in `_backup_before_gum_fix_2026-11-24/`.
+
+## Park Nova: a river red gum is the heart of the Adventure Playground — 24 November 2026
+
+- The cartoon play fort (towers, slide, swings, seesaw, roundabout, rope pyramid, spring emu, children) is gone. In the middle of the ring stands an old river red gum (`playgroundArt` in `landing.js`, `PARK.att.custom = [1000, 668, 1, null, 92, 112]`): `web/assets/playground/gum-tree.webp` (3 px per unit, anchor = the trunk's foot, `PLAYGROUND_GUM`). Painted, not rendered: trunk, limbs and buttress roots as round volumes with river red gum bark (mottled cream, grey and salmon, ochre where it has shed, curled patch edges, creases at the forks, rough fissured plates at the foot, strips of shed bark), natural eucalyptus leaves hanging in clusters from thin twigs. A bush cabin in the fork: timber slabs, a corrugated iron roof with teal barge boards and a finial, a teal door with a Z brace, shutters, a window box with flowers, a stove pipe, a lantern, bunting along the veranda rail, a bucket on a pulley, a ladder to the lawn. An old tyre swing on the low left limb (static for now).
+- The click area is the trunk, the cabin and the crown (`pad`); the picture takes no clicks. The Adventure Playground sign stands to the front right of the tree (sign x offset 112).
+- Koalas: four forks are kept clear of leaves; their places (map units from the trunk's foot, x right, y up, z away) are `PLAYGROUND_GUM.koala`.
+- Ground: the dry summer lawn inside the palisade (`web/assets/playground/ground-dry.webp`, map 540..1460 x 370..880) covers the old sand oval of the paths picture: the park's lawn, dried to straw in patches round the tree, worn bare (the park's own path surface) under the swing, at the ladder, round the trunk and along the paths from the two gates, with soft, fluid edges, dry gum leaves and bark. The crown's dappled shadow is its own picture on the ground (`gum-shadow.webp`), so it never darkens anything that stands. Both: `PLAYGROUND_GROUND`, drawn right after the paths picture.
+- The two wattles inside the ring are removed (`PARK.wattles`); the planting pockets along the fence stay.
+- The Reconstruction's sandbox is unchanged for now (next).
+- Scripts: `scripts/park_render/playground/paint_gum.py` (the tree, its shadow, the koala forks), `paint_ground.py` (the ground, option `dry`). Drafts of the other concepts: `scripts/park_render/playground_drafts/`.
+- Cache versions `gum1` (`index.html` -> `landing.js`, the three pictures). Backup in `_backup_before_playground_gum_2026-11-24/`.
+
+## Park Nova: the playground palisade twice as tall — 24 November 2026
+
+- The logs are drawn twice as tall: 24 to 33 park units (were 12 to 21), so they vary in height as much as before and the sawn tops stay the same thin ovals (their size follows the log's thickness, not its height); thickness unchanged. Gate posts 60 units (were 30); the lintels lie just over them (`pack_fence.py` now takes their height from the post sprite: `POST_TOP`).
+- `scripts/park_render/fence/atlas.html` (heights), `pack_fence.py`; regenerated `web/assets/fence/*.webp` (14 sprites: `log0`-`log11`, `post`, `lintel`) and `web/js/park-fence.js` (written by `pack_fence.py`, assets version `fence7`). The positions of the logs and gates are unchanged.
+- Cache versions `fence7` (`index.html` -> `landing.js` -> `park-fence.js` -> its pictures). Backup in `_backup_before_fence7_2026-11-24/`.
+
+## Park Nova: pond birds drawn with less work for the browser; three unused fence pictures moved out — 23 November 2026
+
+- `park-pond-birds.js`, the copies: a bird's picture goes from the WebGL canvas to its own canvas as an ImageBitmap (`createImageBitmap`, a copy on the graphics card) shown by a `bitmaprenderer` canvas, instead of `drawImage` into a small 2D canvas (which a browser may keep in main memory and fill by reading the picture back). The snapshots arrive a moment later; the birds are placed together with them and no new frame is drawn until they are in. Where `ImageBitmapRenderingContext` is missing, or a snapshot fails, the 2D canvases and `drawImage` as before (`surface(bd)`).
+- At most about 60 pictures a second, also on 90 / 120 / 144 Hz screens (the birds move by the time that passed).
+- The flat layer (shadows, waterline rings, wakes) is drawn only when a bird moved or was redrawn, or the zoom changed; while only wakes are spreading, at most 30 times a second.
+- Off screen: an `IntersectionObserver` on the flat layer replaces the `getBoundingClientRect` of every frame (fallback: measured every 30th frame).
+- The "unchanged bird keeps its canvas" check only runs for a bird that is nearly still (under 1 park unit / s and 0.05 rad / s); a bird under way is redrawn without comparing; the list of its parts is collected once.
+- A lost WebGL context pauses the drawing (the birds keep still); three.js restores it, then everything is drawn again.
+- Checked headless (software rendering): no errors, birds and wakes drawn the same in both copy paths, drawing pauses while a context is lost and resumes after.
+- `web/assets/fence/leafR.webp`, `leafL.webp`, `gpost.webp` (referenced nowhere) moved to `_to_delete/web_assets_fence_nov23/`.
+- Cache versions `pond7` (`index.html` -> `landing.js` -> `park-pond-birds.js`). Backup in `_backup_before_pond_gpu_2026-11-23/`.
+
+## Park Nova: the `?perf` timing box of the pond birds removed — 23 November 2026
+
+- `park-pond-birds.js`: `?perf`, `?perf=old` and `?perf=nodraw` are gone (the box, the timers and the old way of drawing kept for comparing); the drawing itself is unchanged (birds drawn side by side, then copied; unchanged birds keep their canvas). Cache version `pond6`. Backup in `_backup_before_pond_noperf_2026-11-23/`.
+
+## Park Nova: pond birds move with far less work on the processor — 23 November 2026
+
+- Measured on a real machine with `?perf`: the copies cost 0.24 ms a frame, the birds' own work ("move") 29 ms. Almost all of it was bending the mesh (`updateSkin`), done on the processor up to three times a frame.
+- `pond-pelican.js`: the skin now follows the body and the head on the graphics card (`VERT`: attribute `skinW`, uniforms `skinOn`, `mB`, `mH`; normals from the rest shape turned with the two parts). The first call still poses it once on the processor for `restNormal` (what the painting is looked up with), then hands over (`weldNormals`). Compared with the old way on the same poses: on average less than 1 of 255 per channel. Wakes reuse their meshes and materials (`wakePool`) instead of making and disposing one each time.
+- `park-pond-birds.js` (route planning): A* works on arrays kept between plans (stamps instead of clearing), a typed-array heap and a cache of the passable cells, and skips cells already done (they were taken again from the heap before). A goal in a stretch of cells the bird cannot reach (per bird size and kind: `comps`, 8 neighbours) is refused at once instead of searching the whole stretch (287 of 357 plans failed in 4 simulated minutes, now 49); the stretches are built in idle moments after the start.
+- Headless: one step of the four birds 1.7 ms -> 0.07 ms; 10 simulated minutes: no overlaps (closest 0.66 of the two sizes), legs at most 11 % over for a moment, tight turning 12 to 20 s per bird.
+- `?perf=nodraw`: the birds move but are not drawn, to see the frame rate of the rest of the page.
+- Cache versions `pond5`, `park5`, `lab14`. Backup in `_backup_before_pond_cpu_2026-11-23/`.
+
+## Park Nova: pond birds cost less to draw; `?perf` timing box — 23 November 2026
+
+- `park-pond-birds.js`: the birds that changed are drawn side by side into the one WebGL canvas and only then copied into their own canvases, so the browser waits for the graphics card once a frame instead of once per bird; the WebGL canvas no longer keeps its picture (`preserveDrawingBuffer` off: the copy happens in the same task).
+- A bird whose parts (the matrices of everything in its group, relative to its ground point) moved less than a third of a pixel since its canvas was drawn keeps that canvas; the foreignObject's attributes are only set when they change. In the simulation this skips few frames (the birds are rarely quite still): about 5 %.
+- Smaller canvases: the boxes fitted to what the birds cover over 5 simulated minutes, with a margin (pelican `[94, 70, 53]` was `[100, 92, 72]`, mallard `[40, 36, 25]` was `[56, 52, 38]`): about 40 % fewer pixels copied; a check over 2.5 more minutes found every bird at least 7 % inside its box. At most 4 canvas pixels per park unit (was 5).
+- `pond-pelican.js`: the skin is not recomputed when the body and head have not moved.
+- `index.html?perf` shows a box with the time per frame of moving the birds, the flat layer, the drawing, the copies, the birds drawn and the pixels copied (one-second averages); `?perf=old` draws the way it was before (each bird drawn and copied in turn, every frame), to compare on the same machine. In a software-rendering browser the copy still dominates (it waits for the drawing itself); the gain is for real graphics cards.
+- Cache versions `pond4` (`index.html` -> `landing.js` -> `park-pond-birds.js`), `park4`, `lab13`. Backup in `_backup_before_pond_perf_2026-11-23/`.
+
+## Park Nova: pond birds turn in curves, move faster; the cartoon birds are gone — 23 November 2026
+
+- The painted cartoon pelican and ducks are removed from the start page (`landing.js`: `pondLife`, `pelican()`, `duck()`, the `#pond-life` group and the `MOSSBANK_POND` import); they no longer flash up before the 3D birds load. Without WebGL the pond has no birds.
+- Fewer turns on the spot (`park-pond-birds.js`): resting birds keep still (no more turning to look about); new goals lie ahead of the bird first (within 0.5, 0.9, 1.5 rad either side of its heading, then anywhere); whether a rest follows a route is decided when it starts, and only then (or going ashore / strolling) does the bird slow to a stop, else it carries on into the next goal; a bird under way plans from a point a little ahead of itself, so it curves into the new way; route corners are rounded (Chaikin, three times, where the rounded line stays on allowed ground); swimming, a bird turns in a curve (its smallest circle `radius`: pelican 10, mallard 4 units; turn rate = speed / radius, at least 0.8 rad / s) and keeps 60 % of its speed in a bend (`bend`, now per mode; on land 30 % / 40 %, so it turns round in a few steps, not on the spot).
+- Faster: pelican swimming 45, wading 15, walking 16; mallards 40 (16 in the creek), 9, 8.5 (a quicker waddle: `gait` swing 0.15 s); quicker acceleration and turning to match; swimming birds slow to wading pace before shallow water. `pond-pelican.js`: on foot a bird brakes three times as hard as it speeds up; a planted foot left far behind (a quick turn while walking) steps at once even while the other is in the air; `c.bend` may be `{ swim, walk }`.
+- Checked over 10 simulated minutes: turning in a circle much smaller than the bird 6 to 17 s per bird (2 to 3 % of the time, where it changes direction), no two birds overlapping (closest 0.57 of their combined size), the legs within reach (at most 10 % over, for a moment).
+- Cache versions `pond3` (`index.html` -> `landing.js` -> `park-pond-birds.js`), `park3` (`pond-pelican.js` in the park), `lab12`. Backup in `_backup_before_pond_turning_2026-11-23/`.
+
+## Park Nova: the pond birds avoid obstacles and each other, and move 2.5 times as fast — 23 November 2026
+
+Follow-up to "the 3D pond birds live in the park":
+
+- Obstacles: `web/assets/pond-depth.json` has a second grid `o` (`build_pond_depth.py`): the painted water's not-water that is not thinner than the muddy rim along the bank (an opening by 2.5 units), i.e. the stones and lily pads. `park-pond-birds.js` builds a ground plan on a 3-unit grid over the birds' region: blocked are those obstacles where they lie out in the water (at least 3 units from the bank; the rim and the bank's own stones may be walked over), the jetty and the bank plants (`#weathered-jetty`, `#mossbank-water > g`, as drawn), the ground under whatever stands, the park's edges and the hedge; `room` = distance to the nearest blocked cell; each bird needs its `clear` (pelican 12, mallard 4; between the creek's stones 1.5). Cell kinds: `deep` (swims), `wet` (any water: the creek with its shallow riffles), `dry`, `any`, `free` (the way home).
+- Routes are planned with A* on that grid (8 neighbours, no cut corners, distances on the ground), around the other birds, then straightened where the line of sight stays on allowed cells; a bird may always use the cells close round itself, so it can work its way out of a corner. Creek trips plan through `wet` cells (the creek is narrow and stony). On the way, a bird already too close to another moves away first; one ahead is passed beside it (both steer away; the side step must stay on allowed ground); when very close and head on, the bird later in the list waits (the pelican has right of way) and plans a new way after 3 s. Resting birds that find another right beside them move a little way off. The aim point is short (0.45 x speed, 3 x size + 2 to 14 units), so a bird keeps to its route round stones and the jetty.
+- Speeds about 2.5 times as fast: pelican swimming 25, wading 10, walking 12; mallards 22, 6, 7.5 (walking faster, their short legs could not keep up). Speeding up, braking and turning were made quicker to match (`acc`, `turn`, `bend` per bird; `pond-pelican.js` reads `c.acc` and `c.bend`, the lab's defaults unchanged); braking starts in time for the speed. On land the lab's tested turning rates (mallard 2.2, pelican 1.1 rad / s), so the feet keep up.
+- Checked over 15 simulated minutes: no two birds overlap (the closest pair 0.49 to 0.62 of their combined size apart), obstacles touched for a moment at most (under a second per bird), no bird stuck; the pelican went ashore 0 to 3 times, the mallards 14 to 16 times each, and they travel the whole creek.
+- Cache versions `pond2` (`landing.js` -> `park-pond-birds.js`, `index.html` -> `landing.js`), `park2` (`pond-pelican.js` in the park), `lab11` (the lab). Backup in `_backup_before_pond_collisions_2026-11-23/`.
+
+## Park Nova: the 3D pond birds live in the park — 23 November 2026
+
+The start page's pond has the rigged 3D birds of the pond lab instead of the cartoon pelican and ducks: one pelican that lives in the pond and goes ashore now and then, and three mallards that swim in the pond and up the creek and leave the water more readily, always near it. Their routes and pauses are random, but a bird only picks a new goal when it has reached the last one, and it turns at the lab's turning limits (no erratic changes of direction).
+
+- `web/js/park-pond-birds.js` (new; `startPondBirds({ map, channel, still })`): started by `landing.js` with a dynamic import, so three.js (`js/lib/three.module.min.js`) loads only on the start page; where WebGL is missing or the birds fail to load, the cartoon birds stay (they are now wrapped in `g#pond-life`, which is removed once the 3D birds run). Drawing: one renderer draws each bird into its own canvas in an SVG `foreignObject` that is moved through the park's depth-sorted items (`g[data-walk-depth]`, as the emus), so whatever stands in front of a bird covers it; a second renderer draws shadows, waterline rings and wakes into one canvas over the water and the ground (x -90 to 570, y 250 to 1095), under everything that stands. The foreignObjects are in park units, so the stage's zoom and drag move them; the canvases follow the zoom's resolution (birds at most 5 px per unit, the flat layer at most 1.5). Nothing is drawn while the pond is off screen or the tab is hidden; with reduced motion the birds keep still.
+- Behaviour (`CAST`): the pelican cruises 70 to 220 units at a time, rests (floating, a slow turn now and then), and goes ashore at most every 3 minutes, then only now and then (8 % of its choices), standing 12 to 30 s, strolling a little, back into the water. The mallards (start: two in the pond, one in the creek) paddle about, travel the creek along its middle line (`MOSSBANK_CHANNEL`), go ashore often (30 % of their choices), rest. Water goals: straight through water deep enough (pelican 16, mallard 8). Land goals: dry, inside the park below the hedge (y 345 to 1066), clear of the footprint of anything standing (its ground line back by 40 % of its height, 14 to 90 units), at most 45 (pelican) / 55 (mallard) units past the bank. The mallards keep a little distance from each other and from the pelican. Safeguards: a bird that keeps its goal off to the side for 3 s (circling at a tight bend of the creek) or takes far longer than its route needs picks another goal. Checked over 15 simulated minutes: no bird stuck or on forbidden ground; the pelican went ashore 3 times (at most 44 units from the water), the mallards 4 to 10 times each.
+- `web/assets/pond-depth.json` (new; `scripts/park_render/pond_birds/build_pond_depth.py` now reads `web/assets/mossbank-creek.webp`): the depth of the pond and the creek (x -80 to 470): the distance to the bank, at most 22 units; the creek is about 11 deep in the middle (a mallard floats, the pelican cannot). The lab uses it too; the old `web/assets/pond_lab/pond_depth.json` moved to `_to_delete/`.
+- `web/js/pond-pelican.js`: shadows, the waterline ring and wakes are in their own group (`bird.flat`), so the park can draw them under the standing items; every bird gets its own copy of the model's geometry (the three mallards share a model). `pond-lab.js` adds `bird.flat` to its scene.
+- `web/js/landing.js` (the cartoon birds wrapped in `#pond-life`, the import after the emu family), `web/index.html` (`landing.js?v=pond1`). Lab cache versions `lab10`. Backup in `_backup_before_pond_park_2026-11-23/`.
+
+## Park Nova: pond lab, the mallard's eyes back in their place — 23 November 2026
+
+The mallard's bead eyes had been placed from the painted profile through an approximate fit, which put them too far back and too low. They are now where the model's own eyes were (read off the model: forward 0.318, up 0.282, 0.049 to either side; `eyes` in `SPECIES` of `web/js/pond-pelican.js`: painting point 345, 202, 18 px either side, radius 4.2), as plain dark brown beads with a highlight instead of the model's reddish iris and dark rim. Cache versions `lab9`. Backup in `_backup_before_pond_eyes_2026-11-23/`.
+
+## Park Nova: pond lab, bigger birds, a smooth glide, a friendlier mallard — 23 November 2026
+
+- Sizes: the pelican twice as big as before (`scale` 2), the mallard as big as the old pelican (`scale` 1). Speeds (park units / s): pelican swimming 22, wading 8, walking 12; mallard 16, 5, 7. The pond is deeper so the big pelican floats: depth = the distance to the bank, at most 22 (`pond-lab.js`); the pelican now finds the bottom about 14 units from the bank, the mallard about 7.
+- Swimming glides: the forward surge on each paddle stroke is gone, and so are the bob and pitch timed to the strokes (only the slow bob and sway are left). Measured: the speed changes by about 0.15 % from frame to frame (before: up to 14 % with every stroke).
+- The mallard (`build_bird_model.py`): the painted views' fine detail (lightness minus its blur, from `mallard_12.png` / `_10` / `_14`, each fitted to the model's outline, weighted by which way the surface faces) is laid onto the texture, so the feathers have the painting's brush strokes; the generated texture's own contrast boost is much weaker (it looked like roast skin); the head is an even green (the painted head's colour, Lab 42, -16, 15, with the texture's shading softened), which also paints over the generated eyes; the bill is found on the original texture (it stays yellow). `surface()` rasterises the model in uv space (point and normal per texel). `pond-pelican.js`: bead eyes with a highlight for the mallard (`eyes` in `SPECIES`: painting point 336, 210, 26 px either side, radius 7).
+- Cache versions `lab8`. Backup in `_backup_before_pond_sizes_2026-11-23/`.
+
+## Park Nova: pond lab, the mallard — 23 November 2026
+
+The pond lab has a second bird: the mallard (Pelican / Mallard buttons, `?bird=mallard`), an image-to-3D model (TRELLIS, from `scripts/park_render/pond_birds/to_3d_mallard/`; the painted views were taken out of the old sprite mock into `scripts/park_render/pond_birds/mallard/mallard_RC.png`; raw model `scripts/park_render/pond_birds/model/mallard.glb`) on the same rig and motion.
+
+- `web/js/pond-pelican.js`: `SPECIES` (pelican, mallard): rig points in the pelican's painting frame (head, hips, waterline, leg lengths, foot size), skin regions (`rigid`, `blend`), leg colours, gait (swing time, step length, weight shift, roll, bob, hip twist, stance range), turn rates, paddle rate, speeds. A bird is rigged at pelican size and drawn `scale` times as big (mallard 0.37: its group is scaled, positions / speeds / depths are converted at the edges: `place`, `cmd.speed`, `groundAt`, `wpos`, `wdepth`), so the motion code is the same for both. `new Pelican(assets, shared, species)`, `loadPelicanAssets(base, { species })`.
+- The mallard: short, quick steps (about four a second at 3.5 units / s, the legs within reach), more weight shift and roll (the waddle); wading 2.5, swimming 9 units / s, faster paddling, tighter turns; orange legs and feet.
+- `scripts/park_render/pond_birds/build_bird_model.py [pelican|mallard]` replaces `build_pelican_model.py` (moved to `_to_delete/`; the pelican's output is unchanged, byte for byte): per species the model's forward axis (the mallard's bill points along z: turned a quarter round), scale, leg cut, reference paintings, colour matching (the pelican: dark and white plumage separately) and the bill (the mallard's greenish bill gets the painted bill's warm yellow, measured on `mallard_12.png`: Lab 71, 12.5, 52), feather detail. Writes `web/assets/pond_lab/mallard_model.glb`.
+- Cache versions `lab7`. Backup in `_backup_before_pond_mallard_2026-11-23/`.
+
+## Park Nova: pond lab, a steady head and livelier speeds — 23 November 2026
+
+- The head trembled while walking (also wading in and out): three small jitters, amplified by the head's distance from the body's pivot. The speed was cut whenever the heading was a little off, so it flickered from frame to frame and the lean followed it (`acc` is now smoothed over 0.35 s and headings within 0.2 rad do not slow the bird); the pond's bottom came in whole steps (the depth is now blurred 5 x 5 three times, the lean reads the slope over 12 units, spring 2, at most 0.1 rad); the aim point hopped from one route point to the next (it now slides along the route from the bird's own place on it). Measured: the head's frame-to-frame jitter is about 17 times smaller, the body's lean jitter about 20 times smaller.
+- Faster: swimming 15, wading 5.5, walking 8 units / s (steps every 0.53 s, the legs within reach); swimming turns up to 1.25 rad / s and slows into bends, so the loop stays in deep water (32 s a lap); the aim point is 0.9 x speed ahead (at least 7 units).
+- `web/js/pond-pelican.js`, `web/js/pond-lab.js`; cache versions `lab6`. Backup in `_backup_before_pond_speed_2026-11-23/`.
+
+## Park Nova: pond lab, swimming routes and the way in and out of the water — 23 November 2026
+
+The pond lab's pelican swims round the pond, goes ashore on the east bank and walks back into the water, as one continuous motion decided by the depth under it:
+
+- `web/assets/pond_lab/pond_depth.json` (by `scripts/park_render/pond_birds/build_pond_depth.py` from `pond_4x.png`): the water of the painted pond (stones and lily pads filled in), per park unit the distance to the bank. `web/js/pond-lab.js` turns it into the height of the bottom: 0.6 x the distance, at most 9.5 units deep, blurred 3 x 3, sampled bilinearly (`bird.groundAt`).
+- `web/js/pond-pelican.js`: the bird floats where its feet cannot reach the bottom (deeper than the floating height, 6.8) and stands / walks where they can (back below 6.1; the gap stops it flickering): on the switch both feet find the bottom and the gait takes over. The body's height follows a spring (floating height or the bottom under it), so it rises while wading out and sinks while wading in; the feet are planted on the sloping bottom, the body leans with the slope, a foot set down in shallow water leaves a ring, the ring where the water meets the body shrinks while wading and is gone on land, the contact shadows fade out in the water. The surface clips the bird everywhere (`waterY` 0).
+- Routes (park units, Catmull-Rom curves followed by aiming 7 units ahead): the swim loop of the sprite mock, ashore (from the loop past the rock by the jetty to the grass at 450, 990) and into the water (back to the loop); buttons Swim loop / Ashore / Into water, Loop plays them one after the other (`?loop` starts with it). Speeds: swimming 7, wading 3.5, walking 5.5 units / s. The three motion tests stay (Walk / Swim places them).
+- Cache versions `lab5`. Backup in `_backup_before_pond_routes_2026-11-23/`.
+
+## Park Nova: pond lab, a clean nape and textured dark feathers — 23 November 2026
+
+- Thin pale spikes showed at the back of the pelican's head: the skin weights jumped from head to body across one row, so triangles at the nape were pulled apart and showed the inside of the head. `setupSkin` (`web/js/pond-pelican.js`) now blends the neck and the nape and smooths the weights over the surface (10 passes over welded neighbours); bill, pouch and the core of the head stay rigid.
+- The dark feathers looked smooth and rendered: `build_pelican_model.py` strengthens the texture's own feather detail (local contrast, up to 2.2x in the darks, 0.6x in the whites), and the shader shows more brush grain on dark plumage. `web/assets/pond_lab/pelican_model.glb` rebuilt.
+- Cache versions `lab4`. Backup in `_backup_before_pond_nape_2026-11-23/`.
+
+## Park Nova: pond lab, rigid bill, steadier neck, pink-orange feet — 23 November 2026
+
+Follow-up to "pond lab uses the modelled pelican":
+
+- The bill bent with every head movement: its tip lies lower than where the neck meets the head, so the blend along the neck gave it to the body. The model's skin weights (`setupSkin` in `web/js/pond-pelican.js`) are now by region: bill and pouch (u > 345, v < 228) and head (v < 200, u > 238) follow the head rigidly, only the neck (u > 268) blends between v 258 and 202, the rest is body.
+- The neck sheared sideways while walking because the head was held still in the world while the body swayed: the head now follows the body closely (spring 18 on land / 12 in water, at most 0.3 units behind, and it takes the body's roll).
+- Legs and feet pink-orange (`#e8a07a`, web `#df9270`, toes `#cf8062`) instead of grey.
+- Cache versions `lab3`. Backup in `_backup_before_pond_bill_2026-11-23/`.
+
+## Park Nova: pond lab uses the modelled pelican — 23 November 2026
+
+The pond lab's pelican is now the image-to-3D model (TRELLIS, from the four standing views in `scripts/park_render/pond_birds/to_3d/`, raw file `scripts/park_render/pond_birds/model/pelican.glb`), driven by the same rig and motion; `?procedural` shows the hand-built body again.
+
+- `scripts/park_render/pond_birds/build_pelican_model.py` (Pillow, numpy, scikit-image) writes `web/assets/pond_lab/pelican_model.glb`: the model in the painting frame of `pond-pelican.js` (430 painting px per model unit, feet under the origin), its legs and feet cut off below the belly (row 386; the rig's animated legs replace them), its texture colour-matched to the approved paintings (dark feathers and white plumage matched separately in Lab, the bill given the painting's salmon pink), as WebP.
+- `web/js/pond-pelican.js`: `loadPelicanAssets(base, { model })` loads it through `glb-lite.js`; `setupSkin` / `updateSkin`: every vertex follows the body, the head, or a blend along the neck (axis from painting point 335, 255 to 305, 160), normals recomputed every frame over welded vertices (no seams at the uv cuts); the shader takes the model's texture (`useUV`) with the same park lighting, brush and paper grain. Rig points of the model: head centre 300, 140, hips at u 230, 26 px either side.
+- Cache versions `lab2` (`pond_lab.html`, `pond-lab.js`, the imports of `pond-pelican.js` and `glb-lite.js`). Backup in `_backup_before_pond_model_2026-11-23/`.
+
+## Park Nova: pond lab, getting a modelled pelican — 23 November 2026
+
+The procedural pelican of the pond lab moves well but does not look like the painting, so its body will come from an image-to-3D model (the rig and the motion of `web/js/pond-pelican.js` stay). Prepared: `scripts/park_render/pond_birds/to_3d/` (the four standing views at one scale for a multi-view image-to-3D tool, with a README of the settings) and `web/js/glb-lite.js` (a small reader for the exported .glb: the meshes with node transforms and the base colour texture as one BufferGeometry; no compression, skins or animations; not used by any page yet). The chosen model goes to `scripts/park_render/pond_birds/model/pelican.glb`.
+
+## Park Nova: pond lab, a rigged 3D pelican (prototype, not linked) — 23 November 2026
+
+A test page for replacing the pond's sprite pelican with a 3D bird drawn like the park: `web/pond_lab.html` (not linked, not used by the start page yet; open it at `/pond_lab`). Buttons: Park size / Enlarged, Walk / Swim, the tests 360° (a full turn on the spot), Straight (a straight walk), 90° (a turn while walking), ¼× (slow motion). `?elev=28` sets the camera elevation, `?manual` stops the clock (`window.LAB.step(dt)` drives it, for captures).
+
+- `web/js/pond-pelican.js`: the model, rig and motion. The body (with wings and tail) is carved from the outlines of the approved painted views (profile, front, back) and an egg-shaped plan; neck = a tube rebuilt every frame between body and head; head, bill with pouch, 3D bead eyes, two-segment legs (two-bone IK, joint pointing back) and webbed feet that fold in the air. Every vertex keeps its place in the paintings (`restPos`), so the plumage is projected from the paintings in the rest pose and stays on the feathers; shader: warm light from the upper left, lilac shade, painted edge, brush and paper grain, no gloss. Motion: continuous heading with turn rate / acceleration limits; on land the feet stay planted in the world and step when the body has moved / turned away from them (one mechanism for walking, curving and turning on the spot), the second foot lifts half a cycle after the first landed (even steps); sway, roll, bob and the landing dip come from the feet; the head is stabilised on a spring and looks into turns. Water: fixed waterline (the body is cut below it), bobbing, paddling feet, a ripple ring and rings left behind. Contact shadows on land.
+- `web/js/pond-lab.js`: the page (transparent orthographic WebGL canvas over the painted pond, park point (x, y) = world (x, 0, y / sin elevation)). Uses the pinned `web/js/lib/three.module.min.js` (r128, already used by `map_flip.js`).
+- `web/assets/pond_lab/`: `pel_side.webp` (profile, for the bill), `pel_plumage.webp` (profile without bill and eye), `pel_front.webp`, `pel_back.webp`, `pelican_shape.json` (outlines), `pond_4x.webp` + `grass_tile.webp` (lab background). Made by `scripts/park_render/pond_birds/build_pelican3d.py` (Pillow + numpy) from `pel_12.png`, `pel_10.png`, `pel_14.png`.
+- Cache versions `lab1`. Swimming routes and the water / land transition come after the three tests are approved; nothing in `landing.js` changed.
+
+## Park Nova: painted trail signs — 23 November 2026
+
+The attraction signs are now trail signs that stand in the park: a plank on two log posts, painted in the attraction's own colour (Reconstruction's yellow a little darker, `#C2841A`, so the letters read), the paint brushed, thinned along the strokes and chipped at the edges and ends so the weathered wood shows, a bare top face, carriage bolts, a shadow on the grass and a few blades of grass at the posts. The name is routed in and filled cream, in Alegreya Sans SC 800 (`web/fonts/alegreya-sans-sc-latin-800-normal.woff2`, font family `Land Trail`), smaller than before (20 instead of 25). The board is drawn by `signShape(w, id, colour, seed)` in `web/js/landing.js` from painted textures in `web/assets/signs/` (`wood`, `paint` = the paint mask, `shade` = the brush texture, multiplied, `endL` / `endR` = the chipped ends, `post0` / `post1`); every sign uses its own window of the long plank. The routed letters are the filter `#routed` (`SIGN_DEFS`, in the scene's defs). The board's middle is 20 above the sign's anchor and the posts stand 22 below it (depth = anchor + 22; the table field of the Observation Tower and the "Coming soon" bubble moved with it). Hover / focus brightens the paint and turns the letters white (`web/css/landing.css`). The Observation Tower's sign stands on the front of its rock (`replay: [440, 352, .8, 1, 38, 35]`, a new optional 6th value = the sign's x offset). Scripts: `scripts/park_render/signs/` (`textures.js` + `gen.mjs` paint the textures, `sign.js` is the composer, `patch_landing_signs.py` put it into `landing.js` / `landing.css`). Cache versions `signs1`.
+
+## Park Nova: palisade gates moved to the southwest and northeast — 23 November 2026
+
+The palisade's two gates (the same gate as before: two log posts in the fence line and a lintel across, turned with the fence) now stand on the southwest and northeast stretches of the ring (near 744, 817 and 1256, 432) instead of north and south, so nothing hides a gate behind the Park Nova arch. `scripts/park_render/fence/pack_fence.py` (GATES), `web/js/park-fence.js`; cache versions `fence6` (`landing.js`, `index.html`). The board-leaf side gates tried in between are gone; `web/assets/fence/leafR.webp`, `leafL.webp`, `gpost.webp` are no longer used.
+
+## Park Nova: the palisade follows the whole ring — 23 November 2026
+
+The palisade no longer steps in round the entrance: it follows the inside edge of the Grand Loop all the way round, and the Park Nova arch (nearer the viewer) stands in front of it and its south gate, as it would. The short painted path to the stepped-in gate is gone again (`web/assets/park-oat-hardpack-entrance.webp` back to its state before the fence; the `PARK.paths` entry removed). `scripts/park_render/fence/layout.mjs` (no south step), `pack_fence.py` (south gate at 960, 858), `web/js/park-fence.js`; cache versions `fence2`.
+
+## Park Nova: a log palisade round the playground — 23 November 2026
+
+The whole area inside the Grand Loop (Adventure Playground and Reconstruction) is fenced by a palisade of round logs of uneven heights, standing on the inside edge of the loop path, with two gates: north (onto the loop at its top) and south. Round the entrance the fence steps in toward the playground so the south gate stands clear above the Park Nova arch; a short painted path runs from the loop up to it (painted into `web/assets/park-oat-hardpack-entrance.webp`, `PARK.paths` entry `M960 884V808`). Each gate is two thick log posts under a log lintel.
+
+- The logs are painted sprites (`web/assets/fence/log0..11.webp`, `post.webp`, `lintel.webp`, 4 px per unit): bark gradient lit from the left, furrows, flecks, knots, a weathered top, a damp foot with moss on some, sawn end grain with rings and a check, grass at the foot, a soft shadow to the right.
+- `web/js/park-fence.js` (generated) places 358 logs in 91 chunks; every chunk is an item of the depth-sorted scene (`PARK.stand`), so the playground, the emus and the fence overlap by their ground lines. `landing.js` imports it (`?v=fence1`); `index.html` `landing.js?v=fence1` and the ground image `?v=fence1`.
+- Scripts in `scripts/park_render/fence/`: `logs.js` + `atlas.html` (the painting; put `logs.js` where `__JS__` stands) -> `node atlas.mjs` (sprites), `node layout.mjs` (the fence line, the south step, a log every 5.8 units), `python pack_fence.py out ../../../web <version>`, `python add_gate_path.py IN.webp OUT.webp` (the south gate's path).
+
+## Park Nova: the lookout's rock a shade lighter — 23 November 2026
+
+The stone of the Observation Tower's rock is lighter (`STONE` in `scripts/park_render/rock/rock_paint.js`: #D6D3D1 / #B5B1B3 / #888390 / #5C5764). `web/assets/attractions/tower-rock.webp`; cache versions `tower4`.
+
+## Park Nova: the lookout's rock, lighter, with moss along its joints — 23 November 2026
+
+The painted rock under the Observation Tower was too dark, sat on a dark green mat and had moss as loose green blots. Now: a lighter grey stone; no mat (the lawn shows in the joints between the plates); the moss grows only where it would, in fine muted olive tufts, thick on the line and thinning away from it: creeping over the rims where two plates meet, along the foot of a plate in the joints, here and there on a shaded back edge. `scripts/park_render/rock/rock_paint.js` (`mossBand`, `rockLayer`), `web/assets/attractions/tower-rock.webp`; cache versions `tower3` (`park-rendered.js`, `landing.js`, `index.html`).
+
+## Park Nova: the lookout gets a rust-red top and a painted mossy rock — 23 November 2026
+
+Follow-up to "the Observation Tower is a rendered timber ranger lookout on its rock":
+
+- The parapet, the cabin's roof and the noticeboard's little roof are rust red (`#8E3B2C`, roof `#9C4A34`) instead of ranger green, which disappeared against the lawn.
+- The rendered grey rock is gone. The tower stands on a painted rock in the park's own style: a low outcrop of dark grey stone broken into plates of different heights (faceted sides lit from the left, a damp darker foot, brush texture, a few cracks and pale lichen spots), the joints filled with dark earth, cushions of dark olive moss and tufts of grass; a low apron at the front meets the end of the path. No steps. It is a separate sprite under the tower (`web/assets/attractions/tower-rock.webp`, `META['tower-rock']`), painted as SVG by `scripts/park_render/rock/rock_paint.js` + `rock_render.html` and rasterised by `rock_rast.mjs` (4 px per unit, origin at 720, 600 of the picture).
+- The tower sprite is rendered without its own rock (`ROCK=none TOPC=#8E3B2C ROOFC=#9C4A34 python3 scene_tower.py 8 out/tower_rust8`); `pack_tower.py out/tower_rust8 ../../web <version> rock.png` writes both sprites. Place, sign and path unchanged.
+- Files: `web/assets/attractions/tower.webp`, `tower-rock.webp` (new), `web/js/park-rendered.js` (cache version `tower2`), `web/js/landing.js` and `web/index.html` (`?v=tower2`).
+
+## Park Nova: the Observation Tower is a rendered timber ranger lookout on its rock — 23 November 2026
+
+The drawn tower is replaced by a sprite rendered like the other finished attractions, after the tower icon of map 1a (upright legs with rungs, the zigzag of a switchback stair, a solid band, an open cabin, a wide eave and a cap):
+
+- A timber ranger lookout: four battered hardwood legs on concrete footings, girts at every storey, X braces on the two sides (the front stays open), the switchback stair zigzagging up inside with treads, stringers, handrails and landings, a deck on knee braces, a board-and-batten parapet in ranger green with a timber rail, a cabin glazed all round, a wide eave and a green corrugated pyramid roof with a finial and a lightning rod. A small ranger noticeboard (a map, no words) stands by the foot of the stair; a pennant in the tower's blue waves from a pole on the deck (SVG `.flagw` over the sprite).
+- It stands in the middle of a low, flat grey rock like the rocks of the Ark Nova maps (soft lilac-grey, no cracks or lichen), with a few loose stones at its foot. Stone steps climb the rock at the front right; three stepping stones join them to the end of the path.
+- The tower moved toward the hedge (ground point 432, 403 -> 440, 352), so it looks over the hedge into the outback; its sign stays at its old height (offset 98). The old grey pad is taken out of the painted ground (`web/assets/park-oat-hardpack-entrance.webp`, `scripts/park_render/erase_tower_pad.py`); the path keeps its course and ends at the stepping stones. The tower path in `PARK.paths` ends there too.
+- Files: `web/assets/attractions/tower.webp` (new), `web/assets/park-oat-hardpack-entrance.webp`, `web/js/park-rendered.js` (`META.tower`, `RENDERED.replay`), `web/js/landing.js` (`towerArt` removed, `ART.replay = RENDERED.replay`, the tower's place and path; the ground image `?v=tower1`), `web/index.html` (`landing.js?v=tower1`, the preload of the ground image). Scripts: `scripts/park_render/scene_tower.py`, `pack_tower.py`, `patch_landing_tower.py`, `erase_tower_pad.py`.
+
+## Park Nova: zoom into the park — 23 November 2026
+
+The start page (only the park, not the other pages) zooms from 1x to 4x: the mouse wheel zooms round the pointer, Ctrl + / Ctrl - (also Cmd on a Mac) zoom round the middle of the window and Ctrl 0 goes back to 1x; Ctrl + wheel zooms the park instead of the browser. While zoomed, dragging the map looks round (the end of a drag opens nothing); the view never leaves what 1x shows. No control or indicator on screen. The name sign, account widget and compass stay where they are. Off in portrait (phones), where the page scrolls.
+`web/js/landing.js` (`BASE`, `Z`, `applyZoom`, `zoomAt` next to `fit()`, the wheel / key / drag handlers after it), `web/index.html` (`landing.js?v=zoom1`).
+
+## Park Nova: the attractions no longer lift on hover — 23 November 2026
+
+Hovering or focusing an attraction used to raise the whole building 6 px (`.att.on .lift{transform:translateY(-6px)}`); with the rendered sprites the ground shadow and plinth went up with it, so the building seemed to float. The lift is removed for every attraction; the halo and the coloured sign still mark the hovered one. `web/css/landing.css` (the two `.lift` rules), `web/index.html` (`landing.css?v=nolift1`).
+
+## Park Nova: the Arcade is a rendered glass hall — 23 November 2026
+
+The drawn Arcade (purple box with "ARCADE" lettering, claw machine, balloons) is replaced by a sprite rendered like the other four finished attractions (3D model, procedural materials, sun shadows, ambient occlusion, ink edges):
+
+- A 1950s glass hall under a boomerang roof: plum standing-seam top, orange fascia, white steel mullions and a clerestory up to the roof, glass double doors with steel push bars on a stone plinth with a step and a doormat, two stone planters with spiky plants.
+- Inside, seen through the glass: a row of arcade cabinets along the back wall and two islands (lit screens, marquees, control panels with sticks and buttons), a pinball machine at the left window, an air hockey table at the right, a confetti carpet, pink and cyan neon tubes on the walls, a neon joystick sign hung in the left window. No lettering.
+- The glass itself is a reflection layer (tint and diagonal bands) laid on afterwards only where a pane is frontmost (`scripts/park_render/glassfx.py`).
+- A claw machine stands beside the hall on the right, set back level with the glass; its marquee bulbs chase (SVG `.bulb` circles over the sprite). No balloons.
+- Files: `web/assets/attractions/arcade.webp` (new), `web/js/park-rendered.js` (`META.arcade`, `RENDERED.mini`, cache version `arcade1`), `web/js/landing.js` (`arcadeArt` removed, `ART.mini = RENDERED.mini`), `web/index.html` (`?v=arcade1`). Scripts: `scripts/park_render/scene_arcade.py` (`python3 scene_arcade.py 8 out/arcade_main`), `glassfx.py out/arcade_main`, `pack_arcade.py out/arcade_main ../../web <version>`. Place and scale on the map unchanged (311, 683, 0.84).
+
+## Park Nova: flower beds out of the loop, log benches re-placed — 23 November 2026
+
+Follow-up to "rendered benches, picnic spots and flower beds", after review of the park:
+
+- No flower bed lies inside the Grand Loop any more. The two sandstone ring beds moved to the north lawn (745, 285) and (1090, 262), a pair framing the playground from the north.
+- The two lavender planters no longer stand beside a bench. They are straight along the screen (long side parallel to the lawn edge): one by the Publications well (485, 850), one by the Park Nova kiosk (1258, 950). One new sprite `bed-planter-pl-w` (yaw 0).
+- The creek log bench moved to the west bank of the creek's bend (82, 440), its long side following the bank at about -55 degrees and its seat facing the water (`bench-log-creek3`).
+- The pond log bench keeps its place; its long side now slopes down to the right at 16 degrees (`bench-log-pond2`).
+- Files: `web/js/park-props.js` (regenerated by `scripts/park_render/pack_props.py`), `web/js/landing.js` and `web/index.html` (cache versions `props2`), three new sprites in `web/assets/props/`, `scripts/park_render/props_places.json`. The sprites of the old placements are moved to `_backup_before_props2_nov23/props_unused/`.
+
+## Park Nova: rendered benches, picnic spots and flower beds — 23 November 2026
+
+The drawn props of the start page (four flat benches at random angles, one picnic blanket, two round flower beds on the loop and the beds scattered over the outskirts) are replaced by sprites rendered like the attractions (3D models with procedural materials, sun shadows, ink edges; files in `web/assets/props/`, 332 KB):
+
+- Five city park benches (cast-iron ends, oiled timber slats) round the Grand Loop: each sits on the grass just outside the path's edge, parallel to the path where it stands and facing it (two on the north arc, one east, one south-east, one west).
+- Two split-log benches by the water: one on the bank of Mossbank Creek above its bend, one on the north bank of the pond, both facing the water.
+- Two picnic tables (with a basket and apples) on the lawn just behind the north-east and the west bench; a tartan rug (thermos, mugs, a book, a newspaper) on the north-east lawn and a gingham blanket with a wicker basket on the lawn by the creek's bend, away from the paths. The gingham's red is a touch more muted than in the mock.
+- Two sandstone flower beds framing the view from the gate to the playground (inside the loop, left and right of the gate's axis): a ring of curved dressed sandstone with fine joints, white alyssum spilling over the coping, a band of marigolds, red salvia in the middle (rebuilt; the mock's version is not used). Two lavender planters of weathered sleepers beside the north-west and the south-east bench. The beds are about half again as large as the old ones.
+
+Every place was checked against the painted width of the paths (benches 12 units clear along their whole length), the signs, the attractions and the plantings. The props that stand (benches, logs, tables, beds) are sorted by depth with the plantings, so the emus pass in front of or behind them correctly; the rugs lie on the lawn under everything.
+
+Code: `web/js/park-props.js` (generated by `scripts/park_render/pack_props.py` from `props_places.json`; exports `PROPS.stand` / `PROPS.flat`), used by `landing.js` (`PARK.stand`, `PARK.flat`). `bench()`, `picnic()` and `flowerBed()` are removed from `landing.js`; where the random planting of the outskirts drew a flower bed it now draws nothing (its draw stays, so nothing else there moves). The renderer: `scripts/park_render/props.py`, `props_more.py`, `scene_props.py`, `render_props.sh` (README). `r3d.py` is the newer version (oriented boxes, `param` surfaces). Fixed in the prop materials: bump strength now follows real-size surface coordinates (spheres, foliage, the coping), which had made curved surfaces look blotchy. `landing.js?v=props1`, `park-props.js?v=props1`. Front page only.
+
+## Park Nova: no pebble clusters in the outskirts — 23 November 2026
+
+The small grey clusters of three cartoon pebbles that were scattered over the grass outside the loop (e.g. right of the Science Library) are gone: `rock()` in `landing.js` has no `cluster` kind any more, and where the random planting of the outskirts drew one it now draws nothing. The random draws are kept, so every other bush, wattle, flower bed and rock of the outskirts stays where it was. Realistic pebbles may come later. `landing.js?v=noclusters1`. Front page only.
+
+## Park Nova: the emus walk at a normal pace and no longer turn see-through — 23 November 2026
+
+The emu family on the loop (`web/js/park-emu-walk.js`) walks about twice as fast: 72 map units per second instead of 35.25 (the 126-unit adult covers about 1 m/s, an ordinary emu walk; before it looked like slow motion). The steps are a little longer so the legs do not just patter faster: stride 58 / 32 / 29 for the adult and the two chicks (was 53 / 29 / 26); the adult steps about 1.2 times a second, the chicks about 2.3 and 2.5 times. The planted feet still stay fixed on the ground.
+
+Turning: the bird's facing is chosen from 96 painted directions and the two nearest are blended. They were cross-faded additively, which left every pixel that only one of the two covers half transparent (up to 7% of the neck and head halfway between two facings), so what lay behind the bird, e.g. the flower bowl north of the loop, showed through its head. Now the nearer facing is drawn opaque and the other one faded over it.
+
+Checked on a local copy: no console errors; the drawing order of the three birds against the attractions, signs, bushes and the gate arch was right in all 1440 samples of a 12 s walk (each bird sits after everything whose ground line is above its feet and before everything below). `park-emu-walk.js?v=emu-walk2`, `landing.js?v=emu-walk2`. Front page only.
+
+## Park Nova: the book tower's door stands open, the bookmark hangs from the pages — 22 November 2026
+
+The door in the bottom volume of the Science Library stands half open (an oak leaf with iron straps and a brass ring on its left hinge) on a warm lit room with shelves of books, so the tower reads as a building. The silk bookmark no longer rises out of the top cover: it comes out of the page edges on the right side of the top volume and hangs down over the side of the books below, swaying (still the frame strip `booktower-ribbon.webp`, 8 frames). `scripts/park_render/scene_books.py`; `park-rendered.js?v=20261122b`, `landing.js?v=rendered2`.
+
+## Park Nova: four attractions rendered with real textures — 22 November 2026
+
+The Research Institute (the observatory), the Science Library (the tower of books), the Drawing Board (the studio with the pencil tower) and Publications (the wishing well) are no longer flat SVG drawings: each is a sprite rendered from a small 3D model with procedural materials (stone blocks and bricks with mortar, wood grain and planks, leather with raised bands and gilt tooling, roof shingles, riveted metal, glass), sun shadows, ambient occlusion and thin ink edges. Files in `web/assets/attractions/` (4 px per park unit). `web/js/park-rendered.js` (generated) places them: `RENDERED.research / library / editor / pubs` return `{pad, body, foot}` like the other attraction art functions and replace `researchArt`, `libraryArt`, `studioArt` and `pubsArt` in `ART` (`landing.js`); those four functions and their helpers (`hexMap`, `card`, `chartWin`, `books`, `SPINES`) and the CSS they alone used (`.grow`, `.draw`, `.dish`, `.slit`) are removed, and the variant fields of the `pubs` / `editor` / `research` entries in `PARK.att` are `null`.
+
+What moves: the anemometer, the pennant on the weather mast, the telescope (tilting up and down in the dome's slit) and the book tower's silk bookmark are strips of rendered frames shown one at a time (`.frames`, CSS steps; `frames()` in `park-rendered.js`); the hex map paints itself on the easel's canvas (SVG cells with the existing `.paint` animation), the lantern by the books glows (`.lampglow`), coins glint in the well (`.twinkle`) and the bucket sways (`.bucketsway`). Reduced motion stops them all (frame 1 stays).
+
+Changes against the earlier drawings: the studio is about twice as large and the pencil shorter, so the building is no longer half the pencil's height, and its sawtooth roof has rows of framed north-light windows lit warm inside (no longer a single dark glass panel that read like solar panels); the book tower is at full size; the Research Institute sign is 12 units higher (offset 35 instead of 47) so it clears the top of the book tower; the observatory has no bench.
+
+The renderer and the scenes are in `scripts/park_render/` (numpy + scipy + Pillow, see its README: `render_all.sh` then `pack.py`, which also writes `park-rendered.js`). `index.html` loads `landing.css` / `landing.js` with `?v=rendered1`. The other four attractions and the entrance plaza are unchanged.
+
+## Park Nova: three signs a little lower — 22 November 2026
+
+The signs of Adventure Playground, Reconstruction and Research Institute (`PARK.att` in `landing.js`, the last number of each entry, the sign's distance below the ground line) are 10 units lower (129, 100, 47 instead of 119, 90, 37), so they no longer cover the foot of the playground, the sandbox and the observatory's path. `landing.js?v=20261122j`. Front page only.
+
+## Park Nova attraction signs — 22 November 2026
+
+All eight attraction signs sit closer to their buildings and play areas. Their offsets are measured from each attraction’s ground line so the boards can sit closer to the buildings on deeper clearings, especially Publications. The Observation Tower’s lookup and the Coming soon notice follow their signs. The Science Library sign sits directly below the bookcase, with the adjacent bench removed.
+
+## Park Nova: a wilder, lower hedge — 22 November 2026
+
+The hedge along the top of the lawn is a new painted image, `assets/park-plants/uncut-flowering-hedge.webp` (6759 x 630 px = map x -1303..3203, y -60..360 at 1.5 px per unit), in place of `mixed-flowering-hedge.webp` (now unused). One continuous body of foliage with one slowly wandering top line, built from the approved shrub sprites (leafy rose, copper myrtle) in staggered courses, lit at the top and shaded at the foot, with cottage roses and salvia on top; its leaf colour is matched to the old hedge's mean and spread. About a fifth lower than the first uncut round so more of the outback shows; no grass at its foot, only a short soft fade and a soft shadow on the lawn. `floweringHedge()` in `park-planting.js` draws it at x -1303, y -60, 4506 x 420 (it was y 103, 4506 x 205; the lawn's edge did not change); the preload in `index.html` and the version strings (`park-planting.js?v=20261122a`, `landing.js?v=20261122f`) are bumped. Front page only.
+
+## Park Nova: a richer lawn, clover and daisies — 22 November 2026
+
+The lawn of the start page is a new painted texture, `assets/park-clover-meadow.webp` (option "Clover & daisies" of the mock "Park Nova Grass"), in place of Sunlit Bentgrass: soft cloud-like light and shade, many fine painted blades and tufts with a darker heart and sunlit tips (lit like the hedge), soft hollows at their feet, a few clover drifts and small scattered white and yellow flowers. Same size and placement as before (map x -1300..3200, y 100..2100, 5625 x 2500 px), same colour family (its mean colour matches the old lawn). Made by `scripts/build_park_grass.py clover full` (numpy + Pillow, seeded; the other looks of the mock are options of the same script). `landing.js` and the preload in `index.html` point to it; `park-sunlit-bentgrass.webp` is no longer used.
+
+## Science Library: no link preview again — 22 November 2026
+
+Hovering a link of the library showed its address in the browser's box at the bottom of the window again ("Back to Park Nova" in the hall, the back signs of the four rooms): the fix of 17 November lived in `js/library_sound.js`, which was removed when the library became one shell. It now lives in the shell, `js/science-library.js`: every `<a href>` of the library, also the ones a room adds later (the hall's paw prints, `MutationObserver`), keeps its address in `data-href` instead, stays a tab stop with `role="link"`, and the shell follows it (click and Enter in the same tab, through the room swap or the sound fade; Ctrl/Cmd click and middle click open a new tab). The hall's own click handler for the paw prints is gone (the shell does it). `a[data-href]` gets the hand cursor like `a:any-link` (`library.css`, `library_actions.css`, `library_cards.css`, `library_room.css`). New version strings on the shell, the hall script and the four stylesheets. Tested on the local server: no `a[href]` left on any of the five pages, every back sign goes to the hall by a click, Enter too, the paw prints still show "← Back to Park Nova" on hover.
+
+## Park Nova: no Terms link for now, the compass corner kept clear — 22 November 2026
+
+The "Terms and privacy" link is gone from the start page (the footer in `index.html`, its rules `.credits` / `.plinks` in `landing.css`, the line under the portrait list in `landing.js`); it comes back later. (The sign-up dialog of `account.js` still links the terms, as on every page.) The outskirts keep the compass corner free at every window shape: besides the band left of the park in wide windows, nothing is planted under the park's bottom left corner any more, where the compass sits in taller windows (16:10, 4:3; a flower bed lay on its scale bar). The last piece of the old drawn outback, the unused termite mound shapes (`MOUNDS`), is removed.
+
+## Park Nova paths and clearings — 22 November 2026
+
+The Grand Loop, attraction approaches, and entrance apron use Oat Hardpack, a pale warm earth with softened grass edges and small surface scuffs. The Observation Tower rests on textured rock. The Adventure Playground retains warmer sand and Reconstruction keeps its golden sand inside the timber rim.
+
+## Park Nova outback — 21 November 2026
+
+Sunbaked Gouache replaces the outback art above the hedge. Uluṟu’s painted sandstone and erosion gullies are the sole landmark, with open spinifex and scrub across the east. The selected treatment uses about five percent less saturation than the mock.
+
+## Park Nova: 16:9 at full size again, the creek bends inside the view — 21 November 2026
+
+The park scales as agreed again: the 1920 x 1080 core is whole and centred at every window shape (`fit()` in `landing.js`), no shrinking and no shift to the right at 16:9. Instead the creek takes a new course so its bend shows at 16:9: it comes in from the west below the hedge, turns south at about x 150 and runs down the west edge to the pond (`mossbank-creek.webp`, warped along the new line from the painted creek; the pond and the last stretch into it are unchanged; the current ribbons and the bank plants in `park-mossbank.js` follow the new line). A bush and a planting pocket that stood in the new bend moved (`park-planting.js`). The encounter bushes are no tab stops any more (a click only). New version strings on the scripts, the stylesheet and the creek picture so browsers load the new files.
+
+## Park Nova: keyboard and cache fixes — 21 November 2026
+
+The attraction signs are no longer tab stops of their own (Chrome made them focusable because they listen for focus; they now carry `tabindex="-1"`), so Tab visits each attraction once. Esc in the Observation Tower's table field closes it and puts the focus back on the tower instead of the start of the page. `park-mossbank.js` and `park-planting.js` are imported with a version (`?v=`), the same one from both places so each loads once, and `index.html` loads the new `landing.js`, so browsers pick up the new water and planting.
+
+## Park Nova water — 21 November 2026
+
+Mossbank Creek enters through the western grass below the flowering hedge. Small mossy stones and streamside plants mark the banks. The water flows into the pond beside the Weathered Jetty, a straight timber deck on visible pilings. The Observation Tower and Arcade sit farther inland with reconnected paths.
+
+The water artwork has a tighter shoreline and higher resolution across the entire stream. The 16:9 view includes the western bend.
+
+## Park Nova planting — 21 November 2026
+
+The approved landscape pairs Sunlit Bentgrass with a taller mixed flowering hedge. Cottage roses, flowerless leafy roses and copper-tipped myrtle vary in size and host the animal encounters. Airy silverleaf, ferns, wild salvia and sedges grow in loose decorative pockets beside the paths.
+Encounter bushes respond to clicks, Enter and Space. Pawed animals also appear with reduced motion enabled.
+
+## Park Nova grass — 21 November 2026
+
+The park uses the approved Sunlit Bentgrass artwork. It follows the grass boundary and extends into the outskirts for wider windows.
+
+## The park becomes a theme park: the Grand Loop — 21 November 2026
+
+The start page (`index.html`, `js/landing.js`, `css/landing.css`) is redrawn as a theme park in the outback where every tool is an attraction, chosen from the mock "Park Nova Layouts" (Grand Loop, second round). A round path (the loop) holds the Adventure Playground (a play fort with a rope bridge and a slide an emu chick slides down, swings, a seesaw, a rope pyramid, a roundabout, a spring emu) and the Reconstruction (a hexagonal sandbox whose sand castle is built up piece by piece, `castles()`). Round the loop, each at the end of its own path: the Observation Tower (the lattice tower of map 4, on a rock, looking at Uluru), the Arcade (a hall with a bulb marquee, glowing cabinets and a claw machine), Publications (a kiosk with a donation jar), the Research Institute (an observatory with a turning dish and chart windows), the Science Library (the bookshelf as before) and the Drawing Board (a studio with a sawtooth glass roof, an easel painting a hex map and a pencil tower). The domes, the kiosk and the construction site are gone, and so is the Uluru lookout (full screen comes back later in another form).
+
+Uluru is in the top left, Kata Tjuta in the top right; the outback strip is narrower so the park is bigger. The park's name sign hangs in the top centre (`.brandchip`). The hedge along the outback is one continuous clipped hedge (`hedge()`). The pond and its creek are in the bottom left corner, with a jetty. The emu family walks round the loop, always the same way, and faces where it walks (`emuLoop()`); no sign stands on the loop. The animals in the bushes, the pelican and the ducks, the flock, the clouds and "You are here" stay.
+
+No ticket any more: hover lights an attraction (halo, the building lifts a little, its sign takes the attraction's colour) and one click on the building or its sign opens it. The Observation Tower first shows a small field for the BGA table under its sign (the same `/api/lookup` as before). The Research Institute and Publications have no page yet: a click shows "Coming soon" over their sign (`NOT_BUILT`); `window.ARK_COMING_SOON` still marks the closed attractions on the production site the same way. The portrait list lists all eight. Each attraction is one tab stop (the building; its sign is for the mouse). With reduced motion the signs show at once (they used to stay invisible, as their fade-in never ran). `scripts/deploy_pages.py` finds the landing script also with a version (`landing.js?v=...`).
+
+Wider or taller windows than 16:9 see more land round the park (`outskirts()`: trees, bushes, termite mounds and rocks, nothing to click; the band under the compass stays free). The kangaroo model and its routing are still in the file, switched off; the routing still avoids the old layout and must be redone before the kangaroos come back.
+
+## Science Library shell: four small clean-ups — 21 November 2026
+
+`js/science-library.js` and `js/library_audio.js` now use LF line endings like the rest of the project. After a room change by keyboard the focused `<main>` no longer draws a focus ring (`outline: none` set where the shell focuses it). The Bonus tiles room loads `library_room.css` with the same `?v=20261119g` as the Maps room, so the stylesheet is not fetched twice under two names. The unused `js/library_sound.js` was already gone.
+
+## Science Library: one shell for all four rooms — 21 November 2026
+
+Cards, Action Cards and Maps now join the hall and Bonus tiles in one document. The same music player and volume setting stay active between all five scenes. Direct room links, action and map fragments, and browser Back and Forward still work. Room-specific styles, shortcuts, animations and sound effects are tied to the active scene.
+
+## Science Library: continuous music between the hall and bonus drawer — 21 November 2026
+
+The hall and Bonus tiles drawer now share one document and one ambience player. The music keeps playing through the ladder and drawer animations. Both addresses still open directly and work with browser Back and Forward. Sound and volume carry between the two scenes, and each scene stops its animations and effects when it closes. Cards, Action cards and Maps still open as separate pages.
+
+## Science Library: softer candlelight across all six columns — 21 November 2026
+
+The two mantel candles moved to brass sconces on the outer columns. All six column candles now share a softer halo around the original bright gold flames.
+
+## The park's places have new names and addresses — 21 November 2026
+
+The six places of the park are renamed after things of the game, everywhere their name shows (the start page's signs, tickets and the map's description, the page titles and headings, the links between the pages, the production copy's coming-soon pages): Replay is the **Observation Tower** (`/observation-tower`), Custom game the **Adventure Playground** (`/adventure-playground`), Sandbox the **Reconstruction** (`/reconstruction`), Mini games the **Arcade** (`/arcade`, the games at `/arcade/daily_hand` and `/arcade/whos_ahead`), Library the **Science Library** (`/science-library`, the rooms at `/science-library/cards` and so on) and Map editor the **Drawing Board** (`/drawing-board`).
+
+- Files: `web/replay.html` -> `web/observation-tower.html`, `lobbies.html` -> `adventure-playground.html`, `sandbox.html` -> `reconstruction.html`, `map_editor.html` -> `drawing-board.html`, `minigames/index.html` -> `arcade.html`, `minigames/<key>.html` -> `arcade/<key>.html`, `library/index.html` -> `science-library.html`, `library/<room>/index.html` -> `science-library/<room>/index.html`. Every link of the site, the addresses the server hands out (`/api/lookup`'s `next`, an exported fork's `url`, a live table's `replay_url`, a mini game's replay link) and the scripts use the new addresses, without `.html`.
+- Old links keep working: the old files are now small pages that send the browser to the new address with the query and the hash (`/replay.html?table=943170782#120` opens `/observation-tower?table=943170782#120`).
+- Pretty addresses locally: `PageFiles` (`src/ark_nova/api/main.py`, a `StaticFiles` that serves `x.html` for `/x`, as Cloudflare Pages does) so the dev server and Cloud Run without `PAGES_URL` answer the new addresses. Tests: `tests/test_api.py` (`test_park_places_have_pretty_addresses_and_the_old_ones_move_on`).
+- Start page: the Science Library's sign moved 28 px left (`lab` 1772) so the longer name stays inside the picture.
+- Texts: the Reconstruction's own words follow ("Reconstruction tools", "Reconstruction setup", "New reconstruction"); "Open this map in the Drawing Board", "Back to the Science Library", the Arcade link of the ratings page. The code keeps its names (`sandbox.js`, `SANDBOX`, `/api/sandbox`, `/api/minigames`, `library_*.js`, `map_editor.js`, the `map_editor/` picture folder).
+- `web/js/notify.js`: an invitation toast is held back on the lobby page also at its pretty address `/lobby` (Cloudflare Pages serves `lobby.html` there, so `endsWith('/lobby.html')` never matched on the live site).
+
+## Library: one random red action binder — 21 November 2026
+
+The bottom shelf of the Action Cards bay picks one of its five binders at random to wear the red bookcloth each time the main library loads. The other four use the existing blue shades.
+
+## Final scoring show: the Skip keys turn teal, no hint text, no time limit — 21 November 2026
+
+The "Press → again to skip" line under the Skip button is gone (`.egagain`). Instead the two → keys of the button light up: the first → pressed during the show makes the first key light up (the arrow and the border turn teal #4fd1d9, no glow, `.egkey.on` in `web/css/endshow.css`), the second → makes the second key light up and skips 450 ms later (so the colour can be seen). The two presses no longer have to come within one second: any two presses during the show skip it (`rights` in `playFinalShow`, `web/js/endshow.js`). Clicking the button still skips at once, ← still leaves the show. Every mode with the show.
+
+## Final scoring show: the score moves with the chip, a card worth nothing leaves it alone, the fan never wraps — 21 November 2026
+
+Three changes to the show (`web/js/endshow.js`, every mode with the show: replay, fork, live). (1) A card worth 0 points no longer shakes the player's score (the `egnudge` bump is gone; the wooden pluck of `scoreSound` still plays). (2) The score, the knot and the lead badge of the rope change as soon as the chip lands on the card (right after `scoreSound`, the count runs while the chip is shown), no longer when the card flies into the fan. (3) The fan of scored cards under each panel had five places (`pile % 5`): the 6th card went back onto the 1st place and lay on top of the fan. Every card of a player now has its own place: the fan is centred on the panel, the cards are 26 px apart and spread over at most 190 px (so 9 cards are about 24 px apart), the tilt is 5 degrees per card and at most 12 degrees at the ends; up and down still alternate by 14 px. Checked with 2, 3, 6 and 9 cards per player.
+
+## Replay and live log: the other player no longer reads the cards discarded for Sunbathing Sponsors, Marketing Sponsors and map T1 — 20 November 2026
+
+Discarded cards are never open information for the other player. The replay hides a discard line by its BGA wording (`_SECRET_DISCARD` in `src/ark_nova/replay/view.py`); the earlier fix (`tests/test_secret_sell.py`) covered the Sunbathing ability ("You sell ..."), Pouch, Glide and the others, but not the discards of the Marine Worlds action cards Sunbathing Sponsors ("... (Sponsors3 effect)": 4 money or +2 strength) and Marketing Sponsors ("... (Sponsors4 effect)": snap a sponsor, play a sponsor) nor the discard of map T1 ("... for Map T1 effect"). With a point of view the move bar and the Log showed the card of the other player ("X discards Sponsorship: Reptiles to gain money (Sunbathing Sponsors effect)"); they now read "X discards 1 card ..." like BGA's public line (22 of the sample logs had such lines, all hidden now). The player's own point of view still names the card. Live games: the upgraded Marketing Sponsors discard (`sponsor_side` op `discard_play`) had no sentence and read "X made a move" for the other player; it now reads "X discards a card to play <sponsor> (Marketing Sponsors effect)" (the owner reads the card); "discards a sponsors" is "discards a sponsor" (`src/ark_nova/live/bgalog.py`). Test: `tests/test_secret_sell.py`. Backend: restart the local server to see it.
+
 ## Final scoring show: it no longer plays twice in a replay — 20 November 2026
 
 In some replays the step just before the final scoring (the last turn's last draw) already carries the state of a finished game. `engineBlock`, the end of a fork or live game, took that step for an end: one step forward played a show built from the zoo, landed back on that step, and the next steps played the real show. `engineBlock` now only takes the very last step, which is where the end of a fork or live game always is. Every mode with the show. File: `web/js/endshow.js`.
+
+## Harness: the local `_carried` fix for 947496845 taken out again — 20 November 2026
+
+The local fix in `src/ark_nova/replay/differential.py` (`_carried`: the engine state carried over an empty state-20 marker to an extra action, table 947496845 turns 53 / 55) and its entry in `tests/test_problem_fixes.py` are removed: both files are back at the `develop` version of 16 November (b1e86c6). The differential check of 947496845 gives turns 53 and 55 "ok" and no problem in the whole game without the fix, on that version and on today's `develop` (27a10a6): the existing rule (the carried state goes to the next turn with events) already covers it. No frontend change.
 
 ## Final scoring show: long player names are no longer cut — 20 November 2026
 
@@ -738,7 +2276,6 @@ In the Log tab the sidebar shows the move list instead of control panel + info.
       <div class="movebar">
         <div id="actionbar" class="actionbar" hidden></div>
         <div id="current" class="current" aria-live="polite"></div>
-        <span id="enginemark" class="enginemark"></span>
       </div>
       <section id="shared" class="shared"></section>
       <section id="zoos" class="zoos"></section>
@@ -778,7 +2315,7 @@ In the Log tab the sidebar shows the move list instead of control panel + info.
 
 3.1b Width: the sidebar is 300 px wide (`--sidebar-w: 300px` in `table.css`, a design px at the 1920 layout); the main column takes the rest (right padding of `.layout` = sidebar width + 2rem). The two tabs share the width. The info panel (`#side`) is laid out 19rem wide and zoomed by `fitSidebar` to exactly the width of the pane (about 0.99 at 300 px; see section 4).
 
-3.2 The move bar (`.movebar`) is one parchment box (the box styling moved from `.actionbar` / `.current` to `.movebar`, min-height 50 px, it grows when its content wraps). It holds the text of the step (`#current`: what just happened) and the action bar (`#actionbar`: what is pending). **In the replay the two are never shown at the same time**: they are consecutive frames of the step, the step text first and the decision as the next click (section 9); the box shows whichever the frame says, centred, and the other element is hidden. In the fork and sandbox (frame kind `both`) the old combined layout stays: `#current` left (muted, at most 42% wide, thin divider, `order: -1` while `#actionbar` is visible) and the bar after it, wrapping when they do not fit. In the fork the server prefixes the label of the first step (`Fork of table #N after step M: ...`); `render()` strips that prefix because the fork box already says where the fork comes from. The engine badge moved out of `#current` into the corner element `#enginemark`. In `web/js/main.js` `render()`:
+3.2 The move bar (`.movebar`) is one parchment box (the box styling moved from `.actionbar` / `.current` to `.movebar`, min-height 50 px, it grows when its content wraps). It holds the text of the step (`#current`: what just happened) and the action bar (`#actionbar`: what is pending). **In the replay the two are never shown at the same time**: they are consecutive frames of the step, the step text first and the decision as the next click (section 9); the box shows whichever the frame says, centred, and the other element is hidden. In the fork and sandbox (frame kind `both`) the old combined layout stays: `#current` left (muted, at most 42% wide, thin divider, `order: -1` while `#actionbar` is visible) and the bar after it, wrapping when they do not fit. In the fork the server prefixes the label of the first step (`Fork of table #N after step M: ...`); `render()` strips that prefix because the fork box already says where the fork comes from. The engine badge is not shown in the move bar (only in the Log). In `web/js/main.js` `render()`:
 ```js
   const cur = $('current'), kind = frameKind();
   cur.replaceChildren();
@@ -789,7 +2326,6 @@ In the Log tab the sidebar shows the move list instead of control panel + info.
     cur.append(labelNode(text));
     if (s.engine && s.engine.detail && s.engine.source === 'log') cur.append(el('div', 'engine-detail', 'Engine: ' + s.engine.detail));
   }
-  $('enginemark').replaceChildren(engineBadge(s.engine));
 ```
 Who draws what: `render()` (`main.js`) fills the step text `#current`; the action bar `#actionbar` is drawn by `renderShared(st)` in `shared.js` (calls `actionBar(st)`, section 9.4) in the replay, and by `forkBar()` / `refreshBar()` (`fork.js`) in the fork and the sandbox.
 and `render()` calls `followLog(); ... fitSidebar(); fitDisplay();` after drawing; `init()` calls `setupSidebar()` and `setupNoTips()` (section 7) instead of the old drawer setup; the old inline scroll code of the move list in `render()` is replaced by `followLog()`.
@@ -810,7 +2346,7 @@ main { min-width: 0; }
 
 /* ---- move bar: ONE parchment box, 50 px high at least, that grows (wraps) with its content. It holds the text of the step (#current: what just happened) and, when there is
    something to choose / confirm, the action bar (#actionbar: what is pending). In the replay only one of the two is shown at a time (consecutive frames of a step,
-   changelog.md section 9); in the fork and the sandbox the step text and the bar can both be shown and then wrap onto two rows when they do not fit. The engine mark sits in the corner ------------------------------------- */
+   changelog.md section 9); in the fork and the sandbox the step text and the bar can both be shown and then wrap onto two rows when they do not fit. ------------------------------------- */
 .movebar { position: relative; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem 0; margin-bottom: .8rem; min-height: 50px; padding: .15rem 2.4rem .15rem 1rem;
   background: rgba(244, 236, 210, .96); color: #2b1d12; border: 2px solid #1b110a; border-radius: 6px; box-shadow: 0 3px 10px rgba(0, 0, 0, .5); font-size: 1.05rem; }
 .movebar .actionbar { flex: 1 1 auto; margin: 0; min-height: 0; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
@@ -820,7 +2356,6 @@ main { min-width: 0; }
   padding: .15rem 0; background: none; border: 0; font-weight: 700; }
 .movebar .actionbar:not([hidden]) ~ .current { flex: 0 1 auto; max-width: 42%; align-items: flex-start; text-align: left; margin-right: 1rem; padding-right: 1rem; border-right: 2px solid rgba(43, 29, 18, .25);
   font-size: .95rem; color: #5a4636; }
-.enginemark { position: absolute; top: .3rem; right: .5rem; z-index: 2; }
 
 /* ---- shared area: the display element (display + both tracks) | the association element (project area + board + project area). Both are EXACTLY equally high: fitDisplay() (layout.js)
    solves the width of the association element (--assocw) from the fixed proportions of the two; the display is zoomed to the rest  -------------------------------------------------- */
@@ -1084,7 +2619,7 @@ window.addEventListener('resize', () => { fitScale(); fitSidebar(); fitDisplay()
 ```
 Removed from `layout.js` in the baseline-to-final step: `fitAside`, `setupDrawer`, `DRAWER_QUERY` and the narrow-window media-query test of the old `fitDisplay`.
 
-Notes: the info panel (`#side`, the player trackers) is laid out for 19rem and zoomed by `fitSidebar` ALWAYS to the full width of the sidebar (never smaller because of the height: if it is then higher than the space under the control panel the pane scrolls, `#paneControl` has `overflow-x: hidden` and a thin scrollbar that exists only while it scrolls; `fitSidebar` fits the panel to the full width and, when a scrollbar then appears, once more to the width that is left; the second row of the control panel shrinks (the Move box is flexible) so that the Fork button is never cut; at 1920x1080 with the timeline off there is no vertical scroll). The control panel (`header.bar`) holds two rows (section 8.9): the playback buttons, and the settings button, the "Move" box and (replay) the Fork button; the settings pop-up can add the timeline as a third row between them (8.10). The title / home link ("Ark Nova Replay") and the table info line (`#tableInfo`: table id, Marine Worlds, the players, the engine summary "engine: 68/69 turns replayed ...") were removed on purpose: the elements are gone from the three HTML files and so are the JS lines that filled `#tableInfo` (`main.js` `init()` two statements, `fork.js` `initFork()`, `sandbox.js` two statements); the per-step engine mark in the move bar corner stays. The rules `.bar .home`, `#tableInfo` in `replay.css` are dead and were left. The hand dock is untouched.
+Notes: the info panel (`#side`, the player trackers) is laid out for 19rem and zoomed by `fitSidebar` ALWAYS to the full width of the sidebar (never smaller because of the height: if it is then higher than the space under the control panel the pane scrolls, `#paneControl` has `overflow-x: hidden` and a thin scrollbar that exists only while it scrolls; `fitSidebar` fits the panel to the full width and, when a scrollbar then appears, once more to the width that is left; the second row of the control panel shrinks (the Move box is flexible) so that the Fork button is never cut; at 1920x1080 with the timeline off there is no vertical scroll). The control panel (`header.bar`) holds two rows (section 8.9): the playback buttons, and the settings button, the "Move" box and (replay) the Fork button; the settings pop-up can add the timeline as a third row between them (8.10). The title / home link ("Ark Nova Replay") and the table info line (`#tableInfo`: table id, Marine Worlds, the players, the engine summary "engine: 68/69 turns replayed ...") were removed on purpose: the elements are gone from the three HTML files and so are the JS lines that filled `#tableInfo` (`main.js` `init()` two statements, `fork.js` `initFork()`, `sandbox.js` two statements); the per-step engine mark is shown only in the Log. The rules `.bar .home`, `#tableInfo` in `replay.css` are dead and were left. The hand dock is untouched.
 
 ---
 
@@ -1844,7 +3379,7 @@ Scope: new `web/css/parkposter.css` (loaded LAST by `replay.html`, `fork.html`, 
 Look (tokens on `body.viewer`: `--teal --teal2 --sun --gold --rust --paper --ink --blue --red --act1 --act2`; a later theme can redefine them or replace the file): teal sky (radial gradient) with spinning rays (`body::before`), a pulsing sun (`body::after`) and two hills (`#app::before`, a data-URI SVG), all `position: fixed; z-index: -1`; cream paper panels (`--paper`) with a 4 px ink border, 20 px radius and a hard `0 6px 0` ink shadow; Bowlby One for headings and numbers, Barlow Condensed for texts. Everything is in design px (1920 wide, zoomed by `layout.js`).
 
 Layout (no more three "levels"; plain page scroll, the sidebar is fixed):
-- `.layout` padding: `0 calc(320px + 38px) 0 14px`. `.movebar` is `position: sticky; top: 0; z-index: 30` inside `main`, a band over the full width (section 42: it reaches over the sidebar); it keeps its place in the flow (grows when the fork action bar wraps), so it never covers content. Markup: `.movebar > .movepill (#actionbar, #current, #enginemark) + #hdrstats`. `.movepill` is the cream pill with the step text / the playable bar. `#hdrstats` is filled by `headerStats()` in `side-panel.js` on every drawn position: a round pill (starburst with the number + "Round") and an orange break pill ("Break", `n/9` in Bowlby One, nine pips: `done` = gold, `cur` = the last filled one is ringed); live games append `gameMenu()` (concede / abandon / overtime) after the pills. The deck, discard and endgame-deck counters and the pile pop-up buttons were removed on purpose (`pile.js` stays but nothing opens it).
+- `.layout` padding: `0 calc(320px + 38px) 0 14px`. `.movebar` is `position: sticky; top: 0; z-index: 30` inside `main`, a band over the full width (section 42: it reaches over the sidebar); it keeps its place in the flow (grows when the fork action bar wraps), so it never covers content. Markup: `.movebar > .movepill (#actionbar, #current) + #hdrstats`. `.movepill` is the cream pill with the step text / the playable bar. `#hdrstats` is filled by `headerStats()` in `side-panel.js` on every drawn position: a round pill (starburst with the number + "Round") and an orange break pill ("Break", `n/9` in Bowlby One, nine pips: `done` = gold, `cur` = the last filled one is ringed); live games append `gameMenu()` (concede / abandon / overtime) after the pills. The deck, discard and endgame-deck counters and the pile pop-up buttons were removed on purpose (`pile.js` stays but nothing opens it).
 - `.shared`: the display (`.displaycol`) and the association element (`.tablecol`) are two separate paper panels (padding 6 px). `fitDisplay()` in `layout.js` takes the panel's border and padding into account (`colX`, `colY`): `wa = (rd (W - colX) + colY - c) / (rd + rb)`, so both panels stay exactly equally high. The project areas lose their own frame (`.projpanel` has no background / border inside the panel).
 - `.zoos`: two paper panels with a 40 px gap above them for the tab: `.zoo h2` is the dark tab (a dot in the player's colour from `--pc`, set in `zoo.js`, the name, the map name). The zoo of the player on turn carries no mark on the board itself (the gold ring of the active zoo was removed; how to show the turn on the boards is open, the sidebar's player panels still show it with the glowing gold line, `.pphead.on`). Under the map row the played cards are in `.played` (`zoo.js`): the sections Animals / Sponsors (/ Released) side by side, titles WITHOUT counts, cards 92 px wide, wrapping onto more rows when there are many.
 - Sidebar (fixed, 320 px wide, 12 px from the right edge; since section 42 it starts at y = 90, under the top row; its content is a fixed 300 px wide, see 42): the Control | Log tabs are a segmented switch at the top of the sidebar, ABOVE the panes (`.sbtabs`, outside the control panel, see 42); the Control pane = control panel (`header.bar`, a paper panel) + `#forkinfo` + `#side` (the two info boxes, `display: grid; gap: 10px`); the Log pane = the move list filling the whole sidebar (`.moves` is a paper panel). The pane scrolls when its content is higher than the window (bonus tokens, timeline row, fork box). `fitSidebar()` (called by `layout.js`, `main.js`, `settings.js`, `sidebar.js`) measures the pane's scrollbar width (`--sbgutter`, section 42).
@@ -2619,7 +4154,7 @@ In every step text (move bar and log) "with strength 4" is now the BGA strength 
 The name of an action card in a step text (move bar and log) is now its icon, with the descriptive name and side as the tooltip ("Sponsors (I)", "Money Sponsors (II)"): "chooses action card SponsorsII with ...", "places action card X at position N (finishing action)", "places Build at position 1 (Clever / Boost effect)", "upgrades AnimalsII", "adds a multiplier token on action card ...", and the special cards named by number: "(Sponsors2 effect)", "(Animals3 ability)", "(Build4)", "Cards4 effect". `labelNode(text, step)` takes the step now (main.js, playback.js, pov.js pass it).
 - Icon: exactly the action card of the player box (`.ppactions .ac`, side-panel.js) in the em of the text: white tile, blue (`--act1`, side I) or magenta (`--act2`, side II) frame, the type's icon (`ACTION_ICON`) and, for a special card of Marine Worlds, its silver effect badge (`/action_icons/<type>_<variant>_<side>.webp`) top left. No separate I / II chip any more (the frame colour says the side; the tooltip names it). CSS `.acticon` in parkposter.css.
 - Which card: the side and the variant a text does not give are those of the card the player has in that step's state (`ownedCard`: the player named at the start of the text, else the step's actor); "Sponsors2 effect" gives the variant itself. Variants only in Marine Worlds games.
-- Tooltip names are `VARIANT_NAMES` (the names of `data/action_cards.json`, with "Pavilion" spelled right; Supply Association was missing in cards.js `VARIANT_NAME`, not changed there).
+- Tooltip names are `VARIANT_NAMES` (the names of `data/action_cards.json`, with "Pavilion" spelled right).
 - "position N" after an action card is the strength icon with N (`POSITION_RE` now also takes the icon marker, for the Clever / Boost texts without "action card").
 - Left as text: "max strength Animals" (a rule name, not a card), the action card draft texts ("picks Money Sponsors from ...").
 
@@ -3195,9 +4730,6 @@ When the draw step of a Hunter or Scuba Dive reveal is followed by the "discards
 ### Caribbean Reef Shark: "Shark Attack 1" on one line (small card)
 `scripts/cardgen/site/compact.css`: `white-space: nowrap` for the ability title of A544 in the compact rendering (as on BGA). `web/cards/A544.webp` is the current small card edited by hand to the same look until `python scripts/build_cards.py --only A544` is run (the CSS rule was not rendered yet; if the title still wraps after the rebuild, tell the agent).
 
-### Fork "Soon" on the live site (production copy only)
-`scripts/deploy_pages.py` `soon_fork` (called by `coming_soon`, so only for the production branch upload): in `replay.html` the Fork button is wrapped in `.soonwrap`, paled out (45 %), not clickable (`pointer-events: none`, no tab stop; `main.js` keeps toggling its `disabled`), and a tooltip opens on hover: "**Soon:** Fork this position and play it for both sides from here" (near-black, light outline, orange "Soon:" label in Park Label). The repository and develop keep the working button; `fork.html` itself is still reachable by its address.
-
 ### Enclosure turn (all modes)
 A standard enclosure (size-1 to size-5) that stays where it is but changes its side, because an animal moves in (yellow empty side -> green occupied side) or is released (back), turns over on the spot: a turn on a vertical axis through its middle with a small lift and a shadow, 700 ms at speed 1 (the sprite is swapped when the tile is edge-on; a release turns the other way). `buildingFlips` in `web/js/card-motion-plan.js` finds them (same type and anchor in both states, occupied state differs), `buildingTurn` in `web/js/card-motion.js` draws it (called from `runBuildings`, a copy of the building's group in the overlay that holds both sides, the real group is hidden meanwhile). Special enclosures, new / cut-down buildings and size increases are unchanged. Test `tests/card-motion-plan.test.mjs`.
 
@@ -3402,7 +4934,7 @@ Rewording of the mouse view (7 November 2026): the view is titled "Mouse control
 ## Lagoon (map 14): the person sponsors in fork, sandbox and live play
 
 - `web/js/lagoon-deal.js` (new) `expandLagoonDeal(before, steps)`: the engine deals the starting hands in the step of the last action card draft keep, with Lagoon's sponsor as the ninth card of the hand. Like the replay, that step is split: the keep step (hands of 8, the sponsors back in the deck), then "X draws <Sponsor> (Map 14 effect)" for each Lagoon seat in seat order (`log_only`, `merge_group` "person<seat>"). Only the last step keeps the legal actions, the options and the engine state; the others are passed through. A sponsor that is hidden from the viewer (the opponent in a live game) reads "X draws a person sponsor (Map 14 effect)".
-- `web/js/fork.js` `commitSteps` (fork and sandbox) and `web/js/play.js` `pushLive` (live) run every new step through it; the viewer is put on the first of the split steps, and a push that arrives while the sponsors are still being played on moves the viewer along (`wasLast`).
+- `web/js/fork.js` `commitSteps` (fork and sandbox) and `web/js/play.js` `pushLive` (live) run every new step through it; the viewer is put on the first of the split steps, and a push that arrives while the sponsors are still being played on moves the viewer along (live play always follows the newest step).
 - `web/js/playback.js` `personChain` no longer skips fork / sandbox / live: the sponsors are played on by themselves in every mode.
 - Not split in the engine modes: the deal of the 8 + 2 cards of the two players (the engine has no separate step per player there, for any map).
 
@@ -4107,19 +5639,290 @@ The page as it is now; earlier versions (a "Shake the drawer" button, Matter.js,
 - Removed the last tooltips of the action card draft (`action-bar.js`: the cards' "Click to highlight / choose…", "Added at random…", the "Picked in the first round" zone) and of the action tiles of the Turn panel's play-order view (`move-hover.js` `actionTile`: the X tile's "the action card was put back for an X token", the action names).
 - Settings window: the sliders (`.setrange`, thumb included) use our hand cursor `var(--cur-hand)` instead of the browser's arrow (`parkposter.css`); the disabled speed slider (Animations = None) keeps `not-allowed`, now also on its thumb.
 
-## Game-against-the-bot fixes (2026-11-25, owner's play-test of the sandbox; the site and the local bot sandbox share these files)
-- Resistance (`reveal.js` `adaptFork`): the lightbox says "must discard 1 of the 2 drawn endgame cards (Resistance)"; the endgame cards already held are shown but cannot be clicked (the engine now offers only the drawn ones: `keep_hand` on the `adapt` effect). Adapt is unchanged (any card of the endgame hand).
-- Endgame card discard (10 conservation, or the end of the game): a lightbox like Adapt (`reveal.js` `endgameDiscardFork`): the player's endgame cards large, a click marks one with the bin mask, "Discard (1/1)" plays it. The dock flow in `fork.js` is still there underneath.
-- Upgraded Cards action (`action-bar.js` `takeBar`): two buttons, "Draw 1 card from deck" and "Draw all N cards from deck", instead of one button that opened a menu of 1 / 2 / 3. The in-between counts have no button.
-- A free university / partner zoo from a pending effect (map 6 / 6a placement bonus, conservation bonus...): one icon button per tile, like the association task (`action-bar.js` `effectButton`, `take_tile`).
-- The 16 reputation bonus (Marine Worlds): declining it is the button "Take 1 appeal instead (the 16 reputation bonus stays for later)" (`replay/fork.py` text of the `skip_effect`; the engine already paid the appeal); the log says "took 1 appeal instead of the 16 reputation bonus".
-- The sandbox's bonus picker (`sandbox.js` `sbPickBonus`) offers Marketing in one form per game: the token in Marine Worlds, the instant one in the base game (the engine draws the same way: `bonuses.draw_conservation_bonuses`).
-- The final scoring show (`endshow.js`) now also plays at the end of a sandbox game (the `!SANDBOX` guard in `fork.js` `commitSteps` is gone).
-- Stepping forward into the final scoring plays the show in the sandbox too (`playback.js`: the `!SANDBOX` guard is gone), so a sandbox game, or a replay of one, shows the endgame points card by card.
-
 ## Live game: no gaps in the log (2026-11-25, owner's games against the bot)
 - `play.js` `pushLive` / `fillGap`: a view more than one version ahead (the page polls every 2 s without a socket, or a socket came back after a gap) first reads the server's log and adds the moves in between as text steps (like the moves before the page was opened). Before, only the newest step came in: the other player's appeal gains, snaps and draws of the moves in between were missing from the log.
 
+## Merge of the repo's newest commits (2026-11-27; repo main up to 2269f81)
+- Taken over from the repo: the animal-enclosure link is gone (111cdd5, `docs/no_animal_enclosure_link.md`: a standard enclosure is `occupied` or empty, a special one holds a cube count; old states are upgraded on load by `state.upgrade_building`), the engine's action card check no longer recurses forever (fb08c95), live play offers no action card that can do nothing and the play page fills gaps in its log (a84a3a4, bee45ef), and the production copy of the static site shows only the replay and the import page (3ca1f76, `ONLY_REPLAY` in `scripts/deploy_pages.py`, `pages/hidden.html`, `tests/test_deploy_pages.py`).
+- Local adjustments made in the merge: `GameState.from_dict` upgrades the old building fields inside its `try` (a malformed state still gives a `ValueError`, not a crash); in `effects.py` the reposition payment keeps its `"buildings"` statistics kind next to the repo's `upgrade_building`; `ONLY_REPLAY`'s `PUBLIC_PAGES` are `observation-tower.html` (the viewer since the park's places were renamed), `replay.html` (its old address, a redirect page) and `import.html`, and `tests/test_deploy_pages.py` checks the paled-out Fork on `observation-tower.html`; `CLAUDE.md` says the same.
+- `storage/forks.py` `GcsForkStore._taken`: imports `ark_nova.storage.gcs` itself (it was only imported inside `__init__`, so saving a fork raised `NameError`). Backend code only, no frontend change.
+- `replay/merge.py`: a run of the opponent's deck draws is no longer merged into one step when the same action also takes a card in the reputation range (the block of draws / takes / display replenishments around the run, in the same turn, holds a "takes ... in reputation range from the display" step). Every BGA move of such an action stays a step, in BGA's order (a draw BGA logged as several cards in one move stays one step). Cards actions with deck draws only are merged as before. Replay viewer only, for a viewer who follows the other player (`pov.js` `mergedAway` is unchanged: the steps simply carry no `merge`). Example: 953650099 moves 200-203 (POV Tsong Chen: three single draws, then the Elephant). Tests `tests/test_merge_draws.py`.
+- "monkey gang" is written "Monkey Gang" in every replay text (move bar, log, log search): `replay/view.py` `_break_words` (the end of `render_log`, so every replay text goes through it) replaces BGA's lower-case "monkey gang". The raw BGA template is untouched (the engine and `_PUBLIC_DRAW` still match "monkey gang effect" there); `card-motion-plan.js` `TARGETED` matches the text case-insensitively now. The cards themselves already say "Monkey Gang". Same pass for the other abilities BGA writes in lower case before the word "effect": Hunter, Adapt, Perception, Resistance, Scavenging, Scuba Dive, Sprint, Sea Animal Magnet, Sponsor Magnet (`replay/view.py` `ability_caps`, also used by the other player's reveal lines `_reveal_hidden`; nouns like "their mark" and verbs like "pouches" stay). `frames.js` already matches case-insensitively. `tests/test_reveal_lines.py` expects the capitals. The live game log (`live/bgalog.py`, "for the adapt ability") is not changed.
+- Replay texts, more spelling: "their mark on" -> "their Mark on", BGA's "Waza Special Assignement" -> "WAZA Special Assignment" (the card is written WAZA elsewhere; `view.py` `ability_caps` `_WORD_FIX`); `card-motion-plan.js` `TARGETED` matches the Waza line case-insensitively. The live game log (`live/bgalog.py`) writes "for the Adapt / Pouch / Scavenging / Sunbathing ability", "with the Assertion effect", "from Scuba Dive effect".
+- Notepad income spaces (maps with `instant_income` bonus slots, e.g. 3 / 3a): a space whose bonus BGA offers in the break but the player skips (the optional free size-2 enclosure) stays used. Before, `replay/differential.py` `_fit_income_slots` counted only the bonuses taken in the break and took the cube back onto the space in the engine's states, so the notepad cubes jumped between a log-built step and an engine step (953775603 move 341, Philo12). The parser (`parser/log.py`) keeps BGA's income prompt (state 91, choices with `sourceType: incomeBonusSpace`) as a check `income_offer`; `_fit_income_slots` counts every offered space as used. Backend only, no frontend change. Test `tests/test_income_offer.py`.
+- Replay, X-back (an action card put back for an X token): `frames.js` `framesOf` no longer gives the "X gains 1 xtoken" step a decision frame when the step before already showed the same decision ("Philo12 must choose an action card" was on the bar twice: after the previous turn and again after the xtoken, 953775603 move 41). `shown`: replay only (`!PLAY`), the previous step has a decision frame with the same bar content. A live game is unchanged. Checked on 3 sample games: only the xtoken steps lost the frame.
+- Replay, X-back: the step "X gains 1 xtoken" and the step "X places action card A at position 1 (finishing action)" are one step, "X places action card A at position 1 and gains 1 xtoken (finishing action)" (`replay/view.py` `_merge_pairs`, `_BARE_XTOKEN_N` / `_PLACES_FINISHING`; the step that stays is the placing one, its state already has the token; the X token is still its icon: `log-labels.js` `AMOUNT_RE` reads the number in front of the word). `log-filter.js` `buildActs` recognises the joined line as an X-back turn (`backOne`). Replay only: a live game words it itself (`live/bgalog.py`). The decision-frame rule of `frames.js` (`shown`) stays as a safety net.
+
+## Card / project name spelling (display)
+Names are shown in title case with small words lowercase (the, a, an, in, on, of, and, or, for, to, at, by; never the first word or the word after an opening bracket) and WAZA always in capitals.
+- `web/js/util.js`: `PROJECT_NAMES` (Blue Mountains National Park, Low Mountain Range, Herbivore / Primate / Predator / Bird / Reptile / Sea Animal Management Plan, ...) are matched case-insensitively by `niceNames` and written in this spelling; `niceNames` also writes "Release of Patents" and `\bwaza\b` as WAZA; `title()` lowercases the small words (`lowerSmall`) before `niceNames`.
+- New `src/ark_nova/names.py` `nice_name(name)` (same rules, Bird-of-paradise, apostrophe fix); `replay/sandbox.py` uses it instead of `.title()`.
+- `scripts/build_library.py` `nice_name` has the same rules; `web/library_data.json` regenerated (Release of Patents, WAZA x3, Expert on / in ..., Conference on ..., Lesser Bird-of-paradise, Grevy's / Horsfield's / Gould's / Bennett's).
+- Test: `tests/test_merge_draws.py::test_card_names_display_spelling`.
+
+## Card words vs. action words (log and move bar)
+A card is written lowercase ("a sponsor card", "an animal card", "a project card", "a sponsor", "an animal"); the action and its action card are capitalised ("the Sponsors action", "the Animals action", "action card Sponsors").
+- `web/js/log-labels.js` `cardWords(text)`, run by `labelNode` before `niceNames` (so for the Log, the move bar, replay, fork and live alike): "Sponsor / Animal / Project card(s)" -> lowercase (BGA: "discards 1 card to snap a Sponsor card (Marketing Sponsor effect)"); "Petting Zoo Animal action" -> "Petting Zoo, Animals action"; "sponsor(s) / animal(s) action" in any case -> "Sponsors / Animals action". Card names are untouched ("Expert in Small Animals", "Sponsor Magnet").
+- `web/js/fork.js`: "a sponsors" -> "a sponsor" in the Sponsors side-action prompts and buttons (snap, Sunbathing discard).
+- `src/ark_nova/live/bgalog.py`: the variant names as on the action cards: "(Money Sponsors effect)", "(Marketing Sponsor effect)"; Scuba Dive "(no sponsor)" as in BGA's log.
+
+## Action card names, magnets, Build / Association / Cards
+- The Sponsors variant 4 is "Marketing Sponsors" (with an s, like Trade / Money / Sunbathing Sponsors and Ignore / Hunter / Discount / Mark Animals): `src/ark_nova/data/action_cards.json`, `scripts/import_data.py` (`action_names`), `VARIANT_NAMES` in `web/js/cards.js` and `web/js/icons.js`, `live/bgalog.py` ("(Marketing Sponsors effect)"), the card renderer's locale `scripts/cardgen/site/locales/en/common.json` (+ its built `harness/out.cjs`); `log-labels.js` `cardWords` also turns a leftover "Marketing Sponsor" into "Marketing Sponsors". Tests `tests/test_variant_stats_observers.py`, `tests/test_variant_stats.cjs`.
+- Animal Magnet / Sponsor Magnet capitalised: `replay/view.py` `_ABILITY_EFFECT` has "animal magnet" (BGA: "(Animal magnet effect)", map 12), `replay/options.py` names the bonus "Animal Magnet" and the magnet button by the ability's own name ("Sponsor Magnet", no longer "Sponsors Magnet"), the same in `live/bgalog.py`; the map editor's bonus is "Animal Magnet". Test `tests/test_merge_draws.py`.
+- `log-labels.js` `cardWords`: "build / association / cards (side) action" in any case -> "Build / Association / Cards action", like Sponsors / Animals.
+
+## Shield number size
+The digit on the conservation shield was 0.75 of the shield's height on the reputation / conservation track tiles (and the association strip's pentagons), but 0.62 on the map's conservation bonuses (`association.js` `conservationBonus`, the zoo map's slot numbers). `web/js/bonusart.js` `shieldNumberTransform` now scales the number by `SHIELD_NUMBER` = 0.62 / 0.75, so every shield digit has the same share; it stays centred on the shield. Used by `shared.js` `bonusTile` and `association.js` (strip / panel pentagons).
+
+## Workers tooltip
+The tooltip of the workers tile in the player panel (`web/js/side-panel.js`) is "Workers available / owned" without the "(n still locked)" part.
+
+## Cards 3 bonus icon
+The Cards 3 bonus (`take-in-range-or-deck` with a value, `bonusTile` in `web/js/shared.js`) is drawn as on BGA: a bigger card (`picture(id, 46, 44, 48)`, was `52, 42, 38`) and a smaller black number in our font to its left, centred on the card's height (`x 19, y 54`, `font-size 29px`, class `bonus-number dk`: black, no outline; was a white outlined 32px number at `x 24, y 53`). The library's wooden token uses the same drawing (`web/tile_art/take-in-range-or-deck.webp`, rebuilt with `scripts/build_library_tiles.py`) and is drawn 1.3x larger on the wood (`k: 1.3` on its entry of `TILES` in `web/js/library_tiles.js`), so card and number fill the token as they fill the pentagon; the tile art cache key is now `?v=hd20261128a`.
+
+## Bonus tile library: token sizes
+In the library's bonus tile drawer (`web/js/library_tiles.js`, `tileSprite`) the picture of every token is drawn at `TH * 1.04` (was `TH * .8`), so the picture and its number fill the wooden token about as they fill the pentagon on the board (before they had about 68% of that share). The 3 cards tile no longer needs its own `k: 1.3` (removed); Larger hand gets `k: .88` (its picture is a pentagon itself and would touch the wood's edge); Marketing keeps its size with `k: .508` (was `.66`; it has no pentagon on the board).
+
+## Bonus tile library: the two-sided sponsor token
+The drawer (`web/js/library_tiles.js`) has one sponsor token instead of two: the entry `bonus-sponsor-gray` (Sponsor token, grey wood) carries `back` = the Marketing bonus (`bonus-sponsor`, yellow wood, `k: .508`). Its +z face is the grey side, so it lies grey side up when the drawer opens; the other face draws `backSprite` (made by `tileSprite(t.back, seed)`, also in `scatter` and `redraw`; the back's picture is loaded with the others). A click on it (pointer up within `HOLD_MS`, not moved past `HOLD_SLOP`, not lifted; `grab.at` / `grab.moved`, `drop(type)` only on `pointerup`) turns it over: `flip` makes the body kinematic and `updateFlips` (called after `simulate` in `frame`) lifts it by `TR * 1.1` and turns it half round its own long axis in `FLIP_MS` = 480 ms, then gives it back to the physics. The label names the side that faces up (`side(t)`), also when a shake turns the token over. The import in `web/js/science-library.js` is now `library_tiles.js?v=20261128a`.
+
+## Bonus tile library: new names and texts
+New names and texts of the tiles in `TILES` (`web/js/library_tiles.js`): Size-3 enclosure, Ignore 3, Snap + increased hand size, Marketing (MW) (the grey side of the sponsor token), Marketing (Base) (its yellow side); new texts for Multiplier, 3 cards ("Draw 3 cards."), Size-3 enclosure, Ignore 3, Snap + increased hand size, Bonus icon, both Marketing sides, Extra Shift and Posturing 3. The label (`label()`) puts a text on one line at 15 px down to 13 px; a longer one goes on two lines split at the space nearest the middle (13.5 px down to 10 px; the name then sits at `y + 13`, the lines at `y + 31` / `y + 45`). The import in `web/js/science-library.js` is now `library_tiles.js?v=20261128b`.
+
+## Bonus tile library: name on the plaque, text on a right click
+The plaque of the bonus tile drawer (`label()` in `web/js/library_tiles.js`) shows only the name of the tile under the pointer (italic 24 px; "Bonus tiles" at 26 px when no tile is under it). A right click on a tile (`contextmenu` on the canvas, the browser menu is kept off only over a tile) shows the tile's text instead (`textOf`, the side facing up for the two-sided sponsor token): 16.5 px, wrapped on up to two lines (down to 13 px when it would need three), centred in the plaque with line height 1.28; it goes back to the name when the pointer moves to another tile or on the next right click. To give the two lines air, the drawer front is 80 high (`DR.tf`, was 74) and the drawer starts 6 higher (`DR.y` 40, `DR.h` 722, so the cloth keeps its size); the plaque is 720 x 64 (`LABEL`, was 660 x 58). `web/js/drawer-cabinetry.js` draws the front's rosettes and dots at the front's middle (`fy + DR.tf / 2`, was `fy + 37`); its import is now `?v=20261128a`, the import of `library_tiles.js` in `web/js/science-library.js` `?v=20261128c`.
+
+## X token numbers without the black outline
+The number on an X token is plain white now, without the black sticker outline (it made the white dots of the X token look crooked in the mocks; the dots stay off, the X token with a number is still the solid one). `outlinedNumber` (`web/js/numoutline.js`, generated by `scripts/build_num_outlines.py`, which has the same change) draws only the white glyph paths (the `xnum` outline paths stay in `DIGITS`, unused); it draws the number of the 3 X-tokens bonus pentagon (`bonusTile`, `web/js/shared.js`, so also the library token) and of the association strip bonus (`web/js/association.js`). In `web/css/parkposter.css` the X token counts of the player panel (`.rt.xo b`, both rules) have no `-webkit-text-stroke` / `text-shadow`, and the number on an X token in the log and the move bar (`.labelamount.labelx b`) has no stroke. The key-events strip of the results screen and the map editor still outline their numbers (shared with every other number there).
+
+## 3 X-tokens bonus like BGA's
+
+The 3 X-tokens bonus pentagon is drawn like the Cards 3 one, after BGA: a big X (`picture(id, 50, 43, 44)`: the bordered X with its white dots) on the right and a black number close to its left (`x 18.5, y 54`, `font-size 32px`, class `bonus-number dk`: Park Num, black, no outline), the number centred on the X's height (`bonusTile`, `web/js/shared.js`, in the units of the 80 high pentagon). The association strip's 3 X-tokens bonus (`slotGlyph`, `web/js/association.js`, `xnum`) draws the same layout scaled to its pentagon (71 high but with a thicker rim, so `u = 64 / 80`, same dotted X `ICON_IDS['bonus:xtoken']`; a single X token with a 1 keeps the old picture). The library token (`web/tile_art/xtoken.webp`) is rebuilt with `scripts/build_library_tiles.py`. `outlinedNumber` is not used for the bonus any more (shared.js no longer imports it).
+
+## Scavenging 3 placement bonus like BGA's
+
+The Scavenging 3 placement bonus on the map (`web/js/board.js`, the placement bonus loop) has its own branch now: the card icon big and centred in the pentagon (`iconBox(icon, cx - 1, cy + 4, 48)`, inside the pentagon's border) and the amount small and white without outline on the card's black part (`x cx - 15.5`, `y cy + 14.5`, `font-size 24px`, `stroke-width 0`, class `bonus-number`). Digging 2 (`digging-plain`) keeps the old layout (number left of the icon, overlapping it).
+
+## No tooltips on the dock buttons, thinking time without a leading zero
+
+The hand / endgame cards / storage / played cards buttons of the dock and of the tray (`web/js/dock.js`, both places that build them) no longer set `title`, so no tooltip shows on hover (the `aria-label` stays). The thinking time of the results (`thinkingTime`, `web/js/results.js`) writes the minutes without a leading zero under an hour: `1:23`, not `01:23`.
+
+## Worker bonuses on yellow pentagons
+
+The bonus under a locked worker (the worker box at the top of the bonus panel, `bonusPanel` in `web/js/association.js`) lies on a flat yellow pentagon like on BGA: `workerPent(cx, y = 73, h = 35)` draws `pentagon(cx, y, h, h * .12)` from `handshake.js` (fill `#f3dc3c`, stroke `#2b2427`, width 1.6; not the thick-rimmed picture of the bonus spaces), the size and height of map 12's binder, so the worker stands on its top part and hovering the box (the workers lift) shows it whole. The icon inside is 23 high at y 74.5 (`WP_I`, `WP_Y + 1.5`): the 4th worker's conservation on every map, map 11's action card upgrade (3rd worker), T1's 1 reputation (2nd and 3rd workers) and the bonus a map editor map puts on a worker space (`bonusFill`). Map 12's binder keeps its own look (no pentagon: not a placement bonus). Map 14 differs from BGA: all three workers show the same person-card magnifier (42 high, `cx + 2, 80`), and the 4th worker's 1 conservation is a smaller pentagon (25 high at `cx - 13, 84`, shield 16.4 high) over the magnifier's lower left. The library's wall maps are rebuilt (`scripts/build_library_maps.py --parts proj`, then `scripts/build_library_sheets.py`: every `web/wall_maps/<id>-proj.webp` and the 16 `-sheet.webp`; the proj pictures also pick up the 3 X-tokens bonus above), with the cache keys `?v=20261128a` in `web/js/library_maps.js` and for `library_maps.js` in `science-library.js`, and `science-library.js?v=20261128f` in the five library pages.
+
+## Shift + Left / Right: jump by turns
+
+Shift + Right goes to the first step of the next turn, Shift + Left to the first step of the current turn, or of the turn before when the current step is already that first step (frame 0). A turn is one player's turn (A's turn 22, then B's turn 22, ...). `goTurnBy(d)` in `web/js/playback.js` with `turnStarts()`: the replay's steps carry the log's turn (`state.turn_context`, a turn keeps its `index`; steps whose context is the setup or a break belong to no turn, so the break is skipped); the sandbox's engine steps have no `turn_context`, there a turn is `active_player` + `state.turn`, and the step that puts the action card back (`turnEnds`, `action-bar.js`, already passes the turn on) counts to the turn it ends. Before the first turn Shift + Left goes to step 0; after the last turn Shift + Right goes to the end. Stops autoplay. The key handler (`web/js/main.js`) runs where the round jumps run (`roundJumps()`: replay and sandbox), not while typing or with a dialog open. The keyboard shortcuts pop-up (`web/js/shortcuts.js`) has a Shift layer next to the Ctrl one: the two Shift keys are lockable like Ctrl (`MODS`, `LAYERS = { Control: C, Shift: SH }`, the latched one in `mod`, one layer at a time; a real Shift press latches it like Ctrl, Shift + an arrow picks that key), and in it only ← / → are lit ("Jump to start of this turn" / "Jump to start of next turn"). The latched modifier key gets the class `lockon` (lock icon, orange, pressed; `web/css/parkposter.css`, the rules that were `.kb.ctrl .kbkey.ctl`).
+
+## Keyboard shortcuts pop-up: one modifier at a time, the prompt without the key
+
+Ctrl + Shift does nothing, so while one modifier is latched the other one is grey and does nothing (click, real key press, or a combination with it held; `refresh` / `press` / the keydown handler in `web/js/shortcuts.js`). The prompt line in the title row no longer repeats the key (it is lit on the keyboard): only what it does ("› Rotate building during map preview", "› Jump to start of this turn"); a latched modifier reads "Ctrl (Locked)" / "Shift (Locked)". The bar between key and text is gone (`.kbprompt .kbsep` removed from `web/css/parkposter.css`); the hidden screen-reader text still names the key.
+
+## Home goes to the starting hand; new button tooltips
+
+Home (the key and the first button of the controls) jumps to the starting hand selection: the first step of the two starting draws (`merge_group` 'deal', which `go` shows as one step at the end of the run). On that step it jumps to the action card draft (step 0) instead. A game without starting draws in its steps, or without a draft before them, goes to step 0 as before. `homeTarget()` / `goHome()` in `web/js/playback.js`; `go` calls `syncHomeTitle()`, so the button's tooltip says where it goes from the shown step: "Jump to starting hand (Home)" or "Jump to action card draft (Home)" ("Jump to first step (Home)" without starting draws). The other buttons' tooltips are set in `init` (`web/js/main.js`): "Move back one step (←)", "Move forward one step (→)", "Jump to post-game table (End)" (in a fork, the sandbox and a live game: "Jump to last step (End)"); the aria-labels are the same without the key. The keyboard shortcuts pop-up (`D` in `web/js/shortcuts.js`) says the same for Home and End.
+
+## Round 1 starts after the starting hands; Ctrl + 0
+
+The round jumps (Ctrl + 1-9, Ctrl + Left / Right, the right click on the timeline) start round 1 at the first step after the starting discards (the step after the last `merge_group` 'discard' step: the first player's first action), not at step 0: the action card draft and the starting hand selection belong to no round. `jumpStarts()` in `web/js/playback.js` (`roundStarts()` with its first entry moved; the timeline still draws its first segment from step 0; without starting discards in the steps, e.g. the sandbox, round 1 stays at step 0). Before round 1, Ctrl + Left goes to step 0 and Ctrl + Right to round 1. New: Ctrl + 0 (also Alt + 0) goes to step 0 and, in a replay, opens the choice of the spectated player (`goStart`, `askSpectated(true)`: Esc keeps the current one); in the keyboard shortcuts pop-up the 0 key is lit in the Ctrl layer ("Jump to start of replay (choose player)", sandbox: "Jump to first step").
+
+## Round jumps land on the choice of the first action card
+
+Every round jump (Ctrl + 1-9, Ctrl + Left / Right, the right click on the timeline) lands on the frame that asks the round's first player to choose an action card ("X must choose an action card" with the five cards: the 'decision' frame at the end of the step before the round's first turn, `frames.js`), not on the step after it ("X chooses action card ..."). `roundSpot(i)` in `web/js/playback.js` (the round's first turn from `turnStarts()`, so steps of the round before it, e.g. the display refilled after a break, are passed over; without such a frame the round's first step as before); `goRound` goes there and `goRoundBy` compares [step, frame] positions (`spotBefore`), so Ctrl + Left from that frame goes to the round before.
+
+## Arcade: the neon hall
+
+`web/arcade.html` is now one rendered picture of the arcade hall's back wall (`web/assets/arcade/hall.webp`, 3840 x 2160, and `hall-1920.webp`), fitted to the window at 16:9, with links laid over it in % of the picture: the claw machine "The Daily Grab" opens `/arcade/daily_hand`, the "Emu Derby" opens `/arcade/whos_ahead`, the green "PARK NOVA" sign goes back to `/`. Hover / focus: a cyan glow around the machine and its game's name. The counter (left, a future prize shop), the upright cabinet, the Ark Nova slot machine and the pinball machine have no game yet and are not links. The page no longer lists the games, the past puzzles or the leaderboards (`js/minigames/hub.js` is not loaded; the game pages keep their own calendar). The picture is made by `scripts/park_render/arcade_hall/scene_hall.py` (a copy of the park's `r3d.py` with an indoor view and light: `OX, OY = -.10, -.22`, ceiling spots, bloom), `python3 scene_hall.py 2 out/hall2x` with `OUTPPU=2`, about 7 minutes; its flat artwork (signs, screens, marquees) is `textures.html` rendered by `tex.py` into `tex/`; the whole working tree (fonts, card pictures, carpet, playfield) is in `build/arcade_hall_src.tgz`. "Who's ahead" is renamed "Who will win?" (`src/ark_nova/minigames/manifest.json`, `web/arcade/whos_ahead.html`, `web/js/minigames/whos_ahead.js`); the key `whos_ahead` and the addresses stay. Backups in `_backup_before_arcade_hall_20261129/`.
+
+## Arcade: the hall drawn as SVG
+
+`web/arcade.html` no longer shows the rendered picture: the hall is drawn as one SVG (`viewBox 0 0 1600 900`, fitted to the window at 16:9) by `web/js/arcade_hall.js`, in the Science Library's manner (ink outlines `#12081f`, shaded fills, every object built from its parts), but in one-point perspective: world units are cm, the camera stands at x -20 at eye height 160 cm looking down +z, the back wall is at z 660 (`P(x, y, z)`; `f 1300`, horizon y 370). A face is drawn in its own cm coordinates and mapped by `plane()` / `front()` / `slant()` / `sideFace()` (affine; exact for faces that face the viewer); `box()` draws the side that faces the camera and the top when it is below eye level. Neon is `neon()` / `neonText()`: a sharp tube with a pale core plus two blurred copies (filters `gl1`, `gl3`); downlights throw beams and scallops on the wall (`DOWN`, gradient `scal`). Text is centred on its ink box (`measure()` / `centre()` / `neonC()` / `litC()` use canvas `measureText`), so the drawing waits for the fonts; the faces are declared under their own names in `web/css/arcade.css` (`AHead` = Bricolage 800, `ABowl` = Bowlby One, `AFred`, `ALab`, `AMono`).
+
+Left to right: the prize counter (lit acrylic front, a glass case of small plush) under a wall of ten backlit cubbies of plush (`plush()`: bean body, padded feet, big head, button eyes, a stitched seam, a tush tag, filter `fuzz`), the upright cabinet, the claw machine "The Daily Grab" (a heap of real Ark Nova cards, `/cards/*.webp`; "GRAB 4" as cyan neon on a smoked plate with four card lamps), the "Who will win?" / "EMU DERBY" machine (two emus racing on the screen, three dome buttons), the slot machine (a neon paw on the topper, reels of `/badges/*.webp` drawn on a drum, the lever on its left side) and the pinball, rightmost, standing out into the room. Only the two machines with a game carry a name; the exit sign "PARK NOVA" is top left. The claw machine (`/arcade/daily_hand`), the derby (`/arcade/whos_ahead`) and the exit sign (`/`) are `<a class="spot">` inside the SVG: hover / focus brightens them with a cyan glow, and the two games show their name in an HTML caption placed under the machine (`.cap`). As everywhere in the park there is no link preview: after drawing, each link's address moves to `data-href` (role link, tab stop) and the page follows it on click / Enter (Ctrl / Cmd / Shift click or middle click: a new tab). No animation yet.
+
+The floor is the carpet of the first render, pre-warped to this camera: `web/assets/arcade/floor.webp` (3200 x 480, drawn at y 660..900), made by `scripts/park_render/arcade_hall/floor.py` from `carpet_flat.png` (keep its camera numbers equal to the ones in `arcade_hall.js`). `web/assets/arcade/hall.webp` / `hall-1920.webp` and `scene_hall.py` and its helpers are no longer used. Backup of the old page in `_backup_before_arcade_svg_20261129/`.
+
+## Arcade: sound patch and soundscape
+
+The Arcade page has the front page's sound patch in its top right corner (`mountSoundCorner` of `web/js/park-sound.js`, styles `css/park-sound.css`): click or M mutes / unmutes, hover opens the volume strip to the left, the mouse wheel over the patch or the strip turns it; the volume is the site's own setting (`localStorage.settings.volume`, 50 % by default). The corner sits in `.hall` (`.corner` in `css/arcade.css`) and scales with the hall like the front page's (`--k` = the hall's width / 1920, set by `arcade_hall.js`). `mountSoundCorner` has a new option `gear` (default true): `gear: false` leaves out the settings shield, as on the Arcade. The soundscape is `web/sounds/ambience/arcade.mp3`: 15 minutes cut from `arcade_background_sound.mp3` (3 h; it starts with 3.2 s of silence, the cut starts at 1:00), the last 10 s crossfaded (equal power) into the first 10 s so the loop has no seam and no gap, levelled to -34 LUFS like the other soundscapes, 64 kbps MP3 (7.2 MB). `ambience.js` accepts it through `PAGE_ONLY` (a page's own soundscape, not offered in the viewer's settings); `park-sound.js` now imports `ambience.js?v=arc1`.
+
+
+## Arcade: register and tokens instead of plush, an arcade sound button
+
+The plush (the cubbies on the wall and the glass case on the counter) are gone, and `plush()` with them: they were placeholders for a later token shop. The counter now holds a cash register (a dark base with a drawer, a screen tilted toward the customer showing three token offers, a card terminal beside it) and three stacks plus a few loose arcade tokens (brass coins with a pink star, gradients `tokSide` / `tokTop`); the wall behind it is a backlit panel (`tokPanel`) with a big neon token and a few cyan sparkles. The ringed planet is gone from the ARCADE banner (the moon and the comet stay). The sound patch is restyled for the arcade in `css/arcade.css` (scoped to `.corner`, park-sound.css untouched): a glossy magenta push button in a chrome bezel with a neon halo (grey and dim when muted), the volume strip a smoked panel with a cyan neon rim and an LED segment meter from cyan to magenta (`mask` of 7 px segments). The previous `arcade_hall.js` is in `_backup_before_arcade_svg_20261129/arcade_hall_before_counter.js`.
+
+## Arcade: a disco ball for the sound, less ceiling
+
+The sound control is a disco ball hanging on a cable from the top of the hall, in the top right corner, its centre level with the centre of the PARK NOVA sign (`.corner` top 105 px of the 1920 layout, ball 74 px). It is still `mountSoundCorner` (click or M, hover volume strip, mouse wheel); `discoBall()` in `arcade_hall.js` hides the speaker and draws the ball into the patch button as SVG (14 rows of mirror tiles on a sphere, lit from the top left, a few magenta / cyan / gold tiles, a specular glint), redrawn about 15 times a second while the sound plays (it turns), still when muted (then dark, `filter` in `css/arcade.css`), under reduced motion or in a hidden tab. The glossy push-button look is gone; the LED volume strip stays. The horizon moved up (`HZ` 370 -> 325): the ceiling is now a thin strip and there is more floor; `floor.webp` was remade for it (3200 x 560, drawn at y 620..900; `floor.py` has `HZ 325`, `Y0 620`). Backups of the JS and CSS before this change in `_backup_before_arcade_svg_20261129/` (`*_before_disco.*`).
+
+## Arcade: the volume icon in the disco ball's mosaic, a new soundscape
+
+The disco ball (`discoBall()` in `web/js/arcade_hall.js`) is a finer mosaic (28 rows of 6 deg, each row as many tiles as keep them about 6 deg wide, every row with a tile centred on longitude 0) of plain silver tiles (no coloured tiles any more). The volume icon is part of the mosaic, 9 x 8 tiles, twice (at longitude 0 and 180, so one comes round every half turn): cyan, a tile flashing now and then while the sound plays; at volume 0 the speaker with a red X. The ball turns clockwise seen from above (`rot` goes down) while there is any sound; at volume 0 it keeps turning slowly until a copy of the icon faces the viewer (`rot` a multiple of 180) and stops there, the silver a little darker (in the drawing; the CSS filter that darkened the whole ball is gone). Under reduced motion it does not turn and, muted, jumps to the icon. Clicking it still mutes / unmutes. The ball has no tooltip: `mountSoundCorner` has a new option `tooltip` (default true; `false` leaves out the button's `title`), `arcade_hall.js` imports `park-sound.js?v=set3`.
+
+`web/sounds/ambience/arcade.mp3` is replaced (same name, the old sound is gone): 15 minutes from `arcade_background_sound-new.mp3` (2 h, no silence at the start; it repeats itself exactly every 300 s, so the cut is three periods from 1:00 and loops naturally; a 3 s equal-power blend at the join covers the encoding), levelled to -34 LUFS, 64 kbps MP3. Backup of the JS before this change: `_backup_before_arcade_svg_20261129/arcade_hall_before_mosaic.js`.
+
+## Arcade: disco ball on a canvas, no wobble, louder soundscape
+
+The disco ball is drawn on a `<canvas class="disco">` instead of an SVG rebuilt about 20 times a second (some 900 tiles: that kept the page busy and delayed clicks); same look and behaviour, sized to the device pixel ratio (`fitCanvas`, redone on resize). A change of the mute state redraws it at once (a `MutationObserver` on the sound group's class), so a click or M shows the muted icon immediately; the sound itself is set at once by `ambience.js` as before. The ball no longer hops on hover or dips on a click (`css/arcade.css` sets `transform: none` on `.corner .pk-snd:hover` / `:active` over the park's patch styles). The arcade soundscape is twice as loud as the others (`GAIN.arcade = 2` in `ambience.js`): its 50 % is the former 100 %; `park-sound.js` imports `ambience.js?v=arc2`, `arcade_hall.js` imports `park-sound.js?v=set4`. Backup: `_backup_before_arcade_svg_20261129/arcade_hall_before_canvas.js`.
+
+## Arcade: new order, even spacing, one accent colour per machine
+
+Left to right: the pinball, the upright, The Daily Grab, the Emu Derby, the slot machine, the counter (the pinball and the counter swapped sides). The machines' x positions (`arcade_hall.js`) are solved so the gaps look equal on screen, 32 px of 1600 between machines and 48 px before the counter, measured from what is visible of each machine (a side panel facing the room and the canopies count); The Daily Grab and the Emu Derby are 78 cm wide (were 82; the claw follows the machine's middle, `cx`). The pinball is full size (62 x 130 cm) and turned 10 degrees about its middle, its front toward the room's centre, so less of its side shows: `pinball()` swaps the global `P` (now `let`) for a turned one while `pinballDrawn()` draws, and the side face, its light and the flipper button follow the side that faces the room (`sx`, `out`); its side art is drawn corner by corner in true perspective (an affine picture bent on the long, turned side). The counter's register is at its far end, the card terminal beside it and the tokens toward the room's centre; the token panel on the wall is narrower (126 cm) and centred over the counter as seen. The Emu Derby's marquee says only EMU DERBY (the hover caption keeps "Who will win?"). Colours: every machine keeps the purple body and the shared pink and blue neon, plus one accent of its own (`ACCENT`: pinball red, upright yellow, Daily Grab cyan, Emu Derby green, slot machine orange) on its edge light, marquee or topper, trims, and the light pools and wall glows; `recolour()` swaps a machine's drawn colours (`RECOLOR`). The slot machine is purple now (its green body is gone). `planter()` is removed. Backup: `_backup_before_arcade_svg_20261129/arcade_hall_before_layout.js`.
+
+### Arcade: the pinball head sits on the cabinet
+
+- `web/js/arcade_hall.js`, `pinballDrawn()`: the backbox (head box, backglass, its edge neon) is now drawn after the cabinet (side art, playfield, rails, lockdown bar, glass) and before the front legs. Before, the side rails and the cabinet side were drawn over the lower part of the head, so the rails seemed to run up past its front face and the head looked like a separate box. The head keeps its full size (62 cm cabinet, head `x0 + 1 .. x1 - 1`, up to y 182) and now reaches the back of the cabinet (`z` from `zb - 18` to `zb`, was `zb - 2`).
+- `web/arcade.html`: `arcade_hall.js?v=20261129k`.
+
+### Arcade: the pinball head built into the cabinet
+
+- `web/js/arcade_hall.js`, `pinballDrawn()`, the backbox: it no longer looks like a separate dark box set on top. It is as wide as the cabinet (`x0 .. x1`, was inset 1 cm a side), its front is the cabinet front colour `#1c1430` with a thin chrome trim round the face (backglass and grille set inside), and its side uses the cabinet side's fill `url(#pbSideG)`, the accent stripe pair (`#7cff6a` / `#ffcf3a`, red after `recolour`), white stars and the `hiH` shading (`hp(u, v)` maps the side: u from the head's front back, v down from its top). A chrome hinge plate (`box`, chromeV / chromeH) sits where the head stands on the cabinet, and the pink edge neon (`#ff4fd8`, red after `recolour`) runs up the head's front corner from where the cabinet's edge neon passes under it, then along the head's top. The old cyan neon inset on the head's front is gone.
+- `web/arcade.html`: `arcade_hall.js?v=20261129l`.
+
+### Arcade: a landscape screen behind the counter
+
+- `web/js/arcade_hall.js`, the wall layer (`front(-360, 300, WZ, w)`, units are wall cm, y down): the backlit token panel behind the counter is now 136 x 80 cm, about 16:10 (was 126 x 104, nearly square). Its bottom edge (y 200) and centre (x 674) are where they were. Outer rect `606, 120, 136 x 80`, inner `610, 124, 128 x 72`, sheen 22 high. The neon token is at `translate(674 160) scale(.66)` (was `674 136`, `.8`), and the four cyan sparkles sit at x 622 / 726, y 136 / 184.
+- `web/arcade.html`: `arcade_hall.js?v=20261129m`.
+
+### Park: the gum's thin riser grows out of the swing limb
+
+- `web/assets/playground/gum-tree.webp`: the thin branch that rises from the low swing limb into the crown (`sec(D, 22, ...)` in `paint_gum.py`) used to stand on the limb like a straight, plain grey pole butting against its top edge. Its visible part (below the crown) is repainted: it grows out of the limb's top with a flared collar that fades into the limb's bark (drawn in front of the limb, `fade_start` 4 from just above the limb's centre line), bends slightly, tapers, and has brown and salmon gum bark (texture id 7). Above picture y 516 (inside the leaves) the old branch carries on; the switch is soft over 12 px. Made by `scripts/park_render/playground/gum_riser.py IN.webp OUT.webp [PID]`, which uses `paint_gum.py`'s own `limb` and repaints the swing limb under it identically. Re-run it after `split_swing.py` / `gum_roots.py` if those rewrite the picture. Old picture: `_backup_before_arcade_svg_20261129/gum-tree_gum7.webp`.
+- `web/js/landing.js`: `PLAYGROUND_GUM.v` = `gum9`; `web/index.html`: `landing.js?v=gum9-riser`.
+
+### Park: the gum's riser attached to the swing limb
+
+- `web/assets/playground/gum-tree.webp` (`scripts/park_render/playground/gum_riser.py`, new defaults): the riser's foot no longer sits on the limb with the limb's top outline showing across it. It starts on the limb's centre line with a wide flare (radius 8.6 at the centre line, 6.0 at + 5, 4.7 at + 7, 3.8 at + 9.5 world units up), drawn in front of the limb and fading in over 5.5 units. So it is opaque just below the limb's top edge (+ 5.95), and the flared collar merges into the limb's bark.
+- `web/js/landing.js`: `PLAYGROUND_GUM.v` = `gum10`; `web/index.html`: `landing.js?v=gum10-collar`.
+
+### Park: a real junction between the gum's riser and the swing limb
+
+- `web/assets/playground/gum-tree.webp` (`scripts/park_render/playground/gum_riser.py`, rewritten; input is the gum7 picture in `_backup_before_arcade_svg_20261129/`): this replaces the faded collar of the entry above, which smeared over the limb. The riser is now opaque and drawn behind the limb (radius 4.6 at the limb's centre line, 4.2 at + 6, 3.6 at + 9, 3.2 at + 13). It is joined to the limb's top by a fillet, a smooth union of the two silhouettes (polynomial smooth-min of their signed distances, `FIL` = 9 px of the picture). The fillet and the limb's top edge band under the riser are painted with the riser's bark: fully over the edge, fading out 4.5 px down into the limb. So the limb's outline stops at the riser, and the two silhouettes run into each other in curves on both sides.
+- `web/js/landing.js`: `PLAYGROUND_GUM.v` = `gum11`; `web/index.html`: `landing.js?v=gum11-junction`.
+
+### Park: the right koala (mother and joey) sits up, with the left koala's fur
+
+- `web/assets/playground/koala-mother-hug.webp` (154 x 142, drawn at 77 x 71 of the tree picture, slot unchanged) and its source `scripts/park_render/playground/koalas/koala-mother-hug-source.webp` (308 x 284): the mother koala on the right fork, with her joey.
+  - She sits up a little: head and shoulders are raised about 5 px of the sprite and her back is drawn up, so she is less hunched. Her paws on the branch, her feet, the joey and the far paw stay where they were.
+  - Her fur now matches the left koala's (`koala-perch-one.webp`). In Lab: her broad shading is histogram-matched to the left koala's, her fine fur strokes are sharpened and scaled to the left koala's strength, and her colour follows the left koala's colour at the same lightness.
+  - Her nose is as dark and even as the left koala's.
+  - The dark rim on her free side (back, top of the head) is cut off. On the branch side and under her, the painted contact shade stays, and a soft contact shade fills the gap that sitting up opened between her chin and the branch.
+- New scripts in `scripts/park_render/playground/koalas/`: `mother_sit_up.py` (step 1, the warp) and `mother_fur.py` (step 2, the fur; `FULL=1` keeps the source size). Their docstrings have the commands; afterwards `make_koalas.py` renders the sprite from the source. `make_koalas.py --rebuild-mother-source` would bring back the old source, so run the two steps after it. Old files: `_backup_before_arcade_svg_20261129/koala-mother-hug_ash-grip2.webp`, `koala-mother-hug-source_ash-grip2.webp`.
+- `web/js/landing.js`: `koala-mother-hug.webp?v=fur-situp`; `web/index.html`: `landing.js?v=gum11-koala-fur`.
+
+### Start page: closed attractions wrapped in hazard tape
+
+- `web/js/landing.js`: `NOT_BUILT` (the attractions that are not open) is now `custom` (Adventure Playground), `sandbox` (Reconstruction), `research` (Research Institute), `pubs` (Publications) and `editor` (Drawing Board). Open: Observation Tower, Arcade, Science Library. `window.ARK_COMING_SOON` (production) still adds to it.
+  - A closed attraction's building and sign get the class `closed`. They have no link role, are out of the tab order (`tabindex -1`, `aria-hidden`), do not light up (`setOn` is never called for them) and have no hand cursor.
+  - With a mouse, entering the building or the sign shows the `#soon` bubble "Under construction" over the sign. It stays while the pointer is there (`soon(id, true)`, class `hold`) and goes on leave (`soonOff`). A tap or click shows it for 1.6 s as before (`soon(id)`).
+  - The small-screen list (`.row`) says "Under construction" for them.
+- The sign of a closed attraction: `hazardTape(w, id, P)`, drawn by `fitLabels` into a `g.tape` over the name. It is thick black and yellow hazard tape (pattern `uc-haz`, stripes 7.5 wide at -40 degrees), with no text.
+  - The tape is 20 high, wound once round the board from its bottom left corner to its top right, so it crosses only the board's two ends and covers most of the name. It is clipped to the board's outline (`#sgc-<id>`).
+  - Along its lower half runs a soft glossy wave, with a light line on top and a dark line at the bottom. It lies on the wood with a tight drop shadow (filter `tape-lie`) and crinkles where it is pulled round each end.
+  - The board's right end face shows (back edge 1.9 right, 2.4 up), with the tape running round it in shade.
+  - `uc-haz` and `tape-lie` are in `SIGN_DEFS`.
+- `web/css/landing.css`: `.soon.hold` (opacity 1, no animation), `#map .closed` (arrow cursor), `#map .att.closed .halo` hidden.
+- `web/index.html`: `#soon` reads "Under construction"; `landing.css?v=tape1`, `landing.js?v=tape1`.
+- Old files: `_backup_before_arcade_svg_20261129/landing_before_tape.js`, `.css`, `index_before_tape.html`.
+
+### Short addresses of the park's places
+
+- New redirect pages in `web/`, made like `replay.html` / `sandbox.html` (a `location.replace` to the main address, keeping the query and the hash, `noindex`, a `<noscript>` refresh):
+  - `/games` and `/mini-games` go to `/arcade`
+  - `/library` goes to `/science-library`
+  - `/playground` goes to `/adventure-playground`
+  - `/creator` goes to `/drawing-board`
+- `/replay` (Observation Tower) and `/sandbox` (Reconstruction) already were such pages.
+- `/play` is not a redirect: `play.html` is the live game page (`/play.html?game=E12`, and without a game it makes one).
+- Cloud Run serves them without `.html` (`PageFiles`), and so does Pages. On the production copy (`ONLY_REPLAY`) they become the hidden page like every page that is not public.
+
+### New addresses of the Arcade's puzzles
+
+- `/arcade/daily_hand` is now `/arcade/daily-hand` and `/arcade/whos_ahead` is now `/arcade/who-is-winning`.
+  - Files: `web/arcade/daily-hand.html`, `web/arcade/who-is-winning.html` (renamed, content unchanged).
+  - The old addresses stay as redirect pages, keeping the query (`?day=`) and the hash, so links and bookmarks still arrive: `web/arcade/daily_hand.html`, `whos_ahead.html`. The older `web/minigames/daily_hand.html` / `whos_ahead.html` now point straight to the new addresses.
+- Updated: the Arcade hall's links (`web/js/arcade_hall.js`, `web/arcade.html` `?v=20261130a`), `web/js/minigames/hub.js` (`PAGE`: a game's key, which stays `daily_hand` / `whos_ahead` in the API, to its page), `scripts/deploy_pages.py` `COMING_SOON`, the `PageFiles` docstring, `tests/test_api.py`.
+- The mini games' API keys and code folders (`daily_hand`, `whos_ahead`) are unchanged.
+
+### Start page: four signs centred under their buildings
+
+- `web/js/landing.js`, `PARK.att`, the 6th value (the sign's x offset from the attraction's x). Each sign is now centred under the main building; the weather station and dish of the Research Institute and the pencil of the Drawing Board do not count.
+  - Observation Tower `replay`: 35 -> -7
+  - Adventure Playground `custom`: 48 -> -30 (centred under the slide and its tower)
+  - Research Institute `research`: none -> -17
+  - Drawing Board `editor`: none -> -5
+- `web/index.html`: `landing.js?v=tape1-signs`.
+
+### Start page: Reconstruction's sign closer to the sandbox
+
+- `web/js/landing.js`, `PARK.att.sandbox`: the sign's offset from the ground line is 68 (was 90), so it stands right in front of the sandbox frame's tip, a little over it, as close as the other signs stand to their attractions. Its x is unchanged.
+- `web/index.html`: `landing.js?v=tape1-signs2`.
+
+### Start page: the Observation Tower's path meets the rock by the sign
+
+- `web/assets/park-oat-hardpack-entrance.webp` (the painted paths) and its smaller copies `web/assets/ground/paths@0.5/0.75/1/1.5.webp` (as `scripts/park_render/ground_tiers.py` makes them):
+  - The old spur, which ran straight up to the sign, is taken out; the loop is kept.
+  - A new spur leaves the loop's north-west bend (map 674, 442) and curves to the east side of the tower's rock (528, 346), where it ends under the right boulder, by the sign's right end.
+  - It is painted with the old spur's own texture, sampled along it by distance from its centre line. Its end frays out over 9 units.
+  - Made by `scripts/park_render/tower_path.py IN.webp OUT.webp` (input: the picture before this change).
+- `web/js/landing.js`:
+  - `PARK.paths`: the tower's centre line is now `M674 442C632 398 582 366 528 346` (used by "You are here").
+  - `GROUND.paths`: `?v=towerpath1`; the paths' ground tiers get `?v=towerpath1` too (`groundSrc`).
+- `web/index.html`: the preload of the paths picture `?v=towerpath1`, `landing.js?v=towerpath1`.
+- Old pictures: `_backup_before_arcade_svg_20261129/park-oat-hardpack-entrance_noellipse1.webp`, `ground_paths_noellipse1/`.
+
+### Start page: a closed attraction's hover is a paper notice
+
+- Hovering a closed attraction (`NOT_BUILT`) no longer shows the brown "Under construction" bubble; the bubble (`#soon` in `web/index.html`, `soon` / `soonOff` in `landing.js`) is removed.
+  - Hovering the building or its sign now lights its ring (`setOn`), dashed like a site boundary: `fitLabels` sets the halo's `stroke-dasharray` to 14 / 8 on screen, divided by the attraction's scale.
+  - It also shows a paper notice on its sign.
+  - On a touch screen a tap shows both for 1.8 s.
+  - Still no link, no tab stop, no hand cursor.
+- The notice: `closedNotice(id)` in `landing.js`, drawn by `fitLabels` into the sign's `g.tape` after the tape, as `g.notice`.
+  - A cream paper 158 x 30, pinned to the middle of the board over the tape and turned -3 degrees.
+  - Its bottom right corner is dog-eared, with a thin stripe of the attraction's colour along its top and a soft shadow.
+  - "Under Construction" in dark ink in the sign lettering (Land Trail 800, 14).
+  - The pin is in the attraction's darker colour (`ATT[id].d`).
+- `web/css/landing.css`: `#map .lab .notice` is hidden, `.lab.on .notice` shows it (opacity, 0.2 s). The rule `#map .att.closed .halo{display:none}` and `.soon.hold` are gone.
+- `web/index.html`: `landing.css?v=notice1`, `landing.js?v=notice1`.
+
+### Park: the gum tree at twice the resolution
+
+- `web/assets/playground/gum-tree.webp` is now 2704 x 1854 (was 1352 x 927). It is the same tree re-rendered by its own scripts at PPU 6 instead of 3: the same branches, leaves, cabin, foot and riser. At PPU 3 the steps reproduce the old picture pixel for pixel, and the new one scaled down differs only in leaf edges. It is still drawn at 1352 x 927 (`landing.js`, `<image id="playground-gum-art" width="1352" height="927">`), so nothing moves; it is just sharp when zoomed in. The koalas' bark clip still lines up.
+- `scripts/park_render/playground/`:
+  - `paint_gum.py` takes `GUM_PPU` (default 3). Leaf stamps and their hairlines, which were sized in pixels, scale with it.
+  - `gum_roots.py` and `gum_riser.py` take `GUM_PPU` too: their pixel constants are at PPU 3 and scaled.
+  - The full steps are in `paint_gum.py`'s docstring: `GUM_PART=tree GUM_PPU=6` render, crop (598, 1128, 3302, 2982), roots, riser.
+- `gum-shadow.webp` is unchanged (it is a blurred shadow).
+- `web/js/landing.js`: `PLAYGROUND_GUM.v` = `gum12`; `web/index.html`: `landing.js?v=gum12`.
+- The old picture is not kept (`_backup_before_arcade_svg_20261129/gum-tree_gum7.webp` removed).
+
+### Park: the hedge at twice its resolution, swapped in when idle
+
+- New `web/assets/park-plants/uncut-flowering-hedge@2x.webp` (13518 x 1260, 2.2 MB): the hedge at twice the resolution of `uncut-flowering-hedge.webp` (6759 x 630, 0.5 MB, unchanged; it stays the source).
+  - It is made by `scripts/park_render/hedge/hedge_2x.py` (README there): Real-ESRGAN x2plus through onnxruntime (`esrgan_onnx.py` builds the ONNX graph from the `.pth`, no torch).
+  - Then 12 rounds of back-projection, until scaling it down with Lanczos gives the 1x picture again (premultiplied colour, on average within 0.5 of 255). At normal size it is the same hedge.
+  - The model is downloaded on the first run into `vendor/realesrgan/` (git-ignored).
+- `web/js/landing.js`: `GROUND_HD` / `sharpenHD()`. The page still starts with the 1x picture (and its preload). Once the page has loaded and is idle (`requestIdleCallback`, at most 4 s, else 1.5 s), and at every zoom (`sharpenGround` calls it), the 2x picture is fetched and decoded, then swapped into `[data-ground="hedge"]`. `data-hd` stops a second fetch. Since the two are the same picture scaled down, the swap does not show.
+  - Only where the full picture is shown: a portrait phone keeps its copy from `web/assets/ground/hedge@*.webp` (unchanged).
+  - `sharpenGround` never swaps the 2x picture back (both count as the full picture).
+- `web/index.html`: `landing.js?v=hedge2x`.
+
+### Park: the sharp hedge only while zoomed, in strips
+
+- The 2x hedge is no longer one picture swapped in after loading: unpacked it took about 68 MB of memory (the 1x picture 17 MB).
+  - It is now ten strips of 500 map units (`web/assets/hedge-hd/c0.webp` .. `c9.webp`, 1500 x 1260 px each, the last 18 px wide, about 0.23 MB each), made by `scripts/park_render/hedge/hedge_2x.py` (it writes the strips now; README updated).
+  - `web/assets/park-plants/uncut-flowering-hedge@2x.webp` is removed.
+- `web/js/landing.js`: `HEDGE_HD` / `hedgeSharp()`, like the lawn's zoom tiles (`meadowSharp` calls it).
+  - The page always shows the 1x hedge.
+  - Only when the zoom needs more than its 1.5 px per unit (zoom x pixel ratio > 1.725) are the strips in view laid over it in `#hedge-hd`, each once decoded. The 1x picture is masked out under a strip (`#hedge-lo-mask`, a black rect per shown strip), so the soft top edge is not drawn twice.
+  - Back at 1x the strips and the rects go again, their memory with them: at most the 2 to 4 strips in view (about 7.5 MB each unpacked), only while zoomed.
+  - A strip that fails to load leaves the 1x picture as it is.
+  - `meadowPrefetch` also fetches the strips in view into the browser's cache (low priority, not decoded).
+  - The mirrored hedges of a very wide window keep the 1x picture.
+- `GROUND_HD` / `sharpenHD()` are removed.
+- `web/index.html`: `landing.js?v=hedge-tiles`.
+- Not changed: the hedge's foot is a hard, slightly stepped line in the source picture; it shows when zoomed, in the 1x picture as much as in the strips.
 ## Live game: the page follows the moves that came in a gap (2026-12-01, owner's game against the bot)
 - `play.js` `fillGap` / `pushLive`: whether the player was on the last step is decided BEFORE the gap's text steps are added (`wasLast` passed with the view). Before, `pushLive` saw the new text steps after the current step, took the player for someone looking back, and left the page on the old position ("Waiting for Bot…" with the player's own turn waiting) until a reload. It happened whenever the other player made two or more moves between two polls, which the bot nearly always does.
 

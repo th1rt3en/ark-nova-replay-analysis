@@ -1,0 +1,55 @@
+/* [park-sound.js] The sound patch (wattle gold, round) and the settings shield (bush green) of the park pages' top right corner, left of the
+   login ticket, and the sandstone volume strip that opens to the left of the sound patch on hover or focus (changelog "Sound and settings patches"). */
+.pk-tools{display:flex;gap:14px;align-items:flex-start;margin-right:4px;--pk-ink:#17262B;--pk-gold:#B98422;--pk-green:#4A6B32;--pk-stitch:#F0DFA0;--pk-glyph:#FFF4D6;--pk-sand:#D2B47C}
+.pk-patch{all:unset;position:relative;box-sizing:border-box;width:58px;height:58px;display:grid;place-items:center;color:var(--pk-glyph);isolation:isolate;cursor:var(--cur-hand,pointer);transition:transform .12s}
+.pk-patch svg{width:30px;height:30px;overflow:visible}
+.pk-patch .ic{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.pk-patch::before{content:"";position:absolute;inset:0;background:var(--pc);border:3px solid var(--pk-ink);z-index:-1;box-shadow:0 4px 0 var(--pk-ink),inset 0 0 0 3px rgba(255,255,255,.08),inset 0 -5px 0 rgba(0,0,0,.12)}
+.pk-patch::after{content:"";position:absolute;inset:5px;border:2px dashed var(--pk-stitch);pointer-events:none}
+.pk-patch:hover{transform:translateY(-2px)}
+.pk-patch:active{transform:translateY(3px)}
+.pk-patch:focus-visible{outline:3px solid #fff;outline-offset:3px;border-radius:50%}
+.pk-snd{--pc:var(--pk-gold)}
+.pk-snd::before,.pk-snd::after{border-radius:50%}
+.pk-snd .mute{display:none}
+.pk-sound.muted .pk-snd .mute{display:inline}
+.pk-sound.muted .pk-snd .wave{display:none}
+.pk-set{--pc:var(--pk-green)}
+.pk-set::before{border-radius:10px 10px 50% 50%/10px 10px 38% 38%}
+.pk-set::after{border-radius:6px 6px 50% 50%/6px 6px 38% 38%}
+.pk-set:focus-visible{border-radius:10px}
+.pk-set .gear{transition:transform .4s;transform-origin:12px 12px;transform-box:view-box}
+.pk-set:hover .gear{transform:rotate(45deg)}
+/* the sound group: the strip opens to the left, a transparent bridge keeps it open while the pointer crosses over to it */
+.pk-sound{position:relative;width:58px;height:58px}
+.pk-sound::before{content:"";position:absolute;right:30px;top:-12px;width:250px;height:82px}
+.pk-sound:not(.open)::before{pointer-events:none}
+.pk-vol{position:absolute;right:68px;top:50%;box-sizing:border-box;width:190px;height:34px;padding:0 9px;display:flex;align-items:center;transform-origin:100% 50%;transform:translateY(-50%) scaleX(.2);opacity:0;pointer-events:none;transition:transform .22s cubic-bezier(.3,1.3,.5,1),opacity .15s;
+  border:3px solid var(--pk-ink);border-radius:8px;box-shadow:0 3px 0 var(--pk-ink);
+  background:conic-gradient(rgba(255,255,255,.12) 0 25%,rgba(0,0,0,.08) 0 50%,rgba(255,255,255,.12) 0 75%,rgba(0,0,0,.08) 0) 0 0/8px 8px,var(--pk-sand)}
+.pk-sound.open .pk-vol{transform:translateY(-50%) scaleX(1);opacity:1;pointer-events:auto}
+.pk-vol:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.pk-trk{position:relative;flex:1;height:14px;border-radius:3px;background:rgba(60,35,10,.3);box-shadow:inset 0 1px 2px rgba(0,0,0,.3);cursor:var(--cur-hand,pointer);touch-action:none}
+.pk-fill{position:absolute;left:0;top:0;bottom:0;width:calc(var(--v,0) * 100%);border-radius:3px;background:repeating-linear-gradient(90deg,#A24E1E 0 5px,#8A3F16 5px 6px);box-shadow:inset 0 0 0 1px rgba(23,38,43,.45)}
+.pk-sound.muted .pk-vol{filter:saturate(.25) brightness(.9)}
+@media (prefers-reduced-motion:reduce){.pk-vol,.pk-patch,.pk-set .gear{transition:none}}
+/* the settings panel under the shield (park-sound.js `settings`): a bush-green trail board with a stitched rim and wooden lever switches */
+.pk-tools{position:relative}
+.pk-panel{position:absolute;right:0;top:78px;width:310px;box-sizing:border-box;padding:14px 16px 8px;z-index:8;color:#EEF3DF;font:600 15px 'Land Text',system-ui,sans-serif;
+  background:linear-gradient(rgba(255,255,255,.07),rgba(0,0,0,.1)),#3A5B2D;border:3px solid var(--pk-ink);border-radius:12px;box-shadow:0 5px 0 var(--pk-ink),0 14px 22px rgba(10,20,12,.3);animation:pk-pop .16s ease-out both;transform-origin:100% 0}
+.pk-panel[hidden]{display:none}
+.pk-panel::before{content:"";position:absolute;inset:5px;border:2px dashed rgba(240,223,160,.55);border-radius:7px;pointer-events:none}
+.pk-ph{position:relative;font:800 19px 'Land Head',system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#F3F6E6;padding:2px 2px 9px;margin-bottom:4px;border-bottom:2px solid rgba(23,38,43,.55)}
+.pk-row{position:relative;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 2px 10px;cursor:var(--cur-hand,pointer)}
+.pk-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pk-txt b{font:800 17px 'Land Text',system-ui,sans-serif;color:#F3F6E6}
+.pk-txt i{font-style:normal;font-size:13px;line-height:1.3;color:#BFD0A6}
+.pk-sw{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.pk-lev{position:relative;flex:none;width:58px;height:30px;box-sizing:border-box;border:3px solid var(--pk-ink);border-radius:8px;background:#22361B;box-shadow:inset 0 3px 4px rgba(0,0,0,.45);transition:background .18s}
+.pk-lev::after{content:"";position:absolute;left:1px;top:1px;width:22px;height:20px;box-sizing:border-box;border:2px solid var(--pk-ink);border-radius:5px;transition:transform .18s;
+  background:conic-gradient(rgba(255,255,255,.14) 0 25%,rgba(0,0,0,.08) 0 50%,rgba(255,255,255,.14) 0 75%,rgba(0,0,0,.08) 0) 0 0/6px 6px,var(--pk-sand);box-shadow:0 2px 0 rgba(23,38,43,.6)}
+.pk-sw:checked + .pk-lev{background:repeating-linear-gradient(90deg,#B65A22 0 5px,#9A4A1A 5px 6px)}
+.pk-sw:checked + .pk-lev::after{transform:translateX(26px)}
+.pk-sw:focus-visible + .pk-lev{outline:3px solid #fff;outline-offset:3px}
+@keyframes pk-pop{from{opacity:0;transform:translateY(-6px) scale(.96)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.pk-panel{animation:none}.pk-lev,.pk-lev::after{transition:none}}

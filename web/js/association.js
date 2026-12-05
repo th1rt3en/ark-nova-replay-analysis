@@ -59,7 +59,11 @@ export function associationBoard(st) {
     } else if (t.location === 'association_4') {
       const pos = ASSOC.university[mw ? 'mw' : 'base'][t.type];
       if (pos && ICON_IDS[t.type]) {
-        put('image', { href: iconUrl(ICON_IDS[t.type]), x: pos[0] - 115, y: pos[1] - 87, width: 230, height: 174, 'data-supply': t.type }, undefined, t.type);
+        // the pictures are 137 x 104 (with a transparent edge) or 121 x 86 (the species university, almost no edge); the drawn part is 119 x 84 in both: every tile at the
+        // same scale, its drawn part centred where the 137 px pictures put theirs, so all of them fit the board's printed slots (the animations read the box of this image)
+        const id = ICON_IDS[t.type], [w0, h0] = S.iconSizes[id] || (t.type === 'fac-generic' ? [121, 86] : [137, 104]), k = 230 / 137;
+        const [bx, by] = w0 === 121 ? [1, 1] : [7, 6], cx = pos[0] - 115 + (7 + 119 / 2) * k, cy = pos[1] - 87 + (6 + 84 / 2) * k;
+        put('image', { href: iconUrl(id), x: cx - (bx + 119 / 2) * k, y: cy - (by + 84 / 2) * k, width: w0 * k, height: h0 * k, 'data-supply': t.type }, undefined, t.type);
         pickable(pos[0] - 115, pos[1] - 87, 230, 174, (a) => a.args.task === 'university' && a.args.kind === t.type, 'Take this university');
       }
     }
@@ -127,7 +131,12 @@ export function slotGlyph(root, sl, y) {
   const fit = sl.kind !== 'instant_income' && FIT_H[bn.type] ? FIT_H[bn.type] : 0, dy = fit ? FIT_DY * PENT_H - 1.5 : 0;          // (-1.5: the pentagon image starts at y - 36, its middle is y - 0.5, the others sit at y + 1)
   const size = fit ? fit * PENT_H : SLOT_FIT[bn.type] || (bn.type === 'money' ? (sl.kind === 'instant_income' ? 46 : 42) : (sl.kind === 'instant_income' ? 44 : 50));
   const nd = sl.kind !== 'instant_income' && (bn.type === 'money' || bn.type === 'xtoken') ? 2 : 0;          // money (12) and X tokens (3) in the pentagon: 2 units lower, so the corners of the tile / X clear the sloping top edges as far as the bottom ones (measured: they touched the top ones, 5 units free at the bottom)
-  if (bn.type === 'money') moneyTile(root, 109, y + 1 + nd, size);
+  const xnum = bn.type === 'xtoken' && bn.value > 1 && sl.kind !== 'instant_income';   // the 3 X-tokens bonus: like the track's pentagon (shared.js bonusTile): a big X on the right, a small black number on its left, in that pentagon's units (80 high; here 71)
+  if (xnum) {
+    const u = 64 / 80, xs = 44 * u;          // (64, not the image's 71: its rim is thicker than the track pentagon's, so the inside is smaller)
+    add('image', { href: iconUrl(ICON_IDS['bonus:xtoken']), x: 109 + 10 * u - xs / 2, y: y - .5 + 3 * u - xs / 2, width: xs, height: xs });
+    add('text', { x: 109 - 21.5 * u, y: y - .5 + 14 * u, class: 'slot-number dk', style: 'font-size:' + (32 * u).toFixed(2) + 'px' }, bn.value);
+  } else if (bn.type === 'money') moneyTile(root, 109, y + 1 + nd, size);
   else if (bn.type === 'bonus-kiosk-pavilion' && sl.kind !== 'instant_income') {            // BDW3 / Posturing 3: BGA's own pentagon with the 3 and the kiosk / pavilion, in place of the plain pentagon
     const [kw, kh] = S.iconSizes[ICON_IDS['bonus:bonus-kiosk-pavilion']] || [72, 71], kh2 = 82, kw2 = kw * kh2 / kh;
     add('image', { href: iconUrl(ICON_IDS['bonus:bonus-kiosk-pavilion']), x: 110 - kw2 / 2, y: y + 1 - kh2 / 2, width: kw2, height: kh2 });
@@ -169,7 +178,7 @@ export function slotGlyph(root, sl, y) {
     const [w0, h0] = S.iconSizes[icon] || [size, size];
     add('image', { href: iconUrl(icon), x: 109 - (w0 * size / h0) / 2, y: y - size / 2 + 1 + dy + nd, width: w0 * size / h0, height: size });
   } else add('text', { x: 109, y: y + 8, class: 'slot-label' }, '?');
-  if (SLOT_NUMBER.has(bn.type) && bn.value) {
+  if (SLOT_NUMBER.has(bn.type) && bn.value && !xnum) {
     if (bn.type === 'money' && String(bn.value).length > 1) add('text', { ...moneyTwo(bn.value, 109, y + 1 + nd, 34, 6), class: 'slot-number two' }, bn.value);      // (two digits: smaller, tighter and centred on the tile, `moneyTwo`)
     else {
       if (bn.type === 'xtoken') root.append(outlinedNumber(bn.value, 109, y + 13 + nd, 32));          // (the X token's number: paths with a sticker outline, numoutline.js, so the pockets of a 3 close instead of leaving a black loop)
@@ -287,44 +296,46 @@ export function bonusPanel(map, p, seat) {
   const locked = new Set(p.tokens.filter((t) => t.type === 'worker' && /^supply_\d$/.test(t.location)).map((t) => +t.location.slice(7)));
   const lockbox = add('g', { class: 'lockbox' });          // hovering the box lifts all the workers to show what unlocks under them (conservation of the 4th worker; T1: reputation of the first two)
   const lbAdd = (tag, attrs) => { const e = svg(tag, attrs); lockbox.append(e); return e; };
+  // the bonus under a locked worker lies on a flat yellow pentagon with a thin black line (BGA's look, unlike the thick rim of the bonus spaces below), the size and height of map 12's binder:
+  // the worker stands on its top part
+  const WP_Y = 73, WP_H = 35, WP_I = 23;
+  const workerPent = (cx, y = WP_Y, h = WP_H) => {
+    const g = svg('g', { class: 'consbonus' });
+    g.append(svg('path', { d: pentagon(cx, y, h, h * .12), fill: '#f3dc3c', stroke: '#2b2427', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
+    lockbox.append(g); return g;
+  };
   [1, 2, 3].forEach((k, i) => {
     const cx = 40 + i * 48;     // slots 18..62, 66..110, 114..158 stay inside the box (x 14..162)
     lbAdd('image', { href: '/assets/worker_slot.webp', x: cx - 23, y: 37, width: 46, height: 46 });          // (the empty worker slot of the association board, scripts/build_worker_slot.py)
     if (map.id === '12' && k === 2) {                    // map 12 (AI): the third worker covers a binder (hides an action strength)
       const g = svg('g', { class: 'consbonus' }); g.append(binderSvg(cx, 73, 0.45)); lockbox.append(g);
     }
-    if (map.id === '14') {                                // map 14 (Lagoon): every worker you hire finds a person sponsor card (the magnifier with the person card, BGA's picture); the 4th worker also gets its conservation point, to the left of it
-      const [w0, h0] = S.iconSizes.r4c13 || [110, 110], h = k === 3 ? 30 : 42, w = w0 * h / h0, mx = k === 3 ? cx + 13 : cx + 2, my = k === 3 ? 82 : 80;
+    if (map.id === '14') {                                // map 14 (Lagoon): every worker you hire finds a person sponsor card (the magnifier with the person card, BGA's picture, no pentagon); the 4th worker also gets its
+      const [w0, h0] = S.iconSizes.r4c13 || [110, 110], h = 42, w = w0 * h / h0, mx = cx + 2, my = 80;          // conservation point: a small pentagon laid over the magnifier's lower left (not BGA's layout, which shrinks that magnifier)
       const g = svg('g', { class: 'consbonus personbonus' }); g.append(svg('image', { href: iconUrl('r4c13'), x: mx - w / 2, y: my - h / 2, width: w, height: h }));
       lockbox.append(g);
+      const last = (map.association_bonuses || {}).last_worker;
+      if (k === 3 && last) conservationBonus(workerPent(cx - 13, 84, 25), cx - 13, 85, 25 * WP_I / WP_H, last, null);
     }
     const own = map.custom_association && map.custom_association.workers[k - 1];          // a map made in the map editor: what its maker put on the space of the 2nd / 3rd / 4th worker
     if (map.custom_association) {
       if (own) {
-        const g = svg('g', { class: 'consbonus' });
-        bonusFill(g, own, cx, 72, 38);
-       
-        lockbox.append(g);
+        bonusFill(workerPent(cx), own, cx, WP_Y + 1.5, WP_I);
       }
     }
-    else if (k === 3 && map.id === '14') conservationBonus(lockbox, cx - 12, 80, 32, (map.association_bonuses || {}).last_worker, '4th worker: ' + (map.association_bonuses || {}).last_worker + ' conservation');
-    else if (k === 3) conservationBonus(lockbox, cx, 72, 38, (map.association_bonuses || {}).last_worker, '4th worker: ' + (map.association_bonuses || {}).last_worker + ' conservation');
-    else if (map.id === '11' && k === 2) {               // map 11 (Caves): the middle locked worker gives an action card upgrade, shown under the worker
-      const id = ICON_IDS['bonus:upgrade-card'], [w0, h0] = S.iconSizes[id] || [38, 38], h = 40, w = w0 * h / h0;
-      const g = svg('g', { class: 'consbonus' });
-      g.append(svg('image', { href: iconUrl(id), x: cx - w / 2, y: 72 - h / 2, width: w, height: h }));
-     
-      lockbox.append(g);
+    else if (k === 3 && map.id === '14') { /* drawn above, on its person card */ }
+    else if (k === 3 && (map.association_bonuses || {}).last_worker) conservationBonus(workerPent(cx), cx, WP_Y + 1.5, WP_I, (map.association_bonuses || {}).last_worker, null);
+    else if (map.id === '11' && k === 2) {               // map 11 (Caves): the middle locked worker gives an action card upgrade, on its pentagon under the worker
+      const id = ICON_IDS['bonus:upgrade-card'], [w0, h0] = S.iconSizes[id] || [38, 38], h = WP_I, w = w0 * h / h0;
+      workerPent(cx).append(svg('image', { href: iconUrl(id), x: cx - w / 2, y: WP_Y + 1.5 - h / 2, width: w, height: h }));
     }
-    else if (map.id === 'T1') {                          // T1: the first and the second worker also give 1 reputation, shown under the worker
-      const id = ICON_IDS.reputation, [w0, h0] = S.iconSizes[id] || [38, 38], h = 38, w = w0 * h / h0;
-      const g = svg('g', { class: 'consbonus' });
-      g.append(svg('image', { href: iconUrl(id), x: cx - w / 2, y: 72 - h / 2, width: w, height: h }));
-      const t = svg('text', { x: cx, y: 72 + h * 0.2, class: 'cons-number rep-number', style: 'font-size:' + (h * 0.62).toFixed(1) + 'px' });
+    else if (map.id === 'T1') {                          // T1: the first and the second worker also give 1 reputation, on its pentagon under the worker
+      const id = ICON_IDS.reputation, [w0, h0] = S.iconSizes[id] || [38, 38], h = WP_I, w = w0 * h / h0;
+      const g = workerPent(cx);
+      g.append(svg('image', { href: iconUrl(id), x: cx - w / 2, y: WP_Y + 1.5 - h / 2, width: w, height: h }));
+      const t = svg('text', { x: cx, y: WP_Y + 1.5 + h * 0.2, class: 'cons-number rep-number', style: 'font-size:' + (h * 0.62).toFixed(1) + 'px' });
       t.textContent = '1';
       g.append(t);
-     
-      lockbox.append(g);
     }
     if (!locked.has(k)) return;
     const w = 38, h = w * 277 / 282;                     // BGA's worker meeple of the player's colour

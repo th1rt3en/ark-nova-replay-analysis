@@ -2,7 +2,7 @@
 
 Run: python scripts/replay_coverage.py   (about 30 s)
 """
-import glob,collections,time,traceback
+import glob, collections, time
 from ark_nova.parser import parse_log
 from ark_nova.replay.config import game_from_log
 from ark_nova.replay.builder import build_replay

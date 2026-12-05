@@ -13,6 +13,43 @@ _hits: dict[str, list[float]] = {}           # client -> times of its requests i
 _lock = threading.Lock()
 
 
+class BodyLimitMiddleware:
+    """The upload limit on the bytes that actually arrive, not on the `Content-Length` header (which a client may leave out, send wrongly or replace by a
+    chunked body): the body is read here, up to MAX_UPLOAD_BYTES, and handed to the route as it came; one byte more is a 413 at once, before the rest is read."""
+
+    def __init__(self, app, limit: int = MAX_UPLOAD_BYTES):
+        self.app, self.limit = app, limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") not in ("POST", "PUT", "PATCH"):
+            return await self.app(scope, receive, send)
+        declared = dict(scope.get("headers") or []).get(b"content-length")
+        if declared and declared.isdigit() and int(declared) > self.limit:        # (a body announced too large is refused before it is read)
+            return await JSONResponse(status_code=413, content={"status": "too_large", "message": "That request is too large."})(scope, receive, send)
+        chunks, size, more = [], 0, True
+        while more:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if size > self.limit:
+                response = JSONResponse(status_code=413, content={"status": "too_large", "message": "That request is too large."})
+                return await response(scope, receive, send)
+            chunks.append(chunk)
+            more = message.get("more_body", False)
+        body, sent = b"".join(chunks), False
+
+        async def replay():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()                                         # (after the body: the server's own messages, e.g. a disconnect)
+
+        return await self.app(scope, replay, send)
+
+
 def client_key(request: Request) -> str:
     fwd = request.headers.get("x-forwarded-for")  # Cloud Run puts the client IP first
     return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")

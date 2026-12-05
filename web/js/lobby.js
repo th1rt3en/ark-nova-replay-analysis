@@ -23,7 +23,7 @@ function say(text) { $('msg').textContent = text || ''; }
 function over(text) {                                                  // the lobby is gone (closed, or this player was removed), or there is nothing to show
   gone = true; clearTimeout(timer);
   $('title').textContent = 'Lobby closed'; $('sub').textContent = text;
-  $('seats').replaceChildren(); $('actions').replaceChildren(el('a', { href: '/lobbies.html' }, 'Back to the lobbies'));
+  $('seats').replaceChildren(); $('actions').replaceChildren(el('a', { href: '/adventure-playground' }, 'Back to the lobbies'));
   $('chatbox').hidden = true;
 }
 
@@ -115,11 +115,11 @@ function draw() {
   } else if (view.is_member) actions.push(el('span', { className: 'note' }, view.status === 'starting' ? 'The host started the game: setting up the table…' : 'Waiting for the host to start the game…'));
   if (view.is_member) {
     const leave = el('button', { type: 'button' }, view.is_host ? 'Close lobby' : 'Leave lobby');
-    leave.onclick = async () => { await call('/leave', {}).catch(() => {}); location.href = '/lobbies.html'; };
+    leave.onclick = async () => { await call('/leave', {}).catch(() => {}); location.href = '/adventure-playground'; };
     actions.push(leave);
   } else {
     if (view.status === 'started' && view.game) actions.push(el('a', { href: '/play.html?game=' + encodeURIComponent(view.game.game_id) }, 'This game has started: watch it'));
-    actions.push(el('a', { href: '/lobbies.html' }, 'Back to the lobbies'));
+    actions.push(el('a', { href: '/adventure-playground' }, 'Back to the lobbies'));
   }
   $('actions').replaceChildren(...actions);
   if (!chatMounted) { chatMounted = true; $('chatbox').hidden = false; mountChat($('chat'), { kind: 'lobbies', id }); }

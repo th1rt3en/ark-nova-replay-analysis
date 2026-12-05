@@ -8,7 +8,6 @@ Per map: FEASIBLE with an example (hex coordinates), or INFEASIBLE. With `--mini
 other rule stays as it is (the number to put in `max_one_hex_apart_pairs`, or in `map_overrides` for that map). `--set path=value` tries a number without editing the file.
 """
 import argparse
-import copy
 import json
 import sys
 import time

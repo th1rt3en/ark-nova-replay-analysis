@@ -64,11 +64,22 @@ class AttemptLimiter:
         self._hits: dict[str, list[float]] = {}
         self._lock = threading.Lock()
 
+    SWEEP_AT = 10_000                     # keys kept before the ones without a failure in the window are dropped (a name or an address with recent failures is never dropped)
+
     def _recent(self, key):
+        """The failures of `key` in the window; a key left with none is forgotten (names typed once must not stay in memory forever)."""
         now = self.clock().timestamp()
         hits = [t for t in self._hits.get(key, []) if now - t < self.window]
-        self._hits[key] = hits
+        if hits:
+            self._hits[key] = hits
+        else:
+            self._hits.pop(key, None)
         return hits
+
+    def _sweep(self, now: float) -> None:
+        if len(self._hits) > self.SWEEP_AT:
+            for k in [k for k, v in self._hits.items() if not v or now - v[-1] >= self.window]:
+                del self._hits[k]
 
     def check(self, user: str, ip: str) -> None:
         with self._lock:
@@ -78,9 +89,9 @@ class AttemptLimiter:
     def fail(self, user: str, ip: str) -> None:
         with self._lock:
             now = self.clock().timestamp()
-            self._recent("u:" + user).append(now)
-            if ip:
-                self._recent("i:" + ip).append(now)
+            for key in ["u:" + user] + (["i:" + ip] if ip else []):
+                self._hits[key] = self._recent(key) + [now]
+            self._sweep(now)
 
     def reset(self, user: str) -> None:
         with self._lock:
@@ -108,6 +119,14 @@ def normalise_username(raw) -> tuple[str, str]:
     if name.casefold() in RESERVED:
         raise AccountError(422, "reserved_username", "That username is reserved.")
     return name, name.casefold()
+
+
+def lookup_name(raw) -> str:
+    """The key an account is found by: the same cleaning as `normalise_username` (NFKC, runs of spaces made one, case folded), without its checks, so a name
+    typed at login or recovery finds the account it was registered as ("A  Test" = "A Test")."""
+    if not isinstance(raw, str):
+        return ""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", raw).strip()).casefold()
 
 
 def check_password(password, username: str = "") -> None:
@@ -174,7 +193,7 @@ class AccountService:
         return token
 
     def login(self, username, password, ip: str = "", user_agent: str = "") -> tuple[Account, str]:
-        lower = str(username or "").strip().casefold()
+        lower = lookup_name(username)
         self.limiter.check(lower, ip)
         acc = self.store.by_username(lower) if lower else None
         ok = self.hasher.verify(acc.password_hash if acc else self._dummy, password if isinstance(password, str) else "")
@@ -208,7 +227,7 @@ class AccountService:
 
     def recover(self, username, code, new_password, user_agent: str = "", ip: str = "") -> Registered:
         """A new password with the recovery code; the code is replaced, every session is closed, and the player is logged in."""
-        lower = str(username or "").strip().casefold()
+        lower = lookup_name(username)
         self.limiter.check(lower, ip)
         acc = self.store.by_username(lower) if lower else None
         if acc is None or not hmac.compare_digest(acc.recovery_hash, recovery_hash(code or "")):

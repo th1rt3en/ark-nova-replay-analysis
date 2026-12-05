@@ -1,4 +1,4 @@
-/* Turning a wall map of the library over to its other side (library/maps/, js/library_maps.js): the maps 1-8 have an alternate side (1a-8a) printed on the
+/* Turning a wall map of the library over to its other side (science-library/maps/, js/library_maps.js): the maps 1-8 have an alternate side (1a-8a) printed on the
    back of the same sheet. A click on the sheet hands the hanging map to this module, which hides the DOM sheet, rods and cord and plays a person turning it
    round in 3D (three.js, js/lib/three.module.min.js), then the caller draws the other side in the DOM again.
    The map is simulated, not animated: a sheet of paper (a grid of particles held by distance constraints: it bends and twists but does not stretch,
@@ -169,13 +169,19 @@ function knobTexture(w, h) {                                          // the DOM
   g.fillStyle = gr; g.beginPath(); g.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, 2 * PI); g.fill();
   return new THREE.CanvasTexture(c);
 }
-function setup(mstage, before) {
+function setup(mstage, before, signal) {
   if (R) return R;
   // three canvases over the rig: the shadows on the wall, the hook and its cord (2D, drawn like the DOM's SVG), the map (3D)
   const mk = (cls) => { const c = document.createElement('canvas'); c.className = cls; Object.assign(c.style, { width: '1920px', height: '1080px', display: 'none' }); mstage.insertBefore(c, before); return c; };
   const shadow = mk('flipshadow'), cord = mk('flipcord'), gl = mk('flipgl');
   shadow.width = 960; shadow.height = 540;
-  const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: true });
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: true });
+  } catch (error) {
+    [shadow, cord, gl].forEach((canvas) => canvas.remove());
+    throw error;
+  }
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(20, 16 / 9, 1, 10), group = new THREE.Group();
   // a sheet flat on the wall gets ambient + sun . n = 1: its picture unchanged
@@ -183,8 +189,24 @@ function setup(mstage, before) {
   const sun = new THREE.DirectionalLight(0xffffff, (1 - AMB) / L.z); sun.position.copy(L); scene.add(new THREE.AmbientLight(0xffffff, AMB), sun, group);
   const rodMat = new THREE.MeshBasicMaterial({ map: rodTexture(), transparent: true });   // (transparent only to be drawn after the rod shadows, which have no depth test)
   const knobMats = [[32, 36], [32, 38]].map(([w, h]) => new THREE.SpriteMaterial({ map: knobTexture(w, h) }));   // (a ball looks the same from every side: a picture facing the eye)
-  R = { mstage, shadow, cord, gl, renderer, scene, cam, group, rodMat, knobMats, ctx: shadow.getContext('2d'), cctx: cord.getContext('2d') };
-  return R;
+  const state = { shadow, cord, gl, renderer, scene, cam, group, rodMat, knobMats, ctx: shadow.getContext('2d'), cctx: cord.getContext('2d') };
+  R = state;
+  signal.addEventListener('abort', () => {
+    state.cancelTurn?.();
+    for (const texture of texCache.values()) texture.dispose();
+    texCache.clear();
+    rodShadowCache.forEach((texture) => texture.dispose());
+    rodShadowCache.length = 0;
+    for (const material of [rodMat, ...knobMats]) {
+      material.map.dispose();
+      material.dispose();
+    }
+    renderer.dispose();
+    renderer.forceContextLoss();
+    [shadow, cord, gl].forEach((canvas) => canvas.remove());
+    R = null;
+  }, { once: true });
+  return state;
 }
 // the picture of a side, resampled once to the size it has on the screen (one texel per screen pixel at rest, as sharp as the DOM sheet: a texture
 // bigger than that would be mipmapped and come out softer, so the map would seem to come into focus when the DOM takes over)
@@ -208,8 +230,8 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
    <img> of the two sides) }.
    Resolves with a function that removes the 3D map; call it once the DOM shows the other side. */
 export function turnSheet(o) {
-  if (reducedMotion()) return Promise.resolve(() => {});
-  const r = setup(o.mstage, o.before), S = PW / o.w, PH = o.h * S, NY = Math.max(8, Math.round(NX * PH / PW));
+  if (o.signal.aborted || reducedMotion()) return Promise.resolve(() => {});
+  const r = setup(o.mstage, o.before, o.signal), S = PW / o.w, PH = o.h * S, NY = Math.max(8, Math.round(NX * PH / PW));
   const sim = new Sim({ PH, NY, rodR: [12 * S, 13 * S], reach: PW / 2 + 62 * S, hook: [0, (o.TOP + o.h / 2 - 44) * S, .03] });
   // where the DOM sheet really is on the stage (its box as laid out, not as computed: the layout rounds), so the first and the last frame lie on it
   const b = o.box, K = b.w / o.w, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -303,13 +325,37 @@ export function turnSheet(o) {
   draw(1);
   // the 3D map fades in over the DOM sheet (which it covers almost to the pixel) in the first tenth of a second, while the hands barely move; then the DOM goes
   r.gl.style.display = 'block'; r.gl.style.opacity = '0';
-  r.gl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: 'linear' }).finished.then(() => {
+  const fadeIn = r.gl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: 'linear' });
+  fadeIn.finished.then(() => {
     r.gl.style.opacity = '1'; r.shadow.style.display = r.cord.style.display = 'block';
     for (const ch of o.rig.children) ch.style.visibility = 'hidden';
-  });
+  }, () => {});
   if (o.onStart) o.onStart();                                          // (the turn's clock starts now: the caller starts its sound with it)
   return new Promise((done) => {
     let last = performance.now(), acc = 0, land = null;
+    let frameId, fadeOut, disposed = false;
+    const cleanup = () => {
+      if (disposed) return;
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      fadeIn.cancel();
+      fadeOut?.cancel();
+      r.gl.style.display = 'none';
+      parts.forEach((part) => group.remove(part));
+      geo.dispose();
+      front.material.dispose();
+      back.material.dispose();
+      rods.forEach((rod) => rod.children.forEach((mesh) => {
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        if (mesh.material !== r.rodMat) mesh.material.dispose();
+      }));
+      r.cancelTurn = null;
+    };
+    r.cancelTurn = () => {
+      cleanup();
+      done(() => {});
+    };
     const target = new Float32Array(sim.rest.length);                   // at rest, turned round: every particle mirrored
     for (let k = 0; k < sim.n; k++) { target[3 * k] = -sim.rest[3 * k] * wide; target[3 * k + 1] = sim.rest[3 * k + 1]; target[3 * k + 2] = sim.rest[3 * k + 2]; }
     const frame = (now) => {
@@ -325,17 +371,15 @@ export function turnSheet(o) {
         if (land.t >= 1) { sim.p.set(target); draw(dt); return finish(); }
       }
       draw(dt);
-      requestAnimationFrame(frame);
+      frameId = requestAnimationFrame(frame);
     };
-    // the caller shows the DOM again, then calls this: the canvases go (the 3D map fades out over the DOM sheet it now lies on)
+    // Once the DOM shows the other side, fade the 3D sheet out over it.
     const finish = () => done(() => {
+      if (disposed) return;
       r.shadow.style.display = r.cord.style.display = 'none';
-      r.gl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: 'ease-in-out' }).finished.then(() => {
-        r.gl.style.display = 'none';
-        parts.forEach((m) => group.remove(m)); geo.dispose(); front.material.dispose(); back.material.dispose();
-        rods.forEach((g) => g.children.forEach((m) => m.geometry && m.geometry.dispose()));
-      });
+      fadeOut = r.gl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: 'ease-in-out' });
+      return fadeOut.finished.then(cleanup, cleanup);
     });
-    requestAnimationFrame(frame);
+    frameId = requestAnimationFrame(frame);
   });
 }

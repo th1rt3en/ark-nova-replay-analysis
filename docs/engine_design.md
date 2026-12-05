@@ -268,8 +268,10 @@ All 160 animals can be played (was 74). Abilities are pending effects of the pro
   when the card is used and at the break (all tokens, Multiplier too: BGA says so). Sprint, Monkey Gang and Scavenging are `ability` effects the player
   activates, for this reason.
 - **Multiplier X** places a token on the named own action card. After an action, a card with tokens may be done once more per token (a token is used each
-  time, the card moves to slot 1 after the last one; `choose_action_card` with `repeat`, `skip_extra` declines), or put back for an X token once more per token
-  (`skip_action` with `repeat`).
+  time, the card moves to slot 1 after the last one; `choose_action_card` with `repeat`, `skip_extra` declines; no X-back then), or, after an X-back
+  (`skip_action`), X-backed once more per token (BGA): while a Multiplier lies on the card and the player has fewer than 5 X tokens, `_end_turn` opens the
+  prompt `choose_action_card` with `xback` (only `skip_action` of that card, which uses up a Multiplier, or Pass = `skip_extra`); the card goes to slot 1
+  after the last X-back or the Pass. A Multiplier that was not used stays on the card. An action and an X-back never mix in one turn.
 - **Hypnosis**: if the other player has at least as much appeal, after the action one of their first 3 action cards is performed by the player (strength = slot
   + own X tokens, `hypnosis` in `choose_action_card`), and goes back to slot 1 of its owner.
 - **Marks** (`engine/marks.py`): at the end of the action a cube goes on an animal of the display without one (none left: skipped). A marked animal that

@@ -1,4 +1,4 @@
-// Who's ahead (minigames/whos_ahead.html): the viewer shows a position with everything of both players visible (MINIGAME_MODE, no point of view), this panel takes the chances
+// Who's ahead (arcade/who-is-winning.html): the viewer shows a position with everything of both players visible (MINIGAME_MODE, no point of view), this panel takes the chances
 // of the three outcomes, scores them (Brier), and shows the real result. Past days are played from the calendar (?day=YYYY-MM-DD). Nothing here knows another mini game.
 import { api, renderBoards } from './shell.js';
 import { forgetCalendar, mountCalendar } from './calendar.js';
@@ -33,7 +33,7 @@ function mount(puzzle) {
 
   function draw() {
     root.replaceChildren();
-    root.append(el('h1', null, "Who's ahead"), el('p', 'muted', `Puzzle of ${puzzle.day} (UTC). Both players' names are hidden; their Elo before this game is shown. The draw and discard piles are not shown.`));
+    root.append(el('h1', null, 'Who will win?'), el('p', 'muted', `Puzzle of ${puzzle.day} (UTC). Both players' names are hidden; their Elo before this game is shown. The draw and discard piles are not shown.`));
     root.append(el('p', null, `Everything about both players is visible: the position is the start of ${names[pub.to_act] || 'a player'}'s turn. How likely is each player to win this game? Enter a chance for each (the tie is optional); they must add up to 100.`));
     const box = el('details'); box.append(el('summary', null, 'Calendar: play a past puzzle')); const cal = el('div'); box.append(cal); root.append(box);
     mountCalendar(cal, KEY, puzzle.day, (d) => { location.search = '?day=' + d; });

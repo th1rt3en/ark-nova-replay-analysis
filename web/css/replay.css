@@ -487,12 +487,17 @@ body.viewer { --flash-duration: 0.8s; }
 .ctcomposed .bonus-number { font: 800 44px system-ui, sans-serif; fill: #fff; stroke: #222; stroke-width: 8px; paint-order: stroke; text-anchor: middle; pointer-events: none; }
 .ctcomposed .money-border { fill: none; stroke: #fff; stroke-width: 3.5; pointer-events: none; }
 
-/* end of turn: Confirm / Undo last step / Restart turn (disabled in the replay) */
+/* end of turn: Confirm / Undo / Restart (disabled in the replay) */
 .turnbtn { padding: .3rem .9rem; border-radius: 6px; font: 700 .95rem system-ui, sans-serif; color: #fff; border: 1px solid rgba(0, 0, 0, .55); }
 .turnbtn.confirm { background: #4a76b8; }
 .turnbtn.undo { background: #d9795a; }
 .turnbtn.restart { background: #c9302c; }
 .turnbtn:disabled { opacity: .4; filter: grayscale(.85); cursor: not-allowed; }
+/* a step of a fork's history (the game before the fork point): one line, the note and the way back to the fork */
+#actionbar.historybar { display: flex; align-items: center; justify-content: center; gap: .8rem; flex-wrap: nowrap; min-width: 0; }
+#actionbar .histnote { flex: none; font: 800 .78rem system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; opacity: .6; }
+#actionbar .histtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turnbtn.histgo { flex: none; background: #4a76b8; white-space: nowrap; }
 
 .board .frame { stroke-linecap: round; stroke-linejoin: round; }
 
@@ -711,7 +716,7 @@ body.viewer { padding-bottom: 5rem; }
 
 /* fork: the button in the replay, the fork page (seed line, legal moves) */
 .forkbtn { white-space: nowrap; font-weight: 700; }
-.forkpage #timeline, .forkpage .speed, .forkpage #play { display: none; }
+/* (the fork and the sandbox have the replay's control panel as it is: buttons, timeline, settings, shortcuts, full screen, move, Fork; the live game's page has its own) */
 .forkinfo { padding: .5rem 1rem; background: rgba(40, 25, 14, .88); color: #f3e9d2; border-bottom: 2px solid #1b110a; font-size: .95rem; line-height: 1.9; }
 .forkinfo a { color: #f1d9a0; }
 .forkinfo button { margin-left: .4rem; padding: .2rem .6rem; border-radius: 6px; border: 1px solid #1b110a; background: #e8dcb8; color: #3a2616; font: 600 .85rem system-ui, sans-serif; cursor: var(--cur-hand); }

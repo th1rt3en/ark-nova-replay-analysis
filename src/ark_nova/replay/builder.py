@@ -849,7 +849,7 @@ def _draft_rounds(parsed: ParsedLog, seats: list, first_turn: int) -> tuple[list
                 cards = [_draft_variant(c) for c in pv.get("cards") or []]
                 prev = [_draft_variant(c) for c in pv.get("previous") or []]
                 sel = pv.get("selection")
-                kind = "keep" if e.type == "updateInitialActionCardsKeep" else ("pick1" if not rounds[seat] else "pick2")
+                kind = "keep" if e.type == "updateInitialActionCardsKeep" else ("pick1" if not prev else "pick2")          # (the round by the cards passed so far; parse_log keeps only the last choice of a round)
                 chosen = [str(v).lower() for v in sel] if isinstance(sel, list) else ([str(sel).lower()] if sel else [])
                 rounds[seat].append((m.index, kind, cards, prev, chosen))
             elif e.type == "setupActionCards" and done_at is None:

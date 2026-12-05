@@ -260,17 +260,31 @@ def _archaeologist(state: GameState, act: Action, events: list, expected: Counte
     return state
 
 
-def _fit_income_slots(state: GameState, events: list, seat_of: dict) -> None:
+def _fit_income_slots(state: GameState, events: list, seat_of: dict, offers: list = ()) -> None:
     """The map income slots a player has used are known from the bonuses BGA pays in a break: the replay's notepad guess can be wrong
-    (a snap or a building of a supported project does not say which slot it came from)."""
+    (a snap or a building of a supported project does not say which slot it came from). `offers`: the break's income prompts (parser `income_offer` checks):
+    they list every income space whose cube is gone, also an optional one the player skips (a free size-2 enclosure not built pays nothing: 953775603 move 349)."""
     if not any(e.type == "startBreak" for e in events):
         return
     seen: dict = {}
+    brk = events[[e.type for e in events].index("startBreak")].order
     for e in events[[e.type for e in events].index("startBreak"):]:
         a = e.args if isinstance(e.args, dict) else {}
         bd = ((a.get("bonus_desc") or {}).get("args") or {})
         if e.type == "takeBonus" and a.get("source") == "map bonus space" and bd.get("bonus_type") and a.get("player_id") is not None:
             seen.setdefault(seat_of[str(a["player_id"])], []).append((str(bd["bonus_type"]).lower().replace("-", "").replace("_", ""), bd.get("bonus_n")))
+    offered: dict = {}
+    for c in offers:
+        if brk < c["order"] <= events[-1].order and c["active"] in seat_of:
+            got_ = offered.setdefault(seat_of[c["active"]], [])
+            for item in c["income_offer"]:
+                if c["income_offer"].count(item) > got_.count(item):
+                    got_.append(item)
+    for seat_o_, items in offered.items():                    # (an offered space that was not taken: its cube is gone all the same)
+        have = seen.setdefault(seat_o_, [])
+        for item in items:
+            if items.count(item) > have.count(item):
+                have.append(item)
     supports: dict = {}
     covered: dict = {}
     for e in events:                                          # (a project supported in this turn covers one of the income slots itself: the break pays it, but the support has not used it yet: 877649220 turn 27)
@@ -1151,6 +1165,7 @@ def _run_differential(parsed: ParsedLog, replay: Replay, seat_of: dict[str, int]
         return new
 
     carry: tuple = (None, None)                  # (turn index, engine state at its start)
+    stats_carry: list = [None]                   # the engine's statistics at the end of the last turn it played (a turn that starts from a log-built snapshot keeps counting from them)
     t1_starts: dict = {}                         # turn index -> engine state at its start (turns with a map T1 discard only)
     turns = turn_events(parsed)
     markers = parsed.turn_markers
@@ -1161,6 +1176,7 @@ def _run_differential(parsed: ParsedLog, replay: Replay, seat_of: dict[str, int]
         for c in m.checks:
             if "build" in c and c["player"] == c["active"]:
                 build_checks.setdefault(m.index, []).append(c)
+    income_offers = [c for m in parsed.moves for c in m.checks if "income_offer" in c]          # (the break's income prompts: `_fit_income_slots`)
     consumed_marks: set = set()
     _BUILDING_POS.clear()
     left_at: dict = {}                                       # seat -> order of the last action card the player chose, for a player who never acts again while the other one chooses 4 times or more (BGA's player who left: no turn, no income)
@@ -1266,6 +1282,8 @@ def _run_differential(parsed: ParsedLog, replay: Replay, seat_of: dict[str, int]
                 continue
             acts = plan.actions
             state = copy.deepcopy(carry[1] if carry[0] == k else snaps[k])
+            if carry[0] != k and stats_carry[0] is not None and len(stats_carry[0]) == len(state.players):
+                state.stats = copy.deepcopy(stats_carry[0])      # (the statistics only exist in the engine's states: the snapshot's are empty)
             turn0_ = state.turn
             tr0_ = len(trace)
             for seat_l_, order_l_ in left_at.items():
@@ -1275,7 +1293,7 @@ def _run_differential(parsed: ParsedLog, replay: Replay, seat_of: dict[str, int]
                                                                       and e_.args.get("source") in ("appeal income", "kiosk income", "map income") for e_ in events):
                     state.players[seat_l_].flags["left"] = 1          # (the break right after their last action still paid them: 697970922 turn 47)
             _normalise.snap = snaps[k]
-            _fit_income_slots(state, events, seat_of)
+            _fit_income_slots(state, events, seat_of, income_offers)
             if any(a_.kind == "skip_action" and a_.args.get("hypnosis") for a_ in acts) and not (
                     state.prompt is not None and state.prompt.kind == "choose_action_card" and state.prompt.args.get("hypnosis") and state.prompt.player == seat):
                 rep.skipped["actor differs from the turn marker"] += 1          # (the engine is not waiting at a Hypnosis prompt: the old reason for these turns)
@@ -2259,6 +2277,8 @@ def _run_differential(parsed: ParsedLog, replay: Replay, seat_of: dict[str, int]
             except IllegalAction as ex:
                 rep.illegal.append(f"turn {k}: {ex}")
         finally:
+            if trace and trace[-1][2].stats:
+                stats_carry[0] = trace[-1][2].stats
             res = _result(rep, counts, trace, span.get(k, k))
             if res is not None:
                 rep.results[k] = res

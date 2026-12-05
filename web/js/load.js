@@ -1,6 +1,18 @@
 // [module] Loads the game to show: a replay from the API, an uploaded log (IndexedDB LogStore), a fork start state or the sandbox game from sessionStorage.
 import { FORK, MINIGAME, PLAY, S, SANDBOX, params, table } from './state.js';
 import { playLoad } from './play.js';
+import { SEED_RE, restoreFork } from './forksave.js';
+
+
+// ---- fork seeds -------------------------------------------------------------------------------------------------
+// A fork's seed is shown as a 3-digit number that counts up per table in this browser: #000 is the replay's own order (the server's seed 1, replay/fork.py DEFAULT_SEED),
+// #001 the first fork, #002 the next… The address carries it after the fork point (`seed=126.2-003`, forksave.js); the API gets the server's seed, which is the number + 1. A counter
+// that is not a number up to 999999 (an old link with a long random seed) gets the next number.
+const seedKey = () => 'arkForkSeed:' + table + (params.get('fork') ? ':' + params.get('fork') : '');
+function lastForkSeed() { try { return parseInt(localStorage.getItem(seedKey()), 10) || 0; } catch (e) { return 0; } }
+function keepForkSeed(n) { try { localStorage.setItem(seedKey(), String(n)); } catch (e) { /* (no storage: the count starts again at #001) */ } }
+export function nextForkSeed() { const n = lastForkSeed() + 1; keepForkSeed(n); return n; }                   // (the number as shown: 1 = #001)
+export function noteForkSeed(n) { n = Number(n); if (n >= 1 && n < 1e6 && n > lastForkSeed()) keepForkSeed(n); }      // (a fork opened from a link: the next new seed comes after it)
 
 
 // ---- loading --------------------------------------------------------------------------------------------------
@@ -11,19 +23,24 @@ export async function fetchReplay() {
   let res;
   if (SANDBOX) {                                                           // the game the lobby started
     const raw = sessionStorage.getItem('sandboxGame');
-    if (!raw) { location.replace('/sandbox.html'); return null; }
+    if (!raw) { location.replace('/reconstruction'); return null; }
     const game = JSON.parse(raw);
     game.steps.forEach((st, i) => { st.index = i; });
     return game;
   }
-  if (!FORK && params.get('fork')) {                                       // an exported fork (replay.html?table=<original table>&fork=<number>): a replay made from the engine's record, with its own statistics
+  if (!FORK && params.get('fork')) {                                       // an exported fork (observation-tower.html?table=<original table>&fork=<number>): a replay made from the engine's record, with its own statistics
     const body = await readReplay(await fetch(url.replace(/\/replay$/, '/forks/' + encodeURIComponent(params.get('fork')) + '/replay')));
     S.postStats = body.post_stats || null;
     return body;
   }
   const server = params.get('source') === 'upload' ? await keptOnServer() : { kept: false, complete: false };       // (what the server keeps of this table: nothing to send when it has the log, and nothing at all when it has the data too)
   if (FORK) {
-    const seed = params.get('seed');
+    const m = SEED_RE.exec(params.get('seed') || '');                       // (`seed=126.2-006`: the fork point and the seed counter, forksave.js; an old link: `step=` and a plain number)
+    const move = m ? m[1] : null;
+    let shown = m ? m[2] : params.get('seed');                               // (the counter; a link without one takes the next of the table: 001, 002…)
+    if (!/^\d+$/.test(shown || '') || Number(shown) > 999999) shown = String(nextForkSeed());       // (no seed, or a long random one of an old link: the next number instead)
+    noteForkSeed(shown);
+    const seed = String(Number(shown) + 1);                                  // (the server's seed: #000 is its seed 1, the replay's order)
     let log, kept = false, index = null, base_projects = null, maps = null;              // a table without a collected log (opened with the extension): the log and the table info are in this browser, the server builds the fork from them
     if (params.get('source') === 'upload') {
       kept = server.kept && !server.complete;                                // (a table whose log and data the server keeps opens like a logged one: nothing is sent)
@@ -40,7 +57,7 @@ export async function fetchReplay() {
     }
     S.forkSource = { kept: kept || undefined, log: kept ? undefined : log, index, base_projects, maps };          // (what the export needs to read the game up to the fork point again: nothing when the server has the log)
     const forkPost = async (withLog) => fetch(url.replace(/\/replay$/, '/fork'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                                                                  body: await packed(JSON.stringify({ step: parseInt(params.get('step'), 10), seed: seed ? parseInt(seed, 10) : undefined, fork_id: params.get('fork') ? parseInt(params.get('fork'), 10) : undefined, log: withLog ? log : undefined, kept: !withLog && kept, index, base_projects, maps })) });
+                                                                                  body: await packed(JSON.stringify({ ...(move ? { move } : { step: parseInt(params.get('step'), 10) }), seed: seed ? parseInt(seed, 10) : undefined, fork_id: params.get('fork') ? parseInt(params.get('fork'), 10) : undefined, log: withLog ? log : undefined, kept: !withLog && kept, index, base_projects, maps })) });
     res = await forkPost(!kept);
     if (kept && res.status === 409) {                                        // (the kept copy is gone: send the log)
       log = await LogStore.get(table);
@@ -71,7 +88,16 @@ export async function fetchReplay() {
     res = await fetch(url, { headers: { 'X-Quick': '1' } });                 // (a replay the browser or the server has comes back whole; else the draft and the starting hand only)
   }
   const body = await readReplay(res);
-  if (FORK) S.forkInfo = body.fork;
+  if (FORK) {
+    S.forkInfo = body.fork;
+    const history = Array.isArray(body.history) && !SANDBOX && !PLAY ? body.history : [];          // the game up to the fork point: its steps come first, read-only, and the fork's own steps go on with the same numbering
+    S.forkAt = history.length;
+    body.steps = [...history, ...body.steps];
+    const kept = await restoreFork(body.fork.move, body.fork.seed - 1, body.steps[S.forkAt]);          // (the moves of this fork made in this tab before a reload: forksave.js)
+    if (kept) { body.steps = [...history, ...kept]; S.forkRestored = true; }
+    body.steps.forEach((st, i) => { st.index = i; });
+    delete body.history;
+  }
   return body;
 }
 

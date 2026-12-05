@@ -1,0 +1,191 @@
+[
+ {
+  "kind": "bench",
+  "id": "N1",
+  "x": 909.5,
+  "y": 333.3,
+  "rot": -7.2,
+  "face": [
+   0.12480271413909788,
+   0.9921815774058267
+  ],
+  "clash": [],
+  "path_dist": 34,
+  "yaw": 27.5,
+  "sprite": "bench_iron__N1"
+ },
+ {
+  "kind": "bench",
+  "id": "N2",
+  "x": 1267.7,
+  "y": 368.7,
+  "rot": 20.9,
+  "face": [
+   -0.3572983102601144,
+   0.9339903198027627
+  ],
+  "clash": [],
+  "path_dist": 34,
+  "yaw": -38.75,
+  "sprite": "bench_iron__N2"
+ },
+ {
+  "kind": "bench",
+  "id": "E",
+  "x": 1483.8,
+  "y": 716.7,
+  "rot": -63.3,
+  "face": [
+   -0.8931745065208786,
+   -0.44971024104548163
+  ],
+  "clash": [],
+  "path_dist": 34,
+  "yaw": -72.75,
+  "sprite": "bench_iron__E"
+ },
+ {
+  "kind": "bench",
+  "id": "SE",
+  "x": 1299.9,
+  "y": 869.3,
+  "rot": -22.1,
+  "face": [
+   -0.37570510873921925,
+   -0.9267392682234047
+  ],
+  "clash": [],
+  "path_dist": 34,
+  "yaw": -105.5,
+  "sprite": "bench_iron__SE"
+ },
+ {
+  "kind": "bench",
+  "id": "W",
+  "x": 545.1,
+  "y": 747.6,
+  "rot": 53.9,
+  "face": [
+   0.8081938973242592,
+   -0.5889164833215528
+  ],
+  "clash": [],
+  "path_dist": 34,
+  "yaw": 124.25,
+  "sprite": "bench_iron__W"
+ },
+ {
+  "kind": "log",
+  "id": "creek",
+  "x": 82.0,
+  "y": 440.0,
+  "rot": -55,
+  "face": [
+   1,
+   0.15
+  ],
+  "clash": [],
+  "path_dist": 242,
+  "yaw": 104.0,
+  "sprite": "bench_log__creek3"
+ },
+ {
+  "kind": "log",
+  "id": "pond",
+  "x": 262.0,
+  "y": 868.0,
+  "rot": 16,
+  "face": [
+   -0.276,
+   0.96
+  ],
+  "clash": [],
+  "path_dist": 187,
+  "yaw": -33.5,
+  "sprite": "bench_log__pond2"
+ },
+ {
+  "kind": "table",
+  "id": "t_N2",
+  "x": 1231.3,
+  "y": 295.9,
+  "rot": 20.9,
+  "clash": [],
+  "path_dist": 97,
+  "yaw": -38.75,
+  "sprite": "picnic_table__t_N2"
+ },
+ {
+  "kind": "table",
+  "id": "t_W",
+  "x": 483.0,
+  "y": 755.7,
+  "rot": 53.9,
+  "clash": [],
+  "path_dist": 95,
+  "yaw": -55.75,
+  "sprite": "picnic_table__t_W"
+ },
+ {
+  "kind": "tartan",
+  "id": "tartan",
+  "x": 1400.0,
+  "y": 345.0,
+  "rot": -8,
+  "clash": [],
+  "path_dist": 119,
+  "yaw": 30.75,
+  "sprite": "picnic_tartan__tartan"
+ },
+ {
+  "kind": "gingham",
+  "id": "gingham",
+  "x": 240.0,
+  "y": 378.0,
+  "rot": 14,
+  "clash": [],
+  "path_dist": 195,
+  "yaw": -31.0,
+  "sprite": "picnic_gingham__gingham"
+ },
+ {
+  "kind": "ring",
+  "id": "ring_w",
+  "x": 745.0,
+  "y": 285.0,
+  "clash": [],
+  "path_dist": 63,
+  "yaw": 0.0,
+  "sprite": "bed_ring2__ring"
+ },
+ {
+  "kind": "ring",
+  "id": "ring_e",
+  "x": 1090.0,
+  "y": 262.0,
+  "clash": [],
+  "path_dist": 67,
+  "yaw": 0.0,
+  "sprite": "bed_ring2__ring"
+ },
+ {
+  "kind": "planter",
+  "id": "pl_w",
+  "x": 485.0,
+  "y": 850.0,
+  "clash": [],
+  "path_dist": 40,
+  "yaw": 0.0,
+  "sprite": "bed_planter__pl_w"
+ },
+ {
+  "kind": "planter",
+  "id": "pl_e",
+  "x": 1258.0,
+  "y": 950.0,
+  "clash": [],
+  "path_dist": 42,
+  "yaw": 0.0,
+  "sprite": "bed_planter__pl_w"
+ }
+]

@@ -1,4 +1,4 @@
-"""Pictures of the library's wall maps (web/library/maps/, js/library_maps.js).
+"""Pictures of the library's wall maps (web/science-library/maps/, js/library_maps.js).
 
 For every zoo map, the three panels of a player board as the viewer draws them at the start of a game, without player pieces
 (no cubes, no workers, so every bonus space shows what it gives; the cubes of the bonus slots and of map 9's continent markers are black): the bonus / project panel (left), the map (middle) and the
@@ -93,7 +93,7 @@ def main() -> None:
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         page = browser.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=args.scale)
-        page.goto(args.base + "/sandbox.html")
+        page.goto(args.base + "/reconstruction")
         page.get_by_text("Start the sandbox").click()
         page.get_by_text("Seat 1").first.click()
         page.wait_for_selector(".zoo.seat0 svg.board", timeout=60000)

@@ -87,8 +87,12 @@ def add_routes(app: FastAPI, service: AccountService, allowed_origins: list[str]
 
     @app.get("/api/auth/me")
     def me(request: Request):
-        acc = service.account_for(session_token(request))
-        return {"enabled": True, "account": service.public(acc) if acc else None}
+        token = session_token(request)
+        acc = service.account_for(token)
+        content = {"enabled": True, "account": service.public(acc) if acc else None}
+        if token:                                  # the login slides on the server when it is used (account_for): the cookie slides with it (every page asks `me`),
+            return with_cookie(request, content, token if acc else None)          # and a cookie of a session that has ended is taken away
+        return content
 
     @app.post("/api/auth/check")
     async def check(request: Request):
@@ -113,7 +117,7 @@ def add_routes(app: FastAPI, service: AccountService, allowed_origins: list[str]
     @app.post("/api/auth/delete")
     async def delete(request: Request):
         body = await body_of(request)
-        acc = service.account_for(session_token(request))
+        acc = await run_in_threadpool(service.account_for, session_token(request))
         if acc is None:
             raise AccountError(401, "not_logged_in", "Log in first.")
         await run_in_threadpool(service.delete, acc, body.get("password"))
@@ -137,7 +141,7 @@ def add_routes(app: FastAPI, service: AccountService, allowed_origins: list[str]
     @app.post("/api/auth/logout")
     async def logout(request: Request):
         await body_of(request)
-        service.logout(session_token(request))
+        await run_in_threadpool(service.logout, session_token(request))
         return with_cookie(request, {"account": None}, None)
 
     @app.post("/api/auth/recover")

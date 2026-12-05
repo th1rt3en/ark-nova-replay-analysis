@@ -2,6 +2,8 @@
 import { api, renderBoards } from './shell.js';
 import { mountCalendar } from './calendar.js';
 
+const PAGE = { daily_hand: 'daily-hand', whos_ahead: 'who-is-winning' };        // a game's key -> its page under /arcade/
+const page = (key) => '/arcade/' + encodeURIComponent(PAGE[key] || key);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
 function tile(g) {
@@ -11,7 +13,7 @@ function tile(g) {
   const status = g.today.played ? `Played today: ${g.today.score} ${g.unit || 'points'}` : 'Not played today';
   sec.append(el('p', { className: 'small muted' }, g.available ? status : 'Not available right now'));
   if (g.available) {
-    const a = el('a', { href: `/minigames/${encodeURIComponent(g.key)}.html` });
+    const a = el('a', { href: page(g.key) });
     a.append(el('button', { type: 'button' }, g.today.played ? 'See your result' : 'Play today\'s puzzle'));
     sec.append(a);
   }
@@ -27,7 +29,7 @@ function pastPuzzles(games) {
     const box = el('div', { className: 'pastgame' });
     box.append(el('h3', {}, g.title || g.key));
     const cal = el('div'); box.append(cal); list.append(box);
-    mountCalendar(cal, g.key, null, (day) => { location.href = `/minigames/${encodeURIComponent(g.key)}.html?day=${day}`; });
+    mountCalendar(cal, g.key, null, (day) => { location.href = page(g.key) + `?day=${day}`; });
   }
 }
 
@@ -68,7 +70,7 @@ async function main() {
     leaderboards(games.filter((g) => g.available));
   } catch (e) {
     const err = document.getElementById('err');
-    err.textContent = 'The mini games could not be loaded: ' + e.message;
+    err.textContent = 'The Arcade could not be loaded: ' + e.message;
     err.hidden = false;
   }
 }

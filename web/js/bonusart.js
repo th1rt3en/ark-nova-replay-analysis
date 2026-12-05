@@ -35,7 +35,8 @@ export function marketingAttrs(cx, cy, h) {
 // edge: 6% smaller and moved 1.8 right / 1 down (units of the 80 high pentagon)
 // the upgrade and the shield are drawn bigger than their box so they fill the pentagon like the worker (GROW); the shield sits 0.8 unit lower (a pentagon's mass lies low, so a centred shield feels high)
 export const GROW = { 'upgrade-card': 1.2, conservation: 1.22 }, SHIELD_DY = 0.8;
-export const shieldNumberTransform = () => 'translate(0 ' + SHIELD_DY + ') translate(40 43) scale(' + GROW.conservation + ') translate(-40 -43)';          // the number on the shield follows it
+const SHIELD_NUMBER = 0.62 / 0.75;          // the digit is 0.62 of the shield's height everywhere (the map's conservation bonuses, `association.js` `conservationBonus`); here the 36px number on the 48 x GROW shield was 0.75, so it is scaled down to match
+export const shieldNumberTransform = () => 'translate(0 ' + SHIELD_DY + ') translate(40 43) scale(' + (GROW.conservation * SHIELD_NUMBER).toFixed(3) + ') translate(-40 -43)';          // the number on the shield follows it (and keeps its place: the glyph stays centred on the shield)
 const nudged = (name, [x, y, w, h]) => {
   if (name === 'upgrade-card') { const k = GROW[name]; return [x + w / 2 + 1.8 - w * k / 2, y + h / 2 + 1 - h * k / 2, w * k, h * k]; }
   if (name === 'conservation') { const k = GROW[name]; return [x + w / 2 - w * k / 2, y + h / 2 + SHIELD_DY - h * k / 2, w * k, h * k]; }

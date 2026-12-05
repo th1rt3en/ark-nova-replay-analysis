@@ -56,12 +56,25 @@ def test_a_fork_starts_from_the_step_with_its_legal_actions(client):
     assert r.status_code == 200
     body = r.json()
     first = body["steps"][0]
-    assert body["fork"]["seed"] >= 2 and body["fork"]["default_seed"] == 1 and body["fork"]["step"] == step              # (a random seed each time; 1 is the order of the replay)
-    other = client.post(f"/api/tables/{client.tid}/fork", json={"step": step}).json()["fork"]["seed"]
-    assert other != body["fork"]["seed"]
+    assert body["fork"]["seed"] == 2 and body["fork"]["default_seed"] == 1 and body["fork"]["step"] == step              # (no seed sent: FIRST_SEED, the page's #001; 1 is the order of the replay, #000)
     assert client.post(f"/api/tables/{client.tid}/fork", json={"step": step, "seed": 1}).json()["fork"]["seed"] == 1
+    replay_step = client.get(f"/api/tables/{client.tid}/replay").json()["steps"][step]
+    assert first.get("move_id") == replay_step.get("move_id") and first.get("move_from") == replay_step.get("move_from")       # (the fork point keeps the replay's move number)
+    from ark_nova.replay import fork as forking
+    address = forking.move_addresses(client.get(f"/api/tables/{client.tid}/replay").json()["steps"])[step]
+    assert body["fork"]["move"] == address
+    by_move = client.post(f"/api/tables/{client.tid}/fork", json={"move": address, "seed": 7}).json()          # (the page's address: seed=<move>-<counter>, the server finds the step)
+    assert by_move["fork"]["step"] == step and by_move["fork"]["move"] == address and by_move["fork"]["seed"] == 7
+    assert client.post(f"/api/tables/{client.tid}/fork", json={"move": "99999.4", "seed": 7}).status_code == 422
     assert first["actions"] and all({"player", "kind", "args", "text"} <= set(a) for a in first["actions"])
     assert first["engine_state"]["phase"] in ("turn", "break", "final_turns") and len(body["players"]) == 2 and body["cards"]
+
+
+def test_move_addresses_number_like_the_page():
+    from ark_nova.replay import fork as forking
+    steps = [{"move_id": None}, {"move_id": 3}, {"move_id": 3}, {"move_id": None}, {"move_id": 7, "move_from": 5}, {"move_id": 7}, {"move_id": 9}]
+    assert forking.move_addresses(steps) == ["0", "3", "3.1", "4", "5", "7", "9"]
+    assert forking.step_of_move(steps, "3.1") == 2 and forking.step_of_move(steps, "#5") == 4 and forking.step_of_move(steps, "3.7") is None and forking.step_of_move(steps, "x") is None
 
 
 def test_the_opening_can_be_forked_from_the_end_of_the_draft_to_the_first_turn(client):
@@ -116,6 +129,7 @@ def test_a_step_the_engine_did_not_play_cannot_be_forked(client):
     assert r.status_code == 422 and r.json()["status"] == "not_forkable"
     assert client.post(f"/api/tables/{client.tid}/fork", json={"step": 10 ** 6}).status_code == 422
     assert client.post(f"/api/tables/{client.tid}/fork", json={"step": 5, "seed": -3}).status_code == 422
+    assert client.post(f"/api/tables/{client.tid}/fork", json={"step": 5, "seed": 555275907392391}).status_code == 422          # (no long random seeds: the seeds are the page's numbers)
 
 
 def test_the_seed_fixes_the_deck_order(client):

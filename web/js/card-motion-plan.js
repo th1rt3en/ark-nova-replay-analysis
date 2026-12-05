@@ -106,8 +106,8 @@ export function parsePilfer(text, names = []) {
 }
 // Targeted draws (the card is picked out of the deck, not drawn off the top): the University and the Monkey Gang effect, the species Management Plans, the sponsor from the deck by map 8 / 8a,
 // the person sponsor for a worker on map 14 (not the one at the start of the game: "Map 14 effect") and the animal of Waza Special Assignment. The lines are the step's log lines.
-const TARGETED = [/<SEARCH-[A-Z]+>/, /\bfor monkey gang effect/, /\bdraws (?:\d+ )?<(?:BIRD|HERBIVORE|PREDATOR|PRIMATE|REPTILE|SEAANIMAL)> card/, / with <(?:BIRD|HERBIVORE|PREDATOR|PRIMATE|REPTILE|SEAANIMAL)> \(/,
-  /\((?:1st|2nd|last) worker bonus\)/, /\(Map 14 effect\)/, /\(Map 8 effect\)/, /\(Waza Special Assign\w+ effect\)/];
+const TARGETED = [/<SEARCH-[A-Z]+>/, /\bfor monkey gang effect/i, /\bdraws (?:\d+ )?<(?:BIRD|HERBIVORE|PREDATOR|PRIMATE|REPTILE|SEAANIMAL)> card/, / with <(?:BIRD|HERBIVORE|PREDATOR|PRIMATE|REPTILE|SEAANIMAL)> \(/,
+  /\((?:1st|2nd|last) worker bonus\)/, /\(Map 14 effect\)/, /\(Map 8 effect\)/, /\(Waza Special Assign\w+ effect\)/i];
 export function targetedCount(text, name = '') {
   let n = 0;
   for (const line of String(text || '').split(/ · |\n/)) {
@@ -149,8 +149,8 @@ export function movementPlan(before, after, seat, text = '', pilfer = []) {
 
 // The other seat (the one whose hand is not shown): only counts are known, never cards. Draws from the deck and discards are shown as card backs, a take from the display as the real (public) card.
 // "A, B" -> 2
-const listCount = (t) => (/^\d+$/.test(String(t).trim()) ? Number(t) : String(t).split(/, | and /).filter(Boolean).length || 1);          // ("2" of the other player's hidden line "sells 2 cards", or a list of names)
-// How many cards the player `name` sold (sunbathing, Sponsors level 3: money or +2 strength) and glided away, from the log lines of the step.
+const listCount = (t) => { const v = String(t).trim(), m = /^(\d+)(?: cards?)?$/.exec(v); return m ? Number(m[1]) : v.split(/, | and /).filter(Boolean).length || 1; };          // ("2" / "2 cards" of a hidden line count 2; "a card" 1)          // ("2" of the other player's hidden line "sells 2 cards", or a list of names)
+// How many cards the player `name` sold (Sunbathing: Commercial Harbor, the ability, Sunbathing Sponsors for money or +2 strength; NOT the Marketing Sponsors discard) and glided away, from the log lines of the step.
 export function discardKinds(text, name) {
   let sun = 0, glide = 0;
   if (!name) return { sun, glide };
@@ -160,7 +160,8 @@ export function discardKinds(text, name) {
     const rest = l.slice(name.length + 1);
     let m;
     if ((m = /^sells (.+?) cards?(?: for|$)/i.exec(rest))) sun += listCount(m[1]);
-    else if ((m = /^discards (.+?) to (?:gain money|increase Sponsors action.s strength)/i.exec(rest))) sun += listCount(m[1]);
+    else if ((m = /^discards (.+?) to (?:gain money|increase Sponsors action.s strength)/i.exec(rest))) sun += listCount(m[1]);          // (BGA's words: Sunbathing Sponsors, "Sponsors3 effect")
+    else if ((m = /^discards (.+?) for (?:the Sunbathing ability|\d+ money \(Sunbathing Sponsors effect\)|\d+ strength \(Sunbathing Sponsors effect\))/i.exec(rest))) sun += listCount(m[1]);          // (the engine's words in a fork / live game, live/bgalog.py; the Marketing Sponsors discard "to snap" / "to play" stays a discard)
     else if (/glid(?:e|ing)/i.test(rest) && (m = /^discards? (.+?)(?: \(| for |$)/i.exec(rest))) glide += listCount(m[1]);
   }
   return { sun, glide };

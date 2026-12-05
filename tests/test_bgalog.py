@@ -105,3 +105,50 @@ def test_a_wave_card_among_the_replenished_cards_triggers_its_own_wave_with_its_
     _display_refill(old, new, L, start=plain[1:3])
     text = " | ".join(i[2] for i in L.items)
     assert "has a Wave icon" in text and text.count("replenished with") == 2
+
+
+def test_rows_are_the_lines_of_texts_one_by_one():
+    checked = 0
+    for st, a, new, t in _game(5, 400):
+        rows = bgalog.rows(st, a, new, NAMES)
+        if rows is None:
+            continue
+        for role in ("full", "0", "1", "spectator"):
+            assert "\n".join(r[role] for r in rows if r[role]) == t[role]
+        checked += 1
+    assert checked > 100
+
+
+def test_a_multiplier_card_goes_to_slot_1_only_after_the_last_repetition_or_the_pass():
+    """Owner, 4 December 2026: with a Multiplier on the card the first run of the action logged "places action card ... at position 1" although the card stays for the
+    repetition (as on BGA, and as the X-back with a Multiplier already did). And an action that triggers the break logged no such line at all (the break is the new
+    current action)."""
+    import copy
+    from ark_nova.engine.game import apply, legal_actions
+    from tests.test_action_card_choice import _turn
+    st = copy.deepcopy(_turn())
+    seat = st.prompt.player
+    next(c for c in st.players[seat].action_cards if c.type == "sponsors").tokens.append("Multiplier")
+    placed = "places action card Sponsors at position 1"
+
+    def go(s, pred):
+        a = next(a for a in legal_actions(s) if pred(a))
+        n = apply(s, a)
+        return n, bgalog.texts(s, a, n, ["A", "B"])["full"]
+
+    def sponsors_with_break(s):
+        s, t1 = go(s, lambda a: a.kind == "choose_action_card" and a.args.get("type") == "sponsors" and not a.args.get("spend"))
+        s, t2 = go(s, lambda a: a.kind == "sponsor_break")
+        t3 = ""
+        if s.prompt.kind == "sponsors_play":                                # (the variant's side action could still follow)
+            s, t3 = go(s, lambda a: a.kind == "finish_sponsors")
+        return s, "\n".join([t1, t2, t3])
+
+    st, text = sponsors_with_break(st)
+    assert st.prompt.kind == "choose_action_card" and st.prompt.args.get("repeat")
+    assert placed not in text                                               # the card waits for the repetition
+    again, text2 = sponsors_with_break(st)
+    assert "causing the break" in text2 and placed in text2                 # the second run triggers the break: the card goes back, with its line
+    assert again.players[seat].action_cards[0].type == "sponsors"
+    passed, text3 = go(st, lambda a: a.kind == "skip_extra")
+    assert placed in text3 and passed.players[seat].action_cards[0].type == "sponsors"

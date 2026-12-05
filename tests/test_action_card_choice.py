@@ -1,5 +1,8 @@
 """An action card without any legal move cannot be chosen at the start of a turn (it can still be put back with `skip_action`)."""
 import copy
+from pathlib import Path
+
+import pytest
 
 from ark_nova.engine.game import legal_actions
 from ark_nova.parser import parse_log
@@ -7,8 +10,13 @@ from ark_nova.replay.builder import build_replay
 from ark_nova.replay.config import game_from_log
 
 
+LOG = Path("log_examples/801016546.json")
+
+
 def _state():
-    parsed = parse_log("log_examples/801016546.json")
+    if not LOG.exists():
+        pytest.skip("log_examples/801016546.json is not in this checkout")
+    parsed = parse_log(str(LOG))
     setup, cfg, seed = game_from_log(parsed)
     st = copy.deepcopy(build_replay(parsed, setup, cfg, seed).turn_snapshots[10])
     st.prompt.player = st.active_player
@@ -53,3 +61,26 @@ def test_several_placement_bonuses_of_one_building_are_effects_of_their_own():
     pend = [e for e in st.current_action["threshold"] if e["kind"] == "pbonus"]
     assert sorted(e["bonus"]["type"] for e in pend) == ["money", "reputation"]
     assert (p.money, p.reputation) == (money, rep)                       # nothing is paid until the player resolves them
+
+
+
+def _turn():
+    """A fresh game at the first choice of an action card (no log needed)."""
+    from ark_nova.engine.game import apply, new_game
+    import random
+    st, rng = new_game({"game_mode": "random-mirrored", "confirm_turns": False}, ["1", "2"], 5), random.Random(5)
+    for _ in range(200):
+        if st.prompt is not None and st.prompt.kind == "choose_action_card" and not st.prompt.args.get("only") and not st.prompt.args.get("hypnosis"):
+            return st
+        st = apply(st, rng.choice(legal_actions(st)))
+    pytest.skip("no action card choice reached")
+
+
+def test_no_x_back_with_5_x_tokens():
+    """Putting a card back for an X token is not allowed with 5 X tokens (the rules, BGA too): not offered, rather than offered without the token."""
+    st = _turn()
+    p = st.players[st.prompt.player]
+    for x, offered in ((4, True), (5, False)):
+        p.x_tokens = x
+        assert any(a.kind == "skip_action" for a in legal_actions(st)) is offered, x
+

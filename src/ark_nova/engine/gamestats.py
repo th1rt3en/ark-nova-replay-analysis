@@ -19,18 +19,39 @@ POINT_SOURCES = ("animals", "sponsors", "projects", "others")
 _FROM_ACTION = {"animals": "animals", "sponsors": "sponsors", "association": "projects"}
 
 
+# The rows of the results table that came later (the same numbers as the replay's table, web/js/results.js `countStats`, which reads them from BGA's log;
+# `replay/from_record.post_stats` gives them the table's names):
+# - `income`: money gained during a break; `kiosk_income`: the kiosks' part of it;
+# - `spent_animals` / `spent_buildings` / `spent_donations` / `spent_range` (the folder number paid for a card of the display): parts of `money_spent`;
+# - `drawn`: cards that came into the hand from the deck, the discard pile or the unused base projects (kept after a reveal, searched, the start of the game),
+#   not from the display, another hand or the player's own storage; `from_range`: taken from the display within the reputation range (also Sponsor / Animal
+#   magnets); `snapped`: snapped from the display, `manual_snaps` the ones of the Cards action, `project_snaps` the ones of a map's bonus space; `bonus_draws`:
+#   the cards of T1's bonus space (a card from the deck or the range); `discarded`: discarded from the hand by the Cards action, in a break, by Glide, and the
+#   cards a Scavenging puts back (BGA's lines "discards n card(s)");
+# - `donations`, `workers_hired`, `advances` (spaces of the break track a player moved the token), `clever` (action cards moved to slot 1 by a Clever);
+# - `enclosures` / `kiosks` / `pavilions` / `unique` (buildings placed), `free_twos` (free 2-space enclosures of the map's bonus space);
+# - `first`: 1 for the player who played the first turn.
+EXTRA = {"income": 0, "kiosk_income": 0, "spent_animals": 0, "spent_buildings": 0, "spent_donations": 0, "spent_range": 0, "drawn": 0, "from_range": 0, "snapped": 0,
+         "manual_snaps": 0, "project_snaps": 0, "bonus_draws": 0, "discarded": 0, "donations": 0, "workers_hired": 0, "advances": 0, "clever": 0, "enclosures": 0,
+         "kiosks": 0, "pavilions": 0, "unique": 0, "free_twos": 0, "first": 0}
+
+
 def blank() -> dict:
     return {"turns": 0, "actions": {t: 0 for t in ACTION_TYPES}, "passes": 0, "money_gained": 0, "money_spent": 0, "x_gained": 0, "x_used": 0,
             "assoc": {t: 0 for t in ASSOCIATION_TASKS}, "animals_played": 0, "animals_released": 0, "sponsors_played": 0, "breaks": 0,
-            "points": {s: 0 for s in POINT_SOURCES}, "booked": 0, "start": 0}
+            "points": {s: 0 for s in POINT_SOURCES}, "booked": 0, "start": 0, **EXTRA}
 
 
 def ensure(state) -> list:
-    """The stats of the state (made on first use: a state from before the stats existed has none)."""
+    """The stats of the state (made on first use: a state from before the stats existed has none; a state from before a counter existed gets it at 0)."""
     if len(state.stats) != len(state.players):
         state.stats = [blank() for _ in state.players]
         for st, p in zip(state.stats, state.players):
             st["start"] = tracks.score(p.appeal, p.conservation)      # (the score the game starts with: not part of the sources)
+    elif any("first" not in st for st in state.stats):
+        for st in state.stats:
+            for k, v in EXTRA.items():
+                st.setdefault(k, v)
     return state.stats
 
 
@@ -45,20 +66,78 @@ def final(state) -> list[dict]:
 def count(state, seat: int, key: str, n: int = 1, sub: str | None = None) -> None:
     st = ensure(state)[seat]
     if sub is None:
-        st[key] += n
+        st[key] = st.get(key, 0) + n
     else:
         st[key][sub] += n
 
 
-def spent(state, seat: int, n: int) -> None:
-    """`n` money was paid."""
+def map_count(state, seat: int, key: str, n: int = 1) -> None:
+    """A row of the map's own statistics (`stats["map"]`, the keys of `replay/mapstats.py`: tower_appeal, harbor_money, income_map, ...)."""
+    if n:
+        m = ensure(state)[seat].setdefault("map", {})
+        m[key] = m.get(key, 0) + n
+
+
+SPENT_KINDS = ("animals", "buildings", "donations", "range")
+
+
+def spent(state, seat: int, n: int, kind: str | None = None) -> None:
+    """`n` money was paid (`kind`: on animals, buildings, donations or the folder number of a card of the display; anything else has none)."""
     if n > 0:
-        ensure(state)[seat]["money_spent"] += n
+        st = ensure(state)[seat]
+        st["money_spent"] += n
+        if kind is not None:
+            st["spent_" + kind] += n
 
 
 def money(state, seat: int, delta: int) -> None:
     st = ensure(state)[seat]
     st["money_gained" if delta > 0 else "money_spent"] += abs(delta)
+    if delta > 0 and in_break(state):
+        st["income"] = st.get("income", 0) + delta
+
+
+def in_break(state) -> bool:
+    """The break is the current action of the type "break"."""
+    ca = state.current_action
+    return ca is not None and ca.get("type") == "break"
+
+
+def not_income(state, seat: int, n: int) -> None:
+    """Money gained in a break that is not income (a mark paid by a card taken from the display)."""
+    if n > 0 and in_break(state):
+        count(state, seat, "income", -n)
+
+
+def card_flow(before, after) -> None:
+    """After a step: the cards that came into each hand from the deck, the discard pile or the unused base projects count as `drawn` (what came from the display,
+    the other player's hand or the player's own storage does not). Counted by comparing the hands, so every way of drawing is covered."""
+    from collections import Counter
+    if len(before.players) != len(after.players) or getattr(before.phase, "value", before.phase) == "setup":
+        return                                                   # (the initial deal is not counted, as in the replay's table)
+    display_out = Counter(c for c in before.display if c) - Counter(c for c in after.display if c)
+    for seat, (p0, p1) in enumerate(zip(before.players, after.players)):
+        new = Counter(p1.hand) - Counter(p0.hand)
+        if not new:
+            continue
+        other = Counter()
+        for q0, q1 in zip(before.players, after.players):
+            if q0 is not p0:
+                other += Counter(q0.hand) - Counter(q1.hand)
+        own = (Counter(p0.stored) - Counter(p1.stored)) + (Counter(p0.pouched) - Counter(p1.pouched))
+        for k, v in p0.under.items():
+            own += Counter(v) - Counter(p1.under.get(k, []))
+        n = 0
+        for c, k in new.items():
+            for _ in range(k):
+                for src in (display_out, other, own):
+                    if src[c] > 0:
+                        src[c] -= 1
+                        break
+                else:
+                    n += 1
+        if n:
+            ensure(after)[seat]["drawn"] += n
 
 
 def xtokens(state, seat: int, delta: int) -> None:

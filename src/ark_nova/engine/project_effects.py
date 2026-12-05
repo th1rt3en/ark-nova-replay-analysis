@@ -167,7 +167,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
     p = state.players[action.player]
     k, a = e["kind"], action.args
     if k == "project_bonus":
-        bonuses.apply_bonus(state, p.seat, e["bonus"])
+        bonuses.apply_bonus(state, p.seat, e["bonus"], map_space=True)
     elif k == "release":
         if a.get("release") not in releasable(state, p.seat, e["tag"], e["slot"]):
             raise _fx().IllegalEffect("release an animal with the icon of the project and the size of the slot")

@@ -1,4 +1,4 @@
-/* The lobby list (lobbies.html) and the lobby (lobby.html) of the custom games. */
+/* The lobby list (adventure-playground.html) and the lobby (lobby.html) of the custom games. */
 body.landing { max-width: 56rem; }
 :is(.lobbies, .pp) [hidden] { display: none !important; }
 :is(.lobbies, .pp) .msg:empty { display: none; }

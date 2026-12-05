@@ -37,7 +37,6 @@ function bonusSpace(sl, taken, size, n, seat, nth) {
   if (FORK && forkActs((a) => a.kind === 'choose_bonus' && a.player === seat && a.args.bonus === sl.index).length) {
     e.classList.add('abpick');
     if (S.forkBonus === sl.index) e.classList.add('abpick-on');
-    e.title = 'Unlock this bonus';
     e.addEventListener('click', () => { S.forkBonus = sl.index; render(); });
   }
   return e;

@@ -5,7 +5,6 @@ Output: web/brand/logo.svg (vector: the silhouette is traced), logo-1024.png, lo
 Needs numpy, opencv-python (cv2), Pillow and playwright with Chromium (for the PNGs). Run with the system python:  python scripts/build_logo.py
 Colours are the Park Poster tokens of web/css/parkposter.css (ink, paper, gold, teal)."""
 import math
-import sys
 from pathlib import Path
 
 import cv2

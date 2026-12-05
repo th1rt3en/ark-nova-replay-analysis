@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:transparent} svg{display:block}</style>
+<div id="out"></div>
+<script>__JS__
+const PPU = 4;
+const DEFS = `<defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".9"/></filter><filter id="soft1" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".5"/></filter></defs>`;
+// sprites: name -> [svg, box (x0, y0, x1, y1) in map units]
+// logs 24-33 units tall (twice the height of the first palisade, its heights varying as before), gate posts 60
+const SPR = {};
+for (let v = 0; v < 12; v++) { const h = 24 + (v * 7 % 10), rw = 2.9 + (v % 3) * .25; SPR['log' + v] = [log(rw, h, v + 1), [-rw - 2, -h - 3, rw + h * .6 + 2, 3.5]]; }
+SPR.post = [log(4.2, 60, 41), [-7, -64, 42, 4]];
+SPR.lintel = [lintel(58, 3.2, 43), [-31, -5, 31, 5]];
+const out = document.getElementById('out');
+for (const [k, [svg, b]] of Object.entries(SPR)) {
+  const w = (b[2] - b[0]) * PPU, h = (b[3] - b[1]) * PPU;
+  out.insertAdjacentHTML('beforeend', `<svg id="${k}" xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${b[0]} ${b[1]} ${b[2] - b[0]} ${b[3] - b[1]}">${DEFS}${svg}</svg>`);
+}
+window.META = Object.fromEntries(Object.entries(SPR).map(([k, [, b]]) => [k, { anchor: [-b[0] * PPU, -b[1] * PPU], size: [(b[2] - b[0]) * PPU, (b[3] - b[1]) * PPU], ppu: PPU }]));
+</script>

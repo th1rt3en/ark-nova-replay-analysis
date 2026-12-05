@@ -3,6 +3,7 @@
 The viewer builds the bar at the top of the page from this (instead of guessing from the log-built state). Only a summary is sent: the kinds
 of action with their counts, and for the choice of an action card the cards and the X tokens that can be spent on each.
 """
+from ark_nova.names import nice_name
 from ark_nova import data
 from ark_nova.engine.game import apply, legal_actions
 from ark_nova.engine.state import GameState, Phase
@@ -23,7 +24,7 @@ PLACEMENT_BONUS = {
     "Worker": "worker", "Multiplier": "multiplier", "Scavenging": "scavenging", "Digging": "digging", "Pouch": "pouch", "Mark": "mark",
     "kiosk": "kiosk", "Clever": "clever", "upgrade-card": "upgrade", "bonus-sponsor": "marketing token", "bonus-extra-shift": "extra shift",
     "bonus-ignore-conditions": "ignore conditions", "bonus-increased-hand": "hand size", "Snapping": "snap", "Partner-Zoo": "partner zoo",
-    "Fac": "university", "animal-magnet": "animal magnet", "sponsor-person-card": "person sponsor", "Cut Down": "cut down",
+    "Fac": "university", "animal-magnet": "Animal Magnet", "sponsor-person-card": "person sponsor", "Cut Down": "cut down",
 }
 VALUED = {"money", "xtoken", "reputation", "appeal", "conservation", "Snapping", "Scavenging", "Worker", "Multiplier"}
 
@@ -61,7 +62,9 @@ def _income_entry(state: GameState, e: dict, who: int) -> dict:
 
 
 def _card_name(key: str) -> str:
-    return str((data.cards_by_key().get(key) or {}).get("name") or key)
+    """A card's name as the page writes it ("Federal Grants"), not the data's capitals."""
+    c = data.cards_by_key().get(key)
+    return nice_name(c["name"]) if c and c.get("name") else str(key)
 
 
 def _bonus_entry(e: dict) -> dict:
@@ -89,7 +92,7 @@ def effect_name(e: dict) -> str | None:
         prefix = REVEAL_NAME.get(e.get("filter", "any"))
         return f"{prefix} {e['x']}" if prefix and e.get("x") is not None else None
     if kind == "magnet":
-        return "Sponsors Magnet" if e.get("name") == "Sponsor Magnet" else str(e.get("name") or "Magnet")          # (the button of the effect: Sponsors Magnet / Sea Animal Magnet)
+        return str(e.get("name") or "Magnet")          # (the button of the effect: Sponsor Magnet / Sea Animal Magnet / Animal Magnet)
     if kind == "hypnosis":
         return "Hypnosis"                                                        # (the button of the effect says just that: the cards follow)
     if kind == "ability" and e.get("name"):                                       # a deferred draw (Sprint, Monkey Gang...) is named like its ability
@@ -262,12 +265,14 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
         out["skip_hypnosis"] = sorted({a.args["type"] for a in acts if a.kind == "skip_action" and a.args.get("hypnosis")})      # (the opponent's card: not the same as the own put-back)
         if pr.args.get("only"):
             out["only"] = list(pr.args["only"])
+        if pr.args.get("xback"):
+            out["xback"] = True                                         # (a Multiplier after an X-back: only another X-back of this card, or Pass)
         if pr.args.get("hypnosis"):
             out["hypnosis"] = True
     elif pr.kind == "effects":
         pending = pr.args.get("pending", [])
         out["pending"] = [e.get("kind") for e in pending][:12]
-        out["effects"] = [{**{k: e[k] for k in ("kind", "res", "n", "source", "optional", "type", "category", "tile", "filter", "label", "cost", "continent", "reef", "t") if k in e and isinstance(e[k], (str, int, bool))},
+        out["effects"] = [{**{k: e[k] for k in ("kind", "res", "n", "source", "optional", "type", "category", "tile", "filter", "label", "cost", "continent", "reef", "t", "snap", "x", "area") if k in e and isinstance(e[k], (str, int, bool))},
                            **_revealed_cards(state, e),
                            **({"name": effect_name(e)} if effect_name(e) else {}),
                            **_bonus_entry(e), **_income_entry(state, e, who), **_place_entry(state, e, who),

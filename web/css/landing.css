@@ -2,6 +2,7 @@
 @font-face { font-family: 'Land Head'; font-weight: 600 900; font-display: swap; src: url(/fonts/bricolage-grotesque-800.woff2) format('woff2'); }
 @font-face { font-family: 'Land Text'; font-weight: 400 500; font-display: swap; src: url(/fonts/archivo-w78-500.woff2) format('woff2'); }
 @font-face { font-family: 'Land Text'; font-weight: 600; font-display: swap; src: url(/fonts/archivo-w78-600.woff2) format('woff2'); }
+@font-face { font-family: 'Land Trail'; font-weight: 800; font-display: swap; src: url(/fonts/alegreya-sans-sc-latin-800-normal.woff2) format('woff2'); }
 @font-face { font-family: 'Land Sign'; font-weight: 600; font-display: swap; src: url(/fonts/fredoka-latin-600-normal.woff2) format('woff2'); }
 @font-face { font-family: 'Land Text'; font-weight: 700 900; font-display: swap; src: url(/fonts/archivo-w78-700.woff2) format('woff2'); }
 
@@ -14,15 +15,22 @@ body.parkmap a{color:inherit}
 html,body{height:100%}
 body.parkmap{max-width:none;padding:0;line-height:1.4;margin:0;background:var(--sand);color:var(--ink);overflow:hidden;font:500 16px/1.4 'Land Text',system-ui,sans-serif}
 #wrap{position:fixed;inset:0;overflow:hidden}
+body.big-world #wrap{touch-action:none;cursor:grab}   /* (the big world, BIG_WORLD in landing.js) */
+#wrap.dragging,#wrap.dragging *{cursor:grabbing!important}
 #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
-#map{position:absolute;left:0;top:0;overflow:visible;display:block}
+#map,#map-ground{position:absolute;left:0;top:0;overflow:visible;display:block}
+/* #map (all that moves) in a layer of its own above #map-ground (outback, meadow, hedge, creek, paths: landing.js groundScene), so
+   a frame repaints only #map's own pictures. (opacity, not transform: a layer meant to move keeps its first sharpness when zoomed) */
+#map{will-change:opacity}
+#wrap{-webkit-user-select:none;user-select:none}
+#wrap :is(input,textarea){-webkit-user-select:text;user-select:text}   /* (the table field and the account dialog stay editable) */   /* (dragging the zoomed map must not select "You are here" and the like) */
+/* near the window's edge Chrome drops a custom cursor that would reach past it (once the browser zoom makes the 32 px picture larger than 32): smaller ones there (landing.js, edgeCursor) */
+html.cur-edge{--cur-arrow:url(/cursors/arrow-s.svg) 2 1,default;--cur-hand:url(/cursors/hand-s.svg) 7 1,pointer}
 #map text{font-family:'Land Head',system-ui,sans-serif}
 .grain{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;opacity:.22;background-size:220px}
 .vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,transparent 58%,rgba(120,70,20,.20) 100%)}
 
 /* ---------- map motion ---------- */
-.flap{animation:flap .26s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}
-@keyframes flap{to{transform:scaleY(.28)}}
 .pindrop{animation:pindrop .9s cubic-bezier(.3,1.5,.5,1) both}
 @keyframes pindrop{from{transform:translateY(-160px);opacity:0}40%{opacity:1}to{transform:none;opacity:1}}
 .pinbob{animation:pinbob 2.8s ease-in-out infinite alternate}
@@ -32,17 +40,16 @@ body.parkmap{max-width:none;padding:0;line-height:1.4;margin:0;background:var(--
 .pinpop.on{transform:scale(1.14)}
 .lab{opacity:0;animation:labin .5s ease-out both;cursor: var(--cur-hand)}
 @keyframes labin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.lab text{font-weight:600;fill:#F4D27A;transition:fill .2s}
-.lab .board{fill:#5E3D26;transition:fill .2s}
-.lab .line{stroke:#E9C46A;transition:stroke .2s}
-/* hover / focus: the board takes the option's colour, line and letters turn cream (letters outlined for the light colours) */
-.lab.on .board{fill:var(--c)}
-.lab.on .line{stroke:#FFF7E6}
-.lab.on text{fill:#FFF7E6;stroke:#17262B;stroke-width:3.5;stroke-linejoin:round;paint-order:stroke}
+/* the trail signs (landing.js signShape): a plank painted in the attraction's colour, the name routed in and filled cream (Alegreya Sans SC) */
+#map .lab text{font-family:'Land Trail','Land Sign',sans-serif;font-weight:800;letter-spacing:.5px;fill:#F6EAC8;transition:fill .2s}
+.lab .bd{transition:filter .2s}
+/* hover / focus: the paint brightens and the letters turn white */
+.lab.on .bd{filter:brightness(1.16) saturate(1.08)}
+.lab.on text{fill:#FFFDF6}
 .lab:focus{outline:none}
-/* no focus ring on anything in the park (Chrome draws a black and white square around a building or a pin after a click): the signs (.lab) show keyboard focus with their white board outline below, the rest is reached through them */
+/* No focus ring in the park: an attraction shows keyboard focus with its halo and its lit sign. */
 #map :focus,#map :focus-visible{outline:none}
-.lab:focus-visible .board{stroke:#fff;stroke-width:4}
+.lab:focus-visible .bd{filter:brightness(1.22)}
 .halo{opacity:0;transition:opacity .25s}
 .halo.on{opacity:1}
 .hit{cursor: var(--cur-hand)}
@@ -54,16 +61,22 @@ body.parkmap{max-width:none;padding:0;line-height:1.4;margin:0;background:var(--
 @keyframes pulse{from{transform:scale(.6);opacity:.8}to{transform:scale(2.4);opacity:0}}
 
 .drift{animation:drift linear infinite}
+/* the creek's current (park-mossbank.js): each piece of a ribbon moves its dashes from its own start (--s0) by one pattern (--end) */
+.creek-flow{animation:creekflow linear infinite;animation-duration:inherit;animation-delay:inherit}
+@keyframes creekflow{from{stroke-dashoffset:var(--s0)}to{stroke-dashoffset:calc(var(--s0) + var(--end))}}
 @keyframes drift{from{transform:translateX(-900px)}to{transform:translateX(2900px)}}
 .sway{animation:sway 4s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 100%}
 @keyframes sway{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
 .intro{animation:intro .8s ease-out both}
 @keyframes intro{from{opacity:0}to{opacity:1}}
+#park-rest,#park-rest-ground{transition:opacity .45s ease-out}
+#park-rest.loading,#park-rest-ground.loading{opacity:0}
 
-.brandchip{position:absolute;z-index:6;left:calc(34px * var(--k,1));top:calc(50px * var(--k,1));transform:scale(calc(var(--k,1) * 1.25));transform-origin:0 0;display:flex;gap:14px;align-items:center;border:3px solid var(--ink);border-radius:14px;padding:16px 34px 16px 18px;animation:intro .7s .2s ease-out both;
+.brandchip{position:absolute;z-index:6;left:50%;top:calc(50px * var(--k,1));transform:translateX(-50%) scale(calc(var(--k,1) * 1.25));transform-origin:50% 0;display:flex;gap:14px;align-items:center;border:3px solid var(--ink);border-radius:14px;padding:16px 34px 16px 18px;animation:intro .7s .2s ease-out both;
   /* bottle-green enamel sign with a cream double rule, hung from two ropes; a rivet where each rope is fixed */
   background:radial-gradient(circle at 46px 10px,#E9E2CC 0 2.4px,#8A8670 2.6px 3.4px,transparent 3.8px),radial-gradient(circle at calc(100% - 46px) 10px,#E9E2CC 0 2.4px,#8A8670 2.6px 3.4px,transparent 3.8px),linear-gradient(180deg,#24694F,#1C5641);
   box-shadow:inset 0 0 0 5px #1F5E46,inset 0 0 0 7px #F3E6C8,inset 0 0 0 9px #1F5E46,inset 0 0 0 10px rgba(243,230,200,.45),6px 7px 0 rgba(23,38,43,.22)}
+.brandchip[hidden]{display:none}
 .brandchip::before,.brandchip::after{content:"";position:absolute;top:-64px;width:5px;height:72px;background:repeating-linear-gradient(160deg,#8A6A42 0 4px,#C9A876 4px 8px);border:1.5px solid var(--ink);border-radius:3px;z-index:-1}
 .brandchip::before{left:42px}.brandchip::after{right:42px}
 .brandchip.brand h1{color:#FFF7E6}
@@ -87,13 +100,9 @@ body.parkmap{max-width:none;padding:0;line-height:1.4;margin:0;background:var(--
 .btn:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:0 4px 0 var(--ink)}
 .btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .btn.dark{background:var(--ink);color:var(--cream);box-shadow:0 4px 0 #0B1416}
-.credits{position:absolute;z-index:6;right:calc(34px * var(--k,1));bottom:calc(16px * var(--k,1));transform:scale(var(--k,1));transform-origin:100% 100%;font:700 17px/1 'Land Text',system-ui,sans-serif;letter-spacing:.02em;animation:intro .7s .4s ease-out both}
 .compass{position:absolute;z-index:6;left:calc(28px * var(--k,1));bottom:calc(14px * var(--k,1));transform:scale(var(--k,1));transform-origin:0 100%;pointer-events:none;animation:intro .7s .4s ease-out both}
 .compass svg{display:block}
 .compass .rose{pointer-events:auto;cursor: var(--cur-hand);transform-box:view-box;transform-origin:0 0}
-/* Terms and privacy mowed into the lawn: darker grass in fine horizontal mower stripes with a light cut edge under it */
-#wrap .credits a{text-decoration:none;color:transparent;background:repeating-linear-gradient(180deg,#5A8A37 0 2px,#4A782C 2px 4px);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 1px 0 rgba(205,232,160,.55))}
-#wrap .credits a:hover,#wrap .credits a:focus-visible{background:repeating-linear-gradient(180deg,#3F6E25 0 2px,#335E1D 2px 4px);-webkit-background-clip:text;background-clip:text;outline:none}
 
 /* ---------- ticket card ---------- */
 .ticket{position:absolute;width:384px;background:var(--paper);border:3px solid var(--ink);border-radius:22px;box-shadow:7px 8px 0 rgba(23,38,43,.2);z-index:5;animation:tk .28s cubic-bezier(.3,1.4,.5,1)}
@@ -118,11 +127,10 @@ body.parkmap{max-width:none;padding:0;line-height:1.4;margin:0;background:var(--
 .plist{display:none}
 body.portrait{overflow:auto}
 body.portrait #wrap{position:relative;inset:auto}
-body.portrait .brandchip,body.portrait .credits,body.portrait .compass{display:none}
+body.portrait .brandchip,body.portrait .compass{display:none}
 body.portrait .plist{display:flex;flex-direction:column;gap:6px;padding:20px 16px 40px}
 .plist .brand h1{font-size:28px}
 .plist .tk-form{margin:8px 0 6px}
-.plinks{display:flex;gap:18px;margin:14px 6px 0;font:600 15px 'Land Text',system-ui,sans-serif}
 /* the account widget of account.js, moved into the top right corner: logged out it is one Uluru red admission ticket with a person sign (no text; aria-label from landing.js), logged in the name on a red ticket tag and a Log out link */
 .account #acctbar{position:static;display:flex;gap:14px;align-items:center;background:none;border:0;box-shadow:none;padding:0;font:700 18px 'Land Text',system-ui,sans-serif}
 .account #acctbar:empty{display:none}
@@ -134,7 +142,7 @@ body.portrait .plist{display:flex;flex-direction:column;gap:6px;padding:20px 16p
 .account #acctbar .acctrating{display:none}
 .account #acctbar button.linkbtn{all:unset;cursor: var(--cur-hand);color:var(--ink);font:700 16px 'Land Text',system-ui,sans-serif;text-decoration:underline;text-shadow:0 0 3px #FFF3DA,0 0 3px #FFF3DA}
 body.portrait .account{right:12px;top:12px;transform:scale(.6)}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.lab{opacity:1}}
 #here{pointer-events:none}
 /* the moving animals, cloud shadows and the flock never catch clicks, so every bush stays clickable */
 .deco{pointer-events:none}
@@ -143,3 +151,58 @@ body.portrait .account{right:12px;top:12px;transform:scale(.6)}
 #lookout .lookring{transition:stroke .3s}
 .fullhint{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);padding:9px 18px;border-radius:999px;background:#1F2A2E;color:#fff;font:600 15px 'Land Text',sans-serif;opacity:0;pointer-events:none;transition:opacity .3s;z-index:20}.fullhint.on{opacity:.94}
 body.fullview #lookout .lens{fill:#BFE3F0}body.fullview #lookout .glint{opacity:.9}body.fullview #lookout .lookring{stroke:#E0A02A}
+
+/* ---------- the theme park (Grand Loop, changelog "The park becomes a theme park") ---------- */
+/* an attraction: hover or focus lights its halo and colours its sign (the building stays on the ground) (.lab.on above); one click opens it */
+.att{cursor: var(--cur-hand)}
+.att.on .halo,.att:focus-visible .halo{opacity:1}
+/* the Observation Tower's table field, under its sign; "Coming soon" over the sign of an attraction that is not open */
+.tablefield{position:absolute;z-index:5;transform:translateX(-50%);width:360px;padding:12px;border:3px solid var(--ink);border-radius:14px;background:#5E3D26;box-shadow:6px 7px 0 rgba(23,38,43,.22);--c:var(--replay);animation:tk .25s cubic-bezier(.3,1.4,.5,1)}
+.tablefield .tk-msg{margin:8px 2px 0;color:#F4D27A}.tablefield .tk-msg.error{color:#FFB4A8}.tablefield .tk-msg.ok{color:#B9E3A4}
+.tablefield input{flex:1;min-width:0;font:600 16px 'Land Text',system-ui,sans-serif;padding:10px 12px;border:2.5px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink)}
+.tablefield input:focus{outline:3px solid var(--c);outline-offset:1px}
+.tablefield .btn{background:var(--c);color:#fff;text-shadow:0 1px 0 rgba(0,0,0,.25)}
+.soon{position:absolute;z-index:5;transform:translate(-50%,-100%);padding:7px 14px;border:2.5px solid var(--ink);border-radius:10px;background:#5E3D26;color:#F4D27A;font:600 18px 'Land Sign',sans-serif;pointer-events:none;white-space:nowrap}
+.soon.on{animation:soon 1.6s ease-out both}
+/* a closed attraction (landing.js NOT_BUILT): no hand; hover lights its ring (dashed, landing.js fitLabels) and shows the paper notice on its sign */
+#map .closed,#map .closed *{cursor:var(--cur-arrow)}
+#map .lab .notice{opacity:0;transition:opacity .2s;pointer-events:none}
+#map .lab.on .notice{opacity:1}
+#map .lab .notice text{font-family:'Land Trail','Land Sign',sans-serif;font-weight:800;letter-spacing:.5px;fill:#2A1C10}
+@keyframes soon{0%{opacity:0;transform:translate(-50%,-80%)}12%{opacity:1;transform:translate(-50%,-100%)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-110%)}}
+/* the attractions' own motion */
+.bulb{fill:#FFE07A;animation:bulb 1.35s steps(1) infinite}
+@keyframes bulb{0%,100%{fill:#FFE07A}50%{fill:#8A6A2E}}
+.neon{animation:neon 6s infinite}
+@keyframes neon{0%,90%,100%{opacity:1}92%{opacity:.55}94%{opacity:1}96%{opacity:.7}}
+.scr{animation:scr 2.4s infinite}
+@keyframes scr{0%{fill:#6FE0F0}33%{fill:#F08BB0}66%{fill:#FFE07A}100%{fill:#6FE0F0}}
+.claw{animation:claw 3.4s ease-in-out infinite}
+@keyframes claw{0%,30%,100%{transform:translateY(0)}55%,65%{transform:translateY(16px)}}
+.bob{animation:bob 2.6s ease-in-out infinite alternate}
+@keyframes bob{to{transform:translateY(-6px)}}
+.swing{animation:swing 2.2s ease-in-out infinite alternate;transform:rotate(-22deg)}
+@keyframes swing{to{transform:rotate(22deg)}}
+.seesaw{animation:seesaw 2.6s ease-in-out infinite alternate;transform:rotate(-9deg)}
+@keyframes seesaw{to{transform:rotate(9deg)}}
+.spinr{animation:spinr 4s linear infinite}.spinr.fast{animation-duration:1.1s}
+@keyframes spinr{to{transform:rotate(360deg)}}
+.rock-a{animation:rocka 1.6s ease-in-out infinite alternate;transform-origin:0 -12px;transform-box:view-box}
+@keyframes rocka{from{transform:rotate(-8deg)}to{transform:rotate(8deg)}}
+.dig{animation:dig 2.8s ease-in-out infinite}
+@keyframes dig{0%,100%{transform:rotate(0)}40%,60%{transform:rotate(-18deg)}}
+.paint{animation:paint 9s infinite both;transform-box:fill-box;transform-origin:center}
+@keyframes paint{0%{opacity:0;transform:scale(.4)}6%{opacity:1;transform:none}80%{opacity:1}92%,100%{opacity:0}}
+.sway2{animation:sway2 3s ease-in-out infinite alternate;transform:rotate(-6deg)}
+@keyframes sway2{to{transform:rotate(6deg)}}
+.drop{animation:drop 3.8s ease-in infinite;opacity:0}
+@keyframes drop{0%,60%{opacity:0;transform:none}64%{opacity:1}86%{opacity:1;transform:translateY(24px)}90%,100%{opacity:0;transform:translateY(26px)}}
+/* the rendered attractions (park-rendered.js): frame strips, the lantern, the coins in the well, the bucket */
+.frames{animation:frames var(--dur) steps(var(--n)) infinite;transform-box:fill-box}
+@keyframes frames{to{transform:translateX(var(--to))}}
+.lampglow{animation:lampglow 3.2s ease-in-out infinite alternate}
+@keyframes lampglow{from{opacity:.5}to{opacity:1}}
+.twinkle{opacity:0;animation:twinkle 3.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes twinkle{0%,70%,100%{opacity:0;transform:scale(.4)}80%{opacity:1;transform:none}90%{opacity:0;transform:scale(.6)}}
+.bucketsway{animation:bucketsway 3.4s ease-in-out infinite alternate}
+@keyframes bucketsway{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}

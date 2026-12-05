@@ -1,8 +1,8 @@
-/* The Library hall (library/index.html, js/library.js): the page around the scene, the scene's motion, the cat. */
+/* The Library hall (science-library.html, js/library.js): the page around the scene, the scene's motion, the cat. */
 /* The site's own cursors, as everywhere else (style.css): a black arrow and a black hand with a white outline (web/cursors/). */
 :root { --cur-arrow: url(/cursors/arrow.svg) 3 2, default; --cur-hand: url(/cursors/hand.svg) 10 1, pointer; }
 html { cursor: var(--cur-arrow); }
-a:any-link { cursor: var(--cur-hand); }
+a:any-link, a[data-href] { cursor: var(--cur-hand); }
 button, summary, select { cursor: var(--cur-hand); } button:disabled { cursor: var(--cur-arrow); }
 input:not([type]), input[type="text"], input[type="search"] { cursor: text; }
 html:has(body.hallpage) { background: #1A0D10; }
@@ -12,7 +12,7 @@ body.hallpage #hall { display: block; width: 100%; height: 100%; touch-action: m
 /* The radio's native controls share the scene coordinates through this overlay SVG. */
 body.hallpage #hall-controls { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 body.hallpage #hall-controls foreignObject { pointer-events:auto; overflow:visible; }
-/* The gramophone's controls (js/library.js draws the gramophone, js/library_sound.js plays the loop): at the scene's scale, so they are small; the lever opens #volpop. */
+/* The gramophone's controls (js/library.js draws the gramophone, js/library_audio.js plays the loop): at the scene's scale, so they are small; the lever opens #volpop. */
 .hall-radio-ui { position:relative; width:96px; height:60px; }
 #gram-armhit { position:absolute; left:46px; top:6px; width:48px; height:22px; padding:0; margin:0; border:0; border-radius:4px; background:none; cursor:var(--cur-hand); }
 #gram-armhit:focus-visible { outline:1.5px solid #efd38d; outline-offset:0; }

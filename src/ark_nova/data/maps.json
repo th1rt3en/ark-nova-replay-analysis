@@ -8185,9 +8185,6 @@
         "beginner": false,
         "name": "Tournament 1",
         "image": "planT1",
-        "description": [
-            "Active if left top bonus unlocked: once during your turn, you may discard 1 hand card to increase the strength of an action by +1."
-        ],
         "geometry": {
             "map_id": "T1",
             "verified": true,

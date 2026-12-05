@@ -1,4 +1,4 @@
-/* the mini game pages (minigames/<key>.html): the replay viewer showing one redacted position, plus the puzzle panel above it */
+/* the mini game pages (arcade/<key>.html): the replay viewer showing one redacted position, plus the puzzle panel above it */
 body.minigame .bar, body.minigame #tabLog, body.minigame #paneLog, body.minigame #fork { display: none !important; }
 body.minigame .sbtabs { display: none; }
 #puzzle { margin: 0 0 1rem; padding: 1rem 1.2rem; border-radius: 10px; background: #ece3b4; color: #2b1d12; border: 3px solid #1b110a; max-width: 100%; box-sizing: border-box; }

@@ -22,9 +22,10 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 def add_routes(app: FastAPI, board: LobbyService, allowed_origins: list[str]) -> None:
     valid = re.compile(LOBBY_ID)
 
-    def account_of(request: Request):
+    async def account_of(request: Request):
+        """The logged-in account; the store is asked in the thread pool (with the D1 store it is a network call, which must not hold up the event loop)."""
         accounts = getattr(request.app.state, "accounts", None)
-        return accounts.account_for(request.cookies.get("ark_session")) if accounts is not None else None
+        return await run_in_threadpool(accounts.account_for, request.cookies.get("ark_session")) if accounts is not None else None
 
     async def body_of(request: Request) -> dict:
         if not same_origin(request, allowed_origins):
@@ -46,7 +47,7 @@ def add_routes(app: FastAPI, board: LobbyService, allowed_origins: list[str]) ->
             if lobby_id is not None and not valid.match(lobby_id):
                 raise LobbyError("No such lobby.", 404, "no_lobby")
             body = await body_of(request) if post else {}
-            account = account_of(request)
+            account = await account_of(request)
             if account is None and not anonymous:
                 raise LobbyError("Log in to use the lobbies.", 401, "login_needed")
             return JSONResponse(await run_in_threadpool(fn, account, body))

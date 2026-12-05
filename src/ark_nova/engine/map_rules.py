@@ -213,6 +213,8 @@ def quarter_bonus(state, seat: int, name: str) -> None:
     from ark_nova.engine import bonuses
     from ark_nova.engine import game as g
     bonus = QUARTER_BONUS[name]
+    from ark_nova.engine import gamestats
+    gamestats.map_count(state, seat, "quad_" + ("hunters" if "hunter" in bonus else next(iter(bonus))))
     if "hunter" in bonus:
         bonuses.defer(state, {"kind": "reveal", "source": "map13", "area": name, "x": bonus["hunter"], "filter": "animal", "optional": False, "player": seat})
     else:                                                                 # an effect that the player resolves (it cannot be skipped)

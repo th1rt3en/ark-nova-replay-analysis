@@ -53,7 +53,12 @@ function place() {
 function show() {
   timer = 0;
   if (!cur || !cur.n.isConnected) return hide();
-  const t = box(); t.textContent = cur.text; t.classList.add('on'); place();
+  const t = box(); t.textContent = cur.text; t.style.width = ''; t.style.left = '0px';
+  // (a wrapped text keeps the box at its max-width, with empty space on both sides of the balanced lines: the box is narrowed to its widest line)
+  const rg = document.createRange(); rg.selectNodeContents(t);
+  const lines = [...rg.getClientRects()], box2 = t.getBoundingClientRect();
+  if (lines.length > 1) { const cs = getComputedStyle(t), widest = Math.max(...lines.map((r) => r.width)), extra = box2.width - t.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight); t.style.width = Math.ceil(widest + extra) + 'px'; }
+  t.classList.add('on'); place();
 }
 function hide() {
   clearTimeout(timer); timer = 0;
@@ -74,3 +79,5 @@ document.addEventListener('mouseout', (e) => { if (cur && !(e.relatedTarget && c
 for (const ev of ['mousedown', 'wheel', 'keydown', 'blur', 'touchstart']) addEventListener(ev, () => { if (cur) { hide(); lastHide = 0; } }, true);
 addEventListener('scroll', () => { if (cur) hide(); }, true);
 setInterval(() => { if (cur && !cur.n.isConnected) hide(); }, 300);          // (the element was drawn again under the pointer)
+
+export { hide as hideTooltip };

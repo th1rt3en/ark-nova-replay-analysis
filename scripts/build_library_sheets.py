@@ -1,5 +1,5 @@
 """Pictures of the whole printed sheet of every library wall map that has two sides (maps 1-8 and their alternate sides 1a-8a), for the 3D turn of
-js/map_flip.js: web/wall_maps/<id>-sheet.webp, the DOM sheet of web/library/maps/ (paper, title, the three panels, the ability text, the side stamp)
+js/map_flip.js: web/wall_maps/<id>-sheet.webp, the DOM sheet of web/science-library/maps/ (paper, title, the three panels, the ability text, the side stamp)
 exactly as the page draws it, without the rods (they cover its top and bottom edge), the cord and the shadow.
 
 Run it after anything that changes how a sheet looks (scripts/build_library_maps.py, js/library_maps.js, css/library_room.css, the map texts):
@@ -49,7 +49,7 @@ def main() -> None:
         page.emulate_media(reduced_motion="reduce")
         for mid in todo:
             page.goto("about:blank")                                          # (a new address with only another #map would not load the page again)
-            page.goto(f"{base}/library/maps/index.html#{mid}")
+            page.goto(f"{base}/science-library/maps/index.html#{mid}")
             page.wait_for_selector("body.ready #rig .sheet", timeout=30000)
             page.evaluate("document.fonts.ready")
             page.wait_for_timeout(800)

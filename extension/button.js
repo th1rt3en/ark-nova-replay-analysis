@@ -33,6 +33,10 @@
       return new URL(site || DEFAULT_SITE).origin;
     } catch (e) { return DEFAULT_SITE; }
   };
+  // (read once at the start, so a click opens the tab at once: a browser may refuse window.open after an await, the click's permission to open a window being spent)
+  let knownOrigin = null;
+  siteOrigin().then((o) => { knownOrigin = o; });
+  try { api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' && changes.site) siteOrigin().then((o) => { knownOrigin = o; }); }); } catch (e) { /* no change events */ }
 
   // the review page of a table, BGA's replay page of it (/archive/replay/<version>/?table=...&player=...) or the frame of that page that holds the game
   function pageOf() {
@@ -91,6 +95,8 @@
   // it is waited for INDEX_GRACE at most, from the start of the wait)
   const indexPending = (p) => !p.index && !(waiting && Date.now() - waiting.since > INDEX_GRACE);
   const isReady = (p) => !!p && (p.complete || !!p.projects) && (!p.needsMaps || !!p.maps) && !indexPending(p);
+  // the replay page of a player still has something to read: the base projects (the log does not show them all) or the maps (BGA masks them)
+  const needsBoard = (p) => !!p && ((!p.complete && !p.projects) || (p.needsMaps && !p.maps));
 
   async function refresh() {
     const page = pageOf(), id = pageKey(page);
@@ -101,6 +107,10 @@
       const loaded = page ? await loadPair(page.table).catch(() => null) : null;
       if (mine !== loadSeq) return;
       pair = loaded;
+    }
+    if (waiting && !waiting.ready && !waiting.replayOpened && needsBoard(pair)) {      // (the table info has just come: it can name the replay page that the first click could not)
+      const url = playerReplayUrl();
+      if (url) { waiting.replayOpened = true; api.runtime.sendMessage({ type: 'open-helper', url }).catch(() => {}); }
     }
     if (waiting && !waiting.ready && isReady(pair)) {                                 // (the replay page has read them)
       stopWaiting();
@@ -167,17 +177,18 @@
         console.debug('[ark-nova] looking for the base projects / maps:', { page: page.kind, iframes: document.querySelectorAll('iframe').length, holder: !!document.querySelector('#base-projects-holder'), zoo });
       }
     }
+    // (what was read counts as found only once it is stored: a failed write is tried again on the next look, and the tab is not closed meanwhile)
     if (seen) {
-      found.projects = seen;
       console.debug('[ark-nova] base projects read from the board:', seen.join(', '));
-      await api.storage.local.set({ [key('bp', page.table)]: { table: page.table, projects: seen, savedAt: Date.now() } }).catch(() => {});
+      try { await api.storage.local.set({ [key('bp', page.table)]: { table: page.table, projects: seen, savedAt: Date.now() } }); found.projects = seen; }
+      catch (e) { console.warn('[ark-nova] the base projects could not be stored, trying again', e); }
     }
     if (maps) {
-      found.maps = maps;
       console.debug('[ark-nova] maps read from the zoo boards:', JSON.stringify(maps));
-      await api.storage.local.set({ [key('maps', page.table)]: { table: page.table, maps, savedAt: Date.now() } }).catch(() => {});
+      try { await api.storage.local.set({ [key('maps', page.table)]: { table: page.table, maps, savedAt: Date.now() } }); found.maps = maps; }
+      catch (e) { console.warn('[ark-nova] the maps could not be stored, trying again', e); }
     }
-    if ((seen || !wantProjects) && (maps || !wantMaps) && !found.done) {
+    if ((found.projects || !wantProjects) && (found.maps || !wantMaps) && !found.done) {
       found.done = true;
       api.runtime.sendMessage({ type: 'board-read' }).catch(() => {});       // (a tab the extension opened for this closes itself, once it has read everything)
     }
@@ -259,9 +270,11 @@
   function onClick() {
     if (!pair) return;
     if (isReady(pair)) { openReplay(); return; }                           // the projects (and the maps BGA masks) are known
+    if (waiting && !waiting.ready) return;                                 // (already collecting: another click opens no second set of tabs and timers)
+    stopWaiting();
     const url = playerReplayUrl();
     if (!url && pair.index) { openReplay(); return; }                      // (no replay page to read them from: the replay tool infers them)
-    waiting = { slow: false, since: Date.now() };
+    waiting = { slow: false, since: Date.now(), replayOpened: !!url };
     slowTimer = setTimeout(() => { if (waiting) { waiting.slow = true; render(); } }, SLOW_AFTER);
     if (!pair.index) {                                                     // (a review page opened directly: BGA's table page brings the table info, Elo included)
       api.runtime.sendMessage({ type: 'open-helper', url: `${location.origin}/table?table=${pair.table}` }).catch(() => {});
@@ -273,7 +286,7 @@
   // the replay tool, from a click: its import page announces itself once loaded; answer only the window we opened, only from the site's origin
   async function openReplay() {
     if (!pair) return;
-    const origin = await siteOrigin();
+    const origin = knownOrigin || await siteOrigin();
     const { table, log, index } = pair;
     const base_projects = pair.complete ? null : pair.projects;             // (a log that shows them all needs nothing: it stays the authority)
     const maps = pair.needsMaps ? pair.maps : null;                         // (only when BGA masks them in the table info)

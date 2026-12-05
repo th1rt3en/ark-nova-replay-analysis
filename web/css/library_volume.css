@@ -1,5 +1,5 @@
-/* The volume slider of the library pages (hall, cards, action cards, maps), beside the sound button; the bonus tiles have their own carved one (library_room.css).
-   A small brass panel hangs below the button and opens on hover (a mouse only) or keyboard focus; the volume is one setting for the whole library (js/library_sound.js).
+/* The volume slider of the card scrapbook, action binders and maps. The hall and bonus drawer have their own controls.
+   A small brass panel hangs below the button and opens on hover (a mouse only) or keyboard focus; the volume is one setting for the whole library (js/library_audio.js).
    On a touch screen there is no panel: the button stays a plain tap-to-mute (there is no hover, and the device has its own volume). */
 .libvol { --w: 38px; --r: 19px; position: relative; display: inline-flex; }
 .libvol-fixed { --w: 30px; --r: 15px; position: fixed; z-index: 30; right: 12px; top: 10px; }

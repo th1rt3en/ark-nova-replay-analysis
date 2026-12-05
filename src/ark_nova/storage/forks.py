@@ -75,6 +75,8 @@ class GcsForkStore:
         self.name = bucket
 
     def _taken(self, table_id: str) -> int:
+        from ark_nova.storage import gcs
+
         prefix = f"forks/{table_id}/"
         best = 0
         for blob in gcs.list_blobs(self.client, self.name, prefix=prefix):

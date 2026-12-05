@@ -1,4 +1,4 @@
-// Daily starting hand (minigames/daily_hand.html): the viewer shows one redacted position (MINIGAME_MODE), this panel lets the player pick the cards to keep, then
+// Daily starting hand (arcade/daily-hand.html): the viewer shows one redacted position (MINIGAME_MODE), this panel lets the player pick the cards to keep, then
 // shows what the original player kept, the pick rates of the day, the table and the leaderboards. Nothing here knows another mini game.
 import { api, renderBoards } from './shell.js';
 

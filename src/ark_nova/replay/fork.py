@@ -5,38 +5,66 @@ The fork page keeps the whole engine state in the browser (the server stays stat
 
 Seed: the order of the cards still in the draw pile and in the endgame deck. Seed 1 is the order of the replay (the cards the log shows being drawn first, the
 rest shuffled with seed 1); any other seed shuffles the cards that were never seen with that seed (`reorder_decks`), the same way for every fork point,
-so two forks with the same seed see the same cards come up in the same order.
+so two forks with the same seed see the same cards come up in the same order. The page numbers the seeds of a table: #000 = seed 1, #001 = seed 2, …
+(web/js/load.js); a request without a seed gets FIRST_SEED.
 """
 import copy
 import json
-import secrets
 from collections import Counter
 import re
 
+from ark_nova.names import nice_name
 from ark_nova import data
 from ark_nova.engine.actions import Action
 from ark_nova.engine.build_action import SIZES, UNIQUE_SHAPES, knows_shape, shape_of
-from ark_nova.engine import turns
+from ark_nova.engine import recorder, turns
 from ark_nova.engine.game import IllegalAction, apply, deck_cards, legal_actions
 from ark_nova.engine.rng import Rng, build_deck
-from ark_nova.engine.state import GameState
+from ark_nova.engine.state import GameState, Phase
 from ark_nova.replay.options import effect_name, step_options
 from ark_nova.replay.view import state_view
 
 DEFAULT_SEED = 1
-MAX_SEED = (1 << 63) - 1
+FIRST_SEED = 2                                                             # the seed of a fork when none is sent: the page's #001 (the page shows a seed as its number - 1, seed 1 = #000)
+MAX_SEED = 1_000_000                                                       # (the page counts the seeds of a table up from #001: web/js/load.js `nextForkSeed`)
 _CARD = re.compile(r"^[ASPF]\d{3}$")
+_MOVE = re.compile(r"^\d+(\.\d+)?$")
 
 
-def random_seed() -> int:
-    """A new seed for a fork: random, so that every fork deals the cards nobody has seen in a new order (52 bits: the largest whole number a browser reads exactly; never the replay's own seed 1)."""
-    return 2 + secrets.randbelow(1 << 52)
+def move_addresses(steps: list[dict]) -> list[str]:
+    """The address of every step as the fork page numbers it (web/js/playback.js `computeMoveNumbers` + `moveHash` with every step shown, no merged runs): BGA's move number,
+    then `.k` for the k-th later step of the same move ("145", "145.2"). A fork's address is its move and its seed counter: `seed=145.2-006` (web/js/forksave.js)."""
+    out, top, prev, sub = [], -1, None, 0
+    for s in steps:
+        mid = s.get("move_id")
+        hi = int(mid) if mid is not None else max(top, 0) if s.get("subNext") else top + 1          # (a later line of the same move shares its number: web/js/fork.js `expandSubSteps`)
+        mf = s.get("move_from")
+        lo = int(mf) if mid is not None and mf is not None else hi
+        n = lo if lo > top else hi
+        top = max(top, hi)
+        sub = sub + 1 if n == prev else 0
+        prev = n
+        out.append(str(n) + (f".{sub}" if sub else ""))
+    return out
+
+
+def step_of_move(steps: list[dict], move) -> int | None:
+    """The step of a move address ("145.2"; None: no such address)."""
+    move = str(move).strip().lstrip("#")
+    if not _MOVE.match(move):
+        return None
+    try:
+        return move_addresses(steps).index(move)
+    except ValueError:
+        return None
 
 
 def reorder_decks(state: GameState, seed: int) -> GameState:
-    """A copy of the state whose draw pile and endgame deck follow `seed` (see the module text). The seed 1 changes nothing."""
+    """A copy of the state whose draw pile and endgame deck follow `seed` (see the module text). The seed 1 keeps the replay's order. With every seed the discard pile at the
+    fork point gets a fixed order of its own (`fix_discard`)."""
     st = copy.deepcopy(state)
     st.config.bga_break_tokens = False                                      # a fork plays by the rules: no notepad token in the break's income (BGA's logs may have one)
+    fix_discard(st, seed)
     if seed == st.seed.tail_seed:
         return st
     rng = Rng(seed)
@@ -53,6 +81,18 @@ def reorder_decks(state: GameState, seed: int) -> GameState:
     return st
 
 
+DISCARD_STREAM = 0x6A09E667F3BCC909                                      # (the discard pile's order has a random stream of its own: the same seed, another sequence than the decks' and the game's)
+
+
+def fix_discard(state: GameState, seed: int) -> None:
+    """A fork: the cards in the discard pile at the fork point are shuffled once with `seed` into the order they are taken from (top first, `state.discard_order`): Scavenging
+    takes the top cards and does not shuffle, an empty draw pile gets the pile in this order. Cards discarded later go to random places of it (engine/cards.py `settle_discard`),
+    so the cards of the fork point always come up in this order, wherever the new ones lie. The order depends only on the seed and the cards in the pile."""
+    pile = sorted(state.main_discard)
+    Rng(seed ^ DISCARD_STREAM).shuffle(pile)
+    state.discard_order = pile
+
+
 def shapes() -> dict:
     """The cells of every building relative to its anchor, in axial coordinates (q, r), for rotation 0: the viewer turns them (rotation k = k * 60 degrees clockwise
     around the anchor, as `engine.board.rotate`) to draw a building that is being placed."""
@@ -60,8 +100,9 @@ def shapes() -> dict:
 
 
 def _name(key: str) -> str:
+    """A card's name as the page writes it ("Zoo School", "Expert on Africa": names.nice_name = util.js `title`), not the data's capitals."""
     c = data.cards_by_key().get(key)
-    return (c or {}).get("name", key) if isinstance(c, dict) else key
+    return nice_name((c or {}).get("name", key)) if isinstance(c, dict) else key
 
 
 def _fmt(v) -> str:
@@ -96,7 +137,7 @@ def describe_action(a: Action, state: GameState | None = None) -> str:
         args.pop("hypnosis")
         return f"Hypnosis: put the opponent's {str(args.pop('type', '?')).capitalize()} card back on slot 1 and gain an X token"
     if k == "skip_action":
-        return f"Skip {str(args.pop('type', '?')).capitalize()}: put it on slot 1 and gain an X token" + (f" (repeat {args.pop('repeat')})" if "repeat" in args else "")
+        return f"Skip {str(args.pop('type', '?')).capitalize()}: put it on slot 1 and gain an X token"
     if k == "place_building":
         extra = " (additional)" if args.pop("extra", False) else ""
         move = args.pop("move", False)                                            # BDW2: the crane moves an enclosure that stands on the map
@@ -169,12 +210,27 @@ def encode_actions(state: GameState) -> list[dict]:
 
 
 def step_payload(state: GameState, label: str, irreversible: str = "") -> dict:
-    """A step of the fork, as the viewer shows it, with the engine state it came from (for the next move) and the legal actions."""
+    """A step of the fork, as the viewer shows it, with the engine state it came from (for the next move) and the legal actions. The last step of a game
+    that is over also carries the results table: `post_stats` (the rows of the replay's table, from the engine's statistics) and `map_stats` (the map rows)."""
     view = state_view(state)
     view["main_deck_known"] = len(view["main_deck"])                       # in a fork the order of the pile is fixed by the seed
-    return {"move_id": None, "label": label, "state": view, "engine": {"source": "engine", "status": "ok", "detail": ""}, "options": step_options(state),
-            "actor": None, "label_pov": None, "fork": True, "actions": encode_actions(state), "engine_state": state.to_dict(),
-            "irreversible": bool(irreversible), "irreversible_reason": irreversible}
+    out = {"move_id": None, "label": label, "state": view, "engine": {"source": "engine", "status": "ok", "detail": ""}, "options": step_options(state),
+           "actor": None, "label_pov": None, "fork": True, "actions": encode_actions(state), "engine_state": state.to_dict(),
+           "irreversible": bool(irreversible), "irreversible_reason": irreversible}
+    if state.phase is Phase.OVER:
+        out.update(end_stats(state))
+    return out
+
+
+def end_stats(state: GameState) -> dict:
+    """The results table of a game the engine played to its end: {post_stats, map_stats} (None where the statistics are older than the counters)."""
+    from ark_nova.engine import gamestats
+    from ark_nova.replay import from_record, mapstats
+    stats = gamestats.final(state)
+    res = state.result
+    record = {"stats": stats, "result": {"scores": list(res.scores) if res else None, "winner": res.winner if res else None, "conceded": res.conceded if res else None, "stopped": False},
+              "end": {"end_triggered_by": state.end_triggered_by}}
+    return {"post_stats": from_record.post_stats(record), "map_stats": mapstats.from_engine(stats, [str(p.map_id) for p in state.players])}
 
 
 def play(state_dict: dict, action_dict: dict, names: list[str]) -> dict:
@@ -184,8 +240,65 @@ def play(state_dict: dict, action_dict: dict, names: list[str]) -> dict:
     if _canon(action) not in {_canon(a) for a in legal_actions(state)}:
         raise IllegalAction("that action is not legal in this position")
     who = names[action.player] if 0 <= action.player < len(names) else f"seat {action.player}"
-    new = apply(state, action)
-    return step_payload(new, bga_label(state, action, new, names, who), is_irreversible(state, action, new))
+    with recorder.recording() as rec:                                     # (a board per log line: `add_sub_steps`)
+        new = apply(state, action)
+    step = step_payload(new, bga_label(state, action, new, names, who), is_irreversible(state, action, new))
+    add_sub_steps(step, state, rec.marks)
+    return step
+
+
+# The lines of one move, each with a board of its own, like the replay's steps (owner, 2026-12-02). The engine's recorder (engine/recorder.py) keeps a board after each change
+# the log names (the break token, a gain, the action card back to slot 1, the display refill); the lines are matched to those boards in order: a line of one of these kinds takes
+# the next board of its kind, any other line keeps the board before it (the first line: the position before the move). The last line is the step itself (the final board, the
+# next decision). A move with one line, or one whose lines cannot be matched, has no sub-steps: the page shows it as one step, as before.
+_LINE_TAGS = (("break", re.compile(r"\badvances (?:the )?break\b")), ("card_back", re.compile(r"\bplaces action card\b|\(finishing action\)")),
+              ("refill", re.compile(r"\bdisplay is replenished\b")), ("build", re.compile(r"\bpays \d+ for building\b|\badds an? [\w-]+(?: enclosure)? for free\b")),
+              ("xspend", re.compile(r"\bpays \d+ xtoken\b")), ("assoc", re.compile(r"\btakes a new (?:partner zoo|university)\b|\btakes <UNI")),
+              ("sponsor", re.compile(r"\bpays \d+ to buy\b|^(?!.*\band places it\b).*\b(?:plays|buys)\b")), ("upgrade", re.compile(r"\bupgrades\b")),
+              ("animal", re.compile(r"\b(?:plays|buys) .* and places it\b")), ("worker", re.compile(r"\bgets a worker\b")),
+              ("marker", re.compile(r"\bremoved a marker\b")), ("wave_out", re.compile(r"\bis removed from the display by the wave\b")),
+              ("discard", re.compile(r"\bdiscards (?!.*\b(?:during break|for the \w+ ability)\b)")), ("adapt", re.compile(r"\bdraws .* for the Adapt ability\b")), ("take", re.compile(r"\bsnaps .* from the display\b|\btakes .* in reputation range from the display\b|\bdraws .* from the deck$")),
+              ("gain", re.compile(r"\bgains\b|\bdonates\b|\bspend \d+ money to gain\b")))          # (a donation's board: the conservation point it gains, association.py `make_donation`)
+
+
+def line_boards(lines: list, marks: list) -> list:
+    """For each line of a move (in the record's words, `bgalog`'s "full"), the index in `marks` (engine/recorder.py) of the board it shows, None for the board before
+    the move. A line takes the next mark of its kind (`_LINE_TAGS`) after the one of the line before; a line without one shows the same board as the line before it.
+    Shared by the fork / sandbox (`sub_steps`) and live play (live/service.py, which gives every viewer the boards of the lines that viewer reads)."""
+    out, cur = [], -1
+    for line in lines:
+        tag = next((t for t, rx in _LINE_TAGS if rx.search(line)), None)
+        k = next((k for k in range(cur + 1, len(marks)) if marks[k][0] == tag), None) if tag else None
+        if k is not None:
+            cur = k
+        out.append(cur if cur >= 0 else None)
+    return out
+
+
+def sub_steps(old: GameState, marks: list, label: str) -> list:
+    """[{label, state}] for every line of `label` but the last: the line and the board it shows (a view like `step_payload`'s)."""
+    lines = [x for x in str(label or "").split("\n") if x.strip()]
+    if len(lines) < 2:
+        return []
+    out = []
+    for line, k in zip(lines[:-1], line_boards(lines[:-1], marks)):
+        board = old if k is None else marks[k][1]
+        view = state_view(board)
+        view["main_deck_known"] = len(view["main_deck"])
+        out.append({"label": line, "state": view})
+    return out
+
+
+def add_sub_steps(step: dict, old: GameState, marks: list) -> None:
+    """Adds `sub_steps` (the lines before the last, with their boards) and `sub_label` (the last line, the text of the step itself) to a step of `step_payload`.
+    `label` stays the whole text: a page that does not know sub-steps shows the move as one step, as before."""
+    try:
+        subs = sub_steps(old, marks, step.get("label"))
+    except Exception:                                                        # noqa: BLE001 (the boards are for the eye only: a move must never fail because of them)
+        subs = []
+    if subs:
+        step["sub_steps"] = subs
+        step["sub_label"] = [x for x in str(step["label"]).split("\n") if x.strip()][-1]
 
 
 def bga_label(old: GameState, action: Action, new: GameState, names: list[str], who: str) -> str:

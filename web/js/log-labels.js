@@ -236,8 +236,17 @@ export function stepLabelNode(text, step) {
   for (const p of parts) { const l = el('span', 'logline'); l.append(labelNode(p, step)); box.append(l); }
   return box;
 }
+// The words for the cards and for the actions: a card is "a sponsor card" / "an animal card" / "a project card" (lowercase, BGA writes "snap a Sponsor card"), the action
+// is "the Sponsors action" / "the Animals action" (the action card's name: "Petting Zoo Animal action" -> "Petting Zoo, Animals action", "increase sponsors action's strength"),
+// the same for Build, Association and Cards; the Sponsors variant 4 is "Marketing Sponsors" like the other variant names (Trade Sponsors, Ignore Animals, ...).
+export const cardWords = (text) => String(text)
+  .replace(/\b(Sponsor|Animal|Project)( cards?)\b/g, (m, w, c) => w.toLowerCase() + c)
+  .replace(/\bPetting Zoo Animals? action\b/g, 'Petting Zoo, Animals action')
+  .replace(/\b(sponsors?|animals?)( (?:side )?actions?)\b/gi, (m, w, a) => w[0].toUpperCase() + w.slice(1).toLowerCase().replace(/s?$/, 's') + a)
+  .replace(/\b(build|association|cards)( (?:side )?actions?)\b/gi, (m, w, a) => w[0].toUpperCase() + w.slice(1).toLowerCase() + a)
+  .replace(/\bMarketing Sponsor\b(?!s)/g, 'Marketing Sponsors');
 export function labelNode(text, step) {
-  text = amountMarkup(niceNames(text).replace(/\bKiosk\b/g, 'kiosk'), step).replace(/ for a total of \d+ <[A-Z][A-Z-]*(?::[\w-]+)?>/gi, '').replace(/ chooses (.+?) and \1 to Pilfer\b/, ' chooses $1 to Pilfer');          // ("discards A, B for a total of 1 <SEAANIMAL> (Glide effect)" -> "discards A, B (Glide effect)")
+  text = amountMarkup(niceNames(cardWords(text)).replace(/\bKiosk\b/g, 'kiosk'), step).replace(/ for a total of \d+ <[A-Z][A-Z-]*(?::[\w-]+)?>/gi, '').replace(/ chooses (.+?) and \1 to Pilfer\b/, ' chooses $1 to Pilfer');          // ("discards A, B for a total of 1 <SEAANIMAL> (Glide effect)" -> "discards A, B (Glide effect)")
   const span = el('span', '');
   let last = 0;
   for (const m of text.matchAll(/<([A-Z][A-Z-]*)(?::([\w-]+))?>/g)) {
@@ -251,7 +260,7 @@ export function labelNode(text, step) {
   return span;
 }
 
-const ENGINE_MARK = { engine: ['✓', 'Played by the rules engine; it agrees with the log'], mismatch: ['≠', 'The engine played this turn but ended in a different state than the log (shown: log state)'],
+const ENGINE_MARK = { engine: ['✓', ''], mismatch: ['≠', 'The engine played this turn but ended in a different state than the log (shown: log state)'],
                       illegal: ['!', 'A logged action is not legal for the engine (shown: log state)'], skipped: ['–', 'Not supported by the engine yet (shown: log state)'], log: ['', ''] };
 export function engineBadge(eng) {
   if (!eng) return document.createTextNode('');
@@ -263,6 +272,6 @@ export function engineBadge(eng) {
     s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
     pth.setAttribute('d', 'M4.5 12.8 L9.8 18 L19.5 6.2'); s.append(pth); b.append(s);
   }
-  b.title = tip + (eng.detail ? '\n' + eng.detail : '');
+  if (tip) b.title = tip + (eng.detail ? '\n' + eng.detail : '');          // (the ≠ ! – marks; the ✓ of a matched turn is a picture: no tooltip)
   return b;
 }

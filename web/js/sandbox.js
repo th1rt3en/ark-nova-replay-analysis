@@ -157,7 +157,7 @@ export function renderSandboxTools(st) {
   const meta = sbMeta();
   if (S.sbSeat === null) S.sbSeat = meta.controller;
   const seat = S.sbSeat, p = st.players[seat];
-  const sum = el('summary', '', 'Sandbox tools');
+  const sum = el('summary', '', 'Reconstruction tools');
   box.open = S.sbOpen;
   box.ontoggle = () => { S.sbOpen = box.open; };
   const body = el('div', 'sbbody');
@@ -314,7 +314,7 @@ export function sbSetupBar(bar) {
 }
 
 export function initSandbox() {
-  document.title = 'Sandbox - Park Nova';
+  document.title = 'Reconstruction - Park Nova';
   if (S.replay.setup) {
     Object.assign(S.replay.setup, { stage: 'seat', controller: 0, maps: [null, null] });
     S.replay.players.forEach((q, i) => { q.name = 'Seat ' + (i + 1); });
@@ -322,7 +322,7 @@ export function initSandbox() {
     buildMoveList();
     const box0 = $('forkinfo');
     box0.hidden = false;
-    box0.replaceChildren(el('b', '', 'Sandbox setup'), el('div', 'forknote', 'Choose the seat you play, then the map of each seat. The other seat is a bot that only passes.'));
+    box0.replaceChildren(el('b', '', 'Reconstruction setup'), el('div', 'forknote', 'Choose the seat you play, then the map of each seat. The other seat is a bot that only passes.'));
     document.body.classList.add('forkpage');
     return;
   }

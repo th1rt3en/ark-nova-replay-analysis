@@ -9,7 +9,6 @@ anchor cell drawn at `anchor` (rotation k turns 60 degrees clockwise about it); 
 """
 import collections
 import glob
-import sys
 from pathlib import Path
 
 from ark_nova.engine import build_action as ba

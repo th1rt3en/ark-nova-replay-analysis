@@ -9,7 +9,8 @@ several different tasks with a total value up to the strength and may make one d
 State: workers, partner zoos, universities and project tokens are player tokens with BGA's location strings (`reserve`, `supply_k`,
 `association_<value>`, `partner_k`, `university_k`, `<project>_<slot>`); the tiles on offer are `state.board_tokens` (`association_3`,
 `association_4`); the donation tokens sit on `association_0_k`; the notepad bonuses already taken are the bits of `p.flags["bonus_used"]`.
-Supported projects: those with icon conditions (base and normal projects); release / breed / management projects raise NotImplementedError.
+Projects: those with icon conditions (base and normal projects) are checked here; release / breed / management projects and the other kinds put
+their pending effects in `engine/project_effects.py`. A project kind or requirement the data does not describe still raises NotImplementedError.
 """
 import itertools
 import json
@@ -20,7 +21,7 @@ from pathlib import Path
 
 from ark_nova import data
 from ark_nova.data import map_quirks
-from ark_nova.engine import bonuses, cards_action, gamestats, project_effects
+from ark_nova.engine import bonuses, cards_action, gamestats, project_effects, recorder
 from ark_nova.engine.actions import Action
 from ark_nova.engine.icons import icon_counts
 from ark_nova.engine.rng import Rng
@@ -485,7 +486,7 @@ def do_task(state, action: Action) -> None:
     elif task == "reputation":
         g._gain(state, p.seat, reputation=2)
     elif task == "partner":
-        if args.get("supply"):                                     # Supply Association: a new tile from the supply
+        if args.get("supply"):                                     # Duplicate Association: a new tile from the supply
             ids = [t.id for q in state.players for t in q.tokens] + [t.id for t in state.board_tokens]
             tok = Token(max(ids, default=0) + 1, f"partner-{args['continent']}", "association_3")
         else:
@@ -512,6 +513,7 @@ def place_partner(state, p, tok) -> None:
     k = free_space(p.tokens, "partner_", MAX_PARTNERS)
     tok.location = f"partner_{k}"
     p.tokens.append(tok)
+    recorder.mark(state, "assoc")                        # (fork / sandbox: a board per log line, recorder.py)
     space_bonuses(state, p, "partner", k)
     for eff in fx.fire_icon_counter(state, p.seat, Counter({continent_of(tok): 1})):
         bonuses.defer(state, eff)
@@ -529,6 +531,7 @@ def place_university(state, p, tok, category=None) -> None:
     k = free_space(p.tokens, "university_", MAX_UNIVERSITIES)
     tok.location = f"university_{k}"
     p.tokens.append(tok)
+    recorder.mark(state, "assoc")                        # (fork / sandbox: a board per log line, recorder.py)
     rep = _TILE_REPUTATION.get(tok.type, 0)
     space_bonuses(state, p, "university", k)                  # (an effect of its own: the player chooses the order, at 9 reputation the point is lost before the upgrade)
     if rep:
@@ -707,7 +710,8 @@ def make_donation(state, p, x_discount: bool = False) -> None:
     if cost > p.money:
         raise _fx().IllegalEffect("not enough money")
     p.money -= cost
-    gamestats.spent(state, p.seat, cost)
+    gamestats.spent(state, p.seat, cost, "donations")
+    gamestats.count(state, p.seat, "donations")
     loc = DONATION_SLOTS[n] if n < len(DONATION_SLOTS) else DONATION_OVERFLOW_SLOT
     ids = [t.id for q in state.players for t in q.tokens]
     p.tokens.append(Token(max(ids, default=0) + 1, "token", loc))

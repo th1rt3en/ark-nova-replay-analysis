@@ -1,4 +1,4 @@
-// [module] The map editor (map_editor.html): the blank map, rock / water hexes, placement bonuses, upgrade requirements, the project bonus spaces on the left of the map and the worker /
+// [module] The map editor (drawing-board.html): the blank map, rock / water hexes, placement bonuses, upgrade requirements, the project bonus spaces on the left of the map and the worker /
 // partner zoo / university spaces on the right, remove, undo / redo, export as JSON.
 // The board is the blank map of web/map_editor (scripts/build_blank_map.py): 58 plain hexes at (96 + 115 x, 88 + 66.5 y). The pieces are drawn like the viewer draws a map
 // (board.js `zooBoard`; association.js `bonusPanel` and `associationStrip` for the two panels next to the map). The JSON follows data_manual/maps_geometry/<id>.json
@@ -29,7 +29,7 @@ const PROJECT = [
   ['money', 'Money', 5], ['xtoken', 'X tokens', 3], ['reputation', 'Reputation', 2], ['conservation', 'Conservation', 1], ['Snapping', 'Snapping', 1], ['size-2', 'Size 2', 1],
   ['take-in-range-or-deck', 'Take a card', 1], ['bonus-sponsor', 'Marketing', 1], ['sponsor-person-card', 'Person sponsor', 1], ['Clever', 'Clever', 2], ['Pouch', 'Pouching', 2],
   ['cut-down', 'Cut down', 1], ['Worker', 'Worker', 1], ['Partner-Zoo', 'Partner zoo', 1], ['Fac', 'University', 1], ['upgrade-card', 'Upgrade', 1], ['Determination', 'Determination', 1],
-  ['animal-magnet', 'Animal magnet', 1], ['bonus-scoring-cards', 'Scoring cards', 3], ['continent', 'Continent', 1], ['special-enclosure', 'Special enclosure', 1],
+  ['animal-magnet', 'Animal Magnet', 1], ['bonus-scoring-cards', 'Scoring cards', 3], ['continent', 'Continent', 1], ['special-enclosure', 'Special enclosure', 1],
 ];
 const PROJECT_NUMBERED = new Set(['money', 'xtoken', 'reputation', 'conservation', 'Clever', 'Pouch']);
 const NUMBERED = new Set(['money', 'reputation', 'appeal', 'Scavenging', 'digging', 'Pouch', 'perception']);          // the bonuses whose number the user types

@@ -1,46 +1,14 @@
-.git/
-.gitignore
-.gcloudignore
+# A direct `docker build` sends only what the Dockerfile copies (pyproject.toml, src/, web/): everything else is left out, so the many local folders
+# (backups, PR staging, mock-ups, logs, archives; see .gitignore) can never swell the build context. `gcloud run deploy --source` uses .gcloudignore.
+*
+!Dockerfile
+!pyproject.toml
+!src/
+!web/
 
-# Python / local env
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-*.egg-info/
-.env
-.env.*
-
-# Large or build-time-only inputs
-log_examples/
-log_examples
-log_examples_unsupported/
-vendor/
-node_modules/
-docs/
-data_manual/
-tests/
-scripts/
-*.md
-
-# The live table keeper runs on Cloudflare, not in this image; node tooling is not needed at runtime
-cloudflare/
-.wrangler/
-package.json
-package-lock.json
-
-# Local files that stay on one computer
-mockups*/
-_to_delete/
-_backup_before_FE001/
-baselines/
-Start Ark Nova.bat
-
-# Dev-only folders / files the Dockerfile never copies (it takes only pyproject.toml, src/ and web/)
-bga_ui_screenshots/
-extension/
-pages/
-engine_versions.json
+# inside what is sent
+**/__pycache__/
+**/*.py[cod]
+**/.DS_Store
+**/Thumbs.db
+src/*.egg-info/

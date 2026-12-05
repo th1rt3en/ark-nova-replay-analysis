@@ -14,12 +14,13 @@ import copy
 import random
 
 from ark_nova import data
-from ark_nova.engine import association, bonuses, effects
+from ark_nova.names import nice_name
+from ark_nova.engine import association, bonuses, effects, recorder
 from ark_nova.engine.actions import Action
-from ark_nova.engine.game import IllegalAction, apply, deal_initial, deck_cards, legal_actions, start_game
+from ark_nova.engine.game import IllegalAction, apply, deck_cards, legal_actions, start_game
 from ark_nova.engine import map_select
 from ark_nova.engine.map_select import MARINE_WORLDS_MAPS
-from ark_nova.engine.state import ActionCardState, GameConfig, GameState, SeedSpec, Token
+from ark_nova.engine.state import GameConfig, GameState, SeedSpec, Token
 from ark_nova.data.map_support import UNSUPPORTED_MAPS
 from ark_nova.replay import fork as forking
 from ark_nova.replay.view import card_catalog, map_view  # noqa: F401 (map_view is used by the API too)
@@ -111,10 +112,12 @@ def settle(state: GameState, meta: dict, steps: list) -> GameState:
         if a is None:
             break
         try:
-            new = apply(state, a)
+            with recorder.recording() as rec:                             # (a board per log line, fork.py `add_sub_steps`)
+                new = apply(state, a)
         except (IllegalAction, NotImplementedError):
             break
         steps.append(payload(new, _log(state, a, new, who), meta, forking.is_irreversible(state, a, new)))
+        forking.add_sub_steps(steps[-1], state, rec.marks)
         state = new
     return state
 
@@ -198,7 +201,7 @@ def edit(state: GameState, meta: dict, op: str, args: dict) -> tuple[GameState, 
         state.base_projects = projects
         state.base_projects_unused = [k for k in pool if k not in projects]
         state.config = _replace(state.config, base_projects=list(projects))
-        return state, meta, "Sandbox: the base projects are " + ", ".join(data.cards_by_key()[k]["name"].title() for k in projects)
+        return state, meta, "Sandbox: the base projects are " + ", ".join(nice_name(data.cards_by_key()[k]["name"]) for k in projects)
     if op == "set_bonus":
         th, slot = str(args.get("threshold")), int(args.get("slot", 0))
         flags = meta["unset"].get("b" + th)
@@ -249,7 +252,7 @@ def edit(state: GameState, meta: dict, op: str, args: dict) -> tuple[GameState, 
         name, lst, i = where
         lst.pop(i)
         (state.players[seat].endgame_hand if name == "endgame" else state.players[seat].hand).append(key)
-        return state, meta, f"Sandbox: {data.cards_by_key()[key]['name'].title()} was added to {names(meta)[seat]}'s hand"
+        return state, meta, f"Sandbox: {nice_name(data.cards_by_key()[key]['name'])} was added to {names(meta)[seat]}'s hand"
     if op == "set_display":
         index, key = int(args.get("index", -1)), str(args.get("card"))
         if not 0 <= index < len(state.display):
@@ -266,7 +269,7 @@ def edit(state: GameState, meta: dict, op: str, args: dict) -> tuple[GameState, 
         else:
             lst[i] = old                                                          # (the card that leaves takes the place of the new one: every card stays unique)
         state.display[index] = key
-        return state, meta, f"Sandbox: display space {index + 1} now shows {data.cards_by_key()[key]['name'].title()}"
+        return state, meta, f"Sandbox: display space {index + 1} now shows {nice_name(data.cards_by_key()[key]['name'])}"
     if op == "add_tile":
         return _add_tile(state, meta, _seat(args), str(args.get("tile")), str(args.get("name")))
     if op == "workers":

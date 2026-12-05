@@ -9,13 +9,19 @@ export const el = (tag, cls, text) => {
   return e;
 };
 
+// The multi-word conservation projects, as the cards write them (BGA's log writes them in sentence case: "Blue mountains national park"); the small words of a name stay in lower case ("Release of Patents").
+const PROJECT_NAMES = ['Species Diversity', 'Habitat Diversity', 'Bavarian Forest National Park', 'Yosemite National Park', 'Angthong National Park', 'Serengeti National Park', 'Blue Mountains National Park', 'Low Mountain Range', 'Bamboo Forest', 'Sea Cave',
+  'Predator Management Plan', 'Bird Management Plan', 'Reptile Management Plan', 'Herbivore Management Plan', 'Sea Animal Management Plan', 'Primate Management Plan'];
+const PROJECT_RE = new RegExp('\\b(' + PROJECT_NAMES.join('|') + ')\\b', 'gi'), PROJECT_BY = Object.fromEntries(PROJECT_NAMES.map((n) => [n.toLowerCase(), n]));
+const SMALL_WORD_RE = /(?<=[^\s(] )(?:The|In|On|Of|And|Or|For|To|At|By|A|An)(?= \S)/g;          // (a name never starts with one; "Map A" ends with the A: it stays)
+const lowerSmall = (s) => s.replace(SMALL_WORD_RE, (w) => w.toLowerCase());
 // ---- card helpers ---------------------------------------------------------------------------------------------
 // How the frontend writes card names, wherever they come from (BGA's log, the engine, the card data): the five breeding programs as titles ("Bird Breeding Program", BGA writes
 // "Bird breeding program"), "(Domestic) Goat", "WAZA" in capitals, "Horsfield's" (not Python's .title() "Horsfield'S"), "on" / "in" / "the" in lower case in the Expert and Conference sponsors ("Expert on the Americas", "Conference in ...") and BGA's typo "Assignement" corrected. Only the text shown
 // is changed: the steps' labels keep BGA's words (the parsers read those), so call this where text is put on the page (log-labels.js `labelNode`, `title` below).
-export const niceNames = (s) => String(s).replace(/\b(Bird|Predator|Reptile|Herbivore|Primate) breeding program\b/gi, (m, t) => t[0].toUpperCase() + t.slice(1).toLowerCase() + ' Breeding Program')
-  .replace(/\(domestic\) goat\b/gi, '(Domestic) Goat').replace(/\bWaza\b/g, 'WAZA').replace(/\bBird-Of-Paradise\b/g, 'Bird-of-paradise').replace(/\b(Expert|Conference) (On|In)( The)?\b/g, (m, a, w, t) => a + ' ' + w.toLowerCase() + (t ? ' the' : '')).replace(/\bAssignement\b/g, 'Assignment').replace(/([a-z])'S\b/g, "$1's");
-export const title = (s) => niceNames(String(s).toLowerCase().replace(/(^|[\s(-])(\w)/g, (m, a, b) => a + b.toUpperCase()));     // (a capital also after "(": "(Domestic) Goat")
+export const niceNames = (s) => String(s).replace(PROJECT_RE, (m) => PROJECT_BY[m.toLowerCase()]).replace(/\bRelease Of Patents\b/gi, 'Release of Patents').replace(/\b(Bird|Predator|Reptile|Herbivore|Primate) breeding program\b/gi, (m, t) => t[0].toUpperCase() + t.slice(1).toLowerCase() + ' Breeding Program')
+  .replace(/\(domestic\) goat\b/gi, '(Domestic) Goat').replace(/\bwaza\b/gi, 'WAZA').replace(/\bBird-Of-Paradise\b/g, 'Bird-of-paradise').replace(/\b(Expert|Conference) (On|In)( The)?\b/g, (m, a, w, t) => a + ' ' + w.toLowerCase() + (t ? ' the' : '')).replace(/\bAssignement\b/g, 'Assignment').replace(/([a-z])'S\b/g, "$1's");
+export const title = (s) => niceNames(lowerSmall(String(s).toLowerCase().replace(/(^|[\s(-])(\w)/g, (m, a, b) => a + b.toUpperCase())));     // (a capital also after "(": "(Domestic) Goat")
 export const section = (heading, node, cls) => {
   const s = el('div', cls || 'sect');
   s.append(el('h3', '', heading), node);

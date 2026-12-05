@@ -44,9 +44,9 @@ function ornamentMahogany(g,cab){
  furnitureLine(g,DR.x,DR.y,DR.w,DR.h,7,'rgba(180,146,86,.5)');
  furnitureLine(cab,DR.x+5,8,DR.w-10,30,0,'rgba(180,146,86,.3)');
 
-  for(const [q,x,y,r]of [[g,224,fy+37,17],[g,1176,fy+37,17],[cab,700,25,11]]){q.beginPath();q.arc(x,y,r,0,Math.PI*2);q.strokeStyle='rgba(171,138,83,.5)';q.lineWidth=.7;q.stroke();mStar(q,x,y,r*.78);}
+  for(const [q,x,y,r]of [[g,224,fy+DR.tf/2,17],[g,1176,fy+DR.tf/2,17],[cab,700,25,11]]){q.beginPath();q.arc(x,y,r,0,Math.PI*2);q.strokeStyle='rgba(171,138,83,.5)';q.lineWidth=.7;q.stroke();mStar(q,x,y,r*.78);}
   for(const x of [390,1010]){cab.beginPath();cab.arc(x,25,5,0,Math.PI*2);cab.strokeStyle='rgba(171,138,83,.5)';cab.stroke();cab.beginPath();cab.arc(x+2,24,4,0,Math.PI*2);cab.stroke();}
-  for(const x of [176,272,1128,1224]){g.fillStyle='#967643';g.beginPath();g.arc(x,fy+37,1.5,0,7);g.fill();}
+  for(const x of [176,272,1128,1224]){g.fillStyle='#967643';g.beginPath();g.arc(x,fy+DR.tf/2,1.5,0,7);g.fill();}
   for(const x of [DR.x+17,DR.x+DR.w-17])for(const y of [DR.y+19,fy-18])mStar(g,x,y,6);
 
 }
@@ -144,7 +144,7 @@ function libraryPatina(g,cab){
  timber(g,DR.x,fy,LABEL.x-DR.x,DR.tf,false,118);
  timber(g,LABEL.x+LABEL.w,fy,DR.x+DR.w-LABEL.x-LABEL.w,DR.tf,false,120);
  // Worn ornament is interrupted delicately where fingers rub the front edge.
- for(const x of [224,1176]){g.save();g.translate(x,fy+37);g.strokeStyle=`rgba(112,52,36,${.2*p.rub})`;g.lineWidth=1.1;g.beginPath();g.arc(0,0,17,.2,1);g.stroke();g.restore();}
+ for(const x of [224,1176]){g.save();g.translate(x,fy+DR.tf/2);g.strokeStyle=`rgba(112,52,36,${.2*p.rub})`;g.lineWidth=1.1;g.beginPath();g.arc(0,0,17,.2,1);g.stroke();g.restore();}
 }
 
  decorateFurniture(g,cab);ageMahogany(g,cab);libraryPatina(g,cab);

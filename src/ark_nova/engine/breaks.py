@@ -120,7 +120,7 @@ def _replenish_board(state) -> None:
         on_board = any(t.type == kind and t.location == "association_4" for t in state.board_tokens)
         if kind == "fac-generic" and not association.category_pool(state):
             continue
-        if not on_board and not both:
+        if not on_board and (not both or kind == "fac-generic"):          # (a species university comes back while a species is left, even when both players have one: BGA, 800966139 move 110)
             from ark_nova.engine.state import Token
             state.board_tokens.append(Token(new_id(), kind, "association_4"))
 
@@ -254,7 +254,7 @@ def _income(state, seat: int) -> None:
         for name in sorted(map_rules.quarters_done(p)):
             map_rules.quarter_bonus(state, seat, name)
     for b in map_income(state, p):
-        bonuses.apply_bonus(state, seat, {b["type"]: b["value"]}, income=True)
+        bonuses.apply_bonus(state, seat, {b["type"]: b["value"]}, income=True, map_space=True)
     for k in p.sponsors:                                        # every income of a sponsor is an effect of its own, in the order the player likes
         for eff in income_effects(k, seat):
             bonuses.defer(state, eff)
@@ -279,4 +279,7 @@ def resolve_discard(state, action: Action, e: dict, i: int) -> None:
     for c in cards:
         p.hand.remove(c)
     state.main_discard.extend(cards)
+    if cards:
+        from ark_nova.engine import gamestats
+        gamestats.count(state, p.seat, "discarded", len(cards))
     fx._done(state, i)

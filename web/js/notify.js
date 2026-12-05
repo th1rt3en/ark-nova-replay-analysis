@@ -70,7 +70,7 @@ async function poll() {
     if (res.status === 401) { stop(); return; }                  // (logged out)
     const body = await res.json();
     const now = new Set(body.invites.map((i) => i.id));
-    for (const i of body.invites) if (!invites.has(i.id) && !(location.pathname.endsWith('/lobby.html') && new URLSearchParams(location.search).get('id') === i.lobby)) inviteToast(i);
+    for (const i of body.invites) if (!invites.has(i.id) && !(/\/lobby(\.html)?$/.test(location.pathname) && new URLSearchParams(location.search).get('id') === i.lobby)) inviteToast(i);
     for (const [id, t] of invites) if (!now.has(id)) { t.remove(); invites.delete(id); }           // (answered elsewhere, withdrawn or expired)
     for (const n of body.notices) {
       say(n.message, n.type !== 'declined' ? true : false);

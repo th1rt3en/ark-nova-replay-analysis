@@ -83,7 +83,7 @@ def test_a_submission_is_scored_and_the_reveal_names_the_table(store):
     out = svc.submit("example", svc.today(), {"picks": keep}, ANNA)
     assert out["score"] == 2 and out["original"] == keep
     row = store.get_puzzle("example", svc.today())
-    assert out["table_id"] == row.source_ref and out["links"]["replay"] == f"/replay.html?table={row.source_ref}"
+    assert out["table_id"] == row.source_ref and out["links"]["replay"] == f"/observation-tower?table={row.source_ref}"
     again = svc.puzzle("example", svc.today(), ANNA)
     assert again["played"] and again["result"]["score"] == 2
     assert not svc.puzzle("example", svc.today(), BEN)["played"]

@@ -1,6 +1,6 @@
 // [module] Right column per player: tracker (score, appeal, income, reputation...), break track, bonus tokens.
 import { $, el, seatColor } from './util.js';
-import { PLAY, S, SHOW_ELO, table } from './state.js';
+import { FORK, PLAY, S, SHOW_ELO, table } from './state.js';
 import { hides, seatOrder } from './pov.js';
 import { motionOff } from './motion.js';
 import { bindPreview, variantStatsBox, zoneNew } from './cards.js';
@@ -9,7 +9,7 @@ import { clockBadge, gameMenu } from './play.js';
 import { hideIncome, showEndgame, showIncome } from './incomepop.js';
 import { hdPentagonSvg } from './ctrack.js';
 import { amountIcon } from './log-labels.js';
-import { bindChip } from './move-hover.js';
+import { bindChip, hide as hideMoveHover } from './move-hover.js';
 
 // score = appeal + conservation points (-14 at 0, +2 per step to 10, then +3): same rule as engine/tracks.py, used when the server did not send it
 const trackScore = (p) => Math.max(0, Math.min(113, p.appeal)) + (p.conservation <= 10 ? 2 * p.conservation - 14 : 3 * Math.min(41, p.conservation) - 24);
@@ -156,6 +156,18 @@ function headerStats(st, flash) {
   const root = $('hdrstats');
   if (!root) return;
   root.replaceChildren();
+  // Fork, sandbox and live play (FORK covers all three): no Round | Turn chip while the game runs, so the move bar has its width (owner 2026-12-04); it comes back
+  // once the game has ended (the newest step is the end of the game: the final board and the results), on every step. The replay always has it.
+  const last = S.replay && S.replay.steps && S.replay.steps[S.replay.steps.length - 1];
+  const ended = !!(last && last.state && last.state.phase === 'over');
+  if (FORK && !ended) {
+    hideMoveHover();                                                     // (the chip's panel of breaks / actions goes with it)
+    const brk0 = flash('break', st.break_position, el('div', 'pill brk'), true);
+    breakPill(st, brk0, root);
+    const menu0 = PLAY ? gameMenu() : null;
+    if (menu0) root.append(menu0);
+    return;
+  }
   const rnd = flash('round', st.round, el('div', 'pill rnd'), true);          // (the Round | Turn pill never animates)
   const rn = el('b', 'rn', st.round), tn = el('b', 'tn', turnNumber(st));
   const rh = el('div', 'half'), th = el('div', 'half');          // (two equal halves, the word small above the number, a dashed divider between them)
@@ -164,17 +176,22 @@ function headerStats(st, flash) {
   rnd.append(rh, el('i', 'dv'), th);
   centreInk(rn); centreInk(tn);
   const brk = flash('break', st.break_position, el('div', 'pill brk'), true);          // (no colour change while the marker advances: it hops from dot to dot, `hopBreak`; only the 9 flashes green)
+  root.append(rnd);
+  breakPill(st, brk, root);
+  bindChip(rh, th, turnNumber);          // (hover: the move bar shows the breaks / the actions of the players, move-hover.js)
+  const menu = PLAY ? gameMenu() : null;                                 // concede / propose to abandon / end on overtime
+  if (menu) root.append(menu);
+}
+// the break chip: the mug, x/9 and the nine pips (appended to the top row; the marker hops from pip to pip, `hopBreak`)
+function breakPill(st, brk, root) {
   const pips = el('div', 'pips');
   for (let k = 0; k < 9; k++) pips.append(el('i', k < st.break_position - 1 ? 'done' : k === st.break_position - 1 ? 'cur' : ''));
   const num = el('b', 'bn', st.break_position);
   num.append(el('small', '', '/9'));
   const mug = el('img', 'brkicon'); mug.src = '/icons/r3c14.webp'; mug.alt = 'Break'; mug.draggable = false;            // (Ark Nova's symbol for the break: a coffee mug)
   brk.append(mug, num, pips);
-  root.append(rnd, brk);
-  bindChip(rh, th, turnNumber);          // (hover: the move bar shows the breaks / the actions of the players, move-hover.js)
+  root.append(brk);
   hopBreak(brk, pips, num, S.lastNums.break, st.break_position);
-  const menu = PLAY ? gameMenu() : null;                                 // concede / propose to abandon / end on overtime
-  if (menu) root.append(menu);
 }
 export const CARD_TOKEN_ICON = { Venom: 'r2c12', Constriction: 'r2c9', Multiplier: 'r6c8' };       // (icons of BGA's sheet, see web/icons/names.json)
 export const CARD_TOKEN_TEXT = { Venom: 'Venom token: it goes when this card is used or put back; if no token was removed this turn, 2 money are owed', Constriction: 'Constriction token: this card has 2 less strength until it is used or put back', Multiplier: 'Multiplier token' };
@@ -235,7 +252,7 @@ export function sidePanel(st) {
     const ready = workers.filter((t) => t.location === 'reserve').length;     // workers ready to use (the ones in the reserve)
     const wi = el('img', 'icon'); wi.src = workerUrl(seat); wi.alt = ''; wi.height = 36;
     const owned = workers.filter((t) => !/^supply_/.test(t.location)).length;     // workers the player has (the locked ones in the supply do not count yet)
-    const wr = flash(seat + ':workers', ready, tile('wk', 'Workers available / owned (' + workers.filter((t) => /^supply_/.test(t.location)).length + ' still locked)', wi, ready));
+    const wr = flash(seat + ':workers', ready, tile('wk', 'Workers available / owned', wi, ready));
     wr.querySelector('b').append(el('small', '', '/' + owned));               // like the hand: 1/3
     wr.dataset.wkSeat = String(seat);                                        // (assoc-motion.js: the icon is the store of the player's workers; its number follows the flights)
     const limit = p.hand_limit !== undefined ? p.hand_limit : (p.tokens.some((t) => t.type === 'fac-rep-hand' && /^university_/.test(t.location)) ? 5 : 3);

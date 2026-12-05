@@ -5,6 +5,8 @@ while the replay is built, so it never makes the player wait; it is best effort 
 import json
 import logging
 import threading
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 log = logging.getLogger(__name__)
@@ -12,6 +14,8 @@ log = logging.getLogger(__name__)
 PREFIX = "all_games_logs"
 JSON_FIELDS = ("maps", "elos", "elos_after", "elo_changes")          # dict columns, stored as JSON text
 FLAG_FIELDS = ("same_map", "marine_worlds", "peaceful")             # BOOL columns (`peaceful`: BGA's option 103, NULL = not known)
+MAX_BUSY = 64                       # tables being kept at once at most; more are skipped (and kept the next time their log is brought) instead of piling up work
+MAX_ROWS = 2000                     # complete rows kept in memory (the least recently read go first)
 
 
 class Contributions:
@@ -22,7 +26,8 @@ class Contributions:
         self._gcs = self._bq = None
         self._lock = threading.Lock()
         self._busy: set[int] = set()                    # tables being kept right now (a reload sends the same log again)
-        self._rows: dict[int, dict] = {}                # complete rows already read (a row is never changed: a later one replaces it, and a complete row is the last word)
+        self._rows: OrderedDict[int, dict] = OrderedDict()      # complete rows already read (a row is never changed: a later one replaces it, and a complete row is the last word); at most MAX_ROWS
+        self._pool: ThreadPoolExecutor | None = None    # two workers for the uploads (made at the first one): a bounded number of threads, whatever the number of tables
 
     @property
     def enabled(self) -> bool:
@@ -36,8 +41,14 @@ class Contributions:
         with self._lock:
             if table_id in self._busy:
                 return
+            if len(self._busy) >= MAX_BUSY:
+                log.warning("not keeping the log of table %s now: %d tables are being kept already", table_id, len(self._busy))
+                return
             self._busy.add(table_id)
-        threading.Thread(target=self._run, args=(table_id, raw, data), name=f"keep-log-{table_id}", daemon=True).start()
+            if self._pool is None:
+                self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="keep-log")
+            pool = self._pool
+        pool.submit(self._run, table_id, raw, data)
 
     def _run(self, table_id: int, raw: dict | None, data) -> None:
         try:
@@ -50,11 +61,10 @@ class Contributions:
                 self._busy.discard(table_id)
 
     def _blob(self, table_id: int):
-        from google.cloud import storage
-
+        if self._gcs is None:                           # (the library is needed only to make the client: tests hand in their own)
+            from google.cloud import storage
+            self._gcs = storage.Client()
         from ark_nova.storage import gcs
-
-        self._gcs = self._gcs or storage.Client()
         return gcs.bucket(self._gcs, self.bucket).blob(f"{PREFIX}/{table_id}.txt")
 
     def has(self, table_id: int) -> bool:
@@ -75,13 +85,18 @@ class Contributions:
         Blocking: call it off the event loop."""
         if not (self.enabled and self.bq_table):
             return None
-        if (hit := self._rows.get(table_id)) is not None:
-            return hit
-        from google.cloud import bigquery
-
-        self._bq = self._bq or bigquery.Client()
-        job = self._bq.query(f"SELECT * FROM `{self.bq_table}` WHERE table_id = @t AND maps IS NOT NULL ORDER BY created_at DESC LIMIT 1",
-                             job_config=bigquery.QueryJobConfig(query_parameters=[bigquery.ScalarQueryParameter("t", "INT64", int(table_id))]))
+        with self._lock:
+            if (hit := self._rows.get(table_id)) is not None:
+                self._rows.move_to_end(table_id)
+                return hit
+        try:
+            from google.cloud import bigquery
+        except ImportError:                             # (only a client handed in, as in the tests, can run without the library)
+            bigquery = None
+        if self._bq is None:
+            self._bq = bigquery.Client()
+        config = bigquery.QueryJobConfig(query_parameters=[bigquery.ScalarQueryParameter("t", "INT64", int(table_id))]) if bigquery else None
+        job = self._bq.query(f"SELECT * FROM `{self.bq_table}` WHERE table_id = @t AND maps IS NOT NULL ORDER BY created_at DESC LIMIT 1", job_config=config)
         rows = list(job.result())
         if not rows:
             return None
@@ -93,7 +108,10 @@ class Contributions:
             out[field] = bool(row.get(field)) if field != "peaceful" or row.get(field) is not None else None
         if not out["maps"]:
             return None
-        self._rows[table_id] = out
+        with self._lock:
+            self._rows[table_id] = out
+            while len(self._rows) > MAX_ROWS:
+                self._rows.popitem(last=False)
         return out
 
     def keep(self, table_id: int, raw: dict | None, projects, extras: dict | None = None) -> bool:
@@ -122,9 +140,9 @@ class Contributions:
         return True
 
     def _insert(self, table_id: int, projects, extras: dict) -> None:
-        from google.cloud import bigquery
-
-        self._bq = self._bq or bigquery.Client()
+        if self._bq is None:
+            from google.cloud import bigquery
+            self._bq = bigquery.Client()
         row = {"table_id": int(table_id), "base_0": projects[0], "base_1": projects[1], "base_2": projects[2], "created_at": datetime.now(timezone.utc).isoformat()}
         for field in JSON_FIELDS:
             row[field] = json.dumps(extras[field], sort_keys=True) if extras.get(field) else None
@@ -133,4 +151,5 @@ class Contributions:
         errors = self._bq.insert_rows_json(self.bq_table, [row])
         if errors:
             raise RuntimeError(f"BigQuery refused the row: {errors}")
-        self._rows.pop(int(table_id), None)             # (the newest row changed)
+        with self._lock:
+            self._rows.pop(int(table_id), None)         # (the newest row changed)

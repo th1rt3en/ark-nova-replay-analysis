@@ -21,7 +21,7 @@ from typing import Any
 
 from ark_nova import data as card_data
 from ark_nova.accounts import rating as elo
-from ark_nova.engine import ark360, custom_map, endgame, gamestats, map_select, turns
+from ark_nova.engine import ark360, custom_map, gamestats, map_select, recorder, turns
 from ark_nova.engine.actions import Action
 from ark_nova.engine.game import IllegalAction, apply, legal_actions, new_game
 from ark_nova.engine.state import GameState, Phase
@@ -29,7 +29,7 @@ from ark_nova.engine.version import ENGINE_VERSION, fingerprint
 from ark_nova.live import archive as arch
 from ark_nova.live import bgalog
 from ark_nova.live import clock as tc
-from ark_nova.live import projection, stepdata
+from ark_nova.live import projection, stepdata, substeps
 from ark_nova.live import registry as reg
 from ark_nova.live.keeper import Forbidden, Keeper, LiveError, NoSuchTable, StaleVersion
 from ark_nova.replay import fork
@@ -324,7 +324,8 @@ class LiveService:
             raise IllegalMove(str(e), 422)
         except NotImplementedError:
             raise EngineStopped("game stopped, please report", 503)
-        reason = turns.irreversible(c.state, act, new) if c.state.phase in turns.PLAYING and act.kind not in ("confirm_turn", "undo_last", "restart_turn") else ""
+        reason = turns.irreversible(c.state, act, new) if c.state.phase in turns.PLAYING and act.kind not in ("confirm_turn", "undo_last", "restart_turn") \
+            and act.player == (c.state.checkpoint or {}).get("seat", c.state.active_player) else ""          # (only the player who can take moves back is warned: the turn's player, in a break the one whose income it is)
         return {"irreversible": bool(reason), "reason": reason}
 
     # ---- reading --------------------------------------------------------------------------------------------------------------------------
@@ -340,7 +341,8 @@ class LiveService:
             step = row.get("step") or {}
             text = (step.get("labels") or {}).get(role)
             if text:
-                out.append({"version": int(row["n"]), "label": text})
+                n_subs = (step.get("sub_counts") or {}).get(role, 0)
+                out.append({"version": int(row["n"]), "label": text, **({"subs": n_subs} if n_subs else {})})
         return {"log": out}
 
     def view(self, game_id: str, token: str | None) -> dict:
@@ -378,7 +380,13 @@ class LiveService:
 
     # ---- moves ----------------------------------------------------------------------------------------------------------------------------
     def move(self, game_id: str, token: str, version: int, action: dict, request_id: str | None = None) -> dict:
-        c = self._load(game_id)
+        try:
+            return self._move(game_id, token, version, action, request_id)
+        except StaleVersion:                                                 # another move got in between the check and the keeper (two requests at once): check again
+            return self._move(game_id, token, version, action, request_id, fresh=True)          # on the new position: the other player's move of a simultaneous decision still counts, a second copy of this one is refused
+
+    def _move(self, game_id: str, token: str, version: int, action: dict, request_id: str | None = None, fresh: bool = False) -> dict:
+        c = self._load(game_id, fresh=fresh)
         seat = self._seat_of(c, token)
         if c.version != version:                                             # the cache may be behind: ask the keeper before refusing
             c = self._load(game_id, fresh=True)
@@ -398,28 +406,39 @@ class LiveService:
             raise NotYourSeat("that move is not yours", 403)
         if fork._canon(act) not in {fork._canon(a) for a in legal_actions(c.state)}:
             raise IllegalMove("that move is not legal now", 422)
+        base = dataclasses.replace(c, eff=list(c.eff))                      # (the game as this move was checked against it, `_commit`)
         try:
-            new = apply(c.state, act)
+            with recorder.recording() as rec:                               # (the boards between the lines of the move, live/substeps.py)
+                new = apply(base.state, act)
         except IllegalAction as e:
             raise IllegalMove(str(e), 422)
         except NotImplementedError as e:
             self.keeper.set_status(game_id, "error", end_reason=f"rule not implemented: {e}", registry_event={"status": "error", "n_actions": c.version})
             self.wrap_up(game_id)
             raise EngineStopped("game stopped, please report", 503)
-        return self._commit(game_id, c, seat, act, new, request_id)
+        return self._commit(game_id, c, seat, act, new, request_id, marks=rec.marks, base=base)
 
-    def _commit(self, game_id: str, c: "Cached", seat: int, act: Action, new: GameState, request_id: str | None, timeout: bool = False) -> dict:
-        """Store the move that took the state `c.state` to `new`: the step with the views of both players and, when the game is over, its end (played out or conceded)."""
-        n = c.version + 1
+    def _commit(self, game_id: str, c: "Cached", seat: int, act: Action, new: GameState, request_id: str | None, timeout: bool = False, marks: list | None = None,
+                base: "Cached | None" = None) -> dict:
+        """Store the move that took the state `base.state` to `new`: the step with the views of both players and, when the game is over, its end (played out or conceded).
+        `base`: the cached game as it was when the move was checked (`move`). Everything here is built from it, and the keeper is told its version: another request
+        of the same game may have committed and changed the shared cache `c` in between, and then the keeper must refuse this move (StaleVersion) instead of taking it
+        as the next one (a move checked on version 0 stored as version 2: the same initial discard twice, a table a cold server could no longer read)."""
+        b = base if base is not None else dataclasses.replace(c, eff=list(c.eff))
+        n = b.version + 1
         names = [nm or f"Player {i + 1}" for i, nm in enumerate(c.names)]
         over = new.phase is Phase.OVER
         conceded = over and act.kind == "concede"
-        eff = list(c.eff)
-        step = stepdata.step_for(c.state, act, new, n, eff, names[seat])
-        written = bgalog.texts(c.state, act, new, names)                     # (the log of the step in BGA's words, one text per viewer)
+        eff = list(b.eff)
+        step = stepdata.step_for(b.state, act, new, n, eff, names[seat])
+        written = bgalog.texts(b.state, act, new, names)                     # (the log of the step in BGA's words, one text per viewer)
         labels = {role: written[role] for role in bgalog.ROLES}
         step["label"] = written["full"]
         step["labels"] = dict(labels)                                     # (what each viewer reads of the step: the log of a page opened later is built from these)
+        if marks and not timeout:                                          # the lines of the move one by one with their boards: the record keeps the full ones (live/substeps.py)
+            subs = substeps.record_subs(b.state, marks, written["full"])
+            if subs:
+                step["subs"] = subs
         if timeout:                                                        # (`seat` is the player who ran out of time)
             labels = {role: f"{names[seat]} ran out of time" for role in labels}
             step["label"] = f"{names[seat]} ran out of time"
@@ -432,21 +451,27 @@ class LiveService:
         end_status = "conceded" if conceded else "finished"
         all_views = projection.views(new, labels)
         clock_now = None
-        if c.clock is not None:                                            # the time used by this move comes off the clocks that ran; a new turn brings the increment
+        if b.clock is not None:                                            # the time used by this move comes off the clocks that ran; a new turn brings the increment
             now = int(time.time() * 1000)
-            clock_now = tc.advance(c.clock, now, [] if new.study is not None and new.prompt is not None and new.prompt.kind == "study" else all_views["spectator"]["view"].get("to_act") or [], self._turn_key(new), over)
+            clock_now = tc.advance(b.clock, now, [] if new.study is not None and new.prompt is not None and new.prompt.kind == "study" else all_views["spectator"]["view"].get("to_act") or [], self._turn_key(new), over)
             for item in all_views.values():
                 item["view"]["clock"] = tc.view(clock_now, now)
         if timeout and over:
             for item in all_views.values():
                 item["view"]["end"]["reason"] = "overtime"                 # (the end screen says why the other player won)
+        if marks and not timeout:                                          # every viewer gets the lines it reads with their boards, hidden like its view (live/substeps.py)
+            for role, extra in substeps.viewer_subs(b.state, act, new, names, marks, all_views).items():
+                all_views[role].update(extra)
+                step.setdefault("sub_counts", {})[role] = len(extra["subs"])      # (a page opened later splits this viewer's log text the same way, `log`)
+                if over:                                                   # (the end of the game stays with the move's own step)
+                    all_views[role]["sub_label"] = extra["sub_label"] + chr(10) + end
         result = self.keeper.append(
-            game_id, c.version, request_id or uuid.uuid4().hex, {"player": act.player, "kind": act.kind, "args": act.args}, step, all_views,
+            game_id, b.version, request_id or uuid.uuid4().hex, {"player": act.player, "kind": act.kind, "args": act.args}, step, all_views,
             snapshot={"engine": new.to_dict(), "eff": eff} if n % SNAPSHOT_EVERY == 0 or over else None, status=end_status if over else None,
             end_reason=((f"seat {seat + 1} ran out of time (overtime)" if timeout else f"seat {seat + 1} conceded") if conceded else "the game was played to the end") if over else None,
             registry_event={"status": end_status, "n_actions": n, "result": ({**dataclasses.asdict(new.result), **({"reason": "overtime"} if timeout else {})}) if new.result is not None else None} if over else None)
         if not result.get("duplicate"):
-            had_maps = bool(c.state.config.maps)
+            had_maps = bool(b.state.config.maps)
             c.version, c.state, c.eff = result["version"], new, eff
             if clock_now is not None:
                 c.clock = clock_now
@@ -780,7 +805,7 @@ class LiveService:
             out.append({"game_id": g, "opponent_id": r["opponent_id"], "opponent": names.get(r["opponent_id"], r["opponent_id"] or "waiting for an opponent"), "rated": bool(r["rated"]),
                         "status": r["status"], "result": r["result"], "created_at": r["created_at"], "ended_at": r["ended_at"],
                         "play_url": None if over else f"/play.html?game={g}", "end_url": f"/end.html?game={g}" if over and r["status"] in ("finished", "conceded") else None,
-                        "replay_url": f"/replay.html?table={g}" if r["status"] in ("finished", "conceded") else None})
+                        "replay_url": f"/observation-tower?table={g}" if r["status"] in ("finished", "conceded") else None})
         return out
 
     def rating_changes(self, game_id: str) -> list:

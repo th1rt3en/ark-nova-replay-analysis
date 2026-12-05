@@ -41,7 +41,8 @@ def replay_from_record(record: dict, table_id: str | None = None) -> dict:
     view = viewer["initial_view"]
     steps = unpack_prefix(record.get("prefix") or [])                                    # (an exported fork: the steps of the game up to the fork point come first)
     if steps:
-        steps[-1].update(_step(len(steps) - 1, steps[-1]["label"], view, viewer.get("initial_options"), None, record), label=steps[-1]["label"])        # (the last one is where the fork began: the position in the engine's own view)
+        keep = {k: steps[-1][k] for k in ("move_id", "move_from") if steps[-1].get(k) is not None}          # (its BGA move number stays: the replay numbers the fork point and the moves after it from it)
+        steps[-1].update(_step(len(steps) - 1, steps[-1]["label"], view, viewer.get("initial_options"), None, record), label=steps[-1]["label"], **keep)        # (the last one is where the fork began: the position in the engine's own view)
     else:
         steps = [_step(0, viewer.get("initial_label") or "The game starts", view, viewer.get("initial_options"), None, record)]
     start_at = len(steps) - 1
@@ -50,10 +51,20 @@ def replay_from_record(record: dict, table_id: str | None = None) -> dict:
         s = item["step"]
         if s.get("base") != prev_n:
             raise RecordError(f"step {item['n']} follows step {s.get('base')} but the replay is at step {prev_n}")
+        before = view
         view = jsonpatch.apply(view, s.get("patch"))
         if s.get("full") is not None and s["full"] != view:
             raise RecordError(f"the patches of the record do not reproduce its checkpoint at step {item['n']}")
-        steps.append(_step(len(steps), s.get("label") or "", view, s.get("options"), s.get("actor"), record))
+        label = s.get("label") or ""
+        subs = s.get("subs") or []
+        if subs:                                                                        # (an exported fork: a board per log line, fork_export.py `sub_patches`; like the fork page, web/js/fork.js `expandSubSteps`)
+            sub_view = before
+            for k, x in enumerate(subs):
+                sub_view = jsonpatch.apply(sub_view, x.get("patch"))
+                steps.append({**_step(len(steps), x.get("label") or "", sub_view, None, s.get("actor"), record), "sub": True, "subNext": k > 0})
+            label = [x for x in label.split("\n") if x.strip()][len(subs):]
+            label = "\n".join(label)
+        steps.append({**_step(len(steps), label, view, s.get("options"), s.get("actor"), record), **({"subNext": True} if subs else {})})
         prev_n = item["n"]
     setup_steps = record["prefix_setup_steps"] if record.get("prefix_setup_steps") is not None else sum(1 for st in steps if st["state"].get("phase") == "setup")
     out = {
@@ -73,25 +84,36 @@ def replay_from_record(record: dict, table_id: str | None = None) -> dict:
 # the numbers the engine keeps (engine/gamestats.py) in the shape of the results table of the viewer (web/js/results.js `countStats`); what the engine does not count is left out
 # of `available`, and the table shows no row for it
 POST_STATS_AVAILABLE = ["act", "xPass", "xGained", "xUsed", "money", "spentOther", "animals", "sponsors", "released", "projects", "partners", "universities", "reputation", "breaks", "turns"]
+# the rows the engine counts since the stats have every row of the replay's table (`gamestats.EXTRA`; a record made before has only the ones above)
+POST_STATS_FULL = POST_STATS_AVAILABLE + ["income", "kioskIncome", "onAnimals", "onBuildings", "onDonations", "onRange", "drawn", "fromRange", "bonusDraws", "snapped", "manualSnaps",
+                                          "projectSnaps", "discarded", "workers", "donations", "advances", "freeTwos", "clever", "enclosures", "kiosks", "pavilions", "unique"]
 
 
 def post_stats(record: dict) -> dict | None:
+    """The engine's stats (`GameState.stats`) under the names of the replay's results table (web/js/results.js `countStats`)."""
     stats = record.get("stats")
     if not stats or len(stats) != 2:
         return None
+    full = all("first" in st for st in stats)
     players = []
     for st in stats:
         assoc = st.get("assoc") or {}
-        players.append({"turns": st.get("turns", 0), "act": {k: (st.get("actions") or {}).get(k, 0) for k in ("build", "animals", "cards", "association", "sponsors")},
-                        "xPass": st.get("passes", 0), "xGained": st.get("x_gained", 0), "xUsed": st.get("x_used", 0), "money": st.get("money_gained", 0), "spentOther": st.get("money_spent", 0),
-                        "animals": st.get("animals_played", 0), "sponsors": st.get("sponsors_played", 0), "released": st.get("animals_released", 0), "projects": assoc.get("conservation", 0),
-                        "partners": assoc.get("partner", 0), "universities": assoc.get("university", 0), "reputation": assoc.get("reputation", 0), "breaks": st.get("breaks", 0),
-                        "income": 0, "kioskIncome": 0, "onAnimals": 0, "onBuildings": 0, "onDonations": 0, "onRange": 0, "drawn": 0, "fromRange": 0, "snapped": 0, "discarded": 0, "workers": 0,
-                        "donations": 0, "advances": 0, "manualSnaps": 0, "projectSnaps": 0, "freeTwos": 0, "clever": 0, "enclosures": 0, "kiosks": 0, "pavilions": 0, "unique": 0})
+        g = lambda k: st.get(k, 0)
+        on = {"onAnimals": g("spent_animals"), "onBuildings": g("spent_buildings"), "onDonations": g("spent_donations"), "onRange": g("spent_range")}
+        players.append({"turns": g("turns"), "act": {k: (st.get("actions") or {}).get(k, 0) for k in ("build", "animals", "cards", "association", "sponsors")},
+                        "xPass": g("passes"), "xGained": g("x_gained"), "xUsed": g("x_used"), "money": g("money_gained"), "spentOther": g("money_spent") - sum(on.values()),
+                        "animals": g("animals_played"), "sponsors": g("sponsors_played"), "released": g("animals_released"), "projects": assoc.get("conservation", 0),
+                        "partners": assoc.get("partner", 0), "universities": assoc.get("university", 0), "reputation": assoc.get("reputation", 0), "breaks": g("breaks"),
+                        "income": g("income"), "kioskIncome": g("kiosk_income"), **on, "drawn": g("drawn"), "fromRange": g("from_range"), "bonusDraws": g("bonus_draws"),
+                        "snapped": g("snapped"), "manualSnaps": g("manual_snaps"), "projectSnaps": g("project_snaps"), "discarded": g("discarded"), "workers": 1 + g("workers_hired"),
+                        "donations": g("donations"), "advances": g("advances"), "freeTwos": g("free_twos"), "clever": g("clever"), "enclosures": g("enclosures"), "kiosks": g("kiosks"),
+                        "pavilions": g("pavilions"), "unique": g("unique")})
     res = record.get("result") or {}
     stopped = bool(res.get("stopped"))
     end = record.get("end") or {}
-    return {"players": players, "first": None, "ender": end.get("end_triggered_by"), "conceded": res.get("conceded") if stopped else None, "synthetic": stopped, "available": POST_STATS_AVAILABLE}
+    first = next((i for i, st in enumerate(stats) if st.get("first")), None)
+    return {"players": players, "first": first, "ender": end.get("end_triggered_by"), "conceded": res.get("conceded") if stopped else None, "synthetic": stopped,
+            "available": POST_STATS_FULL if full else POST_STATS_AVAILABLE}
 
 
 def unpack_prefix(prefix: list) -> list:

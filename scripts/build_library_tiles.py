@@ -1,4 +1,4 @@
-"""Pictures of the library's bonus tile drawer (web/library/tiles/, js/library_tiles.js).
+"""Pictures of the library's bonus tile drawer (web/science-library/tiles/, js/library_tiles.js).
 
 Every tile that can be gained as a conservation bonus (5 / 8 conservation) or at the end of the reputation track (the 16 tiles of
 the engine's CONSERVATION_POOL, engine/bonuses.py), drawn by the viewer's own `bonusTile` (shared.js) without its yellow pentagon:
@@ -70,7 +70,7 @@ def main() -> None:
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         page = browser.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=1.5)
-        page.goto(args.base + "/sandbox.html")
+        page.goto(args.base + "/reconstruction")
         page.get_by_text("Start the sandbox").click()
         page.wait_for_timeout(2500)
         page.add_style_tag(content="html, body {background: transparent !important} body > * {visibility: hidden !important}"

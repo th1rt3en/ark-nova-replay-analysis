@@ -84,7 +84,8 @@ def add_routes(app: FastAPI, service: MiniGameService, internal_secret: str = ""
         if not isinstance(body, dict):
             return _error(422, "bad_json", "The body must be a JSON object.")
         day = body.get("day") or service.today()
-        return await run_in_threadpool(service.submit, key, str(day), body.get("payload"), caller_of(request))
+        caller = await run_in_threadpool(caller_of, request)          # (it asks the account store: with the D1 store a network call, not on the event loop)
+        return await run_in_threadpool(service.submit, key, str(day), body.get("payload"), caller)
 
     @app.post("/internal/minigames/rollover")
     async def rollover(request: Request):

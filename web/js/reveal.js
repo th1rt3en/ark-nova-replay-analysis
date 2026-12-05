@@ -5,7 +5,7 @@
 //            Both are a frame of their own ('reveal', frames.js): the first shows the cards, the second shows what was kept. The cards then go on to the hand (an animation for that comes later).
 //   fork / live game   the engine's pending effect (`options.effects`, kind reveal / scavenge, with `cards`): click the cards to take (as many as the effect keeps), then Confirm.
 import { $, el, seatColor, seatText } from './util.js';
-import { S } from './state.js';
+import { FORK, S } from './state.js';
 import { hides } from './pov.js';
 import { info, largeOf, cardName, bindPreview } from './cards.js';
 import { setPending } from './handfly.js';
@@ -149,7 +149,7 @@ export function showReveal(r, nav) {
     if (!hidden && !ok) c.classList.add('unavailable');
     if (r.kept && !hidden) { if (r.kept.includes(k)) c.classList.add('picked'); else c.classList.add('passed'); }
     if (r.kept && !hidden && r.kept.includes(k)) c.append(el('span', 'draftcheck', '✓'));
-    if (!hidden && ok) {                                        // a click highlights the card (the green tag, as in the action card draft; the highlight goes away at the next step); a card the effect cannot take stays off limits
+    if (!hidden && ok && !FORK) {                                        // a click highlights the card (the green tag, as in the action card draft; the highlight goes away at the next step); a card the effect cannot take stays off limits
       const mark = 'r:' + r.seat + ':' + k;
       if (draftMarks.has(mark)) c.classList.add('marked');
       c.title += '\nClick to highlight this card';

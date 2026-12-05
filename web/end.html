@@ -81,7 +81,7 @@
     }
   }
   const link = (text, href, primary) => { const a = document.createElement('a'); a.href = href; a.textContent = text; a.className = 'btnlink' + (primary ? '' : ' plain'); $('actions').append(a); };
-  if (data.replayable) link('Watch the replay', '/replay.html?table=' + game, true);
+  if (data.replayable) link('Watch the replay', '/observation-tower?table=' + game, true);
   link('New game', '/play.html', !data.replayable);
   link('Start page', '/');
 })();

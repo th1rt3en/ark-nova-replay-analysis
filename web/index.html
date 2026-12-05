@@ -8,25 +8,31 @@
 <link rel="icon" href="/brand/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
 <link rel="preload" href="/fonts/bricolage-grotesque-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/park-clover-meadow.webp?v=hd1" as="image" type="image/webp" media="(min-aspect-ratio: 9/10)">
+<link rel="preload" href="/assets/park-plants/uncut-flowering-hedge.webp?v=20261122a" as="image" type="image/webp" media="(min-aspect-ratio: 9/10)">
+<link rel="preload" href="/assets/mossbank-creek.webp?v=20261121u" as="image" type="image/webp" media="(min-aspect-ratio: 9/10)">
+<link rel="preload" href="/assets/park-outback-bare.webp?v=1" as="image" type="image/webp" media="(min-aspect-ratio: 9/10)">
+<link rel="preload" href="/assets/park-outback-plants.webp?v=1" as="image" type="image/webp">
+<link rel="preload" href="/assets/park-oat-hardpack-entrance.webp?v=towerpath1" as="image" type="image/webp" media="(min-aspect-ratio: 9/10)">
 <title>Park Nova</title>
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/css/landing.css?v=20261115w">
+<link rel="stylesheet" href="/css/landing.css?v=notice1">
+<link rel="stylesheet" href="/css/park-sound.css?v=set1">
 </head>
 <body class="parkmap">
 <div id="wrap">
   <div id="stage">
-    <svg id="map" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="Park map: an aviary with Replay, Custom game and Sandbox, a kiosk with the mini games, a construction site for the map editor and a public bookshelf for the card library, with Uluru in the distance"></svg>
-    <div class="ticket" id="ticket" hidden></div>
+    <svg id="map" width="1920" height="1080" viewBox="0 0 1920 1080" role="group" aria-label="Park map: a theme park in the outback with Uluru in the distance. On the loop in the middle the Adventure Playground and the Reconstruction sandbox; round it the Observation Tower, the Arcade, Publications, the Research Institute, the Science Library and the Drawing Board"></svg>
+    <div class="tablefield" id="tablefield" hidden><form id="tff" class="tk-form"><input id="tfi" type="text" placeholder="BGA table id or url" aria-label="BGA table id or url" autocomplete="off" required><button class="btn" id="tfgo" type="submit">Open</button></form><p class="tk-msg" id="tfmsg" role="status" hidden></p></div>
   </div>
   <div class="grain" id="grain"></div>
   <div class="vignette"></div>
-  <header class="brandchip brand"><img src="/brand/logo.svg" alt=""><div><h1>Park Nova</h1><p>Maintained by the United Emu Friends Association</p></div></header>
+  <header class="brandchip brand" hidden><img src="/brand/logo.svg" alt=""><div><h1>Park Nova</h1><p>Maintained by the United Emu Friends Association</p></div></header>
   <div class="account"></div>
   <div class="compass" id="compass"></div>
-  <footer class="credits"><a href="/terms.html">Terms and privacy</a></footer>
 </div>
 <nav class="plist" id="plist" aria-label="Modes"></nav>
-<script type="module" src="/js/landing.js"></script>
+<script type="module" src="/js/landing.js?v=hedge-tiles"></script>
 <script type="module" src="/js/account.js"></script>
 <script type="module" src="/js/notify.js"></script>
 </body>

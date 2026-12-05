@@ -70,12 +70,13 @@ def test_the_replay_of_a_record_is_the_effective_history_and_matches_the_engine(
     assert controls and any(s["step"]["control"]["type"] == "restart" for s in controls) or any(s["step"]["control"]["type"] == "undo" for s in controls)
     body = from_record.replay_from_record(record)
     kept = from_record.effective_steps(record["steps"])
-    assert [st["index"] for st in body["steps"]] == list(range(len(kept) + 1))                  # numbered 0..N, no gaps
+    main = [st for st in body["steps"] if not st.get("sub")]                                     # (the moves' own steps; their lines before them are steps of their own, `sub`)
+    assert [st["index"] for st in body["steps"]] == list(range(len(body["steps"]))) and len(main) == len(kept) + 1          # numbered 0..N, no gaps
     assert not any(("took back" in st["label"] or "restarted" in st["label"]) for st in body["steps"])      # no step of an undo or a restart
     # refold only the effective actions with the engine: every step of the replay is the state the engine reaches
     st = new_game(record["options"], record["player_ids"], record["tail_seed"])
     assert _same(body["steps"][0]["state"], state_view(st))
-    for step, item in zip(body["steps"][1:], kept):
+    for step, item in zip(main[1:], kept):
         a = item["step"]["action"]
         st = apply(st, Action(a["player"], a["kind"], a["args"]))
         assert _same(step["state"], state_view(st)), step["index"]
@@ -129,7 +130,7 @@ def test_the_replay_route_and_the_lookup_of_a_live_table():
     record, final, (client, game_id, service) = _recorded_game(60)
     r = client.get(f"/api/tables/{game_id}/replay")
     assert r.status_code == 200 and len(r.json()["steps"]) > 10 and r.json()["steps"][0]["index"] == 0
-    assert client.get(f"/api/lookup?q={game_id}").json() == {"status": "ready", "table_id": game_id, "next": f"/replay.html?table={game_id}"}
+    assert client.get(f"/api/lookup?q={game_id}").json() == {"status": "ready", "table_id": game_id, "next": f"/observation-tower?table={game_id}"}
     assert client.get("/api/lookup?q=e" + game_id[1:]).json()["status"] == "ready"
     assert client.get("/api/tables/E4242/replay").status_code == 404 and client.get("/api/lookup?q=E4242").status_code == 404
     running_id, players = _start(client)

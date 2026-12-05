@@ -59,7 +59,7 @@ def log_timed_marks(engine_tokens: list, logged_tokens: list) -> list:
 
 
 PICTURE_OF = {"6a": "6"}              # map 6a has the same board as map 6; its own picture has the placement bonuses baked in (bugged)
-STATE_DROP = ("endgame_discard", "seed", "config", "rng", "base_projects_unused", "version", "checkpoint")
+STATE_DROP = ("endgame_discard", "seed", "config", "rng", "base_projects_unused", "version", "checkpoint", "discard_order")
 
 
 def render_log(template: str, args: Any, depth: int = 0) -> str:
@@ -87,7 +87,22 @@ def _break_words(text: str) -> str:
     """BGA's two lines that move the break token, in plainer words (every replay text goes through here):
     "X advances break token of 5 space(s), now at 7/9" -> "X advances break token by 5, now at 7/9",
     "X advances break token of 5 space(s) and reach the last space of the Break track" -> "X advances break token by 5 and reaches the last space of the Break track"."""
-    return _BREAK_REACH.sub("and reaches the last space of the Break track", _BREAK_ADVANCE.sub(r"advances break token by \1", text))
+    text = _BREAK_REACH.sub("and reaches the last space of the Break track", _BREAK_ADVANCE.sub(r"advances break token by \1", text))
+    return ability_caps(text)
+
+
+_ABILITY_EFFECT = re.compile(r"\b(monkey gang|hunter|adapt|perception|resistance|scavenging|scuba dive|sprint|sea animal magnet|animal magnet|sponsor magnet)(?= effect\b)", re.I)
+
+
+def ability_caps(text: str) -> str:
+    """BGA writes some abilities in lower case ("draws Ring-tailed Lemur for monkey gang effect", "for hunter effect", "Sea animal magnet effect"): the replay writes them like the cards do
+    ("Monkey Gang", "Hunter", "Sea Animal Magnet"). Only before the word "effect", where the line names the ability; the raw BGA template is never changed (the engine matches on it)."""
+    text = _ABILITY_EFFECT.sub(lambda m: m.group(1).title(), text)
+    return _WORDS.sub(lambda m: _WORD_FIX[m.group(0).lower()], text)
+
+
+_WORD_FIX = {"their mark": "their Mark", "waza special assignement": "WAZA Special Assignment", "waza special assignment": "WAZA Special Assignment"}          # (BGA: "gains 2 money for their mark on A", "(Waza Special Assignement effect)")
+_WORDS = re.compile("|".join(_WORD_FIX), re.I)
 
 
 _BREAK_SENTENCE = re.compile(r"\.? ?At the end of the turn, all players must take a break\.?$")          # (BGA adds it to the line that moves the break token onto the last space: redundant, the break starts by itself)
@@ -120,9 +135,10 @@ def _draft_text(e, names: dict[str, str]) -> str:
 # (Hunter, Perception, Scuba Dive, a search of the deck, the discard pile) and everything that goes to the open discard pile are public (planning sheet "visibility").
 # A targeted draw is always public: the card found in the deck is shown to everybody (search effects, Map 8, Map 14, Waza Special Assignment, Monkey Gang, worker bonuses, the university search).
 _PUBLIC_DRAW = re.compile(r"resistance effect|for gaining a new university|from discard|Dominance|Pilfering|with <|Map 8 effect|Map 14 effect|Waza Special|monkey gang effect")
-# (hidden from the other player: the scoring cards, Adapt, pouched cards, sunbathed (sold) cards, the discards of Hunter / Scuba Dive without a pick, Glide, a card dug from the hand;
+# (hidden from the other player: the scoring cards, Adapt, pouched cards, sunbathed (sold) cards, the discards of Hunter / Scuba Dive without a pick, Glide, a card dug from the hand,
+# the discards of the Marine Worlds action cards Sunbathing Sponsors ("Sponsors3 effect") / Marketing Sponsors ("Sponsors4 effect") and of map T1 (BGA's public line names no card either);
 # the break discards (see `_break_move`) and the keep / discard line of Perception (no suffix) are too)
-_SECRET_DISCARD = re.compile(r"scoring card|adapt effect|pouch|\bsell\b|\(no animal\)|\(no sponsor\)|Glide effect|dig .* from your hand")
+_SECRET_DISCARD = re.compile(r"scoring card|adapt effect|pouch|\bsell\b|\(no animal\)|\(no sponsor\)|Glide effect|dig .* from your hand|Sponsors[34] effect|Map T1 effect")
 _PLAIN_DISCARD = re.compile(r"^You discard \$\{card_names\}$")                    # (the discard of the Cards action: the other player does not read the card)
 _PERCEPTION_KEEP = re.compile(r"^You keep \$\{card_names2\} and discard \$\{card_names\}$")
 
@@ -288,16 +304,16 @@ def _reveal_hidden(e, effect: str) -> str:
     a = e.args if isinstance(e.args, dict) else {}
     if e.type == "pDrawCards":
         n = len(a.get("cards") or []) or 1
-        return f"You draws {n} card{'' if n == 1 else 's'} for the {effect} effect"
+        return ability_caps(f"You draws {n} card{'' if n == 1 else 's'} for the {effect} effect")
     if effect in ("hunter", "scuba dive") and "card" in a:
         try:
             text = render_log(re.sub(r" and discard \$\{card_names\}", "", e.log), a)
         except Exception:                                    # noqa: BLE001 (a line that does not match the template: the count)
             text = None
         if text:
-            return text.replace("You keep ", "You keeps ", 1).replace(f" for {effect} effect", f" for the {effect} effect")
+            return ability_caps(text.replace("You keep ", "You keeps ", 1).replace(f" for {effect} effect", f" for the {effect} effect"))
     n = len(a.get("cards2") or []) or 1
-    return f"You keeps {n} card{'' if n == 1 else 's'} for the {effect} effect"
+    return ability_caps(f"You keeps {n} card{'' if n == 1 else 's'} for the {effect} effect")
 
 
 def _secret(e, brk: bool = False) -> bool:
@@ -973,6 +989,8 @@ def _combine_runs(steps: list, keep: list) -> list:
 _WORKER_BONUS = re.compile(r"^(.+) gets 1 x add-worker \((.+)\)$")
 _WORKER_GAIN = re.compile(r"^(.+) gains a new Association worker$")
 _SPONSOR_BUY = re.compile(r"^(.+) buys (.+) from display$")
+_BARE_XTOKEN_N = re.compile(r"^(.+) gains (\d+) xtoken$")
+_PLACES_FINISHING = re.compile(r"^(.+?) places action card (\w+) at position (\d+)( \(finishing action\).*)$")
 _SPONSOR_PAY = re.compile(r"^(.+) pays (\d+) (?:money )?for playing sponsor from reputation range$")
 
 
@@ -993,6 +1011,9 @@ def _merge_pairs(steps: list, keep: list) -> list:
         m, n = _SPONSOR_BUY.match(a), _SPONSOR_PAY.match(b)
         if m and n and m.group(1) == n.group(1):
             label = f"{m.group(1)} pays {n.group(2)} to buy {m.group(2)} from display"
+        m, n = _BARE_XTOKEN_N.match(a), _PLACES_FINISHING.match(b)
+        if m and n and m.group(1) == n.group(1) and not any(steps[x]["state"].get("phase") == "setup" for x in (i, j)):
+            label = f"{n.group(1)} places action card {n.group(2)} at position {n.group(3)} and gains {m.group(2)} xtoken{n.group(4)}"          # (an action card put back for an X token: one line, the X token still its icon)
         if label:
             _join_labels(steps[j], [steps[i]])
             steps[j]["label"], steps[j]["label_pov"] = label, None
@@ -1090,30 +1111,6 @@ def _fold_unchanged(steps: list, keep: list) -> list:
     return out
 
 
-def _cp_bonuses(parsed: ParsedLog, seat_of: dict) -> list:
-    """The bonuses taken for 5 or 8 conservation points (a `takeBonus` without a source whose `remove` is "5-n" / "8-n"): [{move_id, seat, threshold, type}].
-    The text of the step ("X gets 1 x Fac") does not say which threshold it was, the viewer's Key events graph marks the gifts with it."""
-    out = []
-    for mv in parsed.moves:
-        for e in mv.events:
-            try:
-                a = e.args
-                if e.type != "takeBonus" or not isinstance(a, dict) or a.get("source"):
-                    continue
-                m = re.match(r"^(5|8)-\d+$", str(a.get("remove") or ""))
-                seat = seat_of.get(str(a.get("player_id", e.player)))
-                if not m or seat is None:
-                    continue
-                bd = a.get("bonus_desc")
-                ba = bd.get("args") if isinstance(bd, dict) else None
-                out.append({"move_id": mv.move_id, "seat": seat, "threshold": int(m.group(1)), "type": ba.get("bonus_type") if isinstance(ba, dict) else None})
-            except Exception:                                                  # (a log line of an unexpected shape never breaks the replay)
-                continue
-    return out
-
-
-
-
 def _break_markers(parsed: ParsedLog, seat_of: dict[str, int]) -> list[dict]:
     """Graph markers from accepted notifications, independent of display wording.
 
@@ -1142,9 +1139,10 @@ def _break_markers(parsed: ParsedLog, seat_of: dict[str, int]) -> list[dict]:
 def _normal_history(parsed, replay, steps, seat_of, names):
     """Decorate display steps and expose samples at actual lifecycle boundaries.
 
-    The engine's `turn`/action markers retain their existing meaning. A normal
-    start gets a small explicit replay step, including starts in state-only moves.
-    Graph samples are captured before neutral phases, never from a later bucket.
+    The engine's `turn`/action markers retain their existing meaning. The turn
+    starts are not steps of their own (the turn number rides on the steps through
+    `turn_context`); the metrics at the boundaries feed `normal_turns` and
+    `turn_start`. Graph samples are captured before neutral phases, never from a later bucket.
     """
     timeline = parsed.normal_turns
     if not timeline.turns:
@@ -1152,32 +1150,18 @@ def _normal_history(parsed, replay, steps, seat_of, names):
             step.pop("_history_order", None)
         return {}
 
-    def context(raw):
-        return {"phase": raw["phase"], "index": raw["index"], "seat": seat_of.get(raw["player"]),
-                "number": raw["number"], "display": raw["display"],
-                "counts": [raw["counts"].get(pid, 0) for pid in seat_of]}
-
     def metrics(state):
         # state_view computes the same score (appeal + conservation) as the board.
         return [{k: p[k] for k in ("score", "appeal", "conservation", "reputation", "money", "x_tokens")} for p in state_view(state)["players"]]
 
-    endpoints, opening, starts = {}, None, []
+    endpoints, starts, opening = {}, {}, None
     for boundary, state in replay.history_frames:
         if boundary["closed"] is not None:
             endpoints[boundary["closed"]] = metrics(state)
-        if boundary["reason"] != "turn":
-            continue
-        if opening is None:
+        if boundary["reason"] == "turn" and boundary["context"].get("index") is not None:
+            starts[boundary["context"]["index"]] = metrics(state)          # (the state the turn starts from: after a break, its income and its bonuses are already in)
+        if boundary["reason"] == "turn" and opening is None:
             opening = metrics(state)
-        raw = boundary["context"]
-        view = state_view(state)
-        view["current_action"] = None
-        view["active_player"] = seat_of[raw["player"]]
-        view["turn_context"] = context(raw)
-        starts.append({"move_id": boundary["move_id"], "label": f'{names.get(raw["player"], raw["player"])} starts turn {raw["number"]}',
-                      "state": view, "engine": {"source": "log", "status": "log", "detail": "Normal turn starts (backend state 7)"},
-                      "options": None, "actor": seat_of[raw["player"]], "label_pov": None, "_obj": None,
-                      "_history_order": boundary["order"]})
     # (the "X starts turn N" boundaries are not shown as steps of their own: the turn number rides on the steps through `turn_context`, and `normal_turns` keeps the turn rows)
     inherited = {}
     for step in steps:
@@ -1194,7 +1178,8 @@ def _normal_history(parsed, replay, steps, seat_of, names):
             endpoint = metrics(replay.states[-1])
         if endpoint is not None:
             rows.append({"index": turn.index, "seat": seat_of[turn.player], "number": turn.number,
-                         "start_move": turn.start_move, "end_move": turn.end_move, "players": endpoint})
+                         "start_move": turn.start_move, "end_move": turn.end_move, "players": endpoint,
+                         **({"start": starts[turn.index]} if turn.index in starts else {})})
     return {"normal_turns": rows, "turn_start": opening}
 
 

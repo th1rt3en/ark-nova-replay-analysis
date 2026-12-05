@@ -1,4 +1,4 @@
-"""The saved maps of an account: maps made in the map editor (`web/map_editor.html`), at most MAX_MAPS per account, each with a name and an id `M{n}`.
+"""The saved maps of an account: maps made in the map editor (`web/drawing-board.html`), at most MAX_MAPS per account, each with a name and an id `M{n}`.
 
 The store keeps the editor's own export (as JSON text) so the editor can open it again; `engine/custom_map.normalize` checks it on every save and again when a game is made from it,
 and that is the map the engine plays. A map may be played by anybody the owner invites to a game (the game carries a copy), so the maps themselves are private: only the owner reads them.

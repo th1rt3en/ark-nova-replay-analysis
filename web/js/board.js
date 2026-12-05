@@ -109,9 +109,13 @@ export function zooBoard(map, player, seat) {
     iconBox(ICON_IDS.pentagon, cx, cy, 80);
     if (bn.type === 'adapt') adaptIcon(s, cx, cy + 1, bn.value || 1);                    // (vector, bonusart.js)
     else if (bn.type === 'money') moneyTile(s, cx, cy + 3, 48);
-    else if ((bn.type === 'Scavenging' || bn.type === 'digging-plain') && icon && bn.value > 1) {                 // Scavenging 3 / Digging 2: the number to the left of the icon, overlapping it a little
+    else if (bn.type === 'digging-plain' && icon && bn.value > 1) {                 // Digging 2: the number to the left of the icon, overlapping it a little
       iconBox(icon, cx + 9, cy + 3, 44);
       put('text', { x: cx - 15, y: cy + 14, class: 'bonus-number', style: 'font-size:34px;stroke-width:7px' }, bn.value);
+    }
+    else if (bn.type === 'Scavenging' && icon && bn.value > 1) {                 // Scavenging 3, as on BGA: the card big and centred in the pentagon, the amount small and white (no outline) on the card's black part
+      iconBox(icon, cx - 1, cy + 4, 48);
+      put('text', { x: cx - 15.5, y: cy + 14.5, class: 'bonus-number', style: 'font-size:24px;stroke-width:0' }, bn.value);
     }
     else if (bn.type === 'pavilion') put('image', { href: '/bonus/pavilion.webp?v=' + HD_VERSION, x: cx - 24 * 120 / 103.923, y: cy - 22, width: 48 * 120 / 103.923, height: 48 });          // Approved pavilion artwork; same regular-hexagon size as the kiosk bonus.
     else if (bn.type === 'bonus-sponsor') put('image', marketingAttrs(cx, cy + 5, 56));          // (Marketing: the HD picture on its optical centre, see marketingAttrs)

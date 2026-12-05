@@ -1,8 +1,8 @@
-/* The action cards of the library as a ring binder (library/actions/index.html, js/library_actions.js): an office binder on the mahogany table of the card library, clean and cool (it is a folder, not an old book): slate covers, white sheets, clear pockets. */
+/* The action cards of the library as a ring binder (science-library/actions/index.html, js/library_actions.js): an office binder on the mahogany table of the card library, clean and cool (it is a folder, not an old book): slate covers, white sheets, clear pockets. */
 /* The site's own cursors, as everywhere else (style.css): a black arrow and a black hand with a white outline (web/cursors/). */
 :root { --cur-arrow: url(/cursors/arrow.svg) 3 2, default; --cur-hand: url(/cursors/hand.svg) 10 1, pointer; }
 html { cursor: var(--cur-arrow); }
-a:any-link { cursor: var(--cur-hand); }
+a:any-link, a[data-href] { cursor: var(--cur-hand); }
 button { cursor: var(--cur-hand); } button:disabled { cursor: var(--cur-arrow); }
 :root { --ink: #2A1210; --slate: #34434C; --slate-d: #222D33; --sheet: #F5F8FA; --sheet-d: #E1E8ED; --line: #9FB0BC; --lv1: #229dd7; --lv2: #a72070;
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='500'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.004 .11' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1  0 0 0 0 .03  0 0 0 0 .02  0 0 0 -1.5 1.05'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
@@ -81,7 +81,7 @@ button { font: inherit; color: inherit; }
 @media (max-width: 760px) { #big .pair { flex-direction: column; } #big figure img { height: min(42vh, 78vw * 1040 / 745); } #bigprev { left: -6px; } #bignext { right: -6px; } }
 @media (prefers-reduced-motion: reduce) { .pocket img, .tab { transition: none; } }
 
-/* the sound button (js/library_sound.js): a round plate at the top right, like the Library plate */
+/* the sound button (js/library_audio.js): a round plate at the top right, like the Library plate */
 .soundplate { left: auto; right: 12px; width: 30px; padding: 0; justify-content: center; cursor: var(--cur-hand); }
 .soundplate svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .soundplate .wave { display: none; } .soundplate.on .wave { display: inline; } .soundplate.on .mute { display: none; }

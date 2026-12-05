@@ -30,6 +30,7 @@ function discardsOf(label) {
   const both = rest(x) === rest(y) ? `${names[own(x)]} and ${names[own(y)]} discard ${rest(x)}` : `${x}, ${y}`;
   return [both, ...parts.filter((p) => !disc.includes(p))].join(' · ');
 }
+export const stepText = (i) => barLabel(i);          // (the text of a step as the bar shows it: bar-pass.js)
 function barLabel(i) {
   const steps = S.replay.steps, s = steps[i];
   if (!(s.log_only && steps[i - 1] && steps[i - 1].log_only && steps[i - 1].merge_group === s.merge_group)) return discardsOf(labelOf(s));
@@ -107,7 +108,8 @@ export function framesOf(i) {
   const chose = !PLAY && /chooses action card/.test(String(labelOf(steps[i]) || ''));         // (the replay: what the player has to do inside the action card just chosen is the next step, not a frame of its own)
   const o = steps[i].options, turnStart = o ? o.prompt === 'choose_action_card' && !o.only : st.phase === 'turn' || st.phase === 'final_turns';       // (the replay: only the start of a turn keeps its decision frame, "X must choose an action card"; every other choice is already made in the next step)
   const lastOfRun = i + 1 >= steps.length || probe(i + 1, 'decision') !== sig || !(steps[i + 1].move_id === steps[i].move_id || JSON.stringify(steps[i + 1].options) === JSON.stringify(steps[i].options));       // (the replay shows the turn start on the last step that still has it: the display refill of BGA's next move comes before "X must choose an action card", as in a live game)
-  if (sig && !chose && (PLAY ? !again : turnStart && lastOfRun)) f.push('decision');
+  const shown = !PLAY && i > 0 && probe(i - 1, 'decision') === sig && framesOf(i - 1).includes('decision');          // (the replay: the step before already showed this very decision and nothing was decided since: an action card put back for an X token, "X gains 1 xtoken", comes between the turn start and the placing of the card)
+  if (sig && !chose && (PLAY ? !again : turnStart && lastOfRun && !shown)) f.push('decision');
   cache.set(i, f);
   return f;
 }

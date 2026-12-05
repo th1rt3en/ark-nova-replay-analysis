@@ -10,7 +10,6 @@ Run:    python scripts/import_data.py
 """
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -113,7 +112,7 @@ def main() -> None:
     dump("endgames.json", endgames)
     dump("project_bonuses.json", raw["projectBonuses"])
     # action card faces: for every category and variant, the rule lines of level I and II (upstream i18n keys resolved to English)
-    action_names = {("sponsors", 1): "Trade Sponsors", ("sponsors", 4): "Marketing Sponsor"}
+    action_names = {("sponsors", 1): "Trade Sponsors", ("sponsors", 4): "Marketing Sponsors", ("association", 1): "Duplicate Association"}
     dump("action_cards.json", [{
         "category": a["category"], "variant": a["variant"],
         "name": action_names.get((a["category"], a["variant"]), resolve(a["nameKey"], en)),

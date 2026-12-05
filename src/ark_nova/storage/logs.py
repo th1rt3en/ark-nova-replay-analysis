@@ -8,6 +8,8 @@ import os
 import re
 import tempfile
 import threading
+import time
+import uuid
 from collections import OrderedDict
 from pathlib import Path
 from typing import Iterable, Protocol
@@ -55,6 +57,8 @@ class ByteLru:
         self._dir = Path(spill) if spill else None
         self._spill_bytes = spill_bytes
         self._ns = namespace
+        self._disk_lock = threading.Lock()
+        self._disk_size: int | None = None                                # bytes in the spill folder by the last listing plus the writes since; None = not listed yet
 
     def _file(self, key) -> Path:
         return self._dir / f"{self._ns}-{hashlib.sha1(repr(key).encode()).hexdigest()[:24]}.bin"
@@ -92,23 +96,52 @@ class ByteLru:
         self._remember(key, value)
         if self._dir is None:
             return
+        tmp = None
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
             f = self._file(key)
-            tmp = f.with_suffix(".tmp")
+            tmp = f.with_name(f"{f.name}.{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex[:8]}.tmp")       # (one temporary file per writer: two writers of one key never share it)
             tmp.write_bytes(value)
-            tmp.replace(f)                                                # (atomic: a reader never sees half a file)
-            self._trim_disk()
+            tmp.replace(f)                                                # (atomic: a reader never sees half a file; the last writer wins with a whole file)
+            tmp = None
+            with self._disk_lock:
+                if self._disk_size is not None:
+                    self._disk_size += len(value)
+                due = self._disk_size is None or self._disk_size > self._spill_bytes
+            if due:
+                self._trim_disk()
         except OSError:
             pass                                                          # a full or read-only disk only costs the next read
+        finally:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
 
     def _trim_disk(self) -> None:
-        files = sorted((f for f in self._dir.glob(f"{self._ns}-*.bin")), key=lambda f: f.stat().st_mtime)
-        total = sum(f.stat().st_size for f in files)
-        while files and total > self._spill_bytes:
-            old = files.pop(0)
-            total -= old.stat().st_size
-            old.unlink(missing_ok=True)
+        """Throws out the files used least recently until the folder is at 90 % of its budget. It lists the folder only when the running estimate
+        (`_disk_size`, set by the last listing and grown by every write) says the budget is passed: one listing per many writes, not one per write."""
+        with self._disk_lock:
+            entries = []
+            for f in self._dir.glob(f"{self._ns}-*.bin"):
+                try:
+                    st = f.stat()
+                except OSError:                                           # (gone meanwhile: another writer trimmed it)
+                    continue
+                entries.append((st.st_mtime, st.st_size, f))
+            for t in self._dir.glob(f"{self._ns}-*.tmp"):                # (a writer that died left its temporary file: gone after an hour)
+                try:
+                    if time.time() - t.stat().st_mtime > 3600:
+                        t.unlink(missing_ok=True)
+                except OSError:
+                    continue
+            entries.sort(key=lambda e: e[0])
+            total = sum(e[1] for e in entries)
+            target = self._spill_bytes * 9 // 10 if total > self._spill_bytes else total
+            for _, size, f in entries:                                     # (oldest first, one pass)
+                if total <= target:
+                    break
+                f.unlink(missing_ok=True)
+                total -= size
+            self._disk_size = total
 
     def __len__(self) -> int:
         return len(self._items)

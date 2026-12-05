@@ -2,6 +2,7 @@
 from collections import Counter
 from pathlib import Path
 import json
+import re
 
 import pytest
 
@@ -164,7 +165,8 @@ def test_view_has_explicit_starts_and_correct_second_turn_university():
     if not (LOGS / '902906029.json').exists():
         pytest.skip('raw fixture unavailable')
     view = build_replay_view(json.loads((LOGS / '902906029.json').read_text('utf-8')), TableRecord(902906029), first_moves=45)
-    university = next(s for s in view['steps'] if s['move_id'] == 19 and 'takes a new university' in s['label'])
+    # (the backend names the tile taken: "X takes <UNI:fac-...>", replay/view.py `_university_tiles`; the plain "takes a new university" only when no tile is known)
+    university = next(s for s in view['steps'] if s['move_id'] == 19 and re.search(r'takes (<UNI:[\w-]+>|a new university)', s['label']))
     assert university['state']['turn_context']['number'] == 2
     assert not [s for s in view['steps'] if ' starts turn ' in s['label']]  # (the boundary is not a step of its own)
     first = next(s for s in view['steps'] if s['state']['turn_context']['display'] == 1)

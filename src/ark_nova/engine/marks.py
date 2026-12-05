@@ -71,6 +71,8 @@ def taken(state, key: str) -> None:
     seat = _remove(state, key)
     if seat is not None:
         _g()._gain(state, seat, money=MARK_PAYS)
+        from ark_nova.engine import gamestats
+        gamestats.not_income(state, seat, MARK_PAYS)
 
 
 def markable(state) -> list:

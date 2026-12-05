@@ -2,7 +2,7 @@
 import { $, el, title } from './util.js';
 import { FORK, MINIGAME, PLAY, S, SANDBOX } from './state.js';
 import { pic } from './icons.js';
-import { afterMark, forkSingleSelect } from './action-bar.js';
+import { afterMark, forkCardChoosable, forkSingleSelect, markLimit } from './action-bar.js';
 import { snakeSafe } from './nosnake.js';
 import { sponsorStatRows } from './sponsor-stats.js';
 import { discounted, priceBadge, priceSrc, withPrice } from './price.js';
@@ -146,9 +146,9 @@ async function showRoll(src, p) {
   requestAnimationFrame(() => (p.complete && p.naturalWidth ? place() : p.addEventListener('load', place, { once: true })));
 }
 // What the action card variants of Marine Worlds have done (the replay only; `state.variant_stats[seat][action]`, made by replay/variant_stats.py): [statistic, text]; the sides I and II are named in the text
-const VARIANT_NAME = { animals_1: 'Ignore Animals', animals_2: 'Hunter Animals', animals_3: 'Discount Animals', animals_4: 'Mark Animals', association_2: 'Hire Association', association_3: 'X Association',
+const VARIANT_NAME = { animals_1: 'Ignore Animals', animals_2: 'Hunter Animals', animals_3: 'Discount Animals', animals_4: 'Mark Animals', association_1: 'Duplicate Association', association_2: 'Hire Association', association_3: 'X Association',
   association_4: 'Self-clever Association', build_1: 'Pavilion Build', build_2: 'Kiosk Build', build_3: '+1 Build', build_4: 'Terrain Build', cards_1: 'Keep Cards', cards_2: 'Digging Cards', cards_3: 'Snap Cards', cards_4: 'Clever Cards',
-  sponsors_1: 'Trade Sponsors', sponsors_2: 'Money Sponsors', sponsors_3: 'Sunbathing Sponsors', sponsors_4: 'Marketing Sponsor' };
+  sponsors_1: 'Trade Sponsors', sponsors_2: 'Money Sponsors', sponsors_3: 'Sunbathing Sponsors', sponsors_4: 'Marketing Sponsors' };
 const ACTION_STATS = {
   animals_1: [['ignored', 'Animals played ignoring a condition']],
   animals_2: [['hunts', 'Hunts'], ['seen', 'Cards hunted']],
@@ -353,6 +353,7 @@ export function cardRow(rawKeys, cls, emptyText, zone, dimmed, markable) {
     items.forEach((node) => {
       if (!node || !node.classList || node.classList.contains('card-gone')) return;
       const mark = zone + '#' + (n++);
+      node._mark = mark;                                               // (every shown card is set again after a click: the hand tray and the fan are not one container)
       if (cardMarks.has(mark)) node.classList.add('marked');
       node.classList.add('markable');
       const hm = /^(\d+):hand$/.exec(zone), ck = node.dataset.key;
@@ -367,13 +368,17 @@ export function cardRow(rawKeys, cls, emptyText, zone, dimmed, markable) {
       }
       node.addEventListener('click', () => {
         if (FORK && node.classList.contains('dim') && forkSingleSelect()) return;                      // (a card that cannot be played cannot be selected)
+        if (FORK && !cardMarks.has(mark) && !forkCardChoosable(node.dataset.key)) return;              // (fork, sandbox, live play: only for a decision; the free highlight is the replay's)
         if (cardMarks.has(mark)) cardMarks.delete(mark);
         else {
-          if (FORK && forkSingleSelect()) for (const x of [...cardMarks]) if (/:hand#|^display#/.test(x)) cardMarks.delete(x);        // a card to play: the new choice replaces the old one
+          const lim = FORK ? markLimit() : null;
+          if (lim !== null) {                                                                          // Sunbathing: at most `lim` cards, the earliest selection makes room (a Set keeps the order of the clicks)
+            const held = [...cardMarks].filter((x) => /:hand#|^display#/.test(x));
+            while (held.length >= lim) cardMarks.delete(held.shift());
+          } else if (FORK && forkSingleSelect()) for (const x of [...cardMarks]) if (/:hand#|^display#/.test(x)) cardMarks.delete(x);        // a card to play: the new choice replaces the old one
           cardMarks.add(mark);
         }
-        if (FORK && forkSingleSelect()) for (const n of document.querySelectorAll('.dockpanel .card.markable')) n.classList.remove('marked');
-        node.classList.toggle('marked', cardMarks.has(mark));
+        for (const n of document.querySelectorAll('.card.markable')) if (n._mark) n.classList.toggle('marked', cardMarks.has(n._mark));          // (every shown card: a mark that was dropped disappears wherever its card is drawn)
         if (FORK) afterMark();
       });
     });

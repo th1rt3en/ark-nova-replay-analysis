@@ -3,7 +3,7 @@
 import logging
 import random
 import time
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Callable, Optional
 
 from ark_nova.minigames.platform import guard
@@ -113,7 +113,7 @@ class MiniGameService:
         stats = game.day_stats([s.payload for s in self.store.submissions(game.key, day=puzzle.day)], public)
         out = dict(game.reveal(public, self._answer(game, puzzle), sub.payload, score, stats))
         out.update({"score": score.value, "score_detail": score.detail, "table_id": puzzle.source_ref,
-                    "links": {"bga": f"https://boardgamearena.com/table?table={puzzle.source_ref}", "replay": f"/replay.html?table={puzzle.source_ref}"}})
+                    "links": {"bga": f"https://boardgamearena.com/table?table={puzzle.source_ref}", "replay": f"/observation-tower?table={puzzle.source_ref}"}})
         return out
 
     def puzzle(self, key: str, day: str, caller: Caller) -> dict:

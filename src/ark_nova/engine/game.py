@@ -12,7 +12,7 @@ from itertools import combinations
 
 from ark_nova import data
 from ark_nova.data import map_quirks
-from ark_nova.engine import ark360, gamestats, turns, draft, map_select, map_rules, breaks, endgame, icons, marks, sponsor_variants, venom, animals_action, association, bonuses, build_action, card_programs, cards_action, effects, sponsors_action, tracks
+from ark_nova.engine import ark360, gamestats, turns, draft, map_select, map_rules, breaks, endgame, icons, marks, sponsor_variants, venom, animals_action, association, bonuses, build_action, card_programs, cards_action, effects, sponsors_action, tracks, recorder
 from ark_nova.engine.board import board, board_of, neighbours
 from ark_nova.engine.actions import Action
 from ark_nova.engine.cards import ensure_main_deck, search_deck
@@ -188,6 +188,7 @@ def deal_cards(state: GameState) -> None:
                 p.hand.append(found)
     for p in state.players:                       # the whole hand (8 cards, 9 with a Map 14 sponsor) is offered for the discard
         p.initial_offer = list(p.hand)
+        gamestats.count(state, p.seat, "drawn", len(p.hand))            # (the replay's table counts the initial deal as drawn from the deck)
 
 
 def start_initial_discard(state: GameState) -> None:
@@ -197,11 +198,22 @@ def start_initial_discard(state: GameState) -> None:
 
 def harbor_ready(state: GameState, seat: int) -> bool:
     """Maps 4 / 4a, Commercial Harbor: once during the player's own turn (at any time) one hand card can be discarded for 3 money, while the
-    harbor is connected (a building on the adjacent space (0, 11))."""
+    harbor is connected (a building on the adjacent space (0, 11)). The turn is not over when the action card is back on slot 1 (the engine already passes
+    it on): the sale is still possible until the next player acts (`turn_window`; BGA: 27 of the 35 sales of the sample logs come then), in live play until
+    the turn is confirmed (the turn waits at `confirm_turn`, the player is still the active one). A break is nobody's turn: never during a break or while
+    it waits to start (BGA: none of the 35 sales), except by the player whose turn triggered it, at that turn's Confirm."""
     p = state.players[seat]
     own = state.active_player == seat                      # the turn is running; otherwise it has just ended and the next player has not acted yet
+    ca = state.current_action or {}
+    if ca.get("type") == "break" or (state.prompt is not None and state.prompt.kind in ("break_window", "final_window")):
+        initiator = ca.get("seat") if ca.get("type") == "break" else state.prompt.player
+        if not (initiator == seat and p.flags.get("turn_window") and not p.flags.get("post_break") and not state.config.confirm_turns):
+            return False                                   # (a break is nobody's turn: before, `turn_window` offered the sale to both players during the break's income and discards)
+        # the player whose turn triggered the break: the turn is not over until it is confirmed (BGA: the Sell button stays at the turn's Confirm, before the break).
+        # Live play waits at `confirm_turn` before the break starts; a fork has already started it, so the sale is offered to that player only (the page shows it
+        # in the turn's Confirm gate only); it changes nothing in the break (no rule of the break reads the card or the 3 money; the hand limit is counted again)
     turn = state.turn if own else state.turn - 1
-    return (state.phase in (Phase.TURN, Phase.FINAL_TURNS) and (own or (bool(p.flags.get("turn_window")) and not state.config.confirm_turns)) and p.map_id in ("4", "4a") and bool(p.hand)
+    return (state.phase in (Phase.TURN, Phase.FINAL_TURNS) and (own or (bool(p.flags.get("turn_window")) and not p.flags.get("post_break") and not state.config.confirm_turns)) and p.map_id in ("4", "4a") and bool(p.hand)
             and p.flags.get("harbor_turn", -1) != turn
             and any((0, 11) in build_action.footprint(b.type, b.x, b.y, b.rotation) for b in p.buildings if build_action.knows_shape(b.type)))
 
@@ -215,6 +227,8 @@ def _harbor_sell(state: GameState, action: Action) -> None:
     state.main_discard.append(card)
     p.flags["harbor_turn"] = state.turn if state.active_player == p.seat else state.turn - 1
     _gain(state, p.seat, money=3, s2_bonus=False)          # (the sale is no money of the Sponsors action: 765101523 turn 42)
+    gamestats.not_income(state, p.seat, 3)                 # (the replay's table counts a sale as money gained, not as income)
+    gamestats.map_count(state, p.seat, "harbor_money", 3)
     ca = state.current_action
     if (ca and ca.get("seat") == p.seat and ca.get("type") == "sponsors" and ca.get("variant") == 2 and state.prompt is not None
             and state.prompt.kind == "sponsors_play" and not state.prompt.args.get("played") and not state.prompt.args.get("broke")):
@@ -253,7 +267,22 @@ def legal_actions(state: GameState) -> list[Action]:
                          and any(a.player == pr.player and a.kind == "use_token" and a.args.get("token") == "bonus-extra-shift" for a in acts)):
             acts = acts + [Action(pr.player, fin, {})]            # nothing but free actions is left (they were used up without making a move): the action can be ended, as at the table
             # (strict: an Association action chosen with no free worker must use the Extra Shift token to take one back; live play can still take the choice back)
-    return acts
+    return _revealed_first(state, acts)
+
+
+def _revealed_first(state: GameState, acts: list[Action]) -> list[Action]:
+    """Live play: the cards a Hunter / Perception / Scuba Dive revealed lie on top of the draw pile until the choice is made. Until then the only moves of their player are
+    that choice and taking the turn back: a second reveal or a card from the deck would read the same cards (or, once one is kept, the next ones, never revealed: a peek
+    that could be taken back; live audit 4 December 2026, two Hunters of one animal). The other seat's own decisions (a scoring card discard) are not held up."""
+    pr = state.prompt
+    if not state.config.confirm_turns or pr is None or pr.kind != "effects":
+        return acts
+    open_ = {i: e.get("player", pr.player) for i, e in enumerate(pr.args.get("pending") or []) if e.get("kind") == "reveal" and e.get("revealed")}
+    if not open_:
+        return acts
+    seats = set(open_.values())
+    return [a for a in acts if a.player not in seats or a.kind in turns.FREE_KINDS
+            or (a.kind == "choose_effect" and open_.get(a.args.get("index")) == a.player)]
 
 
 def _prompt_actions(state: GameState) -> list[Action]:
@@ -279,12 +308,15 @@ def _prompt_actions(state: GameState) -> list[Action]:
     p = state.players[pr.player]
     if pr.kind == "choose_action_card":
         only = pr.args.get("only")
+        may_skip = p.x_tokens < MAX_X_TOKENS                      # putting a card back for an X token is not allowed with 5 X tokens (the rules; BGA too): not "back without the token"
+        if pr.args.get("xback"):                                 # a Multiplier after an X-back: only another X-back (an action and an X-back never mix), or Pass (skip_extra)
+            return [Action(p.seat, "skip_action", {"type": pr.args["type"]}) for _ in [0] if may_skip] + [Action(p.seat, "skip_extra", {})]
         if pr.args.get("hypnosis"):                              # one of the first 3 cards of the other player
             return ([Action(p.seat, "choose_action_card", {"type": c.type, "spend": k, "hypnosis": True})
                      for c in state.players[1 - p.seat].action_cards[:3] for k in range(0, p.x_tokens + 1)]
                     + ([Action(p.seat, "choose_action_card", {"type": c.type, "spend": k, "t1": h, "hypnosis": True})           # (map T1: the discard for +1 strength works on a hypnotised card too: 890633580 turn 32)
                         for c in state.players[1 - p.seat].action_cards[:3] for k in range(0, p.x_tokens + 1) for h in sorted(set(p.hand))] if map_rules.t1_discard_possible(p) else [])
-                    + [Action(p.seat, "skip_action", {"type": c.type, "hypnosis": True}) for c in state.players[1 - p.seat].action_cards[:3]]       # (put it back on slot 1 for an X token)
+                    + [Action(p.seat, "skip_action", {"type": c.type, "hypnosis": True}) for c in state.players[1 - p.seat].action_cards[:3] if may_skip]       # (put it back on slot 1 for an X token)
                     + [Action(p.seat, "skip_extra", {})])
         chosen =[Action(p.seat, "choose_action_card", {"type": c.type, "spend": k})
                   for c in p.action_cards if only is None or c.type in only for k in range(0, p.x_tokens + 1)]
@@ -295,10 +327,8 @@ def _prompt_actions(state: GameState) -> list[Action]:
         if only is not None:                                     # a second action: Action: X can be declined (not put back for an X token), Determination can put any action back
             if pr.args.get("optional"):
                 return chosen + [Action(p.seat, "skip_extra", {})]
-            return chosen + [Action(p.seat, "skip_extra", {})] + [Action(p.seat, "skip_action", {"type": c.type, **({"repeat": m} if m else {})})
-                                                                  for c in p.action_cards if c.type in only for m in range(0, c.tokens.count("Multiplier") + 1)]
-        return chosen + [Action(p.seat, "skip_action", {"type": c.type, **({"repeat": m} if m else {})})
-                         for c in p.action_cards for m in range(0, c.tokens.count("Multiplier") + 1)]
+            return chosen + [Action(p.seat, "skip_extra", {})] + [Action(p.seat, "skip_action", {"type": c.type}) for c in p.action_cards if c.type in only if may_skip]
+        return chosen + [Action(p.seat, "skip_action", {"type": c.type}) for c in p.action_cards if may_skip]          # (a turn always has a card to play: Cards, or Sponsors' break for money; a Multiplier on the card: another X-back follows, `_end_turn`)
     if pr.kind == "cards_take":
         acts = []
         a = pr.args
@@ -421,6 +451,7 @@ def apply(state: GameState, action: Action) -> GameState:
     if hasattr(new, "auto_gains"):                       # (the gains of sponsors that pay at once, for the log of this step only: they are not part of the saved state)
         new.auto_gains = new.auto_gains[carried:]
     gamestats.account_points(new, scores, booked, state.current_action)
+    gamestats.card_flow(state, new)
     turns.track(state, action, new)
     return new
 
@@ -543,6 +574,7 @@ def _choose_action_card(state: GameState, action: Action) -> None:
         p.hand.remove(t1)
         state.main_discard.append(t1)
         p.flags["t1_used"] = 1
+        gamestats.map_count(state, p.seat, "t1_discards")
     penalty = venom.strength_penalty(card)
     if args.get("repeat"):                                      # a Multiplier repetition: the Constriction token stays on the card until the last one (the logs discard it after the chain, 656418283 turn 57)
         penalty = p.flags.get("repeat_penalty", 0)
@@ -555,6 +587,8 @@ def _choose_action_card(state: GameState, action: Action) -> None:
         venom.remove_tokens(p, card, state=state)
     p.x_tokens -= spend
     gamestats.xtokens(state, p.seat, -spend)
+    if spend:
+        recorder.mark(state, "xspend")                        # (fork / sandbox: a board per log line, recorder.py)
     gamestats.count(state, p.seat, "actions", sub=card.type)
     carry = args.get("carry") or {}
     state.current_action = {"seat": p.seat, "type": card.type, "variant": card.variant, "level": card.level,
@@ -584,16 +618,24 @@ def advance_break(state: GameState, seat: int, n: int) -> None:
     """The break token moves; reaching the last space gives the player an X token at once (the break itself starts after the turn)."""
     before = state.break_position
     state.break_position = min(BREAK_AT, before + n)
+    if n > 0:
+        gamestats.count(state, seat, "advances", n)
+        recorder.mark(state, "break")                        # (fork / sandbox: a board per log line, recorder.py)
     if before < BREAK_AT <= state.break_position:
         _gain(state, seat, x_tokens=1)
 
 
-def _pay(state: GameState, p, n: int) -> None:
+def _pay(state: GameState, p, n: int, kind: str | None = None) -> None:
     p.money -= n
-    gamestats.spent(state, p.seat, n)
+    gamestats.spent(state, p.seat, n, kind)
 
 
-def _gain(state: GameState, seat: int, money: int = 0, appeal: int = 0, x_tokens: int = 0, reputation: int = 0,
+def _gain(state: GameState, seat: int, *args, **kwargs) -> None:
+    _gain_now(state, seat, *args, **kwargs)
+    recorder.mark(state, "gain")                              # (fork / sandbox: a board per log line, recorder.py)
+
+
+def _gain_now(state: GameState, seat: int, money: int = 0, appeal: int = 0, x_tokens: int = 0, reputation: int = 0,
           conservation: int = 0, s2_bonus: bool = True) -> None:
     """Resource gains with the track rules: appeal 113 and X tokens 5 (gains above a limit are lost), reputation up to 15 with the
     track bonuses on the way (excess reputation becomes appeal), conservation up to 41 (the 2/5/8/10 choices are not implemented)."""
@@ -656,14 +698,14 @@ def _place_building(state: GameState, action: Action) -> None:
     bd = board_of(p)
     variant = a.get("variant", 0)
     if action.args.get("extra"):                          # the additional pavilion / kiosk of Pavilion / Kiosk Build
-        _pay(state, p, BUILD_EXTRA_COST[a["level"]])
+        _pay(state, p, BUILD_EXTRA_COST[a["level"]], "buildings")
         a["extra_used"] = True
         a["extra_type"] = t
     elif action.args.get("engineer"):                     # Engineer: one more building of a kind that was built, at the normal cost (the strength is not used)
-        _pay(state, p, _engineer_cost(a, t))
+        _pay(state, p, _engineer_cost(a, t), "buildings")
         a["engineer_used"] = True
     else:
-        _pay(state, p, build_action.cost(t))
+        _pay(state, p, build_action.cost(t), "buildings")
         a["remaining"] -= build_action.SIZES[t]
         a["placed"].append(t)
     fee = None
@@ -677,7 +719,7 @@ def _place_building(state: GameState, action: Action) -> None:
         first_terrain = not a.get("terrain_used")
         a["terrain_used"] = True
         if a["level"] == 1:
-            _pay(state, p, TERRAIN_COST)
+            _pay(state, p, TERRAIN_COST, "buildings")
         elif first_terrain:
             _gain(state, p.seat, money=2)                  # (level II pays the 2 money once in the action: 801481122 turn 60)
     _put_building(state, p.seat, t, x, y, k, terrain_fee=fee)
@@ -806,7 +848,7 @@ def _put_building(state: GameState, seat: int, t: str, x: int, y: int, k: int, d
     cells = build_action.footprint(t, x, y, k)
     fee = map_rules.terrain_fee(p, t, cells) if terrain_fee is None else terrain_fee             # BDW3: every building on water / rock pays for it, a free one too
     if fee:
-        _pay(state, p, fee)
+        _pay(state, p, fee, "buildings")
     gains = [] if "S280" in p.sponsors else build_action.placement_bonuses(bd, cells) * (2 if double else 1)      # Reconstruction: no bonuses
     for b in gains:
         if b is None or b["type"] not in ("money", "xtoken", "reputation", "take-in-range-or-deck", "Clever", "conceal", "Digging", "digging-plain", "extra-shift", "Mark", "store", "wave", "shark-attack", "adapt", "Multiplier", "Scavenging", "kiosk", "pavilion") + PLACEMENT_VIA_BONUSES:
@@ -815,7 +857,9 @@ def _put_building(state: GameState, seat: int, t: str, x: int, y: int, k: int, d
     areas_before = map_rules.quarters_done(p)
     first_aquarium = t in ("small-aquarium", "large-aquarium") and not any(b.type in ("small-aquarium", "large-aquarium") for b in p.buildings)
     p.buildings.append(Building(id=max([b.id for b in p.buildings], default=0) + 1, type=t, x=x, y=y, rotation=k))
+    gamestats.count(state, seat, "kiosks" if t == "kiosk" else "pavilions" if t == "pavilion" else "unique" if t in build_action.UNIQUE_SHAPES else "enclosures")
     p.flags.setdefault("built_now", []).append(p.buildings[-1].id)          # (Hydrologist / Geologist: spaces covered in this turn still count)
+    recorder.mark(state, "build")                        # (fork / sandbox: a board per log line, recorder.py)
     if t in ("reptile-house", "large-bird-aviary") or first_aquarium:      # animals played before may move into the new enclosure
         bonuses.defer(state, {"kind": "move_in", "building": [x, y], "optional": True, "player": seat})
     arch_n = sum(1 for c in cells if c in bd.border for b in bd.bonuses.get(c, []) if b) if "S221" in p.sponsors and "S280" not in p.sponsors else 0          # (the Excavation Site's doubling is for the building's own bonuses: the Archeologist's one is not doubled, 650000006 turn 19)
@@ -868,13 +912,14 @@ def _play_sponsor(state: GameState, action: Action) -> None:
     card = data.cards_by_key()[k]
     if from_display:
         i = state.display.index(k)
-        _pay(state, p, i + 1)                                     # the folder number is paid on top
+        _pay(state, p, i + 1, "range")                            # the folder number is paid on top
         state.display[i] = None
     else:
         p.hand.remove(k)
     p.sponsors.append(k)
     gamestats.count(state, p.seat, "sponsors_played")
     _put_sponsor_tokens(state, p, k)
+    recorder.mark(state, "sponsor")  # (fork / sandbox: a board per log line, recorder.py)
     a["left"] -= sponsors_action.level_for(state, p.seat, k)
     a["played"].append(k)
     own = sponsors_action.own_gain(k)
@@ -905,6 +950,7 @@ def play_sponsor_outside_action(state: GameState, seat: int, k: str) -> list:
     p.sponsors.append(k)
     gamestats.count(state, seat, "sponsors_played")
     _put_sponsor_tokens(state, p, k)
+    recorder.mark(state, "sponsor")  # (fork / sandbox: a board per log line, recorder.py)
     in_break = (state.current_action is not None and (state.current_action.get("type") == "break" or (state.current_action.get("type") == "window" and p.flags.get("post_break"))))
     if in_break and state.prompt is not None and state.prompt.kind == "effects" and any(e["kind"] == "break_discard" for e in state.prompt.args["pending"]):
         in_break = False                                          # the hand limit is not settled yet: BGA has not started the break (the income comes with the others: 811076698 turn 61)
@@ -1114,7 +1160,9 @@ def _leads_to_move(state: GameState, action: Action, depth: int) -> bool:
 
 
 def _skip_action(state: GameState, action: Action) -> None:
-    """Decline to perform an action: the chosen card still goes to slot 1 and the player gets 1 X token (at most 5)."""
+    """Decline to perform an action (an X-back): 1 X token (never with 5). The card goes to slot 1 at the end (`_end_turn`): while a Multiplier lies on it
+    and the player has fewer than 5 X tokens, the player may X-back it once more first (prompt `xback`, BGA), using up one Multiplier each time, or Pass;
+    a Multiplier that was not used stays on the card."""
     p = state.players[action.player]
     if action.args.get("hypnosis"):
         _put_back_hypnotised(state, action)
@@ -1123,17 +1171,21 @@ def _skip_action(state: GameState, action: Action) -> None:
     if idx is None:
         raise IllegalAction("no such action card")
     card = p.action_cards[idx]
-    again =int(action.args.get("repeat", 0))                    # Multiplier: put the card back once more per token, an X token each
-    if not 0 <= again <= card.tokens.count("Multiplier"):
-        raise IllegalAction("not that many Multiplier tokens on the card")
-    for _ in range(again):
+    pr = state.prompt
+    again = pr is not None and pr.args.get("xback")
+    if again:                                                  # the Multiplier repetition of an X-back: it uses up a token
+        if pr.args.get("type") != card.type or "Multiplier" not in card.tokens:
+            raise IllegalAction("no Multiplier X-back of this card")
         card.tokens.remove("Multiplier")
+    carry = (pr.args.get("carry") or {}) if again else {}
     x_before = p.x_tokens
-    p.x_tokens = min(MAX_X_TOKENS, p.x_tokens + 1 + again)
+    p.x_tokens = min(MAX_X_TOKENS, p.x_tokens + 1)
     gamestats.xtokens(state, p.seat, p.x_tokens - x_before)
+    recorder.mark(state, "gain")  # (fork / sandbox: a board per log line, recorder.py)
     gamestats.count(state, p.seat, "passes")
     venom.remove_tokens(p, card, state=state)
-    state.current_action = {"seat": p.seat, "type": card.type, "slot": idx + 1, "strength": 0, "skipped": True}
+    state.current_action = {"seat": p.seat, "type": card.type, "slot": idx + 1, "strength": 0, "skipped": True,
+                            **({"after": carry["after"]} if carry.get("after") else {}), **({"extra": carry["extra"]} if carry.get("extra") else {})}
     _end_turn(state)
 
 
@@ -1152,6 +1204,7 @@ def _put_back_hypnotised(state: GameState, action: Action) -> None:
     p.x_tokens = min(MAX_X_TOKENS, p.x_tokens + 1)
     gamestats.xtokens(state, p.seat, p.x_tokens - x_before)
     gamestats.count(state, p.seat, "passes")
+    recorder.mark(state, "gain")  # (fork / sandbox: a board per log line, recorder.py)
     _to_slot_1(owner, idx, hypnosis=True)
     carry = args.get("carry") or {}
     state.current_action = None
@@ -1173,13 +1226,14 @@ def _take_cards(state: GameState, action: Action) -> None:
             raise IllegalAction("an unupgraded Cards action draws all its cards from the deck at once")
         ensure_main_deck(state, k)
         if k > len(state.main_deck):
-            raise NotImplementedError("the deck would run out (reshuffling the discard pile is not implemented yet)")
+            raise NotImplementedError("the draw pile and the discard pile together hold fewer cards than this needs (the discard pile is reshuffled into the draw pile, but both are nearly empty): drawing fewer cards is not implemented")
         if venom.blocked(state, p.seat):
             raise IllegalAction("pay for Venom before drawing cards")
         venom.settle(state, p.seat)
         p.hand += [state.main_deck.pop(0) for _ in range(k)]
         a["remaining"] -= k
         a["taken"] += k
+        recorder.mark(state, "take")  # (fork / sandbox: a board per log line, recorder.py)
     elif mode in ("range", "snap"):
         card = action.args["card"]
         reach = state.display if mode == "snap" else state.display[:cards_action.reputation_range(p.reputation)]
@@ -1201,6 +1255,12 @@ def _take_cards(state: GameState, action: Action) -> None:
         state.display[state.display.index(card)] = None
         marks.taken(state, card)
         p.hand.append(card)
+        recorder.mark(state, "take")  # (fork / sandbox: a board per log line, recorder.py)
+        if mode == "range":
+            gamestats.count(state, p.seat, "from_range")
+        else:
+            gamestats.count(state, p.seat, "snapped")
+            gamestats.count(state, p.seat, "manual_snaps")
     else:
         raise IllegalAction(f"unknown mode {mode!r}")
     if a["remaining"] == 0:
@@ -1228,6 +1288,8 @@ def _discard_for_cards(state: GameState, action: Action) -> None:
             raise IllegalAction(f"{c} is not in hand")
         p.hand.remove(c)
         state.main_discard.append(c)
+    gamestats.count(state, p.seat, "discarded", len(cards))
+    recorder.mark(state, "discard")  # (fork / sandbox: a board per log line, recorder.py)
     _end_turn(state)
 
 
@@ -1253,17 +1315,22 @@ def _refill_display(state: GameState) -> None:
         missing = DISPLAY_SIZE - len(cards)
         ensure_main_deck(state, missing)
         if missing > len(state.main_deck):
-            raise NotImplementedError("the deck would run out (reshuffling the discard pile is not implemented yet)")
+            raise NotImplementedError("the draw pile and the discard pile together hold fewer cards than this needs (the discard pile is reshuffled into the draw pile, but both are nearly empty): drawing fewer cards is not implemented")
         new = [state.main_deck.pop(0) for _ in range(missing)]
         cards += new
         waves = sum(1 for k in new if is_wave(k))
         if waves:
+            state.display = list(cards)                                  # (the display with the Wave card, for the recorder: the final display is set just below)
+            recorder.mark(state, "refill")  # (fork / sandbox: a board per log line, recorder.py)
             for gone in cards[:waves]:
                 marks.discard(state, gone)
             cards = cards[waves:]
         state.display = cards + [None] * (DISPLAY_SIZE - len(cards))
+        if waves:
+            recorder.mark(state, "wave_out")  # (fork / sandbox: a board per log line, recorder.py)
         if not waves:
             state.display = cards
+            recorder.mark(state, "refill")                     # (fork / sandbox: a board per log line, recorder.py)
             return
 
 
@@ -1278,6 +1345,11 @@ def _end_turn(state: GameState) -> None:
     card = next(c for c in owner.action_cards if c.type == ca["type"])
     after = ca.get("after") or []
     extra = ca.get("extra")
+    if ca.get("skipped") and not ca.get("hypnosis") and "Multiplier" in card.tokens and owner.x_tokens < MAX_X_TOKENS:
+        state.current_action = None                               # an X-back with a Multiplier on the card: the player may X-back it once more (BGA), or Pass; the card stays until then
+        state.prompt = Prompt(kind="choose_action_card", player=seat, args={
+            "only": [card.type], "optional": True, "repeat": True, "xback": True, "type": card.type, "carry": {"after": after, "extra": extra}})
+        return
     if not ca.get("hypnosis") and not ca.get("skipped") and card.tokens.count("Multiplier") > ca.get("fresh_multiplier", 0):
         now = [x for x in after if x.get("kind") == "take" and x.get("source") == "S228"]          # (the snap of Waza Small Animal Program belongs to this action, before the repeat: 821934642 turn 29)
         if now:
@@ -1304,6 +1376,7 @@ def _complete(state: GameState, seat: int, owner, card_type: str, after: list, e
     i = next(i for i, c in enumerate(owner.action_cards) if c.type == card_type)
     _to_slot_1(owner, i, bool(state.current_action is not None and state.current_action.get("hypnosis")))
     state.current_action = None
+    recorder.mark(state, "card_back")                          # (fork / sandbox: a board per log line, recorder.py)
     venom.end_of_action(state, seat)                 # (BGA takes the Venom money at the end of an action that an extra action of another card follows: 51 of 69 logs; a Multiplier repetition is the same action and pays at its end)
     if after:                                        # effects that wait for the end of the action (Expert on Africa, marks)
         effects.open_prompt(state, seat, after, {"kind": "end", "seat": seat, "extra": extra})
@@ -1388,6 +1461,8 @@ def _finish_turn_now(state: GameState, seat: int, kicked: bool = False) -> None:
     else:
         _refill_display(state)
     state.turn += 1
+    if not any(st.get("turns") for st in gamestats.ensure(state)):
+        gamestats.count(state, seat, "first")                 # (the player of the first turn)
     gamestats.count(state, seat, "turns")
     state.players[seat].flags["turn_window"] = 1         # (Commercial Harbor: the sale may still be made until the next player acts)
     state.active_player = 1 - seat

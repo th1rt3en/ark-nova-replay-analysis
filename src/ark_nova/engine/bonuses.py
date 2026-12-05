@@ -7,6 +7,7 @@ until the step ends. Kinds: `upgrade` (flip an action card), `threshold2` (conse
 from itertools import combinations
 
 from ark_nova import data
+from ark_nova.engine import gamestats, recorder
 from ark_nova.engine.actions import Action
 from ark_nova.engine.state import Token
 
@@ -88,6 +89,8 @@ def hire_worker(state, seat: int, where: str = "reserve") -> bool:
     if not supply:
         return False
     supply[0].location = where
+    recorder.mark(state, "worker")  # (fork / sandbox: a board per log line, recorder.py)
+    gamestats.count(state, seat, "workers_hired")
     if data.has_association_record(p.map_id):                         # a map made in the map editor or a BDW map: the 2nd, 3rd and last worker pay what the maker put on the space
         hired = len(worker_tokens(p, "reserve")) + len(worker_tokens(p, "association_"))
         row = data.map_by_id(p.map_id)["association"]["workers"]
@@ -199,13 +202,16 @@ def _wave(state) -> None:
         state.display[state.display.index(gone)] = None
         from ark_nova.engine import marks
         marks.discard(state, gone)
+        recorder.mark(state, "wave_out")  # (fork / sandbox: a board per log line, recorder.py)
         _g()._refill_display(state)
 
 
-def apply_bonus(state, seat: int, bonus: dict, income: bool = False) -> None:
-    """A bonus of the map, the conservation track or a card (`{name: value}` as in the BGA logs and the map data)."""
+def apply_bonus(state, seat: int, bonus: dict, income: bool = False, map_space: bool = False) -> None:
+    """A bonus of the map, the conservation track or a card (`{name: value}` as in the BGA logs and the map data). `map_space`: a bonus of the notepad
+    (BGA's "map bonus space": chosen when a project is supported, or its income in a break); its free 2-space enclosure, snaps and cards are marked for the stats."""
     g = _g()
     p = state.players[seat]
+    tag = {"map_space": True} if map_space else {}
     for k, v in bonus.items():
         if k == "money":
             g._gain(state, seat, money=v)
@@ -224,7 +230,7 @@ def apply_bonus(state, seat: int, bonus: dict, income: bool = False) -> None:
         elif k == "Multiplier":                          # a token on an action card of the player's choice (map 4 hex, the bonus on 16 reputation)
             defer(state, {"kind": "multiplier", "optional": False, "player": seat})
         elif k == "sponsor-person-card":                 # map 14: a person sponsor of the hand is played for free (optional)
-            defer(state, {"kind": "marketing", "source": "bonus", "optional": True, "player": seat, "free": True, "person": True})
+            defer(state, {"kind": "marketing", "source": "bonus", "optional": True, "player": seat, "free": True, "person": True, **tag})
         elif k == "store":                               # map 11 (Caves): a card of the hand may go into the storage
             defer(state, {"kind": "store", "source": "map11", "optional": True, "player": seat})
         elif k == "add-worker":
@@ -232,10 +238,10 @@ def apply_bonus(state, seat: int, bonus: dict, income: bool = False) -> None:
         elif k == "Worker":                              # a new worker; with all four hired nothing happens (BGA logs no worker coming back, even with workers on the board: 622711105 turn 70, 610597958 turn 60)
             hire_worker(state, seat)
         elif k == "size-2":
-            defer(state, {"kind": "build", "source": "bonus", "type": "size-2", "rules": {}, "optional": True, "double": False, "player": seat})      # (optional wherever it comes from: income, a project bonus, the reward track)
+            defer(state, {"kind": "build", "source": "bonus", "type": "size-2", "rules": {}, "optional": True, "double": False, "player": seat, **tag})      # (optional wherever it comes from: income, a project bonus, the reward track)
         elif k == "take-in-range-or-deck":               # v cards (3 for the conservation bonus)
             for _ in range(int(v)):
-                defer(state, {"kind": "take", "source": "bonus", "optional": False, "player": seat})
+                defer(state, {"kind": "take", "source": "bonus", "optional": False, "player": seat, **tag})
         elif k == "bonus-icon":                          # a token that adds one icon of your choice when you support a project (spent then)
             ids = [t.id for q in state.players for t in q.tokens]
             state.players[seat].tokens.append(Token(max(ids, default=0) + 1, "bonus-icon", "notepad"))
@@ -262,11 +268,11 @@ def apply_bonus(state, seat: int, bonus: dict, income: bool = False) -> None:
         elif k == "Clever":                              # the notepad's Clever income: any action card may go to slot 1, free (v times)
             for _ in range(int(v)):
                 if state.current_action is not None and state.current_action.get("type") not in ("break", None):      # (the card goes to slot 1 after the action itself)
-                    state.current_action.setdefault("after", []).append({"kind": "slot1", "source": "bonus", "optional": True, "cost": 0})
+                    state.current_action.setdefault("after", []).append({"kind": "slot1", "source": "bonus", "optional": True, "cost": 0, **tag})
                 else:
-                    defer(state, {"kind": "slot1", "source": "bonus", "optional": True, "cost": 0, "player": seat})
+                    defer(state, {"kind": "slot1", "source": "bonus", "optional": True, "cost": 0, "player": seat, **tag})
         elif k == "bonus-sponsor":                       # a Marketing effect at once (optional)
-            defer(state, {"kind": "marketing", "source": "bonus", "optional": True, "player": seat})
+            defer(state, {"kind": "marketing", "source": "bonus", "optional": True, "player": seat, **tag})
         elif k in TOKEN_BONUSES:                         # a token for later: Marketing at any time / recall a worker at any time / play an animal ignoring its conditions
             ids = [t.id for q in state.players for t in q.tokens]
             state.players[seat].tokens.append(Token(max(ids, default=0) + 1, k, "notepad"))
@@ -291,7 +297,7 @@ def apply_bonus(state, seat: int, bonus: dict, income: bool = False) -> None:
         elif k == "bonus-scoring-cards":                 # Adapt 3: draw 3 final scoring cards, then discard 3
             defer(state, {"kind": "adapt", "player": seat, "optional": False, "n": 3})
         elif k == "Snapping":
-            defer(state, {"kind": "take", "source": "bonus", "snap": True, "optional": False, "player": seat})
+            defer(state, {"kind": "take", "source": "bonus", "snap": True, "optional": False, "player": seat, **tag})
         else:
             raise NotImplementedError(f"bonus {k!r} is not implemented yet")   # e.g. bonus-kiosk-pavilion, bonus-scoring-cards
 
@@ -477,7 +483,12 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
             raise fx.IllegalEffect("this income pays more than money")
         for j in sorted(mine, reverse=True):
             if j != i:
-                _g()._gain(state, p.seat, money=income_money(state, p, state.prompt.args["pending"][j]))
+                m = income_money(state, p, state.prompt.args["pending"][j])
+                _g()._gain(state, p.seat, money=m)
+                if state.prompt.args["pending"][j]["kind"] == "income_kiosk":
+                    gamestats.count(state, p.seat, "kiosk_income", m)
+                elif state.prompt.args["pending"][j]["kind"] == "income_map":
+                    gamestats.map_count(state, p.seat, "income_map", m)
                 fx._done(state, j)
         i -= sum(1 for j in mine if j < i)                  # (the effects before it are gone: its place in the list moved)
         e = state.prompt.args["pending"][i]
@@ -493,6 +504,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
             if c is None:
                 raise fx.IllegalEffect("no such action card to upgrade")
             c.level = 2
+            recorder.mark(state, "upgrade")  # (fork / sandbox: a board per log line, recorder.py)
     elif k == "threshold_bonus":
         opts = state.conservation_options[str(e["t"])]
         j = int(a["option"])
@@ -505,6 +517,8 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         if c not in map_rules.continents_left(p) or (e.get("continent") and e["continent"] != c) or not 0 <= j < len(map_rules.CONTINENT_BONUSES):
             raise fx.IllegalEffect("that continent marker cannot be removed")
         p.flags["m9_removed"] = p.flags.get("m9_removed", 0) | 1 << map_rules.CONTINENTS.index(c)
+        recorder.mark(state, "marker")  # (fork / sandbox: a board per log line, recorder.py)
+        gamestats.map_count(state, p.seat, "cubes")
         bonus = dict(map_rules.CONTINENT_BONUSES[j])
         if "Clever" in bonus and state.current_action is not None and state.current_action.get("type") != "break":
             state.current_action.setdefault("after", []).append({"kind": "slot1", "source": "map9", "optional": True})        # any action card to slot 1 at the end of the action
@@ -564,10 +578,14 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
             fx.search_for_category(state, p.seat, e["category"])
     elif k == "income_map":
         from ark_nova.engine import breaks
-        _g()._gain(state, p.seat, money=breaks.map_ability_income(state, p))
+        m = breaks.map_ability_income(state, p)
+        _g()._gain(state, p.seat, money=m)
+        gamestats.map_count(state, p.seat, "income_map", m)
     elif k == "income_kiosk":
         from ark_nova.engine import breaks
-        _g()._gain(state, p.seat, money=breaks.kiosk_income(p))
+        m = breaks.kiosk_income(p)
+        _g()._gain(state, p.seat, money=m)
+        gamestats.count(state, p.seat, "kiosk_income", m)
     elif k == "income_appeal":
         _g()._gain(state, p.seat, money=tracks_module().income_from_appeal(p.appeal))
     elif k == "income_sponsor":
@@ -596,6 +614,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         if len(gone) != n or any(gone.count(c) > allowed.count(c) for c in gone):
             raise fx.IllegalEffect("discard the right number of endgame cards" + (" from the drawn ones" if e.get("keep_hand") else " from the hand"))
         p.endgame_hand += [state.endgame_deck.pop(0) for _ in range(draw)]
+        recorder.mark(state, "adapt")  # (fork / sandbox: a board per log line, recorder.py)
         for c in gone:
             p.endgame_hand.remove(c)
             state.endgame_discard.append(c)

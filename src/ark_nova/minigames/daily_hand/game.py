@@ -3,7 +3,6 @@ players' names hidden and their Elo shown; the player picks the cards to keep (h
 
 The moment stored is only `{"seat": 0|1}`: the step is found in the log (the last step whose prompt is the initial discard) and the answer is the hand of the next step.
 """
-import random
 
 from ark_nova.minigames.platform.contract import GameLog, LeaderboardSpec, Score, SubmissionError
 from ark_nova.replay.view import _card_keys, build_replay_view, card_catalog

@@ -57,5 +57,5 @@
 .egskip svg { width: 36px; height: 36px; fill: #f4b63f; }
 .egkey { display: inline-grid; place-items: center; min-width: 32px; height: 27.5px; border-radius: 7px; border: 2px solid currentColor; font: 600 21px/1 'Park Label', system-ui, sans-serif; opacity: .85; margin-left: -6px; padding-bottom: 4.5px; }          /* (the arrow sits low in the font's line box: 4.5 px of padding below, taken off the height, lifts it ~2.3 px into the middle of the key; the key stays 32 px high) */
 .egkey:first-of-type { margin-left: 0; }
-.egagain { left: 760px; top: 112px; width: 400px; text-align: center; font: 600 20px/1 'Park Label', system-ui, sans-serif; color: #f8edcb; letter-spacing: .03em; opacity: 0; transition: opacity .2s; z-index: 8; }
-.egagain.on { opacity: 1; }
+.egkey { transition: color .18s, background .18s, box-shadow .18s, opacity .18s; }
+.egkey.on { opacity: 1; color: #4fd1d9; }          /* (a → pressed during the show: the arrow and the border of the key turn teal, no glow) */

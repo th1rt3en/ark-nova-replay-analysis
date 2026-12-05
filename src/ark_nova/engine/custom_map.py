@@ -1,4 +1,4 @@
-"""Maps made in the map editor (`web/map_editor.html`) and played in the game mode `custom-map`.
+"""Maps made in the map editor (`web/drawing-board.html`) and played in the game mode `custom-map`.
 
 A saved map is the editor's export (`hexes`, `placement_bonuses`, `special_hexes` of the kind `upgrade_flag`, `bonus_slots`, `association`). `normalize` checks it and turns it into a map record
 like the ones of `data/maps.json` (`id`, `name`, `description`, `geometry`) plus `association` (the bonuses of the partner zoo / university / worker spaces and the way the upgrades come). The
@@ -8,8 +8,6 @@ loaded (`GameConfig.custom_map`): the engine stays pure and every instance agree
 A custom map has no ability of its own (no rule is keyed by its id). What the editor can draw but the engine does not play yet is refused with the name of the bonus.
 """
 import copy
-import hashlib
-import json
 
 from ark_nova import data
 
@@ -58,11 +56,29 @@ def _bonus(b, allowed, what: str) -> dict | None:
     return {"type": t2, "value": _int(b.get("value", 1), what + " (the number)")}
 
 
+def _cell(e) -> tuple | None:
+    """(x, y) of an entry when both are whole numbers, else None (a list or an object there must be refused, not hashed)."""
+    if not isinstance(e, dict):
+        return None
+    x, y = e.get("x"), e.get("y")
+    if isinstance(x, bool) or isinstance(y, bool) or not isinstance(x, int) or not isinstance(y, int):
+        return None
+    return (x, y)
+
+
+def _list(v, what: str) -> list:
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        raise CustomMapError(f"{what} is not a list")
+    return v
+
+
 def normalize(raw: dict, name: str) -> dict:
     """The record of a map from the editor's export. Raises CustomMapError with a sentence for the person who made the map."""
     if not isinstance(raw, dict):
         raise CustomMapError("the map is not a JSON object")
-    name = (name or "").strip()
+    name = (name if isinstance(name, str) else "").strip()
     if not name or len(name) > MAX_NAME:
         raise CustomMapError(f"the name needs 1 to {MAX_NAME} characters")
     cells = set(CELLS_ALL)
@@ -71,13 +87,13 @@ def normalize(raw: dict, name: str) -> dict:
         raise CustomMapError(f"the board has {len(cells)} hexes")
     terrain = {}
     for h in hexes:
-        c = (h.get("x"), h.get("y")) if isinstance(h, dict) else None
+        c = _cell(h)
         if c not in cells or c in terrain or h.get("terrain") not in ("plain", "rock", "water"):
             raise CustomMapError("the hexes of the board are not valid")
         terrain[c] = h["terrain"]
     placement, seen = [], set()
-    for e in raw.get("placement_bonuses") or []:
-        c = (e.get("x"), e.get("y")) if isinstance(e, dict) else None
+    for e in _list(raw.get("placement_bonuses"), "the placement bonuses"):
+        c = _cell(e)
         if c not in cells:
             raise CustomMapError("a placement bonus lies outside the board")
         if c in seen:
@@ -89,8 +105,8 @@ def normalize(raw: dict, name: str) -> dict:
     if any(e["bonus"] is None for e in placement):
         raise CustomMapError("a placement bonus is empty")
     flags = []
-    for s in raw.get("special_hexes") or []:
-        if not isinstance(s, dict) or s.get("kind") != "upgrade_flag" or (s.get("x"), s.get("y")) not in cells:
+    for s in _list(raw.get("special_hexes"), "the special hexes"):
+        if not isinstance(s, dict) or s.get("kind") != "upgrade_flag" or _cell(s) not in cells:
             raise CustomMapError("only upgrade requirement hexes can be set on a map")
         flags.append({"x": s["x"], "y": s["y"], "kind": "upgrade_flag", "off_board": False, "note": ""})
     slots_in = raw.get("bonus_slots")
@@ -105,6 +121,8 @@ def normalize(raw: dict, name: str) -> dict:
     if [s["kind"] for s in slots] != sorted((s["kind"] for s in slots), key=lambda k: k != "instant_income"):
         raise CustomMapError("the income spaces of the project bonus panel come first")
     assoc_in = raw.get("association") or {}
+    if not isinstance(assoc_in, dict):
+        raise CustomMapError("the association board is not valid")
     assoc = {}
     for key, n in (("workers", 3), ("partner_zoos", 4), ("universities", 3)):
         row = assoc_in.get(key) or [None] * n
@@ -115,12 +133,11 @@ def normalize(raw: dict, name: str) -> dict:
     mode = up.get("mode") if isinstance(up, dict) else None
     if mode not in UPGRADE_MODES:
         raise CustomMapError("the upgrade requirement of the association board is not valid")
-    assoc["upgrade"] = {"mode": "second"} if mode == "second" else {"mode": "pairs", "sets": sorted({_int(k, "an upgrade set", 1, 3) for k in up.get("sets") or []})}
+    assoc["upgrade"] = {"mode": "second"} if mode == "second" else {"mode": "pairs", "sets": sorted({_int(k, "an upgrade set", 1, 3) for k in _list(up.get("sets"), "the upgrade sets")})}
     geometry = {"hexes": [{"x": x, "y": y, "terrain": terrain[(x, y)]} for x, y in sorted(cells)], "placement_bonuses": sorted(placement, key=lambda e: (e["x"], e["y"])),
                 "special_hexes": sorted(flags, key=lambda e: (e["x"], e["y"])), "bonus_slots": slots, "map_rules": []}
     body = {"name": name, "geometry": geometry, "association": assoc}
-    digest = hashlib.sha1(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:10]
-    return {"id": f"{data.CUSTOM_PREFIX}{digest}", "name": name, "description": ["A map made in the map editor: it has no ability of its own."], **body}
+    return {"id": f"{data.CUSTOM_PREFIX}{data.custom_map_digest(name, geometry, assoc)}", "name": name, "description": ["A map made in the map editor: it has no ability of its own."], **body}
 
 
 def register(rec: dict) -> str:

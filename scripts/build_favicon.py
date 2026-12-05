@@ -5,7 +5,6 @@ Output: web/brand/favicon.svg, favicon-32.png, favicon-48.png, apple-touch-icon.
 Needs numpy, opencv-python (cv2), Pillow and playwright with Chromium. Run with the system python:  python scripts/build_favicon.py
 Colours: Park Poster teal / sun / paper (web/css/parkposter.css)."""
 import re
-from pathlib import Path
 
 import numpy as np
 from PIL import Image

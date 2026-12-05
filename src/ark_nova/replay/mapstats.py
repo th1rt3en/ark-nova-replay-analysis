@@ -84,6 +84,29 @@ def sponsor_points(stat: dict | None) -> int:
     return sum(int(v) for k, v in (stat or {}).items() if k in POINT_KEYS and isinstance(v, (int, float)))
 
 
+WANTED = {"1": ("tower_appeal", "tower_marketed"), "4": ("harbor_money",), "5": ("income_map",), "6": ("ignore_animals", "clever_map"),
+          "7": ("income_map", "pouched"), "9": ("cubes",), "11": ("income_map",),
+          "13": ("quad_money", "quad_appeal", "quad_reputation", "quad_hunters"), "14": ("shark_points", "person_free"), "T1": ("t1_discards",)}
+
+
+def from_engine(stats: list, maps: list) -> list | None:
+    """The same table from the engine's statistics (`GameState.stats[i]["map"]`, counted by the engine where the rule is played: a fork, a live game). None
+    for statistics made before the engine counted them. Map 1's points of the sponsors marketed with the tower are not counted by the engine: the key is
+    left out when such a sponsor was played (the table shows no number), 0 otherwise."""
+    if not stats or len(stats) != len(maps) or any("first" not in st for st in stats):
+        return None
+    out = []
+    for st, m in zip(stats, maps):
+        d = {"map": str(m)}
+        own = st.get("map") or {}
+        for k in WANTED.get(_base_map(m), ()):
+            d[k] = own.get(k, 0)
+        if _base_map(m) == "1" and not d.get("tower_marketed"):
+            d["tower_marketed_points"] = 0
+        out.append(d)
+    return out
+
+
 def map_stats(raw_log: dict, player_ids: list, maps: list, steps: list | None = None, sponsor_stats: dict | None = None) -> list:
     return _scan(raw_log, player_ids, maps, steps, sponsor_stats)[0]
 
@@ -117,6 +140,7 @@ def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None, spons
     pending_harbor = [False for _ in seats]                # id=84: the next sale is the Commercial Harbor's
     shark_source = [None for _ in seats]                   # source of the seat's Shark Attack selector
     arch_shark = [False for _ in seats]                    # the Archaeologist's Shark Attack was taken
+    arch_pick = [False for _ in seats]                     # the Archaeologist's choice of a placement bonus is open (its takeBonus may name no source)
     map_status = [[False] * 4 for _ in seats]
     quad_seen: set = set()                                 # (seat, move, quadrant): instant triggers seen once
     marketed = [[] for _ in seats]
@@ -147,6 +171,8 @@ def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None, spons
             gid = a.get("id")
             inner = a.get("args") if isinstance(a.get("args"), dict) else {}
             if actor is not None:
+                if inner.get("source") == "Archaeologist":
+                    arch_pick[actor] = True
                 if gid == 82:
                     pending_market[actor] = inner.get("source") or "?"
                 elif gid == 65:
@@ -160,6 +186,7 @@ def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None, spons
                     shark_source[actor] = src if src else ("Archaeologist" if arch_shark[actor] else None)
                     arch_shark[actor] = False
                 elif gid == 20:                                       # a new turn of the seat: stale causes expire
+                    arch_pick[actor] = False
                     pending_harbor[actor] = False
                     pending_person[actor] = False
                     pending_market[actor] = None
@@ -203,13 +230,15 @@ def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None, spons
         elif ty == "takeBonus":
             bd = (a.get("bonus_desc") or {}).get("args") or {}
             btype = bd.get("bonus_type")
-            if btype == "MAP_13_INCOME" and base[s] == "13" and QUADRANT[int(bd.get("bonus_n") or 0) % 4] == "hunters":          # (the income of the other quadrants is the "quarter bonus" event that follows in the same move)
+            if btype == "MAP_13_INCOME" and base[s] == "13":          # an income trigger of a covered area (its "quarter bonus" gain follows in the same move, unless nothing is gained: a full reputation track)
                 q = int(bd.get("bonus_n") or 0) % 4
                 if (s, move, q) not in quad_seen:
                     quad_seen.add((s, move, q))
-                    put(s, "quad_hunters")
-            if btype == "SharkAttack" and (a.get("source") == "Archaeologist" or "S221" in str(a.get("sourceId") or a.get("source") or "")):
+                    quad_seen.add((s, type(move)(int(move) + 1) if move is not None else None, q))
+                    put(s, "quad_" + QUADRANT[q])
+            if btype == "SharkAttack" and (a.get("source") == "Archaeologist" or "S221" in str(a.get("sourceId") or a.get("source") or "") or (arch_pick[s] and not a.get("source"))):
                 arch_shark[s] = True
+            arch_pick[s] = False
         elif ty == "discardCards":
             log = e.get("log") or ""
             if pending_harbor[s] and "sells" in log and base[s] == "4":
@@ -262,9 +291,7 @@ def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None, spons
     for i in seats:
         d = out[i]
         d.update({k: v for k, v in totals[i].items() if v and k != "waza_large_used"})
-        wanted = {"1": ("tower_appeal", "tower_marketed"), "4": ("harbor_money",), "5": ("income_map",), "6": ("ignore_animals", "clever_map"),
-                  "7": ("income_map", "pouched"), "9": ("cubes",), "11": ("income_map",),
-                  "13": ("quad_money", "quad_appeal", "quad_reputation", "quad_hunters"), "14": ("shark_points", "person_free"), "T1": ("t1_discards",)}.get(base[i], ())
+        wanted = WANTED.get(base[i], ())
         for k in wanted:
             d.setdefault(k, 0)
         if base[i] == "1":

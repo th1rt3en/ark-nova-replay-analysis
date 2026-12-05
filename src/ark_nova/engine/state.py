@@ -187,6 +187,7 @@ class GameState:
     round: int = 1                              # starts at 1, +1 at the end of every break
     main_deck: list[str] = field(default_factory=list)          # top first
     main_discard: list[str] = field(default_factory=list)       # any card, incl. base projects discarded after an Assertion
+    discard_order: Optional[list[str]] = None                   # a fork only (replay/fork.py `reorder_decks`): the order the discard pile is taken from, top first (Scavenging, an empty draw pile); cards discarded since it was last read are not in it yet and go to random places when it is read (engine/cards.py `settle_discard`); None = no fixed order, the pile is shuffled each time
     endgame_deck: list[str] = field(default_factory=list)
     endgame_discard: list[str] = field(default_factory=list)
     display: list[Optional[str]] = field(default_factory=lambda: [None] * DISPLAY_SIZE)   # slot 0 = pool-1
@@ -216,11 +217,16 @@ class GameState:
 
     @classmethod
     def from_dict(cls, data: dict) -> "GameState":
+        if not isinstance(data, dict):
+            raise ValueError("a game state is a JSON object")
         if isinstance(data.get("rng"), str):
             data = {**data, "rng": int(data["rng"])}
-        if any("animal" in b or "animals" in b or isinstance(b.get("cubes"), dict) for p in data.get("players") or [] for b in p.get("buildings") or []):
-            data = {**data, "players": [{**p, "buildings": [upgrade_building(b) for b in p.get("buildings") or []]} for p in data.get("players") or []]}
-        state = from_jsonable(cls, data)
+        try:
+            if any("animal" in b or "animals" in b or isinstance(b.get("cubes"), dict) for p in data.get("players") or [] for b in p.get("buildings") or []):
+                data = {**data, "players": [{**p, "buildings": [upgrade_building(b) for b in p.get("buildings") or []]} for p in data.get("players") or []]}
+            state = from_jsonable(cls, data)
+        except AttributeError as e:                                # (a member of another shape than the state's own, e.g. a list where an object belongs: bad input, not a fault of the engine)
+            raise ValueError(f"the game state cannot be read: {e}") from e
         if state.config.custom_map:                                # (the engine reads every map through `ark_nova.data`: a map that is not in the data has to be made known again)
             from ark_nova import data as game_data
             game_data.register_map(state.config.custom_map)

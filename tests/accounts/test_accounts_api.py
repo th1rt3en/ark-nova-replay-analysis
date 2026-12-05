@@ -84,4 +84,4 @@ def test_an_unknown_api_path_is_a_404_answer_never_a_redirect(monkeypatch):
     monkeypatch.setenv("PAGES_URL", "https://site.example")
     c = TestClient(create_app(Settings()), follow_redirects=False)
     assert c.get("/api/does/not/exist").status_code == 404
-    assert c.get("/replay.html").status_code == 307
+    assert c.get("/observation-tower").status_code == 307

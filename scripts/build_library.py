@@ -1,4 +1,4 @@
-"""Writes web/library_data.json, the data of the card library page (web/library/cards/index.html, js/library_cards.js): one entry per card with the fields the filters read and the text the search looks through.
+"""Writes web/library_data.json, the data of the card library page (web/science-library/cards/index.html, js/library_cards.js): one entry per card with the fields the filters read and the text the search looks through.
 
 Usage: python scripts/build_library.py [path to the fan site's locales/en/common.json]
 The locale file is in the git-ignored vendor/ folder (default: vendor/Next-Ark-Nova-Cards/public/locales/en/common.json of this repository); it gives the printed text of the abilities.
@@ -26,7 +26,10 @@ def nice_name(name: str) -> str:
     """The card name as the frontend writes it (web/js/util.js `title` + `niceNames`): every word capitalised, also after "(" ("(Domestic) Goat"), but not after an
     apostrophe ("Horsfield's", where str.title() gives "Horsfield'S"); WAZA in capitals."""
     out = re.sub(r"(^|[\s(-])(\w)", lambda m: m.group(1) + m.group(2).upper(), name.lower())
-    return re.sub(r"\bWaza\b", "WAZA", out)
+    out = re.sub(r"(?<=[^\s(] )(?:The|In|On|Of|And|Or|For|To|At|By|A|An)(?= \S)", lambda m: m.group(0).lower(), out)          # (the small words of a name: "Release of Patents")
+    out = re.sub(r"\bBird-Of-Paradise\b", "Bird-of-paradise", out)
+    out = re.sub(r"\bWaza\b", "WAZA", out, flags=re.I)
+    return re.sub(r"([a-z])'S\b", r"\1's", out)
 
 
 def plain(text: str) -> str:

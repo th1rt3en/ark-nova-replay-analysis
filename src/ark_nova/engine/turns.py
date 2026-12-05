@@ -9,6 +9,9 @@ refill, break, the next player) or take back what they did. Everything stays a p
 - `undo_last` = the checkpoint state with all its actions but the last applied again (the engine is deterministic, so this is exactly the state before that action);
   `restart_turn` = the checkpoint state. Both are ordinary actions of the player, so a stored game replays through them without special cases, and the history is never deleted.
 - A move after an irreversible one cannot reach back past it: the checkpoint is the state right after it.
+- The other player's moves are never taken back: a move of the seat whose turn it is not, and a move that gives the other seat something to decide (the scoring card
+  discard of both players, a Pilfering), end the undo. So does a move that opens an effect whose choices name hidden cards (Adapt: the scoring cards to draw; Horse
+  Whisperer: the petting zoo animals in the discard pile), else the player could look at them and take the move back.
 """
 import copy
 
@@ -42,7 +45,40 @@ def irreversible(before: GameState, action: Action, after: GameState) -> str:
             return "a hidden choice is made (" + kind.replace("_", " ") + ")"
         if kind in ("assertion", "dominance") and action.kind == "choose_effect" and _opponent_holds_base_project(before, action.player):
             return "it shows which base project the opponent took with Assertion or Dominance"
+    if before.checkpoint is None:
+        return ""                                                                    # (no turn to take back: the setup, a break discard)
+    owner = before.checkpoint.get("seat", before.active_player)                    # (the player whose moves can be taken back: the turn's, or in a break the one whose income it is)
+    if action.player != owner:
+        return "it is the other player's choice"                                     # (the scoring card discard, a Pilfering: the player whose turn it is never takes it back)
+    born = _new_effects(before, after)
+    if any(e.get("player") is not None and e.get("player") != owner for e in born):
+        return "the other player has to decide now"                                  # (the scoring card discard of both players, a Pilfering: a choice that is not the turn's player's to undo)
+    if any(e.get("kind") in SHOWING_EFFECTS for e in born):
+        return "it shows cards of a hidden pile"                                     # (Adapt lists the scoring cards it draws, Horse Whisperer the animals in the discard pile)
     return ""
+
+
+SHOWING_EFFECTS = ("adapt", "search_discard")      # effects whose choices name cards of a deck / the discard pile as soon as they are open (their opening ends the undo)
+
+
+def _new_effects(before: GameState, after: GameState) -> list:
+    """The pending effects of `after`'s prompt that were not pending before the action (by kind, player and source). Only public facts decide whether an effect is
+    there (the play of a card, a track space), so the reason never hints at a hidden card."""
+    def pending(st):
+        pr = st.prompt
+        return list((pr.args.get("pending") or []) if pr is not None and pr.kind == "effects" else [])
+    seen: dict = {}
+    for e in pending(before):
+        k = (e.get("kind"), e.get("player"), e.get("source"))
+        seen[k] = seen.get(k, 0) + 1
+    out = []
+    for e in pending(after):
+        k = (e.get("kind"), e.get("player"), e.get("source"))
+        if seen.get(k, 0):
+            seen[k] -= 1
+        else:
+            out.append(e)
+    return out
 
 
 def _opponent_holds_base_project(state: GameState, seat: int) -> bool:
@@ -54,10 +90,22 @@ def _opponent_holds_base_project(state: GameState, seat: int) -> bool:
     return any(k in base and k not in held for k in state.players[1 - seat].hand)
 
 
-def make_checkpoint(state: GameState) -> dict:
+def make_checkpoint(state: GameState, seat: int | None = None, in_break: bool = False) -> dict:
     d = copy.deepcopy(state.to_dict())                        # (a copy: `to_dict` shares the prompt's lists and dicts with the state, which later moves change in place)
     d["checkpoint"] = None                                    # (the checkpoint does not hold the one before it)
-    return {"turn": state.turn, "seat": state.active_player, "state": d, "actions": []}
+    return {"turn": state.turn, "seat": state.active_player if seat is None else seat, "state": d, "actions": [], **({"break": True} if in_break else {})}
+
+
+def _in_break(state: GameState) -> bool:
+    return (state.current_action or {}).get("type") == "break"
+
+
+def _income_seat(state: GameState) -> int | None:
+    """The player whose break income has just been laid out (their appeal income is still pending), else None."""
+    pr = state.prompt
+    if not _in_break(state) or pr is None or pr.kind != "effects":
+        return None
+    return next((e.get("player", pr.player) for e in pr.args.get("pending") or [] if e.get("kind") == "income_appeal"), None)
 
 
 def _dict(action: Action) -> dict:
@@ -72,9 +120,14 @@ def track(old: GameState, action: Action, new: GameState) -> None:
         new.checkpoint = None
     elif new.checkpoint is not None and new.phase in PLAYING and old.phase in PLAYING:
         if irreversible(old, action, new):
-            new.checkpoint = make_checkpoint(new)
+            new.checkpoint = make_checkpoint(new, new.checkpoint.get("seat"), in_break=bool(new.checkpoint.get("break")))          # (the same owner: the turn's player, or the one whose break income it is)
         else:
             new.checkpoint["actions"].append(_dict(action))
+    if new.checkpoint is not None and new.checkpoint.get("break") and not _in_break(new):
+        new.checkpoint = None                                 # the break is over: its income cannot be taken back any more
+    s = _income_seat(new)
+    if new.phase in PLAYING and s is not None and s != _income_seat(old) and not (new.checkpoint is not None and new.checkpoint.get("break") and new.checkpoint.get("seat") == s):
+        new.checkpoint = make_checkpoint(new, s, in_break=True)          # a player's break income starts: it can be taken back until it is done (owner 2026-12-05: the take menu of Science Lab and the like)
     pr = new.prompt
     if new.phase in PLAYING and new.checkpoint is None and pr is not None and pr.kind == "choose_action_card" and not pr.args and new.current_action is None:
         new.checkpoint = make_checkpoint(new)                 # a turn starts
@@ -84,7 +137,7 @@ def rewind_actions(state: GameState) -> list[Action]:
     """`undo_last` and `restart_turn` of the player whose turn it is, when there is something to take back."""
     cp = state.checkpoint
     pr = state.prompt
-    if not state.config.confirm_turns or cp is None or not cp["actions"] or pr is None or state.phase not in PLAYING or pr.player != state.active_player:
+    if not state.config.confirm_turns or cp is None or not cp["actions"] or pr is None or state.phase not in PLAYING or pr.player != cp.get("seat", state.active_player):
         return []
     return [Action(pr.player, "undo_last", {}), Action(pr.player, "restart_turn", {})]
 
@@ -96,7 +149,7 @@ def rewind(state: GameState, action: Action) -> GameState:
         raise IllegalAction("there is nothing to take back")
     cp = state.checkpoint
     st = GameState.from_dict(cp["state"])
-    st.checkpoint = {"turn": cp["turn"], "seat": cp["seat"], "state": copy.deepcopy(cp["state"]), "actions": []}
+    st.checkpoint = {**{k: v for k, v in cp.items() if k not in ("state", "actions")}, "state": copy.deepcopy(cp["state"]), "actions": []}          # (a break's checkpoint keeps its `break` mark)
     if action.kind == "undo_last":
         for a in cp["actions"][:-1]:
             st = apply(st, Action(int(a["player"]), a["kind"], dict(a.get("args") or {})))

@@ -54,7 +54,7 @@ async function main() {
     const t = mk('table', 'hist'); t.innerHTML = '<tr><th>Game</th><th>Against</th><th>Result</th><th>Rating</th></tr>';
     for (const h of p.history) {
       const tr = mk('tr');
-      const g = mk('td'); const a = mk('a', null, h.game_id); a.href = '/replay.html?table=' + encodeURIComponent(h.game_id); g.append(a);
+      const g = mk('td'); const a = mk('a', null, h.game_id); a.href = '/observation-tower?table=' + encodeURIComponent(h.game_id); g.append(a);
       const o = mk('td'); const oa = mk('a', null, h.opponent); oa.href = '/profile.html?id=' + encodeURIComponent(h.opponent_id); o.append(oa);
       const r = mk('td', null, h.result === 1 ? 'Win' : h.result === 0 ? 'Loss' : 'Draw');
       const d = mk('td', h.delta > 0 ? 'up' : h.delta < 0 ? 'down' : '', `${h.before} → ${h.after} (${h.delta > 0 ? '+' : ''}${h.delta})`);

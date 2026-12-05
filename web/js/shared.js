@@ -4,23 +4,31 @@ import { FORK, PLAY, S, SANDBOX } from './state.js';
 import { curState } from './pov.js';
 import { PREVIEW_CARDS, card, cardMarks, ghost, zoneNew } from './cards.js';
 import { ICON_IDS, iconUrl, moneyTile, moneyTwo } from './icons.js';
-import { outlinedNumber } from './numoutline.js';
 import { associationBoard } from './association.js';
 import { blockedCube, markCube, markOwner, projectPanel } from './projects.js';
-import { actionBar, afterMark, cardPickAct, forkActs, forkSingleSelect, pickCardOf, sharkActs } from './action-bar.js';
+import { actionBar, afterMark, cardPickAct, forkActs, forkCardChoosable, forkSingleSelect, incomeBarOn, pickCardOf, sharkActs, takeAllowed } from './action-bar.js';
 import { CT_BONUS_DX, CT_H, conservationTrackSvg, pentagonShape } from './ctrack.js';
 import { REP16_X, REP_W, reputationTrackSvg } from './reptrack.js';
 import { fitDisplay } from './layout.js';
+import { playFork } from './fork.js';
 import { sbButton, sbEdit, sbMeta, sbPickProjects, sbSlotButtons } from './sandbox.js';
 import { drawHdBonus, hdBonus, marketingTile, shieldNumberTransform, GROW, SHIELD_DY } from './bonusart.js';
+
+function takeIncome(k) {                                                            // gameplay modes: a display card of the opened income take (Science Lab, Snapping, T1) goes to the hand at once, no mark / seal in between; the bar then shows Confirm / Undo / Restart (action-bar.js `incomeBar`)
+  const opts = S.replay.steps[S.step].options || {};
+  const eff = (opts.effects || []).find((e) => e.index === S.takeOpen) || null;
+  const a = forkActs((x) => x.kind === 'take_cards' && x.args.card === k && takeAllowed(x))[0];
+  if (!a || !eff || S.forkBusy) return;
+  for (const m of [...cardMarks]) if (/^display#/.test(m)) cardMarks.delete(m);
+  S.takeDone = { from: S.step, eff, card: k };
+  S.takeOpen = null;
+  playFork(a);
+}
+
 
 
 // zoo place printed on the tab of each display folder (BGA: folder 1..6)
 const FOLDER_PLACES = ['San Diego, USA', 'Frankfurt, GER', 'Johannesburg, SA', 'São Paulo, BR', 'Okinawa, JP', 'Sydney, AUS'];
-
-
-// the cards of the display a player can reach at this reputation (engine cards_action.reputation_range)
-const repRange = (rep) => (rep <= 1 ? 1 : rep <= 3 ? 2 : rep <= 6 ? 3 : rep <= 9 ? 4 : rep <= 12 ? 5 : 6);
 
 // The conservation track for the first 10 points, above the display (BGA's picture); a cube per player. It goes away when both players are past 10.
 // At 5 and 8 the two random bonuses of the game still on offer lie to the left and right of the arrows, like the upgrade / worker at 2.
@@ -60,11 +68,11 @@ export function bonusTile(name, value, po) {
     picture(id, 40, cons ? 43 + SHIELD_DY : 43, cons ? 48 * GROW.conservation : 48);
     if (value) t.append(Object.assign(svg('text', { x: 40, y: name === 'conservation' ? 55.5 : 59, class: 'bonus-number' + (name === 'appeal' || name === 'conservation' ? ' dk ' + name : ''), ...(cons ? { transform: shieldNumberTransform() } : {}) }), { textContent: value }));      // the amount over the icon, like the other reputation bonuses (on the shield of the conservation points it sits 3.5 higher: the shield narrows towards its tip, so the foot of a 1 would hang over it)
   } else if (name === 'take-in-range-or-deck' && value > 1) {
-    picture(id, 52, 42, 38);
-    t.append(Object.assign(svg('text', { x: 24, y: 53, class: 'bonus-number', style: 'font-size:32px' }), { textContent: value }));   // the amount to the left of a smaller card, both inside the pentagon
+    picture(id, 46, 44, 48);
+    t.append(Object.assign(svg('text', { x: 19, y: 54, class: 'bonus-number dk', style: 'font-size:29px' }), { textContent: value }));   // as on BGA: a big card and a small black amount to its left, centred on the card's height
   } else if (name === 'xtoken' && value > 1) {
-    picture(ICON_IDS['bonus:xtoken_num'] || id, 40, 43, 48);
-    t.append(outlinedNumber(value, 40, 55, 32));   // the amount lies on the X (white, black outline), like the X tokens of the player box: drawn as paths with a sticker outline (numoutline.js), so the narrow pockets of a 3 close instead of leaving a black loop
+    picture(id, 50, 43, 44);
+    t.append(Object.assign(svg('text', { x: 18.5, y: 54, class: 'bonus-number dk', style: 'font-size:32px' }), { textContent: value }));   // as on BGA (and the Cards 3 bonus): a big X and a small black amount to its left, centred on the X's height
   } else {
     picture(id, 40, 43, 48);
   }
@@ -97,7 +105,7 @@ function conservationTrack(st) {
   st.players.forEach((p, seat) => {
     if (p.conservation > 10) return;                                   // past the end of this track
     const same = st.players.filter((q) => q.conservation === p.conservation);
-    const cube = blockedCube(0, seatRawColor(seat), S.replay.players[seat].name + ': conservation ' + p.conservation, undefined, 'cylinders');
+    const cube = blockedCube(0, seatRawColor(seat), undefined, 'cylinders');
     cube.setAttribute('class', 'trackcube'); cube.dataset.track = 'cons'; cube.dataset.seat = String(seat);          // (assoc-motion.js glides it when the score changes)
     cube.style.left = ((CT_X(p.conservation) + (same.length > 1 ? (seat - 0.5) * 0.03 : 0)) * 100) + '%';
     cube.style.top = 'calc(' + (57 / CT_H * 100) + '% - 18px)';          // 18 px above the centre of the shield, so the cube stands on the shield and the number stays readable
@@ -124,12 +132,14 @@ export function renderShared(st) {
     const pickKeys = FORK ? forkActs(cardPickAct).map(pickCardOf) : [];
     const sharks = FORK ? sharkActs() : [];
     const snapKeys = FORK && S.snapMode === 'snap' ? forkActs((a) => a.kind === 'sponsor_side' && a.args.op === 'discard_snap' && a.args.card === S.snapCard).map((a) => a.args.take) : (FORK && (S.snapMode === 'discard' || S.snapMode === 'sun_money' || S.snapMode === 'sun_strength') ? [] : null);       // (Sponsors variant 4: the sponsors that can be snapped; none while the sponsor to discard is chosen)
-    const dim = (allowed && k && !allowed.range.includes(k) && !allowed.snap.includes(k)) || (sps && sps.level >= 2 && k && !sps.display.includes(k)) || (pickKeys.length && k && !pickKeys.includes(k)) || (snapKeys && k && !snapKeys.includes(k)) || (sharks.length && k && !sharks.some((a) => a.args.cards.includes(k)));
+    const incOpen = FORK && incomeBarOn(S.replay.steps[S.step].options) && S.takeOpen !== null && S.takeOpen !== undefined;          // (the break's income bar with a card take open: the cards it cannot take are greyed out, the others' ranges do not count)
+    const dim = incOpen ? !!k && !forkActs((a) => a.kind === 'take_cards' && a.args.card === k && takeAllowed(a)).length : (allowed && k && !allowed.range.includes(k) && !allowed.snap.includes(k)) || (sps && sps.level >= 2 && k && !sps.display.includes(k)) || (pickKeys.length && k && !pickKeys.includes(k)) || (snapKeys && k && !snapKeys.includes(k)) || (sharks.length && k && !sharks.some((a) => a.args.cards.includes(k)));
     const shown = k ? card(k, (displayNew.isNew(k) ? 'card-new' : '') + (dim ? ' dim' : '') + (FORK && cardMarks.has('display#' + i) ? ' marked' : ''), 'display') : null;
     if (shown) f.append(shown);
     if (k && FORK) {                                                              // a card of the display can be chosen for a move
       f.classList.add('markable');
-      f.addEventListener('click', () => { if (dim && (forkSingleSelect() || sharks.length)) return; const m = 'display#' + i; if (cardMarks.has(m)) cardMarks.delete(m); else { for (const x of [...cardMarks]) if ((x.startsWith('display#') && !sharks.length) || /:hand#/.test(x)) cardMarks.delete(x); cardMarks.add(m); } renderShared(curState()); fitDisplay(); afterMark(); });
+      f.dataset.key = k;                                                          // (the cursor check of action-bar.js reads it)
+      f.addEventListener('click', () => { if (dim && (forkSingleSelect() || sharks.length)) return; if (incOpen) { if (!dim) takeIncome(k); return; } const m = 'display#' + i; if (!cardMarks.has(m) && !forkCardChoosable(k)) return; if (cardMarks.has(m)) cardMarks.delete(m); else { for (const x of [...cardMarks]) if ((x.startsWith('display#') && !sharks.length) || /:hand#/.test(x)) cardMarks.delete(x); cardMarks.add(m); } renderShared(curState()); fitDisplay(); afterMark(); });
     }
     if (k && PREVIEW_CARDS.has(k)) {                                                // a sponsor building of the display: a right click previews it on either zoo (bpreview.js)
       if (S.preview && S.preview.seat === 'display' && S.preview.card === k) { const c = f.querySelector('.card'); if (c) c.classList.add('previewing'); }
@@ -160,7 +170,7 @@ export function renderShared(st) {
   const repCubes = st.players.map((p, seat) => ({ seat, x: repX[Math.max(0, Math.min(15, p.reputation))] / REP_W, rep: p.reputation }));
   repCubes.forEach((c, i) => {
     const same = repCubes.filter((o) => o.x === c.x);
-    const cube = blockedCube(0, seatRawColor(c.seat), S.replay.players[c.seat].name + ': reputation ' + c.rep + ', draws from the first ' + repRange(c.rep) + ' cards of the display', undefined, 'cylinders');
+    const cube = blockedCube(0, seatRawColor(c.seat), undefined, 'cylinders');
     cube.setAttribute('class', 'trackcube'); cube.dataset.track = 'rep'; cube.dataset.seat = String(c.seat);
     cube.style.left = ((c.x + (same.length > 1 ? (same.indexOf(c) - 0.5) * 0.026 : 0)) * 100) + '%';
     cube.style.top = '50%';

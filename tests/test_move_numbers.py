@@ -13,6 +13,13 @@ LOGS = Path(__file__).resolve().parents[1] / "log_examples"
 GAME = LOGS / "902906029.json"
 NOT_SHOWN = ("Starting the first round", "has been chosen according", "cannot exceed", "cannot have more than", "selects ${card_name} to gain one effect")
 HIDDEN = {"${player_name} gets ${bonus_desc}"}      # (exactly this text, no source: the "X gets 1 x upgrade-card" of a conservation bonus choice is hidden on purpose, the upgrade itself is shown)
+# The bonus of a map's bonus space in a break ("X gets <enclosure> (map bonus space)", map 8): the line is not shown, the step of its effect in the next move
+# ("X adds a size-2 enclosure for free") is; so that move has no step of its own.
+HIDDEN_SOURCED = {("${player_name} gets ${bonus_desc} (${source})", "map bonus space")}
+
+
+def _hidden(e) -> bool:
+    return e["log"] in HIDDEN or (e["log"], (e.get("args") or {}).get("source")) in HIDDEN_SOURCED
 
 
 def _packets(o):
@@ -42,7 +49,7 @@ def test_every_logged_bga_move_is_held_by_a_step_in_order():
         if p.get("move_id") is None or str(p.get("channel", "")).startswith("/player"):
             continue
         for e in p["data"]:
-            if e.get("log") and e["log"] not in HIDDEN and not any(t in e["log"] for t in NOT_SHOWN):
+            if e.get("log") and not _hidden(e) and not any(t in e["log"] for t in NOT_SHOWN):
                 logged[int(p["move_id"])].append(e["log"])
     assert [m for m in logged if m not in held and m > 1] == []
 

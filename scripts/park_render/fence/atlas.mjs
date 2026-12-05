@@ -1,0 +1,10 @@
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+import fs from 'fs';
+const b = await chromium.launch(); const p = await b.newPage({viewport:{width:1200,height:800}});
+const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+await p.goto('file://'+process.cwd()+'/atlas_full.html'); await p.waitForTimeout(400);
+const meta = await p.evaluate(() => window.META);
+fs.mkdirSync('out', { recursive: true });
+for (const k of Object.keys(meta)) await (await p.$('#' + k)).screenshot({ path: `out/${k}.png`, omitBackground: true });
+fs.writeFileSync('out/meta.json', JSON.stringify(meta));
+console.log(errs, Object.keys(meta).length); await b.close();

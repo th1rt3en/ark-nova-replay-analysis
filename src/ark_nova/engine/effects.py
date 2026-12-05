@@ -10,7 +10,7 @@ from collections import Counter
 from itertools import combinations
 
 from ark_nova import data
-from ark_nova.engine import association, animal_abilities, bonuses, marks, project_effects, sponsor_extras, venom, build_action, card_programs as prog, cards_action
+from ark_nova.engine import association, animal_abilities, bonuses, gamestats, marks, project_effects, sponsor_extras, venom, build_action, card_programs as prog, cards_action, recorder
 from ark_nova.engine.actions import Action
 from ark_nova.engine.board import board_of
 from ark_nova.engine.cards import ensure_main_deck, peek_main_deck
@@ -401,7 +401,7 @@ def resolve_build(state, action: Action) -> None:
         areas_before = map_rules.quarters_done(p)
         fee = map_rules.terrain_fee(p, t, build_action.footprint(t, x, y, k))              # BDW3: the new location is paid for like any other
         if fee:
-            g._pay(state, p, fee)
+            g._pay(state, p, fee, "buildings")
         from ark_nova.engine.state import upgrade_building
         old = upgrade_building({"type": t, **{x_: pb[x_] for x_ in ("animal", "animals", "cubes", "occupied") if x_ in pb}})      # (an effect saved before 2026-11-25 carries the old fields)
         p.buildings.append(Building(id=pb["id"], type=t, x=x, y=y, rotation=k, occupied=bool(old.get("occupied")), cubes=int(old.get("cubes") or 0)))
@@ -412,6 +412,8 @@ def resolve_build(state, action: Action) -> None:
         _done(state, i)
         return
     g._put_building(state, p.seat, t, x, y, k, double=e["double"])
+    if e.get("map_space") and t == "size-2":
+        gamestats.count(state, p.seat, "free_twos")
     _done(state, i)
 
 
@@ -420,6 +422,7 @@ def resolve_take(state, action: Action) -> None:
     mode = action.args["mode"]
     i = _find(state, "take", lambda e: bool(e.get("snap")) == (mode == "snap") and e.get("player", p.seat) == p.seat
               and (not e.get("small") or _small_animal(action.args.get("card", ""))))
+    map_space = bool(state.prompt.args["pending"][i].get("map_space"))      # (a card of the notepad's bonus: BGA's "map bonus space")
     if mode == "snap":
         card = action.args["card"]
         if card not in state.display:
@@ -427,12 +430,17 @@ def resolve_take(state, action: Action) -> None:
         state.display[state.display.index(card)] = None
         marks.taken(state, card)
         p.hand.append(card)
+        gamestats.count(state, p.seat, "snapped")
+        if map_space:
+            gamestats.count(state, p.seat, "project_snaps")
     elif mode == "deck":
         ensure_main_deck(state, 1)
         if not state.main_deck:
-            raise NotImplementedError("the deck would run out (reshuffling the discard pile is not implemented yet)")
+            raise NotImplementedError("the draw pile and the discard pile together hold fewer cards than this needs (the discard pile is reshuffled into the draw pile, but both are nearly empty): drawing fewer cards is not implemented")
         venom.settle(state, p.seat)
         p.hand.append(state.main_deck.pop(0))
+        if map_space:
+            gamestats.count(state, p.seat, "bonus_draws")
     elif mode == "range":
         card = action.args["card"]
         if card not in state.display[:cards_action.reputation_range(p.reputation)]:
@@ -440,8 +448,12 @@ def resolve_take(state, action: Action) -> None:
         state.display[state.display.index(card)] = None
         marks.taken(state, card)
         p.hand.append(card)
+        gamestats.count(state, p.seat, "from_range")
+        if map_space:
+            gamestats.count(state, p.seat, "bonus_draws")
     else:
         raise IllegalEffect(f"unknown mode {mode!r}")
+    recorder.mark(state, "take")  # (fork / sandbox: a board per log line, recorder.py)
     _done(state, i)
 
 
@@ -486,7 +498,7 @@ def resolve_choice(state, action: Action) -> None:
             e["revealed"] = True
             return
         if len(state.main_deck) < e["x"]:
-            raise NotImplementedError("the deck would run out (reshuffling the discard pile is not implemented yet)")
+            raise NotImplementedError("the draw pile and the discard pile together hold fewer cards than this needs (the discard pile is reshuffled into the draw pile, but both are nearly empty): drawing fewer cards is not implemented")
         top = state.main_deck[:e["x"]]
         keep = action.args.get("keep")
         options = [c for c in top if _reveal_ok(e, c)]
@@ -521,6 +533,7 @@ def resolve_choice(state, action: Action) -> None:
             p.hand.remove(c)
         state.main_discard.extend(cards)
         g._gain(state, p.seat, money=prog.sell_price(len(cards)))
+        gamestats.not_income(state, p.seat, prog.sell_price(len(cards)))
     elif k == "pouch":
         c = action.args["card"]
         if c not in p.hand:
@@ -528,6 +541,7 @@ def resolve_choice(state, action: Action) -> None:
         p.hand.remove(c)
         if e["source"] == "map":
             p.pouched.append(c)                         # (a Pouch bonus of the map: the card goes under the zoo map)
+            gamestats.map_count(state, p.seat, "pouched")
         else:
             p.under.setdefault(e["source"], []).append(c)
         g._gain(state, p.seat, appeal=prog.POUCH_APPEAL)
@@ -540,6 +554,10 @@ def resolve_choice(state, action: Action) -> None:
         if j is None:
             raise IllegalEffect("no such action card")
         p.action_cards = [p.action_cards[j]] + p.action_cards[:j] + p.action_cards[j + 1:]
+        recorder.mark(state, "card_back")  # (fork / sandbox: a board per log line, recorder.py)
+        gamestats.count(state, p.seat, "clever")
+        if e.get("map_space"):
+            gamestats.map_count(state, p.seat, "clever_map")
     elif k == "search_discard":
         c = action.args["card"]
         if c not in state.main_discard or not _is_pet(c):

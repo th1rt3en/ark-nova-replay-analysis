@@ -1,0 +1,81 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:transparent"><script src="../common.js"></script><script>
+// The flat artwork of the arcade (signs, screens, marquees, labels), one SVG per texture; tex.py screenshots each with a transparent background.
+// The 3D scene (scene_hall.py) maps them onto its surfaces and lets them glow.
+const T = {};
+const dark = (w, h, c = '#0c0316', rx = 0) => `<rect width="${w}" height="${h}" rx="${rx}" fill="${c}"/>`;
+T.sign_arcade = [1000, 200, () => neon('ARCADE', 500, 150, { size: 118, color: C.pink, font: 'Monoton', tube: .03, ls: 8, bloom: .25 }) + emu(118, 160, 1.02, 'none', { stroke: C.yellow, sw: 4, filter: 'glowS' }) + emu(882, 160, 1.02, 'none', { stroke: C.yellow, sw: 4, filter: 'glowS', mirror: true })];
+T.sign_park = [200, 56, () => `<rect width="200" height="56" rx="6" fill="#0f5a24"/>` + neonFill('← PARK NOVA', 100, 37, { size: 23, color: '#7dff9a', font: 'Label', bloom: .3 })];
+T.stars = [230, 46, () => dark(230, 46, '#0c0316', 8) + [0, 1, 2, 3, 4].map((i) => `<path d="M${34 + i * 41} 10 l5 10 11 1 -8 7 3 11 -11 -6 -11 6 3 -11 -8 -7 11 -1 Z" fill="${[C.yellow, C.pink, C.cyan, C.pink, C.yellow][i]}" filter="url(#glowS)"/>`).join('')];
+T.claw_marquee = [262, 62, () => dark(262, 62, '#14051f', 10) + neon('The Daily', 82, 44, { size: 32, color: C.yellow, font: 'Script', tube: .05, bloom: .3 }) + neonFill('GRAB', 206, 50, { size: 32, color: C.cyan, font: 'Bungee', bloom: .3 })];
+T.claw_display = [120, 64, () => dark(120, 64, '#0b0414', 6) + `<rect x="1" y="1" width="118" height="62" rx="6" fill="none" stroke="${C.yellow}" stroke-width="2"/><text x="60" y="42" text-anchor="middle" font-family="Pixel" font-size="18" fill="${C.yellow}" filter="url(#glowS)">GRAB 4</text>`];
+T.sticker = [72, 26, () => `<rect width="72" height="26" rx="4" fill="${C.cyan}"/><text x="36" y="18" text-anchor="middle" font-family="Label" font-size="13" fill="#1a0630">DAILY!</text>`];
+T.derby_head = [282, 70, () => dark(282, 70, '#2b0b4c') + neon('Who will win?', 141, 40, { size: 40, color: C.yellow, font: 'Script', tube: .05, bloom: .3 }) + neonFill('EMU DERBY', 141, 64, { size: 15, color: C.cyan, font: 'Bungee', ls: 5, bloom: .3 })];
+function derbyEmu(x, y, k, col) {
+  return `<g transform="translate(${x} ${y}) scale(${k})"><path d="M-6 -16 L-14 0 M2 -16 L12 -2" stroke="#3a2a20" stroke-width="3.5" stroke-linecap="round"/><path d="M-42 -30 C-46 -50 -22 -60 0 -56 C10 -54 14 -50 14 -46 L13 -80 C13 -88 17 -92 22 -92 C27 -92 29 -89 30 -87 L38 -85 L30 -83 C26 -82 23 -82 21 -80 L22 -44 C26 -34 20 -22 6 -18 C-6 -14 -18 -14 -28 -18 L-34 -14 L-31 -21 C-38 -24 -42 -27 -42 -30 Z" fill="${col}" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><circle cx="24" cy="-86" r="1.8" fill="#000"/></g>`;
+}
+T.derby_screen = [276, 168, () => {
+  const tw = 276, th = 168;
+  let g = `<linearGradient id="track" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a0a2e"/><stop offset="1" stop-color="#0b0414"/></linearGradient><rect width="${tw}" height="${th}" fill="url(#track)"/>`;
+  for (let i = 0; i < 26; i++) g += `<circle cx="${14 + i * (tw - 28) / 25}" cy="14" r="${3 + (i % 3)}" fill="${['#ffd93d', '#ff5fd7', '#2ef2ff', '#9dff5a'][i % 4]}" opacity=".7"/>`;
+  [[C.p1, .66, 'RED'], [C.p2, .47, 'BLUE']].forEach(([col, prog, nm], i) => {
+    const ly = 30 + i * 66, lh = 58;
+    g += `<rect x="10" y="${ly}" width="${tw - 20}" height="${lh}" rx="6" fill="${col}" opacity=".16"/><rect x="10" y="${ly + lh - 6}" width="${tw - 20}" height="4" fill="#c9c2dc"/>`;
+    for (let k = 0; k < 8; k++) g += `<line x1="${70 + k * (tw - 120) / 7}" y1="${ly + 6}" x2="${70 + k * (tw - 120) / 7}" y2="${ly + lh - 8}" stroke="#fff" stroke-opacity=".12" stroke-dasharray="3 5"/>`;
+    const ex = 70 + prog * (tw - 150);
+    g += `<ellipse cx="${ex - 6}" cy="${ly + lh - 6}" rx="26" ry="4" fill="#000" opacity=".5"/>` + derbyEmu(ex, ly + lh - 6, .55, col);
+    g += `<rect x="14" y="${ly + 6}" width="40" height="18" rx="3" fill="${col}"/><text x="34" y="${ly + 19}" text-anchor="middle" font-family="Pixel" font-size="8" fill="#fff">${nm}</text>`;
+  });
+  for (let k = 0; k < 14; k++) for (let j = 0; j < 2; j++) g += `<rect x="${tw - 40 + j * 9}" y="${28 + k * 9.5}" width="9" height="9.5" fill="${(k + j) % 2 ? '#fff' : '#111'}"/>`;
+  return g;
+}];
+T.odds_red = [118, 44, () => dark(118, 44, '#120004', 6) + `<text x="59" y="34" text-anchor="middle" font-family="VT" font-size="38" fill="${C.p1}" filter="url(#glowS)">63%</text>`];
+T.odds_blue = [118, 44, () => dark(118, 44, '#00060f', 6) + `<text x="59" y="34" text-anchor="middle" font-family="VT" font-size="38" fill="${C.p2}" filter="url(#glowS)">37%</text>`];
+T.derby_labels = [300, 40, () => [['RED', C.p1], ['TIE', C.lilac], ['BLUE', C.p2]].map(([t, c], i) => `<text x="${50 + i * 100}" y="28" text-anchor="middle" font-family="Bungee" font-size="18" fill="${c}" filter="url(#glowS)">${t}</text>`).join('')];
+T.pick_one = [90, 44, () => dark(90, 44, '#0b0414', 5) + `<rect x="1" y="1" width="88" height="42" rx="5" fill="none" stroke="${C.yellow}" stroke-width="2"/><text x="45" y="27" text-anchor="middle" font-family="Pixel" font-size="10" fill="${C.yellow}" filter="url(#glowS)">PICK ONE</text>`];
+T.slot_top = [250, 150, () => {
+  let g = `<linearGradient id="arkG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f6b3a"/><stop offset="1" stop-color="#16361d"/></linearGradient><rect width="250" height="150" fill="url(#arkG)"/>`;
+  for (let i = 0; i < 10; i++) { const lx = 10 + i * 230 / 9, ly = i % 2 ? 136 : 10; g += `<path d="M${lx} ${ly} q 14 -12 22 6 q -14 12 -22 -6 Z" fill="#5fa04a" opacity=".85" transform="rotate(${i * 37} ${lx} ${ly})"/>`; }
+  for (let i = 0; i < 11; i++) g += `<circle cx="${14 + i * 222 / 10}" cy="8" r="4.5" fill="${C.yellow}" filter="url(#glowS)"/><circle cx="${14 + i * 222 / 10}" cy="142" r="4.5" fill="${C.yellow}" filter="url(#glowS)"/>`;
+  g += `<text x="125" y="72" text-anchor="middle" font-family="Head" font-size="44" fill="#f4e7b8" stroke="#2a1a08" stroke-width="2" paint-order="stroke">ARK NOVA</text>`;
+  g += `<text x="125" y="100" text-anchor="middle" font-family="Label" font-size="13" fill="${C.lime}" letter-spacing="5" filter="url(#glowS)">JACKPOT ZOO</text>`;
+  return g + emu(50, 132, .36, '#f4e7b8') + emu(200, 132, .36, '#f4e7b8', { mirror: true });
+}];
+['Africa', 'Predator', 'Bird', 'conservation', 'money', 'appeal', 'Primate', 'reputation', 'Asia', 'Reptile', 'Herbivore'].forEach((n, i) => {});
+const reelSet = [['Bird', 'Africa', 'Predator', 'Reptile'], ['appeal', 'conservation', 'money', 'reputation'], ['Asia', 'Primate', 'Herbivore', 'Africa']];
+reelSet.forEach((icons, r) => {
+  T['reel' + r] = [70, 280, () => `<rect width="70" height="280" fill="#f6f1ff"/>` + icons.map((n, i) => `<image href="../img/${n}.webp" x="10" y="${i * 70 + 10}" width="50" height="50" preserveAspectRatio="xMidYMid meet"/><line x1="0" y1="${i * 70}" x2="70" y2="${i * 70}" stroke="#d8d0ea" stroke-width="1.5"/>`).join('')];
+});
+T.slot_credit = [210, 40, () => dark(210, 40, '#100004', 6) + `<text x="12" y="28" font-family="VT" font-size="26" fill="${C.orange}" filter="url(#glowS)">CREDIT 00</text><text x="198" y="28" text-anchor="end" font-family="VT" font-size="26" fill="${C.orange}" filter="url(#glowS)">BET 1</text>`];
+[['spin', 'SPIN', C.lime], ['max', 'MAX', C.yellow], ['cash', 'CASH', C.cyan]].forEach(([k, t, c]) => { T['btn_' + k] = [56, 26, () => `<rect width="56" height="26" rx="6" fill="${c}"/><text x="28" y="18" text-anchor="middle" font-family="Bungee" font-size="12" fill="#1a0630">${t}</text>`]; });
+T.up_marquee = [188, 76, () => {
+  let g = dark(188, 76, '#2a1004', 6) + `<rect x="6" y="6" width="176" height="64" rx="4" fill="${C.orange}" opacity=".25"/>`;
+  g += `<circle cx="56" cy="38" r="20" fill="${C.orange}" filter="url(#glowS)"/><ellipse cx="56" cy="38" rx="36" ry="8" fill="none" stroke="#fff" stroke-width="3" transform="rotate(-18 56 38)"/>`;
+  g += `<path d="M128 60 l10 -40 10 40 -10 -6 Z" fill="#fff" transform="rotate(30 134 38)"/><path d="M116 64 q -8 8 -20 6" stroke="${C.yellow}" stroke-width="4" fill="none" filter="url(#glowS)"/>`;
+  for (let i = 0; i < 8; i++) g += `<circle cx="${14 + i * 23}" cy="${12 + (i % 3) * 18}" r="1.8" fill="#fff"/>`;
+  return g;
+}];
+T.up_screen = [150, 196, () => {
+  let g = `<rect width="150" height="196" rx="14" fill="#06020e"/>`;
+  const rr = rng(9); for (let i = 0; i < 26; i++) g += `<rect x="${6 + rr() * 138}" y="${6 + rr() * 184}" width="2" height="2" fill="#fff" opacity="${.3 + rr() * .6}"/>`;
+  g += `<text x="10" y="20" font-family="Pixel" font-size="7" fill="${C.orange}">1UP 4250</text><text x="140" y="20" text-anchor="end" font-family="Pixel" font-size="7" fill="#fff">HI 18600</text>`;
+  const ac = [C.pink, C.lime, C.cyan];
+  for (let rw = 0; rw < 3; rw++) for (let k = 0; k < 6; k++) { const ax = 22 + k * 106 / 5, ay = 46 + rw * 24; g += `<path d="M${ax - 8} ${ay} l8 -7 8 7 -3 6 h-10 Z" fill="${ac[rw]}" filter="url(#glowS)"/>`; }
+  g += `<path d="M${150 * .45 - 12} 174 l12 -16 12 16 Z" fill="${C.orange}" filter="url(#glowS)"/><rect x="${150 * .45 - 1}" y="126" width="2" height="16" fill="#fff"/>`;
+  g += `<text x="75" y="150" text-anchor="middle" font-family="Pixel" font-size="10" fill="${C.yellow}" filter="url(#glowS)">PRESS START</text>`;
+  for (let i = 0; i < 196; i += 4) g += `<rect x="0" y="${i}" width="150" height="1.4" fill="#000" opacity=".3"/>`;
+  return g;
+}];
+T.pb_translite = [152, 110, () => {
+  let g = `<linearGradient id="trans" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8cc4ff"/><stop offset="1" stop-color="#1a3c8a"/></linearGradient><rect width="152" height="110" fill="url(#trans)"/>`;
+  g += `<circle cx="110" cy="38" r="22" fill="#eaf6ff"/><path d="M0 110 L46 50 L76 80 L106 54 L152 110 Z" fill="#0e2a6a"/>`;
+  return g + emu(48, 108, .44, C.yellow);
+}];
+T.pb_screen = [124, 82, () => `<rect width="124" height="82" fill="#1f6fd0"/><circle cx="62" cy="42" r="24" fill="#8fd0ff" opacity=".75"/><text x="62" y="20" text-anchor="middle" font-family="Pixel" font-size="9" fill="#fff">MULTIBALL</text><text x="62" y="74" text-anchor="middle" font-family="Pixel" font-size="9" fill="#fff">1,725,000</text>`];
+T.register = [92, 36, () => dark(92, 36, '#1a1a24', 4) + `<text x="46" y="27" text-anchor="middle" font-family="VT" font-size="28" fill="${C.lime}" filter="url(#glowS)">0050</text>`];
+
+window.TEX = Object.fromEntries(Object.entries(T).map(([k, [w, h]]) => [k, [w, h]]));
+window.showTex = (k) => {
+  const [w, h, f] = T[k];
+  document.body.innerHTML = FONTS.replace(/url\(fonts\//g, 'url(../fonts/').replace('width:1920px;height:1080px', 'width:auto;height:auto').replace('background:#0e0418', 'background:transparent') + `<svg id="t" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">${defs()}${f()}</svg>`;
+};
+</script>

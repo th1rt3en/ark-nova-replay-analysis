@@ -61,10 +61,10 @@ export function refreshLabels() {                                  // the move l
 
 // The point of view is set by the eye next to each player's name in the info box (side-panel.js): exactly one eye is open, S.pov = 0 / 1 = the game as that player saw it. Opening the closed eye
 // closes the other one (there is no way to see both hands at once); the open eye cannot be closed. (S.pov = null only in a live game, where the server decides what a seat sees.)
-export const eyeOpen = (seat) => S.pov === seat;
-export const eyeLocked = (seat) => S.pov === seat;                    // (the open eye: clicking it does nothing)
+export const eyeOpen = (seat) => seesAll() || S.pov === seat;          // (a fork / the sandbox shows both hands: both eyes are open, whatever S.pov is)
+export const eyeLocked = (seat) => seesAll() || S.pov === seat;                    // (an open eye: clicking it does nothing)
 export function toggleEye(seat) {
-  if (S.pov === seat) return;
+  if (seesAll() || S.pov === seat) return;
   S.pov = seat;
   applyPov();
 }

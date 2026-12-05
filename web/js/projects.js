@@ -21,7 +21,7 @@ function projectTokens(st, key) {
 const SLOT_X = [0.375, 0.625, 0.875];       // (a cube on a card of the track areas / when a strip has no entry in cubes.json: the middle of the three slots of a strip)
 const STRIP_CUBES = await fetch('/project_strips/cubes.json').then((r) => r.json()).catch(() => ({}));       // {key: [[x, y, width], ...]}: where the cube of each slot of a project strip goes (fractions of the strip; made by scripts/build_cards.py, the slots are centred and enlarged)
 const stripOf = (c) => (c.image && c.image.startsWith('/cards/') ? c.image.replace('/cards/', '/project_strips/') : '');
-export function blockedCube(i, colour, title, spot, kind = 'cubes') {            // colour / title: a cube of a player who supports the project at slot i; spot: [x, y, width] on a project strip; kind 'cylinders' for the tracks
+export function blockedCube(i, colour, spot, kind = 'cubes') {            // colour: a cube of a player who supports the project at slot i; spot: [x, y, width] on a project strip; kind 'cylinders' for the tracks
   const c = colour || unusedColor();
   const g = svg('svg', { class: 'blockcube', viewBox: '-24 -24 48 48' });
   g.style.left = ((spot ? spot[0] : SLOT_X[i]) * 100) + '%';
@@ -49,9 +49,9 @@ export function projectPanel(st, keys, count, iconName, title, blocked) {
         bindPreview(line, () => largeOf(pc));         // (the whole card)
       }
       const spots = STRIP_CUBES[keys[i]] || [];
-      if (blocked) line.append(blockedCube(i, undefined, undefined, spots[i]));
+      if (blocked) line.append(blockedCube(i, undefined, spots[i]));
       for (const t of projectTokens(st, keys[i])) {         // a supporter's cube blocks its slot
-        const cube = blockedCube(t.slot, seatRawColor(t.seat), S.replay.players[t.seat].name + ': slot ' + (t.slot + 1), spots[t.slot]);
+        const cube = blockedCube(t.slot, seatRawColor(t.seat), spots[t.slot]);
         cube.dataset.pkey = keys[i].slice(0, keys[i].indexOf('_') < 0 ? undefined : keys[i].indexOf('_')); cube.dataset.pseat = String(t.seat); cube.dataset.pslot = String(t.slot);          // (assoc-motion.js: the cube glides to its slot)
         line.append(cube);
       }

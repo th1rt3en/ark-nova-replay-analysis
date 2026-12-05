@@ -34,7 +34,7 @@ export default {
             const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" };
             if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
             if (request.method !== "POST") return new Response(null, { status: 405, headers: cors });
-            const text = (await request.text()).slice(0, 400);
+            const text = await readLimited(request, 400);          // (at most 400 bytes are read: a bigger body is cut there, the rest is never buffered)
             const res = await env.PRESENCE.get(env.PRESENCE.idFromName("presence")).fetch(new Request(new URL("/beat", request.url), { method: "POST", body: text }));
             return new Response(null, { status: res.ok ? 204 : res.status, headers: cors });
         }
@@ -128,4 +128,23 @@ function rewrite(request: Request, path: string, search: string): Request {
     u.pathname = path;
     u.search = search;
     return new Request(u, request);
+}
+
+/** The start of a request body, at most `limit` bytes, read from its stream: what comes after is not read into memory (the stream is cancelled). */
+async function readLimited(request: Request, limit: number): Promise<string> {
+    if (!request.body) return "";
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (size < limit) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        chunks.push(value.subarray(0, limit - size));
+        size += Math.min(value.byteLength, limit - size);
+    }
+    reader.cancel().catch(() => {});
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (const c of chunks) { out.set(c, at); at += c.byteLength; }
+    return new TextDecoder().decode(out);
 }

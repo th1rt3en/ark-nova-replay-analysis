@@ -8,7 +8,7 @@ import { pointsBadge } from './egpoints.js';
 import { endgameDiscardAt } from './egdiscard.js';
 import { iconUrl } from './icons.js';
 import { motionOff } from './motion.js';
-import { animalsChoicePending, cardPickAct, forkActs, pickCardOf } from './action-bar.js';
+import { animalSelection, animalsChoicePending, bpickInfo, cardPickAct, forkActs, pickCardOf } from './action-bar.js';
 // the colour of the round buttons of the tray (and the water line of the fork's buttons): a white player is plain white there, not the grey the rest of the page uses so that the white font and the pale paper do not swallow it
 const discColor = (s) => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(seatRawColor(s) || ''); return m && Math.min(...[1, 2, 3].map((i) => parseInt(m[i], 16))) >= 235 ? '#ffffff' : seatColor(s); };
 import { playedChips, playedMode, withCubes } from './zoo.js';
@@ -29,7 +29,12 @@ function revealDim(seat) {
 }
 // while a sponsor is to be played, everything in the hand of that player that is not a playable sponsor is greyed out
 function handDim(seat) {
+  document.body.classList.toggle('harborpick', FORK && S.harborMode !== null);   // the card picked for a Commercial Harbor sale gets the sun seal (parkposter.css), not the green check
   if (animalsChoicePending()) return () => true;                         // Ignore Animals: nothing is played until the player has said how many animals they play
+  if (FORK && S.harborMode !== null) {                                    // Commercial Harbor: the cards the player may sell stay lit, the other seat's are greyed out
+    const keys = forkActs((a) => a.kind === 'harbor_sell' && a.player === seat).map((a) => a.args.card);
+    return (k) => !keys.includes(k);
+  }
   if (FORK && S.marketMode !== null) {                                    // Marketing: the sponsors that cannot be played are greyed out
     const keys = forkActs((a) => a.kind === 'choose_effect' && a.player === seat && a.args.index === S.marketMode && typeof a.args.card === 'string').map((a) => a.args.card);
     if (keys.length) return (k) => !keys.includes(k);
@@ -63,7 +68,7 @@ if (!S.dockSel) S.dockSel = { seat: 0, kind: 'hand' };
 try { S.dockHidden = localStorage.getItem('dockHidden') === '1'; } catch (e) { /* no storage */ }
 const KIND_NAME = { hand: 'hand', endgame: 'endgame cards', stored: 'storage (Caves)', played: 'played cards' };
 const KIND_ICON = { hand: 'r4c7', endgame: 'r4c11', stored: 'r5c2', played: 'played' };       // (the store icon of the sheet for the cards under the notepad of map 11)
-const saveDock = () => { if (MINIGAME) return; try { localStorage.setItem('dockSel', JSON.stringify(S.dockSel)); localStorage.setItem('dockHidden', S.dockHidden ? '1' : '0'); } catch (e) { /* no storage */ } };
+const saveDock = () => { if (MINIGAME) return; try { localStorage.setItem('dockSel', JSON.stringify(S.dockSel)); localStorage.setItem('dockHidden', (S.mapFold && !S.mapFold.manual ? S.mapFold.was : S.dockHidden) ? '1' : '0'); } catch (e) { /* no storage */ } };          // (while the map folded the hand, the viewer's own choice is kept)
 // ---- how the hand appears. Fan: "Deal" when the starting hand is dealt (setup phase, the hand was empty before), "Rise and spread" otherwise (page load, the setting changed). Tray: "Drop" for the starting hand
 // (the tray itself slides up, CSS). The cards of a hand that is drawn again while the intro runs go on where they were (negative delay), as every redraw replaces the card elements.
 const FAN_RISE_MS = 900, FAN_DEAL_MS = 520, FAN_DEAL_GAP = 110, DROP_MS = 560, DROP_GAP = 100, TRAY_SLIDE_MS = 350;       // (the drop: the starting hand falls into the floating tray once it has slid up)
@@ -132,7 +137,33 @@ function autoSeat(st) {
   S.dockActive = a;
   if (st.players[a]) S.dockSel = { seat: a, kind: 'hand' };
 }
+// A move that is made by clicking the zoo map (fork, sandbox, live play): placing a building (Build, a free building), Cut Down, Reposition, Release and the enclosure of the animal
+// that was picked: the hand folds away, so it does not cover the lower left of the first map, and opens again when the map is no longer clicked. Nothing is saved; a fold / unfold
+// by hand in the meantime is the viewer's choice and is left as it is afterwards.
+const MAP_FOLD_KINDS = new Set(['cut_down', 'reposition', 'release', 'enlarge']);
+function mapClickPending() {
+  if (!FORK || MINIGAME || !S.replay || (!PLAY && !SANDBOX && S.step < S.forkAt)) return false;      // (the history of a fork is only looked at)
+  const own = (a) => !PLAY || a.player === S.play.seat;
+  if (S.placement || forkActs((a) => a.kind === 'place_building' && own(a)).length) return true;
+  const bi = bpickInfo();
+  if (bi && own(bi) && (MAP_FOLD_KINDS.has(bi.kind) || (bi.kind === 'move_in' && (bi.stage === 'enc' || playedMode() !== 'tray')))) return true;      // (Move in: the enclosure is clicked on the map; the animal among the played cards, which only stay open when they are the dock's tray)
+  const an = animalSelection();
+  return !!an && own({ player: an.seat });
+}
+export function syncMapFold() {                                         // true when the dock folded / opened: it has to be drawn again
+  const need = mapClickPending();
+  if (need && !S.mapFold) {
+    S.mapFold = { was: S.dockHidden, manual: false };
+    if (!S.dockHidden) { S.dockHidden = true; return true; }
+  } else if (!need && S.mapFold) {
+    const f = S.mapFold; S.mapFold = null;
+    if (!f.manual && !f.was && S.dockHidden) { S.dockHidden = false; return true; }
+  }
+  return false;
+}
+const byHand = () => { if (S.mapFold) S.mapFold.manual = true; };
 export function renderDock(st) {
+  syncMapFold();
   let dock = $('dock');
   if (!dock) { dock = el('div', 'dock'); dock.id = 'dock'; document.body.append(dock); }
   if (S.handMode !== 'tray') dock.style.left = '';                                       // (the tray sets `left` on the dock: the fan must go back to the stylesheet's)
@@ -163,7 +194,7 @@ export function renderDock(st) {
       const b = el('button', 'dockbtn' + (on ? ' on' : ''));
       b.type = 'button';
       const label = S.replay.players[seat].name + ': ' + KIND_NAME[kind] + ' (' + cards[kind].length + ')';
-      b.title = label; b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(on));
+      b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(on));          // (no title: no tooltip on the hand / endgame buttons)
       b.dataset.seat = String(seat); b.dataset.kind = kind;
       b.style.setProperty('--pc', seatColor(seat));
       const img = el('img'); img.src = iconUrl(KIND_ICON[kind]); img.alt = ''; b.append(img, el('span', 'dockn', cards[kind].length));
@@ -185,7 +216,7 @@ export function renderDock(st) {
   fold.textContent = S.dockHidden ? '▲' : '▼';
   fold.title = S.dockHidden ? 'Show the cards' : 'Hide the cards';
   fold.setAttribute('aria-label', fold.title); fold.setAttribute('aria-expanded', String(!S.dockHidden));
-  fold.onclick = () => { S.dockHidden = !S.dockHidden; saveDock(); renderDock(curState()); };
+  fold.onclick = () => { byHand(); S.dockHidden = !S.dockHidden; saveDock(); renderDock(curState()); };
   bar.append(fold);
   if (!S.dockHidden && shownSel && rows[shownSel.seat + ':' + shownSel.kind]) {
     const head = el('div', 'dockhead');
@@ -263,14 +294,24 @@ export function cycleDockTab(dir) {
   S.dockSel = { seat: cur.seat, kind: next }; saveDock(); renderDock(st);
   return true;
 }
-export function toggleDock() { S.dockHidden = !S.dockHidden; saveDock(); renderDock(curState()); }
+export function toggleDock() { byHand(); S.dockHidden = !S.dockHidden; saveDock(); renderDock(curState()); }
 const TRAY_ROW = 20;                                                    // cards per row: more than that start a second row
 function trayBox() {                                                   // left edge = the left edge of the boards (display, map, move bar); right edge = the right edge of the display / association boards, so the tray never reaches the side bar
   const sh = document.querySelector('.shared'), sc = S.scaled ? S.scale : 1, r = sh && sh.getBoundingClientRect();
+  if (r && r.width < 1) return null;                                     // (the boards are hidden, e.g. behind the results screen after the final scoring show: no width to measure)
   const left = r ? Math.round(r.left / sc) : 14;
   return { left, width: Math.max(300, Math.round((r ? r.right / sc : 1200) - left)) };
 }
-function placeTray(wrap) { const b = trayBox(); wrap.style.setProperty('--maxw', b.width + 'px'); wrap.parentNode.style.left = b.left + 'px'; }
+// the tray is measured again whenever the boards change size, so a tray drawn while they were hidden (the results screen opened by the final scoring show:
+// owner 2026-12-05, squashed cards) gets its width back as soon as they are shown
+let boardsSeen = null;
+const boardsObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { const w = document.querySelector('.handtray'); if (w) placeTray(w); }) : null;
+function placeTray(wrap) {
+  const sh = document.querySelector('.shared');
+  if (boardsObserver && sh && sh !== boardsSeen) { if (boardsSeen) boardsObserver.unobserve(boardsSeen); boardsObserver.observe(sh); boardsSeen = sh; }
+  const b = trayBox(); if (!b || !wrap.parentNode) return;
+  wrap.style.setProperty('--maxw', b.width + 'px'); wrap.parentNode.style.left = b.left + 'px';
+}
 window.addEventListener('resize', () => { const w = document.querySelector('.handtray'); if (w) placeTray(w); });
 function drawTray(dock, rows, shownSel, st) {
   const played = !!shownSel && shownSel.kind === 'played';
@@ -296,7 +337,7 @@ function drawTray(dock, rows, shownSel, st) {
   wrap.style.setProperty('--pc', seatColor(seat));
   wrap.style.setProperty('--cols', String(cols));
   const head = el('div', 'trayhead');
-  frame.replaceChildren(head, played ? playedTrayBody(st, seat, trayBox().width) : row);
+  frame.replaceChildren(head, played ? playedTrayBody(st, seat, (trayBox() || { width: 1200 }).width) : row);
   if (shownSel.kind === 'hand') dockIntro(row, st.players[seat].hand.length, seat, st.phase === 'setup', true);
   const kids = [];
   for (const s of st.players.keys()) {                                  // (the buttons of every seat that is not hidden: a fork / the sandbox lets you swap between the seats' hands and endgame cards)
@@ -308,7 +349,7 @@ function drawTray(dock, rows, shownSel, st) {
     const on = shownSel.seat === s && shownSel.kind === kind;
     const label = S.replay.players[s].name + ': ' + KIND_NAME[kind] + ' (' + cnt + ')';
     b.classList.toggle('on', on); b.style.setProperty('--pc', discColor(s)); b.dataset.seat = String(s); b.dataset.kind = kind;
-    b.title = label; b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(on));          // (no title: no tooltip)
     const img = el('img', kind === 'played' ? 'tiles' : ''); img.src = iconUrl(KIND_ICON[kind]); img.alt = '';        // (the played-cards icon is built from the two tiles of the sheet, `scripts/build_played_icon.py`)
     b.append(img, el('span', 'traycount', cnt));
     b.onclick = () => { S.dockSel = { seat: s, kind }; S.dockHidden = false; saveDock(); renderDock(curState()); };

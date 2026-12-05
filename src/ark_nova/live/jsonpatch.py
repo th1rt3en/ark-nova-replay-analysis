@@ -11,7 +11,7 @@ from typing import Any
 
 
 def diff(old: Any, new: Any) -> dict | None:
-    if old == new and type(old) is type(new):
+    if old == new and type(old) is type(new) and _same_json(old, new):
         return None
     if isinstance(old, dict) and isinstance(new, dict):
         changed = {}
@@ -37,6 +37,15 @@ def diff(old: Any, new: Any) -> dict | None:
                 items[str(i)] = sub
         return {"[]": items} if len(json_len(items)) < len(json_len({"=": new})) else {"=": new}
     return {"=": new}
+
+
+def _same_json(old: Any, new: Any) -> bool:
+    """`==` is not enough inside a dict or a list: Python has 1 == True == 1.0 and {"a": 1} == {"a": True}, which JSON tells apart (1, true, 1.0); without this a field
+    that changed between them would get no patch and the reader would keep the old value."""
+    if not isinstance(old, (dict, list)):
+        return True                                                         # (scalars: `type(old) is type(new)` above is enough)
+    import json
+    return json.dumps(old, sort_keys=True) == json.dumps(new, sort_keys=True)
 
 
 def json_len(value: Any) -> str:

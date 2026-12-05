@@ -5,7 +5,9 @@ steps of the run but the last, the Log shows one line (`label_pov[viewer]` of th
 the acting player keeps every step (the cards he drew are his to see one by one).
 
 Only draws are merged. Digs, snaps and the takes in the reputation range never are: each of them changes the display, which is replenished step by step, and the money a mark pays is a step
-of its own. A draw that is the second half of a dig from the hand (the same move: "digs 1 card from their hand", then "draws 1 card from the deck", the Digging Cards action) does not
+of its own. A run is not merged either when the same action also takes a card in the reputation range (the steps around the run, draws, takes and replenishments of
+the display, hold "X takes ... in reputation range from the display": 953650099 moves 200-203): the order of the deck draws and the take is part of what the player did, so every BGA
+move stays a step (BGA logs a draw of several cards at once as one move, so its steps follow the player's own grouping). A draw that is the second half of a dig from the hand (the same move: "digs 1 card from their hand", then "draws 1 card from the deck", the Digging Cards action) does not
 belong to a run of draws; the draws after it do.
 
 Every step of a run gets `merge = {seat, kind, id, last, from}` (`from`: the first BGA move of the run); the last one also has `label`, the same text as its `label_pov[viewer]`.
@@ -32,6 +34,30 @@ def _draws(step: dict, name: str, other_label: str | None) -> int | None:
 def _after_dig(steps: list, i: int) -> bool:
     """The step is the second half of a dig in the same BGA move (Digging Cards: "X digs 1 card from their hand", then "X draws 1 card from the deck")."""
     return i > 0 and steps[i - 1].get("move_id") == steps[i].get("move_id") and " digs " in str(steps[i - 1].get("label") or "")
+
+
+def _takes(step: dict, name: str) -> bool:
+    """The step "X takes ... in reputation range from the display" of the player `name`."""
+    text = str(step.get("label") or "")
+    return text.startswith(name + " takes ") and " in reputation range" in text
+
+
+def _replenish(step: dict) -> bool:
+    return str(step.get("label") or "").startswith("The display is replenished")
+
+
+def _with_take(steps: list, group: list, name: str, hidden) -> bool:
+    """The block of draws / takes / replenishments around the run (same turn) holds a take in the reputation range."""
+    ctx = _ctx(steps[group[0]])
+    for start, step in ((group[0] - 1, -1), (group[-1] + 1, 1)):
+        x = start
+        while 0 <= x < len(steps) and _ctx(steps[x]) == ctx:
+            if _takes(steps[x], name):
+                return True
+            if not (_replenish(steps[x]) or _draws(steps[x], name, hidden(x)) is not None):
+                break
+            x += step
+    return False
 
 
 def _ctx(step: dict):
@@ -64,6 +90,9 @@ def mark_merges(steps: list, names: list) -> int:
             j += 1
         if len(group) < 2:
             i += 1
+            continue
+        if _with_take(steps, group, names[seat], lambda x: hidden(x, seat)):
+            i = group[-1] + 1
             continue
         label = f"{names[seat]} draws {total} card{'' if total == 1 else 's'} from the deck"
         first = min(int(steps[x].get("move_from", steps[x]["move_id"])) for x in group)

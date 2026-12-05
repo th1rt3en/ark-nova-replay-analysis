@@ -778,15 +778,16 @@ function displayTake(g, to, delay = 0) {
   const frames = Array.from({ length: 31 }, (_, k) => { const t = k / 30, u = glideEase(t), v = Math.max(0, (t - .76) / .24); return { offset: t, transform: tr(dx * u, dy * u, 3 * u ** 4, 1 - .6 * v), opacity: t > .86 ? 1 - (t - .86) / .14 : 1 }; });
   finish(drawn(true, animate(e, frames, ms, delay, 'linear')), () => e.remove());
 }
-// Which seat a card that left the display was given to: the log line "<player> <verb> <card> from the display" (takes, snaps, digs ...); -1 for a card that was really discarded (a wave, the natural discard).
+// Which seat a card that left the display was given to: the log line "<player> <verb> <card> from the display" (takes, snaps ...); -1 for a card that was really discarded (a wave, the natural discard, a dig).
 const SHARK_ATTACK = /\bshark ?attack\b/i;                              // (replay: "X discards A for the Shark Attack effect", live: "X removes A from the display (shark attack)", fork: "X shark Attack 2, cards ...")
+const DISCARD_VERB = /^(?:digs|dug|discards|discarded|removes|removed)\b/i;          // ("X digs A from the display": Digging puts the card in the discard pile)
 function givenTo(key, text) {
   const nm = [String(info(key).name).toLowerCase(), cardName(key).toLowerCase()];
   for (const line of String(text || '').split(/ · |\n/)) {
     const l = line.trim(), low = l.toLowerCase();
     if (!/ from the display\b/.test(low) || SHARK_ATTACK.test(low) || !nm.some((n) => low.includes(n))) continue;          // (a Shark Attack removes the card, it goes to nobody)
     const seat = names().findIndex((p) => l.startsWith(p + ' '));
-    if (seat >= 0) return seat;
+    if (seat >= 0 && !DISCARD_VERB.test(l.slice(names()[seat].length + 1))) return seat;          // (a dig discards the card: it goes to the deck, not to the player)
   }
   return -1;
 }

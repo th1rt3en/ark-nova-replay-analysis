@@ -51,10 +51,10 @@ def test_an_exported_fork_opens_as_a_replay_with_a_number_per_table(world):
     assert actions
     first, second = _export(world, fk, start, actions), _export(world, fk, start, actions[:2])
     assert first.status_code == 200 and first.json()["id"] == 1 and second.json()["id"] == 2
-    assert first.json()["url"] == f"/replay.html?table={world.tid}&fork=1"
+    assert first.json()["url"] == f"/observation-tower?table={world.tid}&fork=1"
     body = world.get(f"/api/tables/{world.tid}/forks/1/replay").json()
     step = fk["fork"]["step"]
-    assert len(body["steps"]) == step + 1 + len(actions) and body["table_id"] == str(world.tid)           # (the game from its start up to the fork point, then the moves of the fork)
+    assert len([s for s in body["steps"] if not s.get("sub")]) == step + 1 + len(actions) and body["table_id"] == str(world.tid)           # (the game from its start up to the fork point, then the moves of the fork; the lines of a move before its last are steps of their own, `sub`)
     assert body["steps"][0]["state"]["phase"] == "setup" and body["setup_steps"] > 0
     original = world.get(f"/api/tables/{world.tid}/replay").json()["steps"]
     assert [st["label"] for st in body["steps"][:step]] == [st["label"] for st in original[:step]]
@@ -111,6 +111,7 @@ def test_an_exported_fork_can_be_forked_again_at_any_step(world):
     first = again["steps"][0]
     assert again["fork"]["parent_fork"] == n and again["fork"]["step"] == step and first["actions"] and len(again["players"]) == 2
     assert first["state"]["players"][0]["score"] == replay["steps"][step]["state"]["players"][0]["score"]       # (the same position the replay shows at that step)
+    assert [st["label"] for st in again["history"]] == [st["label"] for st in replay["steps"][:step]] and again["fork"]["history"] == step      # (the history: the exported fork's steps up to the new fork point)
     cur, moves = first, []
     for _ in range(3):
         if not cur["actions"]:
@@ -122,7 +123,7 @@ def test_an_exported_fork_can_be_forked_again_at_any_step(world):
                                                               "origin": {"step": step, "seed": again["fork"]["seed"], "label": again["fork"]["label"], "parent_fork": n}})
     assert out.status_code == 200 and out.json()["id"] > n
     child = world.get(f"/api/tables/{world.tid}/forks/{out.json()['id']}/replay").json()
-    assert child["fork_replay"]["parent_fork"] == n and len(child["steps"]) == step + 1 + len(moves)
+    assert child["fork_replay"]["parent_fork"] == n and len([s for s in child["steps"] if not s.get("sub")]) == step + 1 - len([s for s in replay["steps"][:step + 1] if s.get("sub")]) + len(moves)          # (the lines of a move are steps of their own: `sub`)
     assert [st["label"] for st in child["steps"][:step + 1]] == [st["label"] for st in replay["steps"][:step + 1]]       # (the child shows the same game up to its fork point, the moves of the parent included)
     assert world.post(f"/api/tables/{world.tid}/fork", json={"step": max(start_at - 1, 0), "fork_id": n}).status_code == 422       # (before the fork point: fork the table itself)
     assert world.post(f"/api/tables/{world.tid}/fork", json={"step": 999, "fork_id": n}).status_code == 422

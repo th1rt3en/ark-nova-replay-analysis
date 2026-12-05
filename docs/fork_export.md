@@ -14,7 +14,7 @@ The replay shows them as one game; its step numbers are the original's up to the
 `S.forkSource`), or, for a fork of an exported fork, from that fork's replay. Thinking time shows N/A for a fork.
 
 ## The seed
-Every fork starts with a new random seed (52 bits, `fork.random_seed`; it is put in the address so that a reload is the same fork). Seed 1 is the order of the replay and can still be typed in.
+A fork's seed is its fork point and a counter: `126.2-006` (`web/js/forksave.js`). `126.2` is the move as the fork page numbers it (every step shown; `fork.move_addresses`, and the server finds the step with `fork.step_of_move` when the page sends `{move, seed}`, answering with `fork.move`); `006` is the table's counter in the browser (`web/js/load.js` `nextForkSeed`), and the deck order comes from it: the server's seed is the counter + 1, so `…-000` is the order of the replay (seed 1) and `…-001` seed 2. The address is `/fork.html?table=<id>&seed=126.2-006` (+ `pov=1` / `orient=` when not the default, `fork=`, `source=upload`), so a reload is the same fork; its moves are kept in the tab's storage. The server takes seeds 1 to `fork.MAX_SEED` (1,000,000) and uses `fork.FIRST_SEED` (#001) when none is sent; an old link with a long random seed gets the next number.
 The box on the side can be folded; the choice is kept in the browser.
 
 ## Forking a fork

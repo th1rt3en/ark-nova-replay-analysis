@@ -24,9 +24,11 @@ const SCORING = /^(.+?) gains (\d+) (conservation|appeal) \((.+)\)\s*$/;
 const SUMMARY = /has \d+<APPEAL> and scores \d+ for having/;
 const BACK = '/card_back.webp', BACK_EG = '/card_back_endgame.webp';
 const W = 1920, H = 1080;
-// the sponsors with an endgame ability (effectType "endgame" in src/ark_nova/data/sponsors.json); keep in step with it
-const EG_SPONSORS = new Set(['S201', 'S208', 'S215', 'S218', 'S225', 'S226', 'S241', 'S242', 'S243', 'S244', 'S245', 'S246', 'S247', 'S257', 'S258', 'S259', 'S260', 'S261', 'S264', 'S265',
-  'S267', 'S268', 'S269', 'S271', 'S272', 'S274', 'S279', 'S280', 'S281']);
+// the sponsors with an endgame ability: every sponsor the engine scores at the end (src/ark_nova/engine/endgame.py `sponsor_points`, `HIDDEN_ICON_TIERS`, and the two that compare
+// appeal, Mascot Statue S274 and Arcade S281), conservation or appeal; keep in step with it (tests/test_endshow_sponsors.py checks). (The data's effectType "endgame" misses
+// the ones that score appeal or came with Marine Worlds: Diversity Researcher S219 and others were not counted on the stacks.)
+const EG_SPONSORS = new Set(['S201', 'S203', 'S208', 'S209', 'S210', 'S211', 'S214', 'S215', 'S216', 'S217', 'S218', 'S219', 'S220', 'S221', 'S225', 'S226', 'S241', 'S242', 'S243',
+  'S244', 'S245', 'S246', 'S247', 'S251', 'S257', 'S258', 'S259', 'S260', 'S261', 'S264', 'S265', 'S267', 'S268', 'S269', 'S271', 'S272', 'S274', 'S279', 'S280', 'S281']);
 const baseKey = (k) => String(k || '').replace(/_.*$/, '');
 const hasEndgame = (k) => EG_SPONSORS.has(baseKey(k));
 const isEndgameKey = (k) => /^F/.test(String(k || ''));
@@ -181,15 +183,14 @@ export function playFinalShow(land, stay, block) {
   const anim = (e, kf, ms, opt = {}) => e.animate(kf, { duration: ms / speed, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards', ...opt }).finished.catch(() => {});
   const close = () => { removeEventListener('resize', fit); removeEventListener('keydown', onKey, true); root.remove(); run = null; };
   const finish = () => { if (!run) return; close(); land(); };
-  let rightAt = 0, nudgeT = 0;
+  let rights = 0;                                   // (the → presses so far: each one lights a key of the Skip button)
   const onKey = (e) => {
     e.stopImmediatePropagation();                                  // (the page behind does not react while the show runs; browser keys such as F5 or Ctrl + L still work)
     if (e.key === 'ArrowLeft') { e.preventDefault(); close(); stay(); }
-    else if (e.key === 'ArrowRight') {                             // → twice within a second skips; the first one only says so under the button
-      e.preventDefault(); if (e.repeat) return;
-      const now = performance.now();
-      if (now - rightAt < 1000) { finish(); return; }
-      rightAt = now; again.classList.add('on'); clearTimeout(nudgeT); nudgeT = setTimeout(() => again.classList.remove('on'), 1000);
+    else if (e.key === 'ArrowRight') {                             // → twice during the show skips (no time limit): the first press lights the first key of the Skip button, the second lights the second and skips
+      e.preventDefault(); if (e.repeat || rights >= 2) return;
+      const key = skip.querySelectorAll('.egkey')[rights++]; if (key) key.classList.add('on');
+      if (rights === 2) setTimeout(() => { if (run && run.id === id) finish(); }, 450);          // (a moment to see both keys light up: the colour takes 180 ms to come up)
     }
   };
   addEventListener('keydown', onKey, true);
@@ -197,7 +198,7 @@ export function playFinalShow(land, stay, block) {
 
   // the two sides: name, score, the stacks still to score, the pile of scored cards
   const sc = b.from.slice(), num = [], pile = [0, 0], flip = S.orient === 1, SX = flip ? [1430, 130] : [130, 1430];          // (the sides follow the boards: the spectated player chosen at the start, S.orient, is on the left)
-  const seq = order(b), left = [0, 1].map((s) => ({ sp: 0, eg: 0 }));
+  const seq = order(b), left = [0, 1].map((s) => ({ sp: 0, eg: 0 })), total = [0, 1].map((s) => seq.filter((it) => it.seat === s).length);
   seq.forEach((it) => { const k = stackOf(it); if (k) left[it.seat][k] += it.count || 1; });
   const stacks = [{}, {}];
   [0, 1].forEach((s) => {
@@ -231,12 +232,11 @@ export function playFinalShow(land, stay, block) {
   const showLead = () => { const d = sc[0] - sc[1]; lead.textContent = d === 0 ? 'Tie' : '+' + Math.abs(d); lead.style.background = d === 0 ? '#f8edcb' : seatColor(d > 0 ? 0 : 1); lead.style.color = d === 0 ? '#17262b' : '#fff'; };
   showLead();
   const banner = el('egbanner', { opacity: 0 }); stage.append(banner);
-  // the Skip button at the top centre; the hint of the second →
+  // the Skip button at the top centre; its two → keys glow one by one as → is pressed
   const skip = document.createElement('button'); skip.type = 'button'; skip.className = 'egskip'; skip.innerHTML = SKIP_ICON + 'Skip <span class="egkey">&rarr;</span><span class="egkey">&rarr;</span>';
   skip.setAttribute('aria-label', 'Skip the final scoring (or press the right arrow twice)');
   skip.addEventListener('click', (e) => { e.stopPropagation(); finish(); });
-  const again = el('egagain', null, 'Press &rarr; again to skip');
-  stage.append(skip, again);
+  stage.append(skip);
   // no player name: the two lines of the banner are in the player's colour (for black with thin white edges, so they stand out from the dark stripe), the card name alone has the whole width
   const bannerText = (it, hide) => { const c = seatColor(it.seat); banner.style.borderColor = c; banner.classList.toggle('egblack', /^#?0{6}$/i.test(c)); banner.innerHTML = esc(hide || !it.key ? (it.count > 1 ? it.count + ' endgame cards' : 'Endgame card') : cardName(it.key)); };
 
@@ -269,17 +269,18 @@ export function playFinalShow(land, stay, block) {
         const ch = chipEl(it); stage.append(ch);
         await anim(ch, [{ transform: 'translate(-50%,-50%) scale(2.2)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 }], 300, { easing: 'cubic-bezier(.3,1.6,.5,1)' });
         scoreSound(!!it.n);          // (as the chip lands on the card: a ding when it scores, a wooden pluck for +0, step-sound.js)
+        if (it.pts) {                // (the score and the rope move with the chip, not when the card goes to the fan; a card worth nothing leaves the score alone)
+          const sd = it.seat, was = sc[sd], k0 = kx(); sc[sd] += it.pts; const k1 = kx();
+          bump(num[sd]); showLead();
+          anim(knot, [{ left: px(k0 - 26) }, { left: px(k1 - 26) }], 600, { easing: 'cubic-bezier(.3,1.3,.5,1)' }); anim(lead, [{ left: px(k0 - 70) }, { left: px(k1 - 70) }], 600, { easing: 'cubic-bezier(.3,1.3,.5,1)' });
+          count(sd, was, sc[sd], 420).catch(() => {});
+        }
         await sleep(650);
-        const s = it.seat, px0 = SX[s] + 180, tx = px0 + (pile[s] % 5 - 2) * 26, ty = PY + (pile[s] % 2) * 14, rot = ((pile[s] % 5) - 2) * 5; pile[s]++;
+        const s = it.seat, px0 = SX[s] + 180, mid = (Math.max(total[s], 2) - 1) / 2, d = pile[s] - mid;          // (the fan of the scored cards: every card of the player has its own place, spread over at most 190 px, the tilt at most 12 degrees; the pile never wraps back onto its first card)
+        const tx = px0 + d * Math.min(26, 190 / (2 * mid)), ty = PY + (pile[s] % 2) * 14, rot = d * Math.min(5, 12 / mid); pile[s]++;
         anim(ch, [{ left: '960px', top: px(CY - 20) }, { left: px(px0), top: '346px', opacity: 0 }], 450);
         await anim(c, [{ left: c.style.left, top: c.style.top, width: c.style.width, height: c.style.height, rotate: '0deg' }, { left: px(tx - 70), top: px(ty - 98), width: '140px', height: '196px', rotate: rot + 'deg' }], 480);
         ch.remove();
-        if (it.pts) {
-          const was = sc[s], k0 = kx(); sc[s] += it.pts; const k1 = kx();
-          bump(num[s]); showLead();
-          anim(knot, [{ left: px(k0 - 26) }, { left: px(k1 - 26) }], 600, { easing: 'cubic-bezier(.3,1.3,.5,1)' }); anim(lead, [{ left: px(k0 - 70) }, { left: px(k1 - 70) }], 600, { easing: 'cubic-bezier(.3,1.3,.5,1)' });
-          await count(s, was, sc[s], 420);
-        } else { bump(num[s], 'egnudge'); await sleep(300); }       // (nothing scored: the score only shakes, the knot stays)
         anim(banner, [{ opacity: 1 }, { opacity: 0 }], 200);
         await sleep(220);
       }

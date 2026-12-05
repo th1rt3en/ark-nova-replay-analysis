@@ -5,7 +5,6 @@ Worlds variants, side 1 = I, 2 = II). The animal / sponsor / project / endgame c
 Needs Pillow:  PYTHONIOENCODING=utf8 python scripts/build_large_art.py
 """
 import glob
-import sys
 from pathlib import Path
 
 from PIL import Image

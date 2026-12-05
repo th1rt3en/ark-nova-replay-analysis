@@ -1,15 +1,19 @@
 // [module] Live play (play.html): the game is kept by the server (the Table Durable Object); the page draws every pushed state with the code of the fork, turns a click into one of the
 // legal actions and posts it. Also the clocks, the end of the game, abandoning by agreement, the turn alert and the game menu. State: `S.play` (state.js).
 import { stageBreaks } from './break-stages.js';
+import { passSteps, stopPass } from './bar-pass.js';
 import { $, el } from './util.js';
 import { S, params } from './state.js';
 import { render } from './main.js';
-import { buildMoveList, go } from './playback.js';
-import { refreshBar } from './action-bar.js';
-import { playFork, renderForkMoves, warnIrreversible } from './fork.js';
+import { buildMoveList, go, goFree } from './playback.js';
+import { draftMarks, refreshBar } from './action-bar.js';
+import { keepSel, playFork, renderForkMoves, warnIrreversible } from './fork.js';
+import { cardMarks } from './cards.js';
+import { sameDecision } from './live-choice.js';
+import { liveLineSteps, logLines } from './live-lines.js';
 import { mountChat } from './chat.js';
 import { chatTab } from './sidebar.js';
-import { expandLagoonDeal, personStep } from './lagoon-deal.js';
+import { expandLagoonDeal } from './lagoon-deal.js';
 import { expandMapReveal, mapRevealLabels } from './map-reveal.js';
 import { showEngineEnd } from './endshow.js';
 
@@ -150,9 +154,11 @@ export async function playLoad() {
   const logRes = await playApi('/log' + (P.token ? '?s=' + encodeURIComponent(P.token) : '')).catch(() => null);
   if (logRes && logRes.ok && Array.isArray(logRes.body.log)) saved = logRes.body.log;
   saved = (Array.isArray(saved) ? saved : []).filter((e) => e && typeof e.label === 'string' && e.version < state.body.version);
-  const past = saved.flatMap((e) => (mapRevealLabels(e.label) || [e.label]).map((label) => ({ label, label_pov: mapRevealLabels(e.label) ? null : e.label_pov || null, version: e.version })))
-    .map((e, i) => ({ ...playStep(state.body, i), label: e.label, label_pov: e.label_pov, log_only: true, options: null, actions: [], version: e.version }));       // (text only: they show the current board)
-  const steps = [...past, playStep(state.body, past.length)];
+  const past = saved.flatMap((e) => (mapRevealLabels(e.label) ? mapRevealLabels(e.label).map((label) => ({ label, subNext: false })) : logLines(e))          // (a move's lines one by one when it was shown so live, live-lines.js)
+    .map((x) => ({ label: x.label, subNext: x.subNext, label_pov: mapRevealLabels(e.label) ? null : e.label_pov || null, version: e.version })))
+    .map((e, i) => ({ ...playStep(state.body, i), label: e.label, label_pov: e.label_pov, log_only: true, options: null, actions: [], version: e.version, ...(e.subNext ? { subNext: true } : {}) }));       // (text only: they show the current board)
+  const steps = [...past, ...liveLineSteps(state.body, playStep(state.body, past.length))];          // (the newest move with its lines one by one, as a page that was open saw it)
+  steps.forEach((st, i) => { st.index = i; });
   return { ...setup.body, table_id: P.id, result: [], setup_steps: 0, steps };
 }
 // Ark360 reveals the base projects and the rewards of the conservation / reputation tracks after the action card draft: the page learns them from the first view that has them
@@ -168,14 +174,13 @@ async function fillGap(p) {
   if (P.filling) { if (!P.pendingPush || p.version > P.pendingPush.version) P.pendingPush = p; return; }
   P.filling = true;
   const from = P.version;
-  const onLast = S.replay.steps.slice(S.step + 1).every(personStep);      // (before the text steps below are added after it: else the page stayed on the old step, "Waiting for Bot", until a reload)
   try {
     const r = await playApi('/log' + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
     const lines = r.ok && Array.isArray(r.body.log) ? r.body.log.filter((e) => e && typeof e.label === 'string' && e.version > from && e.version < p.version) : [];
     for (const e of lines) {
-      for (const label of (mapRevealLabels(e.label) || [e.label])) {
+      for (const { label, subNext } of (mapRevealLabels(e.label) ? mapRevealLabels(e.label).map((label) => ({ label, subNext: false })) : logLines(e))) {
         // (built like the text steps of `playLoad`: a step object and a state object of its own; copies of the last step shared its state and the move list folded them away)
-        const st = { ...playStep(p, S.replay.steps.length), label, label_pov: mapRevealLabels(e.label) ? null : e.label_pov || null, log_only: true, options: null, actions: [], version: e.version };
+        const st = { ...playStep(p, S.replay.steps.length), label, label_pov: mapRevealLabels(e.label) ? null : e.label_pov || null, log_only: true, options: null, actions: [], version: e.version, ...(subNext ? { subNext: true } : {}) };
         S.replay.steps.push(st);
       }
     }
@@ -183,7 +188,19 @@ async function fillGap(p) {
   P.filling = false;
   const next = P.pendingPush && P.pendingPush.version > p.version ? P.pendingPush : p;
   P.pendingPush = null;
-  pushLive({ ...next, gapFilled: true, wasLast: onLast });
+  pushLive({ ...next, gapFilled: true });
+}
+// What the viewer has selected for a decision (cards, draft picks, an open menu or mode, a building being placed). Going to another step clears it (playback.js `go`); in live
+// play the other player's move must not: when both decide at once (the initial discard, the draft, the discards of a break) the viewer keeps the selection as long as the new
+// position offers the same moves on the same hand and display (live-choice.js `sameDecision`).
+const CHOICE_KEYS = ['thresholdMode', 'marketMode', 'harborMode', 'multiplierMode', 'slot1Mode', 'assertOpen', 'bpick', 'animalsMode', 'assocSpecies', 'forkBonus', 'assocMode', 'forkMenu', 'tradeMode',
+  'snapMode', 'snapCard', 'pickOpen', 'takeOpen', 'incomeMenu', 'forkSpend', 'skipMode', 'animalEnc', 'placement'];
+const saveChoice = () => ({ s: Object.fromEntries(CHOICE_KEYS.map((k) => [k, S[k]])), cards: [...cardMarks], draft: [...draftMarks], keep: [...keepSel] });
+function restoreChoice(c) {
+  for (const k of CHOICE_KEYS) S[k] = c.s[k];
+  for (const m of c.cards) cardMarks.add(m);
+  for (const m of c.draft) draftMarks.add(m);
+  for (const [k, v] of c.keep) keepSel.set(k, v);
 }
 export function pushLive(p) {
   if (p.version <= P.version) return;
@@ -193,12 +210,15 @@ export function pushLive(p) {
   P.version = p.version;
   if (p.status) P.status = p.status;
   if (p.view && p.view.clock) setClock(p.view.clock);
-  const wasLast = p.wasLast !== undefined ? p.wasLast : S.replay.steps.slice(S.step + 1).every(personStep);          // (on the last step, or on a person sponsor step of a Lagoon deal that is still being played on; after a gap: where the page was before its text steps were added)
+  stopPass();                                                                // (a move that arrives while the last one's lines are still being shown: the page goes on to the new one, it never stays behind: live play has no way back to a step, playback.js `openClamp`)
   const hadMove = S.replay.steps.some((st) => (st.actions || []).length > 0);
+  const prev = S.replay.steps[S.replay.steps.length - 1], prevActs = prev.actions || [], choice = saveChoice();          // (before the old steps lose their moves)
   for (const st of S.replay.steps) st.actions = [];                          // (only the latest position can be played)
   const lastState = S.replay.steps[S.replay.steps.length - 1].state;
-  const mapSteps = expandMapReveal([playStep(p, S.replay.steps.length)]), batch = expandLagoonDeal(lastState, mapSteps);          // (Map 14: the starting hands come with the person sponsors, steps of their own)
+  const lined = Array.isArray(p.subs) && p.subs.length > 0;                  // (the move's lines one by one with their boards, live-lines.js: then the page does not split it itself)
+  const mapSteps = lined ? liveLineSteps(p, playStep(p, S.replay.steps.length)) : expandMapReveal([playStep(p, S.replay.steps.length)]), batch = lined ? mapSteps : expandLagoonDeal(lastState, mapSteps);          // (Map 14: the starting hands come with the person sponsors, steps of their own)
   const firstNew = S.replay.steps.length, next = batch[batch.length - 1];
+  const keep = (lined || batch.length === 1) && sameDecision(P.seat, prevActs, next.actions, prev.state, next.state);          // (the other player moved while this viewer is choosing: the choice stays, no step-through)
   for (const st of batch) { st.index = S.replay.steps.length; S.replay.steps.push(st); }
   stageBreaks(S.replay);
   buildMoveList();
@@ -210,8 +230,8 @@ export function pushLive(p) {
     });
   }
   const end = p.view && p.view.end;                                          // (the move that ends the game: the final scoring show first, then the end screen; endshow.js)
-  const shown = !!end && wasLast && showEngineEnd(S.replay.steps.length - 1, (i) => go(i), () => showGameEnd(end));
-  if (shown) { /* the show goes to the last step itself */ } else if (wasLast) { if (batch.length > 1 && mapSteps.length === 1) go(firstNew, 0, true); else go(S.replay.steps.length - 1); } else renderForkMoves();
+  const shown = !!end && showEngineEnd(S.replay.steps.length - 1, (i) => goFree(i), () => showGameEnd(end));
+  if (shown) { /* the show goes to the last step itself */ } else if (batch.length > 1 && mapSteps.length === 1) goFree(firstNew, 0, true); else if (keep) { go(S.replay.steps.length - 1); restoreChoice(choice); render(); } else { go(S.replay.steps.length - 1); passSteps(firstNew, S.replay.steps.length - 1); }          // (live play always follows the newest move: nobody can step back, so nobody is ever left on an older step; owner 2026-12-03, develop's `wasLast` is gone)
   if (end) { if (!shown) showGameEnd(end); }
   else playEndCheck();
   if (!hadMove && next.actions.length) turnAlert('It is your turn');                  // the turn has just passed to this player (not after the player's own move)
@@ -277,8 +297,6 @@ function showGameEnd(end) {
   const ab = $('abandonbox'); if (ab) ab.hidden = true;
   document.body.classList.add('gameover', 'showstats');
   paint();
-  sw.addEventListener('click', () => { if (document.body.classList.contains('showstats')) $('endstats').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-  $('endstats').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // the game has ended but its last position did not reach the page (the socket closed first, or there is none): ask for the result instead
@@ -445,7 +463,7 @@ export function playWaitingBar(bar) {
   if (pr && pr.kind === 'study' && P.status === 'playing') bar.append(Object.assign(el('b', 'studyclock'), { textContent: studyText() }));
   if (['finished', 'conceded'].includes(P.status)) {
     const a = el('a', '', 'Open the replay');
-    a.href = '/replay.html?table=' + encodeURIComponent(P.id);
+    a.href = '/observation-tower?table=' + encodeURIComponent(P.id);
     a.title = 'The record is ready a moment after the end of the game';
     bar.append(a);
   }
@@ -495,12 +513,11 @@ export function refreshGameMenu() { const old = $('gamemenu'); const fresh = gam
 export function playTurnButtons(bar, acts) {
   const find = (k) => acts.find((a) => a.kind === k);
   if (!find('confirm_turn') && !find('undo_last') && !find('restart_turn')) return;
-  for (const [cls, label, kind, tip] of [['confirm', 'Confirm', 'confirm_turn', 'Confirm the turn and pass to the next player'], ['undo', 'Undo last step', 'undo_last', 'Take back the last step'],
-                                         ['restart', 'Restart turn', 'restart_turn', 'Take back the steps of the turn (not past a step that cannot be taken back)']]) {
+  for (const [cls, label, kind] of [['confirm', 'Confirm', 'confirm_turn'], ['undo', 'Undo', 'undo_last'], ['restart', 'Restart', 'restart_turn']]) {
     const a = find(kind);
     if (!a && cls === 'confirm') continue;
     const b = el('button', 'turnbtn ' + cls, label);
-    b.type = 'button'; b.title = tip; b.disabled = !a || S.forkBusy;
+    b.type = 'button'; b.disabled = !a || S.forkBusy;
     if (a) b.onclick = () => playFork(a);
     bar.append(b);
   }

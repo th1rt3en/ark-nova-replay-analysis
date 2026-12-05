@@ -100,7 +100,7 @@ def main() -> None:
     check(s == 200 and len(rep["steps"]) > 3, f"the replay of the record opens ({len(rep.get('steps', []))} steps)")
     s, look = call(a.base, "GET", f"/api/lookup?q={gid}")
     check(look.get("status") == "ready", "the landing page lookup finds it")
-    print(f"smoke test passed: {gid}  {a.base}/replay.html?table={gid}")
+    print(f"smoke test passed: {gid}  {a.base}/observation-tower?table={gid}")
 
 
 if __name__ == "__main__":

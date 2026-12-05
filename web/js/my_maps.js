@@ -17,11 +17,11 @@ function render(maps) {
   $('count').textContent = `(${maps.length} of ${limit})`;
   $('newmap').hidden = maps.length >= limit;
   const box = $('rows');
-  if (!maps.length) { box.replaceChildren(el('p', { className: 'empty' }, 'You have no saved maps yet. Make one in the map editor and save it there.')); return; }
+  if (!maps.length) { box.replaceChildren(el('p', { className: 'empty' }, 'You have no saved maps yet. Make one in the Drawing Board and save it there.')); return; }
   const t = el('table');
   t.append(el('tr', {}, ...['Name', 'Id', 'Changed', ''].map((h) => el('th', {}, h))));
   for (const m of maps) {
-    const open = el('a', { href: '/map_editor.html?map=' + encodeURIComponent(m.id), className: 'btnlink', title: 'Open this map in the map editor' }, 'Open in the editor');
+    const open = el('a', { href: '/drawing-board?map=' + encodeURIComponent(m.id), className: 'btnlink', title: 'Open this map in the Drawing Board' }, 'Open in the Drawing Board');
     const rename = el('button', { type: 'button', className: 'linkbtn' }, 'Rename');
     rename.onclick = async () => {
       const name = prompt('New name for this map (up to 40 characters):', m.name);

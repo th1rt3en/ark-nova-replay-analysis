@@ -1,8 +1,8 @@
 // [module] The results of a finished replay (BGA's "Game results" tab): at the last step the move bar becomes the switch Final board | Game stats, › on the last step opens
 // the results and ‹ closes them. The statistics are counted in the browser from the raw log (`countStats`, fetched once when the end is reached), the score race (the graph
-// view for now) from the replay's steps. Replays only (not forks, the sandbox, live games or the mini games).
+// view for now) from the replay's steps. Replays and forks played to their end (a fork's numbers come from the engine: its last step's `post_stats`); not the sandbox, live games or the mini games.
 import { $, el, title, seatColor, seatRawColor, seatText } from './util.js';
-import { FORK, MINIGAME, PLAY, S, params, table } from './state.js';
+import { FORK, MINIGAME, PLAY, S, SANDBOX, params, table } from './state.js';
 import { framesOf } from './frames.js';
 import { seatOrder } from './pov.js';
 import { render } from './main.js';
@@ -18,8 +18,12 @@ const finalState = () => S.replay.steps[lastStep()].state;
 // ---- when the results exist ---------------------------------------------------------------------------------------------------------------------------------------------
 // A game that ended normally has a final state with its result (phase 'over'). A conceded game has none: the log says who conceded (`playerConcedeGame`), so it is known once
 // the log has been read (`S.postStats.conceded`); the switch appears then.
+// A fork played to its end has them too: its last step carries the table the engine counted (`post_stats`, `map_stats`: replay/fork.py `end_stats`).
+const LIVE_FORK = FORK && !PLAY && !SANDBOX;
+const noClock = () => !!S.replay.fork_replay || LIVE_FORK;                                 // (a fork has no clock and changes no rating)
 export function resultsAvailable() {
-  if (FORK || PLAY || MINIGAME || !S.replay) return false;
+  if (PLAY || MINIGAME || SANDBOX || !S.replay) return false;
+  if (FORK) return finalState().phase === 'over' && !!S.replay.steps[lastStep()].post_stats;
   const st = finalState();
   return st.phase === 'over' || (S.postStats && S.postStats.synthetic) || (S.postStats && S.postStats.conceded !== null && S.postStats.conceded !== undefined);          // (synthetic: a fork that stopped before the end, scored where it stands)
 }
@@ -28,11 +32,11 @@ export function openResults() { if (!resultsAvailable()) return; S.results = tru
 export function closeResults() { if (!S.results) return; S.results = false; S.lastBoard = null; render(); }
 
 // ---- the statistics, counted from the raw log -------------------------------------------------------------------------------------------------------------------------------
-// Thinking time as text: under an hour "12:34" (mm:ss, no unit), under a day "4h 15 min", else "5d 12h"; no value (a local copy) -> the placeholder "12:34".
+// Thinking time as text: under an hour "12:34" / "1:23" (m:ss, no leading zero on the minutes, no unit), under a day "4h 15 min", else "5d 12h"; no value (a local copy) -> the placeholder "12:34".
 export function thinkingTime(sec) {
   if (sec == null || !isFinite(sec)) return '12:34';
   sec = Math.max(0, Math.round(sec));
-  if (sec < 3600) return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+  if (sec < 3600) return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
   if (sec < 86400) return Math.floor(sec / 3600) + 'h ' + String(Math.floor((sec % 3600) / 60)).padStart(2, '0') + ' min';
   return Math.floor(sec / 86400) + 'd ' + Math.floor((sec % 86400) / 3600) + 'h';
 }
@@ -63,7 +67,7 @@ function countStats(raw) {
   const seenBreaks = new Set(), seenBreakEffects = new Set();
   const normal = S.replay.normal_turns;
   if (normal) normal.forEach((t) => { P[t.seat].turns = Math.max(P[t.seat].turns, t.number); });
-  let first = normal && normal.length ? normal[0].seat : null, ender = null, conceded = null, inBreak = false, moveId = null;
+  let first = normal && normal.length ? normal[0].seat : null, ender = null, conceded = null, inBreak = false, moveId = null, hyp = null;
   // where a snap comes from (only two kinds are told apart): `sel` = the snap selector of a seat (gameStateChange id 59: its `source`, 'map bonus space' = a project snap, an animal's name = something else),
   // `proj` = snaps a break-income takeBonus "Snapping" (map bonus space) has granted and not used yet, `cards` = the snap state of the Cards action (id 34, descSuffix 'snap'), open until that action ends
   const sel = [null, null], proj = [0, 0], cards = [0, 0];
@@ -100,6 +104,7 @@ function countStats(raw) {
       if (ty === 'gameStateChange' && a.id === 34 && a.args && typeof a.args === 'object' && a.args.descSuffix === 'snap' && a.args.nSnap > 0) { const q = seatOf(a.active_player); if (q !== null) cards[q] = a.args.nSnap; }
       if (ty === 'takeBonus' && a.source === 'map bonus space' && a.bonus_desc && a.bonus_desc.args && a.bonus_desc.args.bonus_type === 'Snapping') { const q = seatOf(a.player_id); if (q !== null) proj[q] += Number(a.bonus_desc.args.bonus_n) || 1; }
       if (ty === 'takeBonus' && a.source === 'map bonus space' && a.bonus_desc && a.bonus_desc.args && a.bonus_desc.args.bonus_type === 'take-in-range-or-deck') { const q = seatOf(a.player_id); if (q !== null) projDraw[q] += Number(a.bonus_desc.args.bonus_n) || 1; }
+      if (ty === 'gameStateChange' && a.id === 27 && a.args && a.args.source === 'map bonus space') { const q = seatOf(a.active_player); if (q !== null) projDraw[q] = Math.max(projDraw[q], 1); }          // the same card chosen as the notepad bonus of a supported project: BGA logs no takeBonus for it, only the take-card state of that source
       if (ty === 'startBreak' || ty === 'finishBreak') {
         const boundary = ty + ':' + (moveId ?? ('event:' + (e.uid || pk.packet_id)));
         if (seenBreaks.has(boundary)) continue;
@@ -114,6 +119,9 @@ function countStats(raw) {
       const kept = keptDraw(ty, log, a); p.drawn += kept;                     // (a draw counted here is not counted again by the plain deck draw below, whatever its wording)
       if (ty === 'moveProjects' && log.includes('plays a new conservation project')) { const q = seatOf(a.player_id), cs = Array.isArray(a.cards) ? a.cards : a.cards && typeof a.cards === 'object' ? Object.values(a.cards) : []; if (q !== null && cs.length) newProj[q] = String(cs[0].id || cs[0].card_id || ''); }
       if (ty === 'takeBonus' && a.source === 'Map 9 effect' && a.bonus_desc && a.bonus_desc.args && a.bonus_desc.args.bonus_type === 'kiosk-pavilion') { const q = seatOf(a.player_id); if (q !== null) map9[q] += Number(a.bonus_desc.args.bonus_n) || 1; }          // Map 9 (Geographical Zoo): the free kiosk / pavilion reward
+      if (ty === 'hypnosis') { const on = seatOf(a.player_id2); if (on !== null) hyp = { by: s, on }; }          // Hypnosis: the player uses an action card of the other player (BGA does not always log it chosen), which goes back into the other player's row: the next cleanup that names the other player
+      if (ty === 'chooseActionCard' && hyp && hyp.by === s) hyp.chosen = true;
+      if (ty === 'actionCardCleanup' && log.includes('finishing action') && hyp && hyp.on === s) { const by = hyp.by; if (!hyp.chosen) P[by].xPass += 1; chose[by] = false; cards[by] = 0; sel[by] = null; hyp = null; continue; }          // (not a turn of the other player; a card put back unused gives the hypnotiser an X token: a pass, as in the engine)
       if (ty === 'chooseActionCard') { sel[s] = null; newProj[s] = null; bmpSlots[s] = 0; map9[s] = 0; if (first === null) first = s; const k = String(a.action_card_type || '').toLowerCase(); if (k in p.act) p.act[k] += 1; chose[s] = true; }
       else if (ty === 'actionCardCleanup' && log.includes('(Clever effect)')) p.clever += 1;                  // one resolved Clever = one action card moved by it, whatever its source (sponsor, bonus, animal, project ...)
       else if (ty === 'actionCardCleanup' && log.includes('finishing action')) { cards[s] = 0; sel[s] = null; if (!normal) p.turns += 1; if (!chose[s]) p.xPass += 1; chose[s] = false; }
@@ -123,6 +131,8 @@ function countStats(raw) {
         if (m > 0) { p.money += m; if (inBreak) p.income += m; if (a.source === 'kiosk income') p.kioskIncome += m; }
         else if (m < 0) { if (a.source === 'playing sponsor from reputation range') p.onRange -= m; else p.spentOther -= m; }      // (a sponsor taken from the display pays its range cost in a payment of its own: display cost; every other payment: the sponsor card itself, Venom, ...)
         if (a.source === 'triggering break') p.breaks += 1;
+      } else if (ty === 'buyAnimal' && log.includes('rescue station')) {
+        // Map 10: an animal of the display tucked in the rescue station for free is not played (no money, no range cost)
       } else if (ty === 'buyAnimal' || ty === 'playSponsor') {
         let range = 0;      // the animal's price in the log includes the cost of its place in the range (1-5): it is display cost, not spent on animals (a sponsor's range cost is its own payment, above)
         if (ty === 'buyAnimal' && a.fromDisplay) { const key = String(a.card_id || '').split('_')[0], at = displayBefore(Number(pk.move_id)).indexOf(key); if (at >= 0) range = at + 1; }
@@ -148,8 +158,8 @@ function countStats(raw) {
         if (!emu && KE_SPECIAL.includes(t) && log.includes('for free') && projBuild[s]) { (p.freeSpecMoves || (p.freeSpecMoves = [])).push(Number(pk.move_id)); projBuild[s] = false; }       // a free aviary / reptile house / large aquarium from a conservation project (map 5 / 5a)
         if (t === 'size-2' && log.includes('for free') && build[s] === 'map bonus space') { p.freeTwos += 1; (p.freeTwoMoves || (p.freeTwoMoves = [])).push(Number(pk.move_id)); build[s] = null; }       // a free 2-hex enclosure from the map's bonus space (counted as an enclosure as well)
         if (t === 'kiosk') p.kiosks += 1; else if (t === 'pavilion') p.pavilions += 1; else if (UNIQUE.has(t)) p.unique += 1; else p.enclosures += 1;
-      } else if (ty === 'gainMarked' || (ty === 'discardCards' && log.includes(' sells '))) {      // money for a mark on a card / money from selling cards: gained, but no getBonuses event
-        const m = Number(a.bonuses && a.bonuses.money) || 0; if (m > 0) p.money += m;
+      } else if (ty === 'gainMarked' || ty === 'cutDown' || (ty === 'discardCards' && log.includes(' sells '))) {      // money for a mark on a card / for an enclosure cut down / from selling cards: gained, but no getBonuses event
+        const m = Number(a.bonuses && a.bonuses.money) || 0; if (m > 0) { p.money += m; if (ty === 'cutDown' && inBreak) p.income += m; }      // (map 13's income slot cuts down in the break: income)
       } else if (ty === 'pilferingMoney') {      // player_id gives the money, player_id2 receives it: spent by one, gained by the other
         const m = Number(a.bonuses && a.bonuses.money) || 0, r = seatOf(a.player_id2); if (m > 0) { p.spentOther += m; if (r !== null) P[r].money += m; }
       } else if (ty === 'donation') { const m = (a.bonuses && a.bonuses.money) || 0; p.donations += 1; p.onDonations += Math.abs(m); }
@@ -206,6 +216,12 @@ async function readLog() {
 }
 // read and count once; a render follows (the switch of a conceded game appears, the panel fills)
 export function loadStats() {
+  if (LIVE_FORK) {                                                                  // a fork: the engine's numbers of its last step (they change when the fork is played on from an earlier step)
+    const last = S.replay.steps[lastStep()];
+    S.postStats = last.post_stats || null;
+    S.replay.map_stats = last.map_stats || null;
+    return;
+  }
   if (S.postStats || FORK || PLAY || MINIGAME) return;
   S.postStats = { loading: true };
   readLog().then((raw) => { S.postStats = countStats(raw); }).catch(() => { S.postStats = { error: true }; }).then(() => { if (S.step === lastStep()) render(); });
@@ -260,7 +276,10 @@ function racePerTurn() {
   if (turns[0] !== 0) { turns.unshift(0); scores.unshift([0, 0]); }
   const last = turns.length - (R.end ? 1 : 0), t = [], sc = [];
   const nt = S.replay.normal_turns, has = (p, n) => !Array.isArray(nt) || nt.some((x) => x.seat === p && x.number === n);          // (a player without a turn n - the starting player's extra last turn - has no point there)
-  for (let i = 1; i < last; i++) { t.push(turns[i]); sc.push(scores[i].map((v, p) => (has(p, turns[i]) ? v - scores[i - 1][p] : null))); }
+  // a player's points of turn n = its score at the end of its own turn n minus its score at that turn's start (`start` of the turn row), so points of a break (income,
+  // bonuses) and of the other player's turn count for no turn: the sum can be below the final score (owner 2026-12-05); older payloads without `start` keep the difference
+  const own = (p, n) => { if (!Array.isArray(nt)) return undefined; const r = nt.find((x) => x.seat === p && x.number === n); return r && r.start ? r.players[p].score - r.start[p].score : undefined; };
+  for (let i = 1; i < last; i++) { t.push(turns[i]); sc.push(scores[i].map((v, p) => { if (!has(p, turns[i])) return null; const d = own(p, turns[i]); return d === undefined ? v - scores[i - 1][p] : d; })); }
   if (!t.length) return null;
   const all = sc.flat().filter((v) => v !== null), ticks = niceTicks(Math.min(0, ...all), Math.max(1, ...all));
   return { noPill: true, axis: [turns[0], turns[turns.length - 1]], turns: t, scores: sc, breaks: R.breaks.filter((b) => b.turn >= t[0] - 1 && b.turn <= t[t.length - 1] + 1), end: false, ticks, lo: ticks[0], hi: ticks[ticks.length - 1], goal: false };
@@ -910,7 +929,7 @@ function overview(D) {
   }
   rows.push(...mapRows(MAP_OVERVIEW));
   const t0 = Number(tt[0]), t1 = Number(tt[1]), known = tt[0] != null && tt[1] != null && isFinite(t0) && isFinite(t1) && t0 !== t1;
-  rows.push(['Thinking time', ...(S.replay.fork_replay ? ['N/A', 'N/A', -1] : [thinkingTime(tt[0]), thinkingTime(tt[1]), known ? (t0 < t1 ? 0 : 1) : -1])]);       // (the lower time gets the pointer; a fork has no clock)
+  rows.push(['Thinking time', ...(noClock() ? ['N/A', 'N/A', -1] : [thinkingTime(tt[0]), thinkingTime(tt[1]), known ? (t0 < t1 ? 0 : 1) : -1])]);       // (the lower time gets the pointer; a fork has no clock)
   return ['Overview', rows];
 }
 function gsRow([label, a, b, pick]) {                                  // pick (optional): which seat gets the pointer (0 / 1 / -1 = none), else the larger number
@@ -944,7 +963,7 @@ function panel() {
   // log). Without them (a table the index has no Elo for) the chip is left out; only a local copy (no BigQuery) shows the placeholder (the winner 130 +7, the other 116 -7).
   const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   const eloAfter = (i) => {
-    if (S.replay.fork_replay) return null;                                                                 // (a fork changes no rating)
+    if (noClock()) return null;                                                                            // (a fork changes no rating)
     const p = S.replay.players[i] || {};
     if (Number.isFinite(p.elo_after) && Number.isFinite(p.elo_change)) return { elo: p.elo_after, d: p.elo_change };
     if (!LOCAL) return null;
@@ -985,6 +1004,8 @@ function panel() {
     body.append(sec); secs.push(sec);
     b.onclick = () => { if (S.gsGraph) { if ((S.gsCat || 0) !== i) { S.gsCat = i; syncResults(); } return; } pick = i; body.scrollTo({ top: sec.offsetTop - 6, behavior: 'smooth' }); spy(); };
   });
+  const missing = LIVE_FORK && S.forkInfo ? S.forkInfo.stats_missing || 0 : 0;           // (steps before the fork point that the engine did not play: its statistics miss them)
+  if (D && missing) body.prepend(el('div', 'gsnote', 'The engine did not replay ' + missing + ' step' + (missing === 1 ? '' : 's') + ' of the game before the fork point: what happened in ' + (missing === 1 ? 'it' : 'them') + ' is missing from these numbers.'));
   if (!D && !S.gsGraph) body.append(el('div', 'gswait', S.postStats && S.postStats.error ? 'The statistics could not be counted: the log of this table could not be read.' : 'Counting the statistics…'));
   rail.append(ul);
   const graph = el('div', 'gsgraph'); const gcat = GRAPH_CATS[S.gsCat || 0]; graph.append(gcat[1] ? graphFor(gcat[1], 1180, 760) : el('div', 'gsempty', gcat[0] + ': nothing to show here yet.'));
@@ -1024,7 +1045,7 @@ function resultsSwitch() {
   return w;
 }
 export function syncResults() {
-  if (FORK || PLAY || MINIGAME) return;
+  if (PLAY || MINIGAME || SANDBOX) return;
   if (S.step === lastStep()) loadStats();                                             // (read the log once the end is reached: a conceded game's switch needs it)
   if (!atLast()) S.wantResults = false;
   if (S.wantResults && atLast() && resultsAvailable()) { S.wantResults = false; S.results = true; }       // (an address that points at the results, main.js boot)

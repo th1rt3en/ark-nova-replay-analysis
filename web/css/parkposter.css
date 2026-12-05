@@ -38,6 +38,8 @@ body.viewer a { color: inherit; }
 body.viewer::before { content: ""; position: fixed; left: -400px; top: -2500px; width: 4800px; height: 4800px; border-radius: 50%; z-index: -1; pointer-events: none; will-change: transform;
   background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, .06) 0 6deg, transparent 6deg 15deg); animation: pp-spin 240s linear infinite; }       /* the rays turn slowly about a point beyond the top right corner (2000, -100); no sun */
 #app::before { content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: 150px; z-index: -1; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1920 150' preserveAspectRatio='none'%3E%3Cpath d='M0 70C220 20 420 110 700 70S1200 10 1500 60 1800 90 1920 50V150H0z' fill='%230A3A47'/%3E%3Cpath d='M0 110C300 70 560 140 900 108S1500 70 1920 112V150H0z' fill='%23072C37'/%3E%3C/svg%3E") bottom / 100% 100% no-repeat; }
+body.m-fork #app::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1920 150' preserveAspectRatio='none'%3E%3Cpath d='M0 70C220 20 420 110 700 70S1200 10 1500 60 1800 90 1920 50V150H0z' fill='%23222C66'/%3E%3Cpath d='M0 110C300 70 560 140 900 108S1500 70 1920 112V150H0z' fill='%23181F4C'/%3E%3C/svg%3E"); }       /* (fork: the two hills in indigo) */
+@media (min-width: 900px) { body.m-fork #app::after { background: var(--fork-band); } }       /* (fork: the band behind the top row) */
 @keyframes pp-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { body.viewer::before, body.viewer::after { animation: none !important; } }
 
@@ -48,7 +50,7 @@ body.viewer main { padding-bottom: 8px; }
 @media (min-width: 900px) { #app::after { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 80px; box-sizing: border-box; z-index: 15; pointer-events: none; background: #08303b; border-bottom: 4px solid var(--gold); } }
 body.viewer .movebar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; margin: 0 -14px 6px; padding: 8px 14px 12px; min-height: 0; box-sizing: border-box;
   background: none; border: 0; border-radius: 0; box-shadow: none; font-size: 1rem; }
-body.viewer .movepill { position: relative; flex: 1 1 0; min-width: 0; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; min-height: 60px; padding: 3px 44px 3px 22px;
+body.viewer .movepill { position: relative; flex: 1 1 0; min-width: 0; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; min-height: 60px; padding: 3px 22px;
   background: var(--paper); color: var(--ink); border: 4px solid var(--ink); border-radius: 29px; box-shadow: 0 4px 0 var(--ink);
   font: 700 20px/1.15 'Nunito Sans', system-ui, sans-serif; }          /* the ONE font of the move bar: the step text, the choices and every text in the bar inherit it */
 body.viewer .movepill .actionbar { flex: 1 1 auto; margin: 0; min-height: 0; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
@@ -83,6 +85,7 @@ body.viewer .movepill .abtn b { color: inherit; }
 /* (in the decision bar `.movepill .actionbar b` resets the font of every <b> to the bar's: the numbers on the icons keep Park Num and their own stroke / colour there too) */
 body.viewer .movepill .actionbar .labelamount b { font: 400 .92em/1 'Park Num', system-ui, sans-serif; letter-spacing: 0; -webkit-text-stroke: 2.2px #222; color: #fff; }
 body.viewer .movepill .actionbar .labelamount.labeldk b { -webkit-text-stroke: 0; color: #000; }
+body.viewer .labelamount.labelx b, body.viewer .movepill .actionbar .labelamount.labelx b { -webkit-text-stroke: 0; }                  /* (the number on the X token: white, no outline) */
 body.viewer .movepill .actionbar.draftbar { padding: 4px 0; }
 body.viewer .movepill .actionbar[hidden] { display: none; }
 body.viewer .movepill .current { order: -1; flex: 1 1 auto; box-sizing: border-box; align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 2px 0; background: none; border: 0;
@@ -90,7 +93,6 @@ body.viewer .movepill .current { order: -1; flex: 1 1 auto; box-sizing: border-b
 body.viewer .movepill .actionbar:not([hidden]) ~ .current { font: inherit; color: var(--ink); align-items: center; text-align: center; flex: 0 1 auto; max-width: 42%; margin-right: 16px; padding-right: 16px; border-right: 3px dashed rgba(23, 38, 43, .35); }
 body.viewer .movepill .current[hidden] { display: none; }
 body.viewer .movepill .engine-detail { font: 600 15px 'Park Label'; opacity: .7; }
-body.viewer .movepill .enginemark { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); z-index: 2; }
 /* the logo (top left of the move bar): the emu on its hill, a link to the start page; square like the pills are tall, with their hard shadow */
 body.viewer .brand { flex: none; align-self: flex-start; width: 60px; height: 60px; display: block; border-radius: 50%; box-sizing: border-box; border: 3px solid #6E9AA3; filter: drop-shadow(0 4px 0 var(--ink)); transition: transform .12s, filter .12s; }
 body.viewer .brand img { width: 100%; height: 100%; display: block; }
@@ -219,13 +221,14 @@ body.viewer .sidebar .controls:has(.forkbtn) .jump { flex: none; width: 70px; }
 body.viewer .sidebar .controls .fsbtn { padding: 0; display: grid; place-items: center; }
 body.viewer .sidebar .controls .fsbtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 body.viewer .sidebar .controls .extrabtn { font: 400 21px 'Park Head', system-ui, sans-serif; padding-top: 2px; }
-body.viewer .sidebar .controls .forkbtn { order: 3; width: 66px; height: 40px; box-sizing: border-box; display: grid; place-items: center; border-radius: 999px; padding: 0; background: var(--teal); color: var(--paper); border: 3px solid var(--ink); box-shadow: none; font: 400 19px 'Park Head', system-ui, sans-serif; }
-body.viewer .sidebar .controls .forkbtn:hover:not(:disabled) { background: var(--teal2); transform: none; }
+body.viewer .sidebar .controls .forkbtn { order: 3; width: 66px; height: 40px; box-sizing: border-box; display: grid; place-items: center; border-radius: 999px; padding: 0; background: #3A4A94; color: var(--paper); border: 3px solid var(--ink); box-shadow: none; font: 400 19px 'Park Head', system-ui, sans-serif; }
+body.viewer .sidebar .controls .forkbtn:hover:not(:disabled) { background: #5063B3; transform: none; }
+body.viewer .sidebar .controls .forkbtn svg.forkicon { width: 34px; height: 34px; fill: none; color: var(--paper); }          /* (the fork icon instead of the word: a Y of three rings, an inline SVG in the paper colour, 34 px in the 40 px button; replay, fork and sandbox) */
 body.viewer .sidebar .controls .forkbtn:disabled { opacity: .45; }
 body.viewer .sidebar .controls2 { gap: 8px; }
 body.viewer .tldeco { position: relative; height: 22px; margin: 0 4px; }
 /* the row between the two button rows (the timeline or the line that holds its place) is centred between the INK of the rows above and below: in the replay the autoplay button is 50 px tall with a 3 px shadow and sticks out of its row by 3 px above and 6 px below, so the row moves down 3 px (margin pair: the bar keeps its height); the fork pages hide that button and need no shift */
-body.viewer:not(.forkpage) .sidebar .timeline, body.viewer:not(.forkpage) .tldeco { margin-top: 3px; margin-bottom: -3px; }
+body.viewer .sidebar .timeline, body.viewer .tldeco { margin-top: 3px; margin-bottom: -3px; }                  /* (the fork and the sandbox have the autoplay button too: the same row as in the replay) */
 body.viewer .tldeco[hidden] { display: none; }
 body.viewer .tldeco i { position: absolute; left: 0; right: 0; top: calc(50% - 1.5px); border-top: 3px dashed rgba(23, 38, 43, .38); }
 body.viewer .sidebar .timeline { flex: none; width: auto; max-width: none; height: 22px; margin: 0 4px; border: 3px solid var(--ink); border-radius: 9px; background: #fff; box-sizing: border-box; cursor: var(--cur-hand); touch-action: none; user-select: none; }
@@ -236,6 +239,9 @@ body.viewer .tlseg:hover { background: rgba(111, 211, 168, .25); }
 body.viewer .tlfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 6px; background: var(--tlfill, linear-gradient(90deg, #0E6F78, #6FD3A8)); pointer-events: none; }
 body.viewer .tlhead { top: -6px; bottom: -6px; width: 8px; margin-left: -4px; border-radius: 3px; background: var(--ink); border: 2px solid var(--paper); box-shadow: none; pointer-events: auto; cursor: grab; }
 body.viewer .timeline.dragging, body.viewer .timeline.dragging .tlhead { cursor: grabbing; }
+/* a fork's timeline (playback.js `buildTimeline`): the game it was forked from (the steps before S.forkAt) hatched over the white and the fill, and at the fork point a 3 px orange mark, shaped like the round marks (`.tlseg` border); both inside the bar, under the head */
+body.viewer .tlhist { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px 0 0 6px; pointer-events: none; background: repeating-linear-gradient(135deg, transparent 0 5px, rgba(23, 38, 43, .28) 5px 8px); }
+body.viewer .tlforkmark { position: absolute; top: 0; bottom: 0; width: 0; margin-left: -1.5px; border-left: 3px solid #EE6C2B; pointer-events: none; }          /* (the sun orange of the mock; a border, not a 3 px background: under the page zoom a border is snapped like the round marks' borders and comes out exactly as thick) */
 
 /* info boxes */
 body.viewer .pp { --pc: #888; padding: 0; background: var(--paper); color: var(--ink); border: 4px solid var(--ink); border-radius: 20px; box-shadow: 0 6px 0 var(--ink); overflow: hidden; }
@@ -270,7 +276,7 @@ body.viewer .rt.ov.dk b { color: #000; text-shadow: none; }
 body.viewer .rt.ov small { position: absolute; right: -9px; bottom: -10px; z-index: 2; font: 700 17px 'Park Label', system-ui, sans-serif; line-height: 20px; background: #F2B53A; color: var(--ink); border: 2px solid var(--ink); border-radius: 12px; padding: 0 6px; white-space: nowrap; }   /* the income pill at the lower right of the money tile */
 body.viewer .rt.ov small.eg { right: -9px; bottom: -10px; background: #F49FB4; color: var(--ink); border-color: var(--ink); font-size: 17px; line-height: 20px; padding: 0 6px; }   /* the endgame live count at the lower right of the appeal (red, like the ticket) / conservation (green, like the shield) tile, at the height of the income pill (gold) */
 body.viewer .rt.ov.money img { border: 0; border-radius: 0; background: none; box-sizing: border-box; }
-body.viewer .rt.xo b { font-size: 24px; color: #fff; text-shadow: none; -webkit-text-stroke: 5px #000; paint-order: stroke fill; }   /* X tokens: the number on the X, white with a black outline */
+body.viewer .rt.xo b { font-size: 24px; color: #fff; text-shadow: none; -webkit-text-stroke: 0; paint-order: normal; }   /* X tokens: the number on the X, white, no outline */
 body.viewer .pp .ppres2 { display: flex; align-items: center; gap: 14px; margin: 0 10px; padding: 0; box-sizing: border-box; height: 56px; border: 0; border-top: 3px dashed rgba(23, 38, 43, .4); }
 body.viewer .ppres2 .rt { gap: 7px; }
 body.viewer .ppres2 .rt img { height: 32px; }
@@ -310,11 +316,19 @@ body.viewer .moves li:hover { background: rgba(244, 182, 63, .3); }
 body.viewer .moves li.on { background: rgba(238, 108, 43, .3); font-weight: 700; }
 body.viewer .moves .n { color: var(--ink); opacity: .5; min-width: 34px; font-weight: 700; align-self: baseline; }          /* (the move number sits on the first line of the step text: on its baseline, so a line made taller by an icon keeps the number level with its words) */
 body.viewer .moves li > .n + * { align-self: baseline; }          /* (the step text joins the baseline alignment: flex lines up only the items that are all set to baseline) */
+/* the fork's first line (playback.js `forkline`): a double dashed rule above and below it, the caesura between the game it was forked from and the fork. The line draws all four rules itself
+   (borders = the outer ones, ::before / ::after 3 px inside = the inner ones); the single rule of the line next to it on that side is hidden (above it: the step before in Oldest first, the step after in Newest first) */
+body.viewer .moves li.forkline { position: relative; padding-top: 10px; padding-bottom: 10px; border-top: 2px dashed rgba(23, 38, 43, .25); }
+body.viewer .moves li.forkline::before, body.viewer .moves li.forkline::after { content: ""; position: absolute; left: 0; right: 0; border-top: 2px dashed rgba(23, 38, 43, .25); pointer-events: none; }
+body.viewer .moves li.forkline::before { top: 3px; }
+body.viewer .moves li.forkline::after { bottom: 3px; }
+body.viewer .moves li:has(+ li.forkline) { border-bottom-color: transparent; }
+body.viewer aside.lognewest .moves li:has(+ li.forkline) { border-bottom-color: rgba(23, 38, 43, .25); }
+body.viewer aside.lognewest .moves li.forkline + li { border-bottom-color: transparent; }
 
-/* the check mark of the engine badge (the engine agrees with the log): a drawn check, thick and big, in the log and in the move bar */
+/* the check mark of the engine badge (the engine agrees with the log): a drawn check, thick and big, in the log (no longer in the move bar) */
 body.viewer .engine-badge.engine { display: block; flex: none; padding: 0; min-width: 0; line-height: 0; color: #1c6b2a; }
 body.viewer .engine-badge.engine svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
-body.viewer .movepill .enginemark .engine-badge.engine svg { width: 30px; height: 30px; }
 
 /* ---- settings pop-up ------------------------------------------------------------------------------------------------------------------------------------------------------- */
 body.viewer .modal { background: rgba(7, 44, 55, .62); }
@@ -533,7 +547,6 @@ body.viewer .kbbox .modalx:focus-visible { outline: 3px solid var(--ink); outlin
 body.viewer .kbprompt { flex: 1; min-width: 0; display: flex; justify-content: flex-end; align-items: baseline; gap: 10px; font: 700 17px/1.3 'Park Mono', ui-monospace, Menlo, monospace; color: var(--ink); }
 body.viewer .kbprompt em { font-style: normal; color: var(--accd); }
 body.viewer .kbprompt .kbtxt { white-space: pre-wrap; }
-body.viewer .kbprompt .kbsep { margin: 0 -2px; color: rgba(23, 38, 43, .4); }
 body.viewer .kbcur { display: inline-block; flex: none; width: 10px; height: 20px; margin-left: -4px; background: var(--acc); transform: translateY(4px); animation: kbblink 1.1s steps(2) infinite; }
 @keyframes kbblink { 50% { opacity: 0; } }
 body.viewer .kbsr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -554,9 +567,9 @@ body.viewer .kbkey.on.sel, body.viewer .kbkey.on.down { background: var(--acc); 
 body.viewer .kbkey.ctl { row-gap: 1px; align-content: center; }
 body.viewer .kbkey.ctl svg { display: none; width: calc(var(--u) * .3); height: calc(var(--u) * .3); }
 body.viewer .kbkey.ctl span { line-height: 1; }
-body.viewer .kb.ctrl .kbkey.ctl { font-size: calc(var(--u) * .3); }
-body.viewer .kb.ctrl .kbkey.ctl svg { display: block; }
-body.viewer .kb.ctrl .kbkey.ctl.on { background: var(--acc); color: var(--ink); transform: translateY(3px); box-shadow: none; }
+body.viewer .kbkey.ctl.lockon { font-size: calc(var(--u) * .3); }
+body.viewer .kbkey.ctl.lockon svg { display: block; }
+body.viewer .kbkey.ctl.lockon.on { background: var(--acc); color: var(--ink); transform: translateY(3px); box-shadow: none; }   /* the latched modifier (Ctrl or Shift): pressed down, orange, with the lock */
 body.viewer .kbkey.on.off { position: relative; border: 3px dashed rgba(23, 38, 43, .55); background: rgba(238, 241, 241, .5); color: rgba(23, 38, 43, .5); box-shadow: none; }   /* a key whose function is switched off in Settings (Ctrl + S): dashed, flat, faded, with a TURN ON tag (a link to the Sound settings); still clickable to read its text */
 body.viewer .kbkey .kbturn { position: absolute; right: -8px; top: -9px; padding: 3px 4px; border-radius: 6px; background: var(--ink); color: var(--keyon); font: 700 calc(var(--u) * .2)/1 'Park Label', system-ui, sans-serif; letter-spacing: .04em; pointer-events: none; z-index: 1; }   /* the tag of the switched-off Ctrl + S key: a black OFF; once the key is picked it is an orange TURN ON button (a link to the Sound settings) */
 body.viewer .kbkey .kbturn::before { content: 'OFF'; }
@@ -636,7 +649,7 @@ body.viewer .zoo h2 .poveye:not(.only):hover { filter: brightness(1.2); backgrou
 body.viewer .zoo h2 .poveye.only:hover { background: transparent; }
 
 /* ---- numbers in Archivo (thin-numbers.js: the numbers in svg are drawn twice, the copy below carries the dark outline; the first row of the player box) ---- */
-body.viewer .rt.xo b { -webkit-text-stroke: 0; paint-order: normal; text-shadow: -2px 0 #000, 2px 0 #000, 0 -2px #000, 0 2px #000, -2px -2px #000, 2px 2px #000, -2px 2px #000, 2px -2px #000, -3px 0 #000, 3px 0 #000, 0 -3px #000, 0 3px #000; }
+body.viewer .rt.xo b { -webkit-text-stroke: 0; paint-order: normal; text-shadow: none; }
 body.viewer .bonus-number, body.viewer .slot-number, body.viewer .cons-number { font-family: 'Park Num', system-ui, sans-serif; font-weight: 400; letter-spacing: 0; }
 body.viewer .ctcomposed .bonus-number, body.viewer .board .bonus-number { font-size: 36px; }          /* (numbers with an inline size keep theirs) */
 body.viewer .bonus-number.num-top, body.viewer .slot-number.num-top { fill: #fff; stroke: none; stroke-width: 0 !important; paint-order: normal; }
@@ -1026,6 +1039,7 @@ body.viewer .gsv.b .gsch { border-right: 10px solid var(--sun); }
 body.viewer .gsv.hi .gsch { visibility: visible; }
 body.viewer .gslab { white-space: pre-line; text-align: center; padding: 0 10px; font: 600 18px Barlow, system-ui, sans-serif; color: rgba(248, 237, 203, .85); }
 body.viewer .gswait { padding: 30px; text-align: center; font: 600 18px Barlow, system-ui, sans-serif; color: var(--paper); }
+body.viewer .gsnote { margin: 4px 0 10px; padding: 8px 14px; text-align: center; font: 500 14px Barlow, system-ui, sans-serif; color: var(--paper); opacity: .8; border-bottom: 1px solid rgba(255, 255, 255, .18); }          /* a fork whose history the engine did not fully replay: what the numbers miss */
 /* the graph view (the score race for now) on the dark field */
 body.viewer .gsgraph { background: rgba(7, 36, 45, .6); display: grid; place-items: stretch; padding: 8px 10px; min-height: 0; overflow: hidden; }
 body.viewer .gsgraph line.rsgrid { stroke: rgba(248, 237, 203, .16); }
@@ -1608,7 +1622,7 @@ body.viewer .mh-now { position: absolute; right: 0; top: 50%; margin-top: -7.5px
 body.viewer .mh-mug { display: block; overflow: visible; transform: translateY(-3.75px); }          /* (the cup, not the steam, lies on the line: the cup's middle is 3 of the 24 units below the picture's middle = 3.75 px at 30 px) */
 body.viewer .mh-rows { display: grid; gap: 6px; flex: 1 1 auto; min-width: 0; }
 body.viewer .mh-scr { display: flex; align-items: center; gap: 6px; }          /* (the order view: cubes | earlier tab | the turns (`.mh-view`) | later tab, move-hover.js `orderPanel`) */
-body.viewer .mh-cubes2 { flex: none; display: grid; gap: 6px; }
+body.viewer .mh-cubes2 { flex: none; display: grid; gap: 9px; }          /* (9 px: the cubes 26 px apart like the two rows of action icons, each cube on the middle of its row) */
 body.viewer .mh-cubes2 .mh-seat { margin: -2px 2px -2px -1px; }
 body.viewer .mh-view { flex: 1 1 auto; min-width: 0; overflow: hidden; padding: 8px 0; margin: -8px 0; touch-action: pan-y; }          /* (the 8 px keep the round break lines, which stand out above and below the rows, from being cut) */
 body.viewer .mh-view.can-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px); mask-image: linear-gradient(90deg, transparent, #000 16px); }
@@ -1626,8 +1640,8 @@ body.viewer .mh-seat { flex: none; width: 21px; height: 21px; margin: -2px 2px -
 body.viewer .mh-dot { position: relative; }
 body.viewer .mh-dot { flex: none; box-sizing: border-box; border-radius: 50%; background: var(--c); color: var(--c); display: grid; place-items: center; }
 body.viewer .mh-score { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
-body.viewer .mh-cubes { flex: none; display: grid; gap: 4px; margin-right: 2px; }
-body.viewer .mh-cubes .mh-seat { width: 18px; height: 18px; margin: 0; }
+body.viewer .mh-cubes { flex: none; display: grid; gap: 8px; margin-right: 2px; }          /* (8 px: the cubes exactly where the Order view has them, so they do not move when the view is switched) */
+body.viewer .mh-cubes .mh-seat { width: 21px; height: 21px; margin: -1.5px 0 -1.5px -1px; }          /* (as big as the cubes of the Order view; the -1.5 px keep the rows 18 px high, so each cube stays on the middle of its row of numbers) */
 body.viewer .mh-sc { position: relative; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 12px; }
 body.viewer .mh-sc::before { content: ''; position: absolute; left: 0; top: -8px; bottom: -8px; width: 2px; background: linear-gradient(rgba(23, 38, 43, 0), rgba(23, 38, 43, .28) 25%, rgba(23, 38, 43, .28) 75%, rgba(23, 38, 43, 0)); }
 body.viewer .mh-tile, body.viewer .mh-sc .mh-xt { flex: none; display: block; width: 26px; height: 26px; border-radius: 4px; }
@@ -1740,7 +1754,7 @@ body.viewer .zoo.mappreview { width: 940px; max-width: 100%; flex: 0 0 auto; mar
 /* the zoo of a player whose map is not shown yet (the map choice of a live game) */
 body.viewer .zoo.blankzoo .blankrow { min-height: 320px; background: rgba(23, 38, 43, .12); border-radius: 12px; }
 
-/* the buttons of the move bar's action prompt (Trade, Confirm, Pass, the discard buttons...) look like the effect buttons (.abtn): blue rectangle, ink edge, white text; Undo / Restart turn (.turnbtn) keep their own colours */
+/* the buttons of the move bar's action prompt (Trade, Confirm, Pass, the discard buttons...) look like the effect buttons (.abtn): blue rectangle, ink edge, white text; Undo / Restart (.turnbtn) keep their own colours */
 body.viewer .movepill .forkmove { box-sizing: border-box; min-height: 2.04em; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: .15rem .6rem; border: 3px solid var(--ink); border-radius: 6px; background: var(--act1); color: #fff; font: inherit; font-weight: 800; box-shadow: none; }
 body.viewer .movepill .forkmove b, body.viewer .movepill .forkmove i { color: inherit; }
 body.viewer .movepill .forkmove:hover:not(:disabled) { background: var(--act1); filter: brightness(1.15); box-shadow: none; }
@@ -1778,3 +1792,212 @@ body.playpage .movepill .actionbar:not([hidden]), body.forkpage .movepill .actio
 .mutepop .mpbars i.on { background: #f0b429; }
 .mutepop .mptxt { font: 800 26px Barlow, system-ui, sans-serif; color: #f8edcb; }
 
+/* ---- 36 px: every button and every icon of the move bar is 36 px high (replay, fork, sandbox, live play; changelog: "Move bar: every button and icon 36 px") ----
+   At the end of the file so that it wins over the older sizes above (the action card buttons, their tokens). The buttons: the action cards (scaled as a whole from 32 px,
+   variant badge and tokens with them), the effect / prompt buttons, Undo / Restart, the X token counter and "card : X". The icons of the text (step text and prompt): an amount
+   (money, appeal, conservation, reputation, X tokens: 32 px; the strength: 36 px) with its number scaled with it, an action card, a lone icon. Icons inside a button are made to fit the 36 px button.
+   The middle of every icon stays on the middle of the line (6.6 px = .33em above the baseline at 20 px). */
+body.viewer .movepill .abtn:not(.acbtn), body.viewer .movepill .forkmove, body.viewer .movepill .turnbtn { box-sizing: border-box; min-height: 36px; }
+body.viewer .movepill .abtn.acbtn { box-sizing: border-box; min-height: 36px; height: 36px; padding: 0 9px; font-size: 20px; }                  /* (were 32 px: everything in them x 36/32; the number at the bar's 20 px) */
+body.viewer .movepill .abtn, body.viewer .movepill .abtn b:not(.labelamount b) { font-weight: 800; }                  /* (every button of the bar has its text at 800: the effect buttons (.abtn, the action card numbers) like the prompt buttons, Undo / Restart and the X token counter's - / +) */
+body.viewer .movepill .abtn.acbtn img.icon { height: 25px; width: auto; }
+body.viewer .movepill .abtn.acbtn b { text-box: trim-both cap alphabetic; }                  /* (the number's box is trimmed to the digits (cap height to baseline), so the flex centring puts the digits themselves on the middle of the button on every system: with the font's ascent / descent the digits sat about 1.3 px high on Windows; browsers without text-box keep the old box) */
+body.viewer .movepill .abtn.acbtn .variant { width: 24px; height: 24px; left: -9px; top: -9px; }
+body.viewer .movepill .abtn.acbtn .actoken { width: 21px; height: 21px; right: calc(-9px + var(--k, 0) * 16px); bottom: -10px; }
+body.viewer .movepill .abtn.acbtn .actoken[data-action-token="Multiplier"] { width: 26px; height: 26px; right: calc(-11px + var(--k, 0) * 18px); bottom: -12.5px; }
+body.viewer .movepill .turnbtn { padding: 0 .85rem; font: inherit; font-weight: 800; }                  /* (Undo / Restart / Confirm: the font of the prompt buttons, Nunito Sans 800 at the bar's 20 px; they had the browser's system-ui) */
+body.viewer .movepill .labelamount:not(.abtn *, button *) { --ah: 32px; font-size: 21.33px; vertical-align: -9.4px; }       /* (money, appeal, conservation, reputation, X tokens: 32 px, a little smaller than the rest; the number: .92em of 21.33 px, the 30 px icon's number x 32/30) */
+body.viewer .movepill .labelamount.labelm:not(.abtn *, button *), body.viewer .movepill .labelamount.labelx:not(.abtn *, button *) { font-size: 23.19px; }       /* (money and the X token were 27.6 px high: x 32/27.6) */
+body.viewer .movepill .labelamount.labelstr:not(.abtn *, button *) { --ah: 36px; font-size: 24px; vertical-align: -11.4px; }       /* (the action strength: 36 px like the action card icon) */
+body.viewer .movepill :not(.labelamount) > .labelicon:not(.abtn *, button *) { --lh: 18px; height: 36px; width: auto; }
+body.viewer .movepill :not(.labelamount) > .labelicon.labelxplain:not(.abtn *, button *) { --lh: 16px; height: 32px; }       /* (a lone X token: 32 px like the amounts) */
+body.viewer .movepill .acticon:not(.abtn *, button *) { font-size: 22.5px; border-width: 3px; vertical-align: -8.4px; }       /* (30 px card icon + 2 x 3 px edge = 36 px; the box sits on the bottom of the icon, so the edge's 3 px are added back for the middle) */
+body.viewer .movepill .acticon:not(.abtn *, button *) img.icon { width: 30px; height: 30px; }
+body.viewer .movepill .abtn .labelamount, body.viewer .movepill button .labelamount { --ah: 24px; }                  /* (an amount inside a button: fits the 36 px button) */
+body.viewer .movepill .abtn :not(.labelamount) > .labelicon, body.viewer .movepill button :not(.labelamount) > .labelicon, body.viewer .movepill .abtn > .labelicon, body.viewer .movepill button > .labelicon { --lh: 12px; height: 24px; width: auto; }                  /* (a lone icon inside a button, e.g. the university of "Take 2": the same 24 px) */
+/* the action card of the running action in front of the prompt (action-bar.js `actionBadge`): no button, the white action icon and the strength icon (36 px, as the amounts of the bar) */
+body.viewer .movepill .acbadge { display: inline-flex; align-items: center; gap: 4px; flex: none; vertical-align: middle; }
+body.viewer .movepill .acbadge > img.icon { height: 36px; width: auto; display: block; }
+body.viewer .movepill .acbadge > .labelamount { vertical-align: 0; }
+/* the X token counter (action-bar.js `.xgroup`, fork / sandbox / live): one frame as on BGA, blue - and + (light grey when they cannot be used), the number on the X token */
+body.viewer .movepill .xgroup { display: inline-flex; align-items: stretch; height: 36px; box-sizing: border-box; border: 3px solid #1d2a4a; border-radius: 6px; overflow: hidden; background: #f2f2f2; }
+body.viewer .movepill .xgroup .xstep { width: 28px; height: auto; margin: 0; border: 0; border-radius: 0; background: #4a72c0; color: #fff; font: 800 22px/1 'Nunito Sans', system-ui, sans-serif; }
+body.viewer .movepill .xgroup .xstep:disabled { opacity: 1; background: #d6d6d6; color: #fff; }
+body.viewer .movepill .xgroup .xstep:hover:not(:disabled) { filter: brightness(1.12); }
+body.viewer .movepill .xgroup .abtn.xbtn { position: relative; min-height: 0; height: auto; margin: 0; padding: 0 7px; border: 0; border-radius: 0; box-shadow: none; background: #f2f2f2; }
+body.viewer .movepill .xgroup .abtn.xbtn img { height: 28px; width: auto; }
+body.viewer .movepill .xgroup .abtn.xbtn b { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-42%); text-align: center; color: #fff; font: 400 19px/1 'Park Num', system-ui, sans-serif; -webkit-text-stroke: 0; z-index: 1; }
+/* "card : X" (put an action card back to slot 1 for an X token): BGA's dark blue */
+body.viewer .movepill .abtn.gainx { margin-left: 0; box-sizing: border-box; height: 36px; padding-top: 0; padding-bottom: 0; background: #1568ad; border-color: #16345c; }          /* (the shading is the bar's one, below) */
+body.viewer .movepill .abtn.gainx img { height: 26px; width: auto; }
+body.viewer .movepill .abtn.gainx img + b + img { height: 22px; }
+
+/* ---- one edge for every button of the move bar (replay, fork, sandbox, live play): BGA's, a thin dark border, 8 px corners and a dark 2 px edge underneath ----
+   (the action cards, the X token counter, "card : X", the effect buttons, the prompt buttons, Pass, Confirm, Undo, Restart; before: 3 px ink, navy or thin borders and no shadow) */
+body.viewer .movepill :is(.abtn:not(.xgroup *), .forkmove, .turnbtn, .xgroup) { border: 1px solid rgba(0, 0, 0, .55); border-radius: 8px; box-shadow: 0 2px 0 rgba(0, 0, 0, .75); }
+body.viewer .movepill .forkmove:hover:not(:disabled) { box-shadow: 0 2px 0 rgba(0, 0, 0, .75); }
+/* Pass (fork.js / action-bar.js `.passbtn`: declining a second action, an effect, a continent ...): BGA's light grey button with blue text */
+body.viewer .movepill .forkmove.passbtn { background: #f2f2f2; color: #014090; padding: 0 .9rem; }
+body.viewer .movepill .forkmove.passbtn:hover:not(:disabled) { background: #fafafa; filter: none; }
+/* Undo and Restart: BGA's colours, white text with a small shadow */
+body.viewer .movepill .turnbtn.undo, body.viewer .movepill .turnbtn.restart { text-shadow: 1px 1px 0 rgba(0, 0, 0, .45); }
+body.viewer .movepill .turnbtn.undo { background: #d97050; }
+body.viewer .movepill .turnbtn.restart { background: #db2421; }
+/* ---- one shading for every button of the move bar (replay, fork, sandbox, live play): the depth of Restart (its own red ran from #db2421 to #8e2220) for all of them ----
+   A dark gradient over each button's own colour, from nothing at the top to 22 % black at the bottom: the action cards, the effect / prompt buttons, Pass, Confirm, Undo, Restart,
+   "card : X" and the - / + of the X token counter. The colours themselves stay where the other rules set them (also inline); the gradient is the only background image. */
+body.viewer .movepill :is(.abtn:not(.xgroup *), .forkmove, .turnbtn, .xgroup .xstep) { background-image: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .22)) !important; }          /* (22 % black at the bottom: owner 2026-12-05, was 35 %) */
+
+/* The fork's pop-up (fork.js `forkDialog`, opened by the Fork button of the control panel): the same window as Settings (grey header with the title and the round X, paper body,
+   dashed rows in Nunito Sans 22 px); the buttons are white pills with an ink edge, the note at the foot on a light grey-teal strip */
+body.viewer #forkModal { align-items: flex-start; padding-top: 14vh; padding-bottom: 12px; box-sizing: border-box; }
+body.viewer #forkModal .modalbox { position: relative; width: 690px; max-width: 94vw; padding: 0; overflow: hidden; border-width: 5px; border-radius: 26px; box-shadow: 0 10px 0 var(--ink); background: var(--paper); }
+body.viewer #forkModal .modalhead { position: relative; display: flex; align-items: center; justify-content: center; margin: 0; padding: 20px 30px; background: #3A4A94; border-bottom: 5px solid var(--ink); font: 400 32px/1 'Bowlby One', sans-serif; color: #FFF6DC; text-shadow: 0 3px 0 var(--ink); }
+body.viewer #forkModal .modalhead b { font-weight: 400; }
+body.viewer #forkModal .modalx { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; text-shadow: none; background: #FFF6DC; color: var(--ink); }
+body.viewer #forkModal .modalx:hover { background: #fff; color: var(--ink); }
+body.viewer #forkModal .modalx svg { width: 18px; height: 18px; }
+body.viewer #forkModal .forkdlgbody { padding: 4px 30px 6px; }
+body.viewer #forkModal .forkfrom { padding: 18px 0 16px; text-align: center; font: 700 22px/1.3 'Nunito Sans', system-ui, sans-serif; color: var(--ink); }
+body.viewer #forkModal .forkfrom a { color: #3A4A94; text-decoration: underline; text-underline-offset: 3px; }
+body.viewer #forkModal .forksep { margin: 0 .55em; color: rgba(23, 38, 43, .35); font-weight: 400; }
+body.viewer #forkModal .forkpart { white-space: nowrap; }
+body.viewer #forkModal .forkrow { display: flex; align-items: center; gap: 14px; min-height: 74px; box-sizing: border-box; padding: 12px 0; border-top: 3px dashed rgba(23, 38, 43, .3); font: 700 22px/1.15 'Nunito Sans', system-ui, sans-serif; color: var(--ink); }
+body.viewer #forkModal .forklabel { flex: 1 1 auto; min-width: 0; }
+body.viewer #forkModal .seedinput { flex: none; width: 300px; height: 48px; box-sizing: border-box; padding: 0 14px; border: 4px solid var(--ink); border-radius: 999px; background: #fff; color: var(--ink); text-align: center; font: 700 21px 'Nunito Sans', system-ui, sans-serif; -moz-appearance: textfield; }
+body.viewer #forkModal .seedinput::-webkit-inner-spin-button, body.viewer #forkModal .seedinput::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+body.viewer #forkModal .forkbtns > button, body.viewer #forkModal .forkexport > button { flex: 1 1 0; height: 50px; margin: 0; padding: 0 16px; border: 4px solid var(--ink); border-radius: 999px; background: #fff; color: var(--ink); box-shadow: 0 4px 0 var(--ink); font: 400 15px/1 'Bowlby One', sans-serif; white-space: nowrap; cursor: var(--cur-hand); }
+body.viewer #forkModal .forkbtns > button:hover, body.viewer #forkModal .forkexport > button:hover { background: var(--gold); }
+body.viewer #forkModal .forkbtns > button:active, body.viewer #forkModal .forkexport > button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+body.viewer #forkModal .forkbtns > button:disabled, body.viewer #forkModal .forkexport > button:disabled { opacity: .55; cursor: default; }
+body.viewer #forkModal .forkbtns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }          /* (two equal columns: the buttons of a row are the same width) */
+body.viewer #forkModal .forkexport { min-width: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+body.viewer #forkModal .forkexport > button { flex: 1 1 100%; }
+body.viewer #forkModal .forkexport > :not(button) { font: 600 16px/1.35 'Nunito Sans', system-ui, sans-serif; overflow-wrap: anywhere; }
+body.viewer #forkModal .forkexport > a + button { flex: 0 0 auto; height: 36px; font-size: 14px; box-shadow: 0 3px 0 var(--ink); }
+body.viewer #forkModal .forkfoot { padding: 12px 30px 16px; border-top: 3px dashed rgba(23, 38, 43, .3); background: #DCE7E8; font: 600 16px/1.4 'Nunito Sans', system-ui, sans-serif; color: var(--ink); }
+body.viewer #forkModal .forkfoot .forknote, body.viewer #forkModal .forkfoot .muted { color: var(--ink); }
+body.viewer #forkModal .forkfoot .forknote { font-size: 13.4px; text-align: center; font-style: italic; }      /* (the note in exactly 3 lines: 13.7 px makes 4, owner 2026-12-01) */
+/* Fork pop-up, option D6 (owner 2026-12-01): the table and the seed in the title bar; "Fork again" a two-part switch, "Share" two smaller buttons; a cool light body instead of the paper */
+body.viewer #forkModal .modalbox { background: #EDEFF7; }
+body.viewer #forkModal .modalhead { flex-direction: column; gap: 10px; padding: 18px 30px 14px; }
+body.viewer #forkModal .modalx { top: 40px; }
+body.viewer #forkModal .forksub { display: flex; align-items: center; font: 800 17px/1 'Nunito Sans', system-ui, sans-serif; color: #DCE2FA; letter-spacing: .02em; text-shadow: none; }
+body.viewer #forkModal .forksub a { color: #fff; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .5); text-underline-offset: 3px; }
+body.viewer #forkModal .forkdot { display: inline-block; width: 6px; height: 6px; margin: 0 14px; border-radius: 50%; background: #9AA6D6; }
+body.viewer #forkModal .forkdlgbody { padding: 16px 30px 20px; }
+body.viewer #forkModal .forkgroup { display: flex; flex-direction: column; gap: 8px; }
+body.viewer #forkModal .forkgroup + .forkgroup { margin-top: 28px; }
+body.viewer #forkModal .forkglabel { font: 800 12px/1 'Nunito Sans', system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #6A74A6; text-align: center; }
+body.viewer #forkModal .forksegbtns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border: 3px solid var(--ink); border-radius: 16px; overflow: hidden; box-shadow: 0 5px 0 var(--ink); }
+body.viewer #forkModal .forksegbtns > button { display: flex; align-items: center; justify-content: center; gap: 10px; height: 58px; margin: 0; padding: 0 12px; border: 0; border-radius: 0; background: #3A4A94; color: #fff; font: 800 18px/1 'Nunito Sans', system-ui, sans-serif; white-space: nowrap; cursor: var(--cur-hand); }
+body.viewer #forkModal .forksegbtns > button + button { border-left: 3px solid var(--ink); background: #4C5DA8; }
+body.viewer #forkModal .forksegbtns > button:hover { background: #5E70BE; }
+body.viewer #forkModal .forksegbtns > button:active { background: #33418A; }
+body.viewer #forkModal .forkminorbtns { display: flex; justify-content: center; gap: 12px; }
+body.viewer #forkModal .forkminorbtns > button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 210px; height: 42px; margin: 0; padding: 0 12px; border: 2px solid #3A4A94; border-radius: 12px; background: #DCE3F7; color: #222C5E; font: 800 15px/1 'Nunito Sans', system-ui, sans-serif; white-space: nowrap; cursor: var(--cur-hand); }
+body.viewer #forkModal .forkminorbtns > button:hover { background: #C5D0F2; }
+body.viewer #forkModal .forkminorbtns > button:disabled { opacity: .6; cursor: default; }
+body.viewer #forkModal .fbi { display: grid; place-items: center; }
+body.viewer #forkModal .fbi svg { width: 22px; height: 22px; }
+body.viewer #forkModal .forkminorbtns .fbi svg { width: 18px; height: 18px; }
+body.viewer #forkModal .forkdlgbody > .forkexport { justify-content: center; margin-top: 12px; text-align: center; }
+body.viewer #forkModal .forkfoot { border-top: 0; background: #DDE2F0; }
+body.viewer .forksavefull { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 400; max-width: 560px; padding: 12px 20px; border: 3px solid var(--ink); border-radius: 14px; background: #DCE7E8; color: var(--ink); font: 700 15px/1.35 'Nunito Sans', system-ui, sans-serif; text-align: center; box-shadow: 0 6px 16px rgba(0, 0, 0, .35); cursor: pointer; }      /* (forksave.js: the tab's storage could not take every step of the fork) */
+
+/* ---- the move bar in Roboto, BGA's font (replay, fork, sandbox, live play): the step text Roboto Medium (500) at 20 px, every button Roboto Bold (700) at 18 px ----
+   Chosen from the mocks "Move Bar Roboto", "Move Bar Button Weights" and "Move Bar Button Sizes". The numbers on the icons (amounts, the strength tag, the X token) keep Park Num.
+   Roboto: Google Fonts (OFL), static Latin instances cut from the variable font (web/fonts/roboto-latin-500 / 700-normal.woff). At the end of the file: it wins over the older font rules above. */
+@font-face { font-family: 'Roboto'; font-style: normal; font-weight: 500; font-display: swap; src: url(/fonts/roboto-latin-500-normal.woff) format('woff'); }
+@font-face { font-family: 'Roboto'; font-style: normal; font-weight: 700; font-display: swap; src: url(/fonts/roboto-latin-700-normal.woff) format('woff'); }
+body.viewer .movepill, body.viewer .movepill *:not(.mh, .mh *) { font-family: 'Roboto', Arial, sans-serif !important; }          /* (not the Round / Turn panel `.mh` of move-hover.js: it keeps its own fonts, Bowlby One numbers and the keys' labels) */
+body.viewer .movepill, body.viewer .movepill .actionbar, body.viewer .movepill .actionbar b, body.viewer .movepill .actionbar .who { font-weight: 500 !important; }
+body.viewer .movepill :is(button, .abtn, .forkmove, .turnbtn), body.viewer .movepill .actionbar :is(button, .abtn, .forkmove, .turnbtn), body.viewer .movepill .actionbar :is(button, .abtn, .forkmove, .turnbtn) :not(.labelamount, .labelamount *, .xgroup b) { font-weight: 700 !important; font-size: 18px !important; }          /* (the numbers on the icons keep their own size) */
+body.viewer .movepill .labelamount b, body.viewer .movepill .acbadge b, body.viewer .movepill .xgroup b { font-family: 'Park Num', system-ui, sans-serif !important; font-weight: 400 !important; }
+/* ---- the log in Roboto Regular (400) at 18 px (was Nunito Sans 600): the lines of the step on show (li.on) and the move numbers (.n) stay at 700, as before; the numbers on the icons keep Park Num ----
+   Chosen from the mock "Log in Roboto". */
+@font-face { font-family: 'Roboto'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/roboto-latin-400-normal.woff) format('woff'); }
+body.viewer .sidebar .moves { font-family: 'Roboto', Arial, sans-serif; font-weight: 400; font-size: 18px; }
+body.viewer .sidebar .moves :not(.labelamount, .labelamount *) { font-family: 'Roboto', Arial, sans-serif !important; }
+
+/* ---- the log search field in Roboto (was Nunito Sans): the typed text Medium 500, the count Bold 700 / Medium 500 ---- */
+.logsearch { font-family: 'Roboto', Arial, sans-serif; }
+.logsearch .ls-q { font: 500 17px 'Roboto', Arial, sans-serif; }
+.logsearch .ls-q::placeholder { font-weight: 500; }
+.logsearch .ls-cnt b { font: 700 16px 'Roboto', Arial, sans-serif; }
+.logsearch .ls-cnt s { font: 500 14px 'Roboto', Arial, sans-serif; }
+.logsearch .ls-cnt i { font: 700 10.5px 'Roboto', Arial, sans-serif; font-style: normal; }
+.logsearch .ls-fk { font: 700 14px 'Roboto', Arial, sans-serif; }
+
+/* ---- the move bar steps through what a move did before the next prompt (fork, sandbox, live play; bar-pass.js): one line at a time in #passline, styled like the replay's step text ---- */
+body.viewer .movepill #passline { display: none !important; }
+body.viewer.barpass .movepill > #actionbar, body.viewer.barpass .movepill > #current { display: none !important; }
+body.viewer.barpass .movepill #passline { display: flex !important; flex: 1 1 auto; max-width: none; margin-right: 0; padding-right: 0; border-right: 0; }
+/* The X-back's Cancel (action-bar.js skipView): BGA's grey button with blue text, like the Pass button, a little smaller than the bar's other buttons */
+body.viewer .movepill .forkmove.passbtn.skipcancel { min-height: 30px; padding: 0 .7rem; font-size: .88em; align-self: center; }          /* every Cancel of the move bar (action-bar.js, fork.js): BGA's grey with blue text, 30 px, a little smaller text, in its place in the bar */
+body.viewer .movepill .forkmove.passbtn.skipcancel.xbackcancel { order: 1; }          /* (the X-back view only: Cancel is the rightmost button, after Pass / Undo / Restart, as on BGA) */
+
+/* Pass, Undo, Restart and Confirm as high as Cancel (BGA: the prompt's grey / turn buttons are 30 px, the action and effect buttons 36 px); every mode with the move bar */
+body.viewer .movepill .forkmove.passbtn, body.viewer .movepill .turnbtn { min-height: 30px; align-self: center; }
+/* the X-back question: its box is trimmed to the capitals and the baseline, so the text is centred in the bar by its letters (the X token inside it no longer pushes the line down) */
+body.viewer .movepill .skipq { text-box: trim-both cap alphabetic; }
+
+/* Commercial Harbor (maps 4 / 4a), as on BGA (fork.js `sellButton` / `harborBar`): "Sell 1 card for 3" at the right end of the move bar, the prompt centred in the room left of it;
+   in the open sale the yellow Confirm Sell (BGA's #D7AB29, flat, white text) */
+body.viewer .movepill .forkmove.sellbtn { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); z-index: 3; }
+body.viewer .movepill .forkmove.sellbtn { display: inline-flex; align-items: center; gap: 0; }          /* (the Sunbathing icon with its 1, a colon, the 3 money: fork.js `sellButton`) */
+body.viewer .movepill .sellbtn .sunicon { position: relative; display: inline-block; line-height: 0; }
+body.viewer .movepill .sellbtn .sunicon img { height: 28px; width: auto; }
+body.viewer .movepill .sellbtn .sunone { position: absolute; left: 3px; bottom: 0; color: #fff; font: 900 16px/1 system-ui, sans-serif; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+body.viewer .movepill .sellbtn .sellcolon { margin: 0 5px; }
+body.viewer .movepill .actionbar.hassell { padding-right: var(--sellw, 0px); }
+body.viewer .movepill .forkmove.sellconfirm { min-height: 30px; align-self: center; padding: 0 .9rem; color: #fff; background: #D7AB29 !important; background-image: none !important; text-shadow: 0 1px 0 rgba(0, 0, 0, .25); }
+body.viewer .movepill .forkmove.sellconfirm:hover:not(:disabled) { background: #D7AB29 !important; filter: brightness(1.08); }
+body.viewer .movepill .actionbar .harborq .who:has(+ b), body.viewer .movepill .actionbar .harborq .who { margin: 0; }          /* ("Map 4 effect: X can sell ...": one sentence, the words spaced as text) */
+
+/* ---- Sunbathing: a card picked to be sold (Commercial Harbor's "Sell 1 card for 3": body class `harborpick`, dock.js `handDim`; the Sunbathing ability of animals / sponsors / projects and the Sponsors action card variant 3: `sunpick`, fork.js `forkBar`; NOT the Marketing discard, which keeps the trash mask): the draft's seal (`.draftcheck`: orange, ink border, hard ink shadow,
+   the same size on screen: 50 px, what 20 % of a draft card is; a hand card is smaller, so the draft's percentage would make it smaller) on the top-right corner of the card, with a sun wearing sunglasses at 86 % of the seal, and the draft's orange frame; no green tint or check (those mean a plain, non-committal selection). The fold button
+   of the hand tray is hidden while the choice is open: it would cover the seal of the last card of the first row (the hand is open anyway). -- */
+body.viewer:is(.harborpick, .sunpick) .card.marked { outline: 6px solid var(--sun); outline-offset: -1px; }
+body.viewer:is(.harborpick, .sunpick) .card.marked::before { content: none; }
+body.viewer:is(.harborpick, .sunpick) .card.marked::after, .forkpage:is(.harborpick, .sunpick) .card.marked::after { content: ""; position: absolute; z-index: 10; left: auto; right: 0; top: 0; width: 50px; height: auto; aspect-ratio: 1; transform: translate(30%, -58%); box-sizing: border-box; border: 4px solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg stroke='%2317262B' stroke-width='3.5' stroke-linejoin='round'%3E%3Cpath fill='%23F8EDCB' d='M83.7 45.6 L99.0 50.0 L83.7 54.4 Z M81.4 63.0 L92.4 74.5 L77.0 70.7 Z M70.7 77.0 L74.5 92.4 L63.0 81.4 Z M54.4 83.7 L50.0 99.0 L45.6 83.7 Z M37.0 81.4 L25.5 92.4 L29.3 77.0 Z M23.0 70.7 L7.6 74.5 L18.6 63.0 Z M16.3 54.4 L1.0 50.0 L16.3 45.6 Z M18.6 37.0 L7.6 25.5 L23.0 29.3 Z M29.3 23.0 L25.5 7.6 L37.0 18.6 Z M45.6 16.3 L50.0 1.0 L54.4 16.3 Z M63.0 18.6 L74.5 7.6 L70.7 23.0 Z M77.0 29.3 L92.4 25.5 L81.4 37.0 Z'/%3E%3Ccircle cx='50' cy='50' r='34' fill='%23F8EDCB'/%3E%3Cpath d='M24 42 H76 V50 Q76 64 64 64 Q53 64 52 51 H48 Q47 64 36 64 Q24 64 24 50 Z' fill='%2317262B'/%3E%3C/g%3E%3Cpath d='M31 49 L39 49' stroke='%23F8EDCB' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M41 72 Q50 78 59 72' fill='none' stroke='%2317262B' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E") center / 86% no-repeat, var(--sun); }
+body.viewer:is(.harborpick, .sunpick) .trayfold { visibility: hidden; }
+
+/* Fork, sandbox, live play: a card that cannot be clicked shows the arrow (action-bar.js, `nopick`) */
+body.viewer .nopick:not(.dragging), body.viewer .nopick:not(.dragging) * { cursor: var(--cur-arrow) !important; }
+
+/* The break mug in front of the name on the break's decisions (action-bar.js `breakMark`). The icon's steam is cream and vanishes on the bar, so the dark cup (rows 27-107 of
+   108) is what is centred: the image moves up by 12 % of its height. About 18 px of air before the name (the bar's own gap + 5 px). */
+body.viewer #actionbar > img.brkmug { flex: none; display: block; height: 34px; width: auto; margin: 0 5px 0 0; transform: translateY(-12%); }
+
+/* The break's income bar (action-bar.js `incomeBar`): one button per income, "icon (source)", in BGA's light grey with blue text (the look of Cancel / Pass); map 13's Hunter
+   shows its number on the icon. */
+body.viewer .movepill .abtn.incbtn { background-color: #f2f2f2 !important; color: #014090; gap: 8px; }          /* (!important: the effect buttons' blue comes from several rules; the bar's shading gradient stays, owner 2026-12-05 option A) */
+body.viewer .movepill .abtn.incbtn > b { color: #014090; }
+body.viewer .movepill .abtn.incbtn:hover { background-color: #fafafa !important; filter: none; }
+body.viewer .movepill .abtn.incbtn > img.icon { height: 28px; width: auto; display: block; }
+body.viewer .movepill .abtn.incbtn .incnum { position: relative; display: inline-block; line-height: 0; margin-right: 7px; }
+body.viewer .movepill .abtn.incbtn .incnum > img { height: 28px; width: auto; display: block; }
+body.viewer .movepill .abtn.incbtn .incnum > i { position: absolute; right: -6px; bottom: -5px; min-width: 17px; height: 17px; border-radius: 50%; background: var(--ink); color: #fff; font: 700 12px/17px 'Park Num', system-ui, sans-serif; font-style: normal; text-align: center; }
+body.viewer .movepill .turnbtn.incdeck { display: inline-flex; align-items: center; gap: 6px; }          /* the deck button of an opened income take ("[draw icon] from deck"), Confirm's dark blue */
+body.viewer .movepill .turnbtn.incdeck > img.icon { height: 24px; width: auto; display: block; }
+body.viewer .movepill .turnbtn.incdeck { min-height: 36px; }          /* (the deck button is an effect button: the 36 px of the effect / income buttons, not the 30 px of Undo / Restart / Confirm) */
+
+/* the break's "[money] (All)" income button (action-bar.js `allIncomeButton`, owner 2026-12-05: split button S4, dropdown D1): the grey of the income buttons, a blue arrow part
+   that opens the list of the money incomes (BGA grey, attached; the icons in one column; rows not higher than the button) */
+body.viewer .movepill .abtn.incsplit { position: relative; display: inline-flex; align-items: stretch; padding: 0; gap: 0; overflow: visible; }
+body.viewer .movepill .incsplit > button { margin: 0; border: 0; background: none; font: inherit; color: inherit; cursor: var(--cur-hand); }
+body.viewer .movepill .incsplit > .incall { display: inline-flex; align-items: center; gap: 8px; padding: 0 .6rem; }
+body.viewer .movepill .incsplit > .incarrow { display: inline-flex; align-items: center; justify-content: center; padding: 0 .5rem; border-left: 1px solid rgba(0, 0, 0, .4); border-radius: 0 7px 7px 0; background: #014090 linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .22)); color: #fff; }
+body.viewer .movepill .incsplit > .incarrow:hover { filter: brightness(1.15); }
+body.viewer .movepill .incsplit .chev { display: inline-block; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 7px solid currentColor; }
+body.viewer .movepill .incsplit .incmenu { position: absolute; top: calc(100% + 4px); left: -1px; min-width: calc(100% + 2px); z-index: 80; display: flex; flex-direction: column; box-sizing: border-box; background: #f2f2f2; border: 1px solid rgba(0, 0, 0, .55); border-radius: 8px; box-shadow: 0 2px 0 rgba(0, 0, 0, .75); overflow: hidden; }          /* (the list starts at the button's left edge; its outline rounds the outer corners, the rows are square) */
+body.viewer .movepill .incsplit .incrow { display: grid; grid-template-columns: 24px auto; column-gap: 8px; align-items: center; justify-items: start; height: 36px; margin: 0; padding: 0 14px 0 .6rem; border: 0; border-radius: 0; box-shadow: none; background: #f2f2f2 linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .22)); color: #014090; font: inherit; font-weight: 800; white-space: nowrap; text-align: left; cursor: var(--cur-hand); }          /* (the rows are as high as the All button, shaded like every button of the bar; the icon is at the x of the All icon, the text at the x of "(All)"; square, because each row's own rounded corners let the page show through between two rows) */
+body.viewer .movepill .incsplit .incrow + .incrow { border-top: 2px solid rgba(0, 0, 0, .45); }
+body.viewer .movepill .incsplit .incrow:hover { background-color: #fafafa; }
+body.viewer .movepill .incsplit .incrow > b { color: #014090; }
+body.viewer .movepill .incsplit .incrowicon { display: inline-flex; align-items: center; }
+body.viewer .movepill .incsplit .incrowicon .labelamount { --ah: 24px; margin: 0; }
+body.viewer .movepill .incsplit > .incall .labelamount { margin: 0; }
+body.viewer .movepill .abtn.incbtn.busy, body.viewer .movepill .turnbtn.busy { opacity: .55; pointer-events: none; }

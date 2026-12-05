@@ -7,7 +7,6 @@ The same rules: one writer per table through `expected_version`, a repeated `req
 import copy
 import threading
 import time
-from typing import Any
 
 from ark_nova.live.keeper import AlreadyExists, Forbidden, NoSuchTable, StaleVersion, TableEnded
 

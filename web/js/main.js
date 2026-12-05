@@ -1,30 +1,31 @@
-// [module] Entry point of replay.html / fork.html / sandbox.html: `render()` draws one step, `boot()` loads and wires everything.
+// [module] Entry point of observation-tower.html / fork.html / reconstruction.html: `render()` draws one step, `boot()` loads and wires everything.
 import { playShoebill } from './animal-sounds.js';
 import { stageBreaks } from './break-stages.js';
 import { FORK, MINIGAME, PLAY, S, SANDBOX, params, table } from './state.js';
 import { $, el, seatColor } from './util.js';
 import { setupNoTips } from './notips.js';
 import { askSpectated, needsChoice, orientParam, povDialogOpen, povParam, povState, refreshLabels, seatOrder } from './pov.js';
-import { fetchFullReplay, fetchReplay } from './load.js';
+import { fetchFullReplay, fetchReplay, nextForkSeed } from './load.js';
 import { applyIconNames } from './icons.js';
 import { renderShared } from './shared.js';
 import { actionBar, refreshBar } from './action-bar.js';
 import { sidePanel } from './side-panel.js';
-import { cycleDockTab, renderDock, toggleDock } from './dock.js';
+import { cycleDockTab, renderDock, syncMapFold, toggleDock } from './dock.js';
 import { beforeRender, afterRender } from './card-motion.js';
 import { fitPlayed, renderCards, renderZoo, tabbedLayout } from './zoo.js';
-import { engineBadge, labelNode, warmLabelIcons } from './log-labels.js';
+import { labelNode, warmLabelIcons } from './log-labels.js';
 import { recordView, startPresence } from './presence.js';
 import { setupLogSearch, refreshLogSearch } from './log-search.js';
 import { setupLogFilter, refreshLogFilter } from './log-filter.js';
 import { fitDisplay, fitScale } from './layout.js';
 import { fitSidebar, followLog, logBelow, setupSidebar } from './sidebar.js';
-import { atEnd, atStart, buildMoveList, buildTimeline, go, goRound, goRoundBy, moveHash, moveNumbers, roundJumps, setPlaying, stepBy, stepOfHash, stepOfMove, updateTimeline } from './playback.js';
+import { atEnd, atStart, buildMoveList, buildTimeline, go, goHome, goRound, goStart, goRoundBy, goTurnBy, moveHash, moveNumbers, roundJumps, setPlaying, stepBy, stepOfHash, stepOfMove, updateTimeline } from './playback.js';
 import { applyTimeline, settingsOpen, setupSettings, toggleMute, toggleSettings } from './settings.js';
 import './mutepop.js';                                                       // (the panel that shows what the M key did)
 import { setupShortcuts, shortcutsOpen } from './shortcuts.js';
 import { initSandbox, renderSandboxTools } from './sandbox.js';
 import { forkBar, initFork, initForkReplay, renderForkMoves } from './fork.js';
+import { forkLink, moveAddress } from './forksave.js';
 import { initPlay } from './play.js';
 import './thin-numbers.js';
 import './bpreview.js';
@@ -122,11 +123,10 @@ function renderBoards(picking) {
   cur.hidden = kind !== 'text' && kind !== 'both' && (FORK || (kind !== 'draft' && kind !== 'reveal'));       // (the replay's draft frame shows the step text in the bar: the cards are in a lightbox)                 // replay: the step text and the bar are never shown together (frames.js)
   if (!cur.hidden) {
     let text = shortDraw(frameText());
-    if (FORK && typeof text === 'string') text = text.replace(/^Fork of table #\d+ after step \d+: /, '');       // (the first step of a fork: the server prefixes the label; the fork box above says where it comes from)
+    if ((FORK || S.replay.fork_replay) && typeof text === 'string') text = text.replace(/^Fork of (?:fork #\d+ of )?table #\d+ after (?:step|move) [\d.]+: /, '');       // (the first step of a fork, also in an exported fork's replay: the server prefixes the label with where the fork began; older exports say "after step")
     cur.append(labelNode(text, s));
     if (s.engine && s.engine.detail && s.engine.source === 'log' && !/^Normal turn starts/.test(s.engine.detail)) cur.append(el('div', 'engine-detail', 'Engine: ' + s.engine.detail));
   }
-  $('enginemark').replaceChildren(engineBadge(s.engine));
   if (PLAY && (!S.replay.maps || S.replay.maps.length < 2)) {                   // the maps are still being chosen: only the bar
     for (const id of ['shared', 'zoos', 'side']) { const n = $(id); if (n) n.replaceChildren(); }
     forkBar();
@@ -152,6 +152,7 @@ function renderBoards(picking) {
       if (seat >= 0 && (!PLAY || seat === S.play.seat) && (S.dockSel.seat !== seat || S.dockSel.kind !== 'hand' || S.dockHidden)) { S.dockSel = { seat, kind: 'hand' }; S.dockHidden = false; renderDock(st); }
     }
     forkBar(); renderForkMoves();
+    if (syncMapFold()) renderDock(st);                                  // (a move on the zoo map folds the hand away and opens it again after, dock.js)
     if (SANDBOX) renderSandboxTools(st);
   }
   if (!same) { S.prevZones = S.curZones; S.curZones = {}; S.prevZoneData = S.curZoneData; S.curZoneData = {}; }
@@ -159,7 +160,7 @@ function renderBoards(picking) {
   syncResults();                                                          // (the last step of a finished replay: the switch Final board | Results, results.js)
   // (the four playback buttons are never paled out: at the ends a click does nothing, it is clearer than a state that changes between the final board and the results)
   const fb = $('fork');
-  if (fb) fb.disabled = !s.fork || S.results;
+  if (fb) fb.disabled = FORK ? SANDBOX : !s.fork || S.results;          // (a fork: the button opens the fork's pop-up, fork.js `openForkDialog`; the sandbox: off for now)
   const list = $('moves');
   list.querySelector('.on')?.classList.remove('on');
   const li = list.children[S.step];
@@ -192,7 +193,10 @@ function init() {
   buildTimeline();
   setupSidebar();
   setupNoTips();
-  $('first').onclick = () => { go(0); };
+  $('first').onclick = () => { goHome(); };
+  const tip = (id, t, key) => { const b = $(id); if (b) { b.title = t + ' (' + key + ')'; b.setAttribute('aria-label', t); } };
+  tip('prev', 'Move back one step', '←'); tip('next', 'Move forward one step', '→');
+  tip('last', PLAY || FORK ? 'Jump to last step' : 'Jump to post-game table', 'End');          // (the replay ends on its results table; a fork, the sandbox and a live game end on their last step)
   $('prev').onclick = () => { stepBy(-1); };
   $('next').onclick = () => { stepBy(1); };
   $('play').onclick = () => { setPlaying(!S.timer); };
@@ -213,16 +217,19 @@ function init() {
     if ((e.key === 's' || e.key === 'S') && e.ctrlKey && !typing && !e.altKey && !e.metaKey && !e.shiftKey && S.shoebillKey) { e.preventDefault(); playShoebill(); return; }          // (Ctrl + S: the Shoebill's call, animal-sounds.js; the browser's "Save page" is kept off)
     if ((e.key === 's' || e.key === 'S') && !shortcutsOpen() && !typing && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); toggleSettings(); return; }
     if (!typing && roundJumps() && !settingsOpen() && !shortcutsOpen() && !povDialogOpen() && (e.ctrlKey || e.altKey) && !e.metaKey && !e.shiftKey) {          // round jumps (replay, sandbox)
-      const dig = /^(?:Digit|Numpad)([1-9])$/.exec(e.code || '');
+      const dig = /^(?:Digit|Numpad)([0-9])$/.exec(e.code || '');
       if (e.ctrlKey && !e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); goRoundBy(e.key === 'ArrowLeft' ? -1 : 1); return; }
-      if (dig) { e.preventDefault(); goRound(+dig[1]); return; }          // (Ctrl + n; Alt + n too: browsers keep Ctrl + 1-9 for their tabs)
+      if (dig) { e.preventDefault(); if (dig[1] === '0') goStart(); else goRound(+dig[1]); return; }          // (Ctrl + 0: the start of the replay, with the choice of the spectated player)          // (Ctrl + n; Alt + n too: browsers keep Ctrl + 1-9 for their tabs)
+    }
+    if (!typing && roundJumps() && !settingsOpen() && !shortcutsOpen() && !povDialogOpen() && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {          // Shift + Left / Right: the start of this / the next turn (replay, sandbox)
+      e.preventDefault(); goTurnBy(e.key === 'ArrowLeft' ? -1 : 1); return;
     }
     if (settingsOpen() || shortcutsOpen() || povDialogOpen() || typing || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === 'Tab' && !MINIGAME) { if (cycleDockTab(e.shiftKey ? -1 : 1)) e.preventDefault(); return; }       // (Tab / Shift + Tab: the tabs of the shown cards, dock.js)
     if (e.key === 'm' || e.key === 'M') { e.preventDefault(); toggleMute(); return; }          // (M: sound off / back to the volume it had, settings.js `toggleMute`)
     if ((e.key === 'q' || e.key === 'Q') && tabbedLayout()) { e.preventDefault(); zooStep(e.shiftKey ? -1 : 1); return; }          // (Q / Shift + Q: the other player board, only while the boards are Tabbed; the arrows on the board's name tab do the same, `zooStep`)
-    const keys = { ArrowLeft: () => stepBy(-1), ArrowRight: () => stepBy(1), ' ': () => { document.activeElement?.blur?.(); setPlaying(!S.timer); }, Home: () => go(0), h: () => toggleDock(), H: () => toggleDock(), End: () => go(S.replay.steps.length - 1, 99) };
-    if (S.results && !FORK && !PLAY && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) keys[e.key] = () => { if (!!S.gsGraph === (e.key === 'ArrowDown')) return; S.gsGraph = e.key === 'ArrowDown'; syncResults(); };       // (on the game stats: ↑ Table, ↓ Graph; the key of the view that is already open does nothing, no redraw)
+    const keys = { ArrowLeft: () => stepBy(-1), ArrowRight: () => stepBy(1), ' ': () => { document.activeElement?.blur?.(); setPlaying(!S.timer); }, Home: () => goHome(), h: () => toggleDock(), H: () => toggleDock(), End: () => go(S.replay.steps.length - 1, 99) };
+    if (S.results && !PLAY && !SANDBOX && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) keys[e.key] = () => { if (!!S.gsGraph === (e.key === 'ArrowDown')) return; S.gsGraph = e.key === 'ArrowDown'; syncResults(); };       // (on the game stats: ↑ Table, ↓ Graph; the key of the view that is already open does nothing, no redraw)
     if (FORK && e.key === ' ') return;                                  // (no autoplay in a fork / sandbox / live game: Space must keep pressing the focused button)
     if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
   });
@@ -249,9 +256,9 @@ function init() {
   else if (!MINIGAME) {
     initForkReplay();                                                      // (an exported fork: where it began and the way back to the table)
     const fb = $('fork');
-    if (fb) fb.onclick = () => { if (S.replay.steps[S.step].fork) window.open('/fork.html?table=' + encodeURIComponent(table) + '&step=' + S.step + '&at=' + moveHash(S.step, 0) + '&pov=' + povParam() + '&orient=' + orientParam() + (params.get('source') === 'upload' ? '&source=upload' : '') + (S.replay.fork_replay && S.step > S.replay.fork_replay.step ? '&fork=' + encodeURIComponent(S.replay.fork_replay.id) : ''), '_blank'); };       // (a step of an exported fork's own moves is forked from its record; the steps before it are the original game's)
+    if (fb) fb.onclick = () => { if (S.replay.steps[S.step].fork) window.open(forkLink({ move: moveAddress(S.step), seed: nextForkSeed(), pov: S.pov, orient: S.orient, source: params.get('source'), fork: S.replay.fork_replay && S.step > S.replay.fork_replay.step ? S.replay.fork_replay.id : null }), '_blank'); };       // (forksave.js: the short address; the fork takes the next seed number; a step of an exported fork's own moves is forked from its record, the steps before it are the original game's)
   }
-  const [h1, h2, hr] = PLAY ? [S.replay.steps.length - 1, 0] : FORK || MINIGAME ? [0, 0] : stepOfHash(location.hash);
+  const [h1, h2, hr] = PLAY ? [S.replay.steps.length - 1, 0] : FORK && S.forkRestored ? ((h) => [Math.max(h[0], S.forkAt), h[0] < S.forkAt ? 0 : h[1]])(stepOfHash(location.hash)) : FORK || MINIGAME ? [S.forkAt, 0] : stepOfHash(location.hash);          // (a fork whose moves came back from the tab's storage opens on the move of its address, forksave.js)          // (a fork opens on its own first step: the game before it is its history)
   if (loadProgress) loadProgress.done();
   $('loading').hidden = true;
   $('app').hidden = false;

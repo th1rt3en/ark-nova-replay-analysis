@@ -2,6 +2,8 @@
 import json
 import random
 import re
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -429,3 +431,55 @@ def test_a_page_opened_later_gets_the_log_so_far_as_its_viewer_reads_it():
     assert logs[0] and len(logs[0]) == len(logs[1]) == len(spectator)
     assert [e["version"] for e in logs[0]] == sorted(e["version"] for e in logs[0])
     assert all(e["label"] for e in logs[0])
+
+
+def _both_checked_before_either_commits(monkeypatch, service_module):
+    """Both requests are checked on the same position, then one of them waits until the other has committed: the worst case of two requests at once (the slower
+    one must not take the version the faster one left in the shared cache)."""
+    gate, calls, lock = threading.Barrier(2, timeout=5), [0], threading.Lock()
+    real = service_module.apply
+    def apply(state, act):
+        out = real(state, act)
+        with lock:
+            calls[0] += 1
+            first_two = calls[0] <= 2                                            # (the two moves; later calls are the retry's reading of the table)
+        if first_two and gate.wait() == 0:
+            time.sleep(0.4)
+        return out
+    monkeypatch.setattr(service_module, "apply", apply)
+    return gate
+
+
+def test_the_same_move_sent_twice_at_once_goes_in_once_and_the_table_stays_readable(monkeypatch):
+    import ark_nova.live.service as service_module
+    client, keeper, _ = _app()
+    game_id, players = _start(client)
+    _join_both(client, game_id, players)
+    views = [p.state() for p in players]
+    mover = next(i for i, v in enumerate(views) if v.get("decision"))
+    act = views[mover]["decision"]["actions"][0]
+    gate = _both_checked_before_either_commits(monkeypatch, service_module)
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda rid: players[mover].move(0, act, request_id=rid), ["a", "b"]))
+    gate.abort()
+    assert sorted(r.status_code for r in results) == [200, 409]
+    assert keeper.state(game_id)["version"] == 1
+    _, _, cold = _app(keeper)                                                     # (a server that reads the table from the keeper: the move must not be in it twice)
+    assert cold._load(game_id, fresh=True).version == 1
+
+
+def test_both_simultaneous_moves_sent_at_once_go_in(monkeypatch):
+    import ark_nova.live.service as service_module
+    client, keeper, _ = _app()
+    game_id, players = _start(client)
+    _join_both(client, game_id, players)
+    views = [p.state() for p in players]
+    assert all(v.get("decision") for v in views)                                  # (the initial discard: both players decide at once)
+    gate = _both_checked_before_either_commits(monkeypatch, service_module)
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda i: players[i].move(0, views[i]["decision"]["actions"][0], request_id=f"r{i}"), [0, 1]))
+    gate.abort()
+    assert [r.status_code for r in results] == [200, 200], [r.text for r in results]
+    assert keeper.state(game_id)["version"] == 2
+    _, _, cold = _app(keeper)
+    assert cold._load(game_id, fresh=True).version == 2

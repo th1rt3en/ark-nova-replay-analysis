@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pond lab</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #6f9a3c; font: 600 13px/1 system-ui, sans-serif; }
+  #stage { position: fixed; inset: 0; background: #6f9a3c url(assets/pond_lab/grass_tile.webp) repeat; }
+  #pond { position: absolute; left: 0; top: 0; width: 1320px; height: 800px; transform-origin: 0 0; image-rendering: auto; }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #bar { position: fixed; left: 12px; right: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 8px; z-index: 2; }
+  #bar div { display: flex; background: rgba(22, 40, 28, .82); border-radius: 6px; overflow: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+  #bar button { border: 0; background: none; color: #dfe9dc; padding: 9px 12px; font: inherit; cursor: pointer; }
+  #bar button + button { border-left: 1px solid rgba(255, 255, 255, .12); }
+  #bar button:hover { background: rgba(255, 255, 255, .1); }
+  #bar button.on { background: #2f7a55; color: #fff; }
+  #nogl[hidden] { display: none; }
+  #nogl { position: fixed; inset: 0; display: grid; place-items: center; color: #fff; }
+</style>
+</head>
+<body>
+<div id="stage"><img id="pond" src="assets/pond_lab/pond_4x.webp" alt=""></div>
+<canvas id="gl"></canvas>
+<div id="bar">
+  <div><button data-k="species:pelican">Pelican</button><button data-k="species:mallard">Mallard</button></div>
+  <div><button data-k="view:park">Park size</button><button data-k="view:big">Enlarged</button></div>
+  <div><button data-k="mode:walk">Walk</button><button data-k="mode:swim">Swim</button></div>
+  <div><button data-k="test:turn" title="Full turn on the spot">360°</button><button data-k="test:straight" title="Straight walk">Straight</button><button data-k="test:corner" title="90° turn while walking">90°</button></div>
+  <div><button data-k="test:loop" title="Swim round the pond">Swim loop</button><button data-k="test:ashore" title="Swim to the east bank and walk out">Ashore</button><button data-k="test:enter" title="Walk into the water and swim off">Into water</button></div>
+  <div><button data-k="slow:1" title="Quarter speed">¼×</button><button data-k="auto:1" title="The pond routes one after the other">Loop</button></div>
+</div>
+<div id="nogl" hidden>WebGL is off in this browser.</div>
+<script type="module" src="js/pond-lab.js?v=lab14"></script>
+</body>
+</html>

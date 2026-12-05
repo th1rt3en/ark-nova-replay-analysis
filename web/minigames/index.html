@@ -1,41 +1,8 @@
 <!doctype html>
-<html lang="en">
-<head>
+<!-- The old address of /arcade (the park's places were renamed, changelog "The park's places have new names"): links and bookmarks to it go on, with the table, the step and the other settings of the address. -->
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mini games - Park Nova</title>
-<link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/css/lobbies.css">
-<link rel="stylesheet" href="/css/park-fonts.css">
-<link rel="stylesheet" href="/css/poster-page.css">
-<link rel="stylesheet" href="/css/poster-content.css">
-</head>
-<body class="poster m-mini">
-<p class="small"><a href="/">&larr; Park Nova</a> &middot; <a href="/ratings.html">Ratings</a></p>
-<main class="pp">
-<h1>Mini games</h1>
-<p class="muted">A new puzzle every day at 00:00 UTC, played on a real finished game.</p>
-<div class="modes" id="games" aria-live="polite">
-  <section class="mode unavailable" id="soon" aria-labelledby="m-soon" aria-disabled="true">
-    <h2 id="m-soon">More mini games <span class="badge">Coming soon</span></h2>
-    <p class="muted">More mini games and puzzles are on the way.</p>
-  </section>
-</div>
-<section id="past" class="lb" aria-labelledby="past-h" hidden>
-  <h2 id="past-h">Play a past puzzle</h2>
-  <p class="muted small">Pick a day to play that day's puzzle. Days you have played show your score.</p>
-  <div id="pastlist" class="pastlist"></div>
-</section>
-<section id="boards" class="lb" aria-labelledby="lb-h" hidden>
-  <h2 id="lb-h">Leaderboards</h2>
-  <p class="muted small">Each game has its own scores. Only players who are logged in are ranked.</p>
-  <div id="lbtabs" class="lbtabs" role="tablist" aria-label="Leaderboard of a game"></div>
-  <div id="lbpanel" class="lbpanel" role="tabpanel"></div>
-</section>
-<p id="err" class="muted" hidden></p>
-</main>
-<script type="module" src="/js/minigames/hub.js"></script>
-<script type="module" src="/js/account.js"></script>
-<script type="module" src="/js/notify.js"></script>
-</body>
-</html>
+<meta name="robots" content="noindex">
+<title>Park Nova</title>
+<script>location.replace('/arcade' + location.search + location.hash);</script>
+<noscript><meta http-equiv="refresh" content="0; url=/arcade"></noscript>
+<p>This page has moved: <a href="/arcade">/arcade</a></p>

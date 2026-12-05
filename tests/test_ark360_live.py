@@ -137,7 +137,7 @@ def test_an_ark360_game_records_and_replays_with_its_layout():
     st = new_game(record["options"], record["player_ids"], record["tail_seed"])
     assert st.players[0].bonus_layout == layout                                                                 # (the seed makes it again)
     kept = from_record.effective_steps(record["steps"])
-    for step, item in zip(body["steps"][1:], kept):
+    for step, item in zip([x for x in body["steps"] if not x.get("sub")][1:], kept):          # (the moves' own steps; their lines are steps of their own, `sub`)
         a = item["step"]["action"]
         st = apply(st, Action(a["player"], a["kind"], a["args"]))
         assert _same(step["state"], state_view(st)), step["index"]

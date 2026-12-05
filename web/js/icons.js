@@ -89,9 +89,9 @@ export const SLOT_NUMBER = new Set(['money', 'xtoken', 'reputation', 'conservati
 // ---- rendering ------------------------------------------------------------------------------------------------
 export const ACTION_NAMES = { animals: 'Animals', association: 'Association', build: 'Build', cards: 'Cards', sponsors: 'Sponsors' };
 // the descriptive names of the special action cards of Marine Worlds (variant 1-4 of each type), for the tooltips; variant 0 is the plain card
-export const VARIANT_NAMES = { animals_1: 'Ignore Animals', animals_2: 'Hunter Animals', animals_3: 'Discount Animals', animals_4: 'Mark Animals', association_1: 'Supply Association', association_2: 'Hire Association',
+export const VARIANT_NAMES = { animals_1: 'Ignore Animals', animals_2: 'Hunter Animals', animals_3: 'Discount Animals', animals_4: 'Mark Animals', association_1: 'Duplicate Association', association_2: 'Hire Association',
   association_3: 'X Association', association_4: 'Self-clever Association', build_1: 'Pavilion Build', build_2: 'Kiosk Build', build_3: '+1 Build', build_4: 'Terrain Build', cards_1: 'Keep Cards', cards_2: 'Digging Cards',
-  cards_3: 'Snap Cards', cards_4: 'Clever Cards', sponsors_1: 'Trade Sponsors', sponsors_2: 'Money Sponsors', sponsors_3: 'Sunbathing Sponsors', sponsors_4: 'Marketing Sponsor' };
+  cards_3: 'Snap Cards', cards_4: 'Clever Cards', sponsors_1: 'Trade Sponsors', sponsors_2: 'Money Sponsors', sponsors_3: 'Sunbathing Sponsors', sponsors_4: 'Marketing Sponsors' };
 
 export const ACTION_ICON = { animals: 'action-animals', association: 'action-association', build: 'action-build', cards: 'action-cards', sponsors: 'action-sponsors' };
 export function pic(name, h) {

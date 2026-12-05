@@ -350,8 +350,9 @@ def test_multiplier_can_put_the_card_back_several_times_for_x_tokens():
     s = _sponsor_state(level=1)
     s.players[0].action_cards[4].tokens = ["Multiplier", "Multiplier"]
     s.players[0].x_tokens = 0
-    s = apply(s, Action(0, "skip_action", {"type": "sponsors", "repeat": 2}))
-    assert s.players[0].x_tokens == 3 and s.players[0].action_cards[0].tokens == []
+    for _ in range(3):                                                                  # (each X-back of the card is a move of its own, BGA: the card waits on its slot while a Multiplier is left)
+        s = apply(s, Action(0, "skip_action", {"type": "sponsors"}))
+    assert s.players[0].x_tokens == 3 and s.players[0].action_cards[0].type == "sponsors" and s.players[0].action_cards[0].tokens == []
 
 
 def test_multiplier_abilities_place_the_token_on_the_named_action_card():

@@ -1,8 +1,8 @@
-// The Library hall (library/index.html): one candle-lit wall of mahogany bookcases, drawn as an SVG. Four bays, one per section of the library:
+// The Library hall (science-library.html): one candle-lit wall of mahogany bookcases, drawn as an SVG. Four bays, one per section of the library:
 // Cards (opens the card library), Action cards, Bonus tiles (over an open fire) and Maps (a world map, the continent atlases, a globe that spins on a click).
 // A narrow bookcase between them is a door, ajar, with a dark-red glow behind it. A cat sits in a basket by the fire: it blinks, and a click pets it.
-import { isPlaying, fadeOutThen, getSoundVolume } from './library_sound.js?v=20261120a';
-const svg = document.getElementById('hall');
+import { isPlaying, getSoundVolume } from './library_audio.js?v=20261121c';
+import { wheelPoints } from './park-sound.js?v=snd1';
 const INK = '#2A1210', BRASS = '#D9A441';
 const F = (n) => Math.round(n * 10) / 10;
 function rng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -134,7 +134,7 @@ const PANDA = `<g><path d="M-16 23q8 -7 16 -2q8 -5 16 2" fill="none" stroke="${B
 
 /* ---------- geometry ---------- */
 const BAYS = [{ id: 'cards', name: 'CARDS', x0: 56, x1: 404 }, { id: 'action', name: 'ACTION CARDS', x0: 440, x1: 760 }, { id: 'tiles', name: 'BONUS TILES', x0: 920, x1: 1224 }, { id: 'maps', name: 'MAPS', x0: 1260, x1: 1544 }];
-const LIVE = { cards: '/library/cards', action: '/library/actions', tiles: '/library/tiles', maps: '/library/maps' };          // the bays that open a page (a bay missing here is "coming soon")
+const LIVE = { cards: '/science-library/cards', action: '/science-library/actions', tiles: '/science-library/tiles', maps: '/science-library/maps' };          // the bays that open a page (a bay missing here is "coming soon")
 const DOOR = { x0: 796, x1: 884 };
 const SH = [250, 358, 466, 574, 682, 790];
 const arch = (x0, x1, pad = 0) => `M${x0 - pad} 790V150Q${x0 - pad} ${100 - pad} ${(x0 + x1) / 2} ${84 - pad}Q${x1 + pad} ${100 - pad} ${x1 + pad} 150V790Z`;
@@ -153,8 +153,12 @@ function cards() {
 // Worn bookcloth binders: actual action artwork, aged labels and recessed rings.
 
 const binderIcons=["/icons/r3c7.webp", "/icons/r3c8.webp", "/icons/r3c9.webp", "/icons/r3c10.webp", "/icons/r3c12.webp"];
-function drawBinders(){let result='';for(let i=0;i<5;i++){
-const x=523+i*36,y=SH[5]-88,c=['#167b9d','#197aab','#176b99','#9c3064','#227b9b'][i];
+function drawBinders(){
+const colors=['#167b9d','#197aab','#176b99','#9c3064','#227b9b'];
+const redIndex=Math.floor(Math.random()*colors.length);
+[colors[3],colors[redIndex]]=[colors[redIndex],colors[3]];
+let result='';for(let i=0;i<colors.length;i++){
+const x=523+i*36,y=SH[5]-88,c=colors[i];
 let wear='';const rand=rng(412+i);for(let j=0;j<95;j++){const xx=2+rand()*32,yy=2+rand()*83;wear+=`<path d="M${F(xx)} ${F(yy)}l${F(.3+rand()*1.4)} ${F(rand()*.4)}" stroke="${j%2?'#e4c99b':'#190c08'}" opacity="${(.04+rand()*.12).toFixed(2)}" stroke-width=".25"/>`;}
 const label='#e2cfa4';
 result+=`<g transform="translate(${x} ${y})"><rect x="1" y="2" width="36" height="87" rx="2" fill="#100806" opacity=".65"/><path d="M2 0Q18 -1 34 1L36 86Q18 89 0 87V3Z" fill="${c}" stroke="#28160f" stroke-width="1.2"/><path d="M3 3V84M33 3V84" stroke="#ceb78c" stroke-width=".5" opacity=".28"/><rect x="0" y="1" width="36" height="86" fill="url(#sp)"/>${wear}`;
@@ -215,7 +219,8 @@ function compactRadio() {
 }
 // The way back to the park: big-cat paw tracks at the bottom left that walk slowly out of the library on their own (one print after the other
 // toward the left edge, then they fade back; css/library.css). They are the link: hover or focus makes them glow and shows "← Back to Park Nova" in
-// gilt letters (no tooltip: the label is the hint), a click goes there (the click handler at the bottom of this file fades the sound out first).
+// gilt letters (no tooltip: the label is the hint), a click goes there (science-library.js follows it and fades the sound out first; it also keeps the
+// address out of the browser's link preview: the href moves to data-href).
 // The hover never touches the prints' walk (css/library.css): only their colour and the glow of the group around them change.
 function parkReturn() {
   const PAW = '<ellipse cx="0" cy="2" rx="4.2" ry="3.4"/><circle cx="-4.4" cy="-3.2" r="1.6"/><circle cx="-1.5" cy="-5.4" r="1.6"/><circle cx="1.8" cy="-5.4" r="1.6"/><circle cx="4.6" cy="-3.2" r="1.6"/>';
@@ -261,13 +266,11 @@ function tiles() {
   let sparks = ''; for (let i = 0; i < 9; i++) sparks += `<circle class="spark" cx="${1040 + (i * 23) % 70}" cy="${700 - (i % 3) * 14}" r="${1.4 + (i % 3) * .5}" fill="#FFD27A" style="--d:${1.6 + (i * .37) % 1.6}s;--l:${-(i * .53) % 3}s;--x:${(i % 2 ? 1 : -1) * (6 + i * 3)}px"/>`;
   return bayBack(a, b) + d + ivy(960, 96, 3, 12) + ivy(1180, 92, 4, 14)
     + `<rect x="984" y="334" width="176" height="26" fill="#CFE6E2" opacity=".2" stroke="${BRASS}" stroke-width="2"/>${lay}<path d="M994 338l18 18M1110 337l20 20" stroke="#fff" stroke-width="2" opacity=".28"/>`
-    + `<g><path d="M-9 0h18l-3 -5h-12z" transform="translate(954 360)" fill="${BRASS}" stroke="${INK}" stroke-width="1.2"/><rect x="950.5" y="322" width="7" height="33" rx="2" fill="url(#wax)" stroke="${INK}" stroke-width="1.1"/><g transform="translate(954 322)"><path class="flame" d="M0 -1q-6 -8 0 -19q6 11 0 19z" fill="#FFD27A"/></g>
-        <path d="M-9 0h18l-3 -5h-12z" transform="translate(1190 360)" fill="${BRASS}" stroke="${INK}" stroke-width="1.2"/><rect x="1186.5" y="328" width="7" height="27" rx="2" fill="url(#wax)" stroke="${INK}" stroke-width="1.1"/><g transform="translate(1190 328)"><path class="flame" style="--fd:.8s" d="M0 -1q-6 -8 0 -19q6 11 0 19z" fill="#FFD27A"/></g></g>`
     + `<rect x="930" y="384" width="284" height="406" fill="#5F5458"/>${st}
        <path d="M966 790V566Q966 470 1072 460Q1178 470 1178 566V790Z" fill="#3A2E30"/><path d="M976 790V568Q976 480 1072 471Q1168 480 1168 568V790Z" fill="#1A0B09"/>
        <path d="M976 640H1168M976 700H1168M1010 600V640M1072 640V700M1134 600V640M1040 700V760M1104 700V760" stroke="#2E1512" stroke-width="2" opacity=".8"/>
        <ellipse class="glow" cx="1072" cy="760" rx="120" ry="70" fill="url(#gf)" style="--gd:.5s"/>
-       <g clip-path="url(#cfire)"><image id="fire" x="962" y="476" width="220" height="318" preserveAspectRatio="none"/></g>${sparks}
+       <g clip-path="url(#cfire)"><foreignObject id="fire" x="962" y="476" width="220" height="318"></foreignObject></g>${sparks}
        <g stroke="${INK}" stroke-width="2"><rect x="1000" y="762" width="150" height="20" rx="10" fill="#5A3420" transform="rotate(-5 1075 772)"/><rect x="996" y="766" width="150" height="20" rx="10" fill="#6A3E26" transform="rotate(6 1071 776)"/></g><path d="M1006 770l136 -10M1002 780l138 12" stroke="#FF9A3A" stroke-width="3" stroke-linecap="round" stroke-dasharray="10 14 22 9 6 16" class="glow" style="--gd:.5s;mix-blend-mode:screen"/><ellipse cx="1072" cy="786" rx="80" ry="8" fill="#FF8A3A" opacity=".6" class="glow" style="--gd:.7s"/>
        <path d="M986 790V744M1014 790V752M1042 790V756M1072 790V758M1102 790V756M1130 790V752M1158 790V744M980 772H1164" stroke="#17100F" stroke-width="5" stroke-linecap="round"/>
        <g transform="translate(1072 424)"><circle r="21" fill="#7E7276" stroke="#3A2E30" stroke-width="2"/><g transform="scale(.9)"><g fill="#3A2E30"><circle cx="0" cy="5" r="7"/><circle cx="-9" cy="-4" r="3.4"/><circle cx="-3.4" cy="-9" r="3.4"/><circle cx="3.4" cy="-9" r="3.4"/><circle cx="9" cy="-4" r="3.4"/></g></g></g>`
@@ -371,9 +374,9 @@ function props() {
   return `<rect x="952" y="816" width="240" height="16" rx="3" fill="#6E6266" stroke="#3A2E30" stroke-width="1.8"/>
     <g><ellipse cx="1564" cy="862" rx="40" ry="6" fill="#000" opacity=".3"/><rect x="1530" y="842" width="66" height="16" rx="2" fill="#5A1A28" stroke="${INK}" stroke-width="1.4"/><rect x="1536" y="827" width="58" height="15" rx="2" fill="#2F5248" stroke="${INK}" stroke-width="1.4"/><rect x="1532" y="813" width="56" height="14" rx="2" fill="#C98B3A" stroke="${INK}" stroke-width="1.4"/><path d="M1540 850h20M1546 834h18" stroke="${BRASS}" stroke-width="2"/></g>`;
 }
-// the lights: nothing floats. A brass lantern hangs on a chain in the arch of each bay, and candles stand in brass sconces on four of the pillars.
-const LANTERNS = [230, 600, 1072, 1402], SCONCES = [[422, 430], [778, 400], [902, 400], [1242, 430]];
-const FLAMES = [...LANTERNS.map((x) => [x, 120]), ...SCONCES.map(([x, y]) => [x, y - 44]), [954, 312], [1190, 318]];
+// the lights: nothing floats. A brass lantern hangs on a chain in the arch of each bay, and candles stand in brass sconces on all six pillars.
+const LANTERNS = [230, 600, 1072, 1402], SCONCES = [[422, 430], [778, 400], [902, 400], [1242, 430], [38, 430], [1562, 430]];
+const FLAMES = [...LANTERNS.map((x) => [x, 120, 190, "gw"]), ...SCONCES.map(([x, y]) => [x, y - 44, 140, "sconce-halo"])];
 function fixtures() {
   const flame = (i) => `<path class="flame" style="--fd:${F(.7 + (i * .13) % .5)}s" d="M0 0q-5.5 -8 0 -18q5.5 10 0 18z" fill="#FFD27A"/>`;
   return LANTERNS.map((x, i) => `<g><path d="M${x} 86V104" stroke="${INK}" stroke-width="3"/><path d="M${x} 86V104" stroke="${BRASS}" stroke-width="1.4" stroke-dasharray="3 2"/><path d="M${x - 9} 108L${x} 101L${x + 9} 108Z" fill="${BRASS}" stroke="${INK}" stroke-width="1.3" stroke-linejoin="round"/><rect x="${x - 8}" y="108" width="16" height="24" rx="2" fill="#FFE9A8" opacity=".35" stroke="${BRASS}" stroke-width="2"/><rect x="${x - 2.5}" y="121" width="5" height="10" fill="url(#wax)" stroke="${INK}" stroke-width=".8"/><g transform="translate(${x} 121) scale(.8)">${flame(i)}</g><rect x="${x - 10}" y="131" width="20" height="4" rx="2" fill="${BRASS}" stroke="${INK}" stroke-width="1.2"/></g>`).join('')
@@ -381,7 +384,7 @@ function fixtures() {
 }
 function motes() { const r = rng(5); let s = ''; for (let i = 0; i < 34; i++) s += `<circle class="mote" cx="${F(r() * 1600)}" cy="${F(120 + r() * 700)}" r="${F(.8 + r() * 1.5)}" fill="#FFE9B0" style="--md:${F(14 + r() * 16)}s;--ml:${F(-r() * 30)}s;--mx:${F((r() - .5) * 120)}px;--mo:${F(.25 + r() * .45)}"/>`; return s; }
 function lights() {
-  return FLAMES.map(([x, y], i) => `<circle class="glow" cx="${x}" cy="${y}" r="${i < 4 ? 190 : 140}" fill="url(#gw)" style="--gd:${F(1.8 + (i * .7) % 2)}s"/>`).join('')
+  return FLAMES.map(([x, y, radius, gradient], i) => `<circle class="glow" cx="${x}" cy="${y}" r="${radius}" fill="url(#${gradient})" style="--gd:${F(1.8 + (i * .7) % 2)}s"/>`).join('')
     + `<circle class="glow" cx="1072" cy="720" r="330" fill="url(#gf)" style="--gd:.6s"/><ellipse class="glow" cx="1072" cy="850" rx="330" ry="50" fill="url(#gf)" style="--gd:.8s"/>`;
 }
 /* ---------- the cat: a tuxedo cat sitting in a basket by the fire. It blinks; a click pets it (it leans its head into the hand, eyes shut, hearts rise). ---------- */
@@ -411,7 +414,9 @@ const catSVG = (() => {
 /* ---------- assemble ---------- */
 const clips = BAYS.map((b) => `<clipPath id="c${b.id}"><path d="${arch(b.x0, b.x1)}"/></clipPath>`).join('') + `<clipPath id="cdoor"><path d="${arch(DOOR.x0, DOOR.x1)}"/></clipPath>`;
 const content = { cards, action, tiles, maps };
-svg.innerHTML = `<defs>${clips}
+export function mount(view, { signal, navigate, ready }) {
+  const svg = view.querySelector('#hall');
+  svg.innerHTML = `<defs>${clips}
   <linearGradient id="sp" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".3" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".38"/></linearGradient>
   <linearGradient id="wood" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5C2A20"/><stop offset=".5" stop-color="#6E3024"/><stop offset="1" stop-color="#3E1A15"/></linearGradient>
   <linearGradient id="col" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#3A1814"/><stop offset=".35" stop-color="#9A5038"/><stop offset=".55" stop-color="#7A3A2C"/><stop offset="1" stop-color="#2E120F"/></linearGradient>
@@ -427,6 +432,7 @@ svg.innerHTML = `<defs>${clips}
   <linearGradient id="flr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#3A1814"/><stop offset="1" stop-color="#5C2A20"/></linearGradient>
   <linearGradient id="gr2" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#B3243A" stop-opacity=".0"/><stop offset=".45" stop-color="#C2344D" stop-opacity=".5"/><stop offset="1" stop-color="#B3243A" stop-opacity="0"/></linearGradient>
   <radialGradient id="gw"><stop offset="0" stop-color="#FFD98A" stop-opacity=".55"/><stop offset=".35" stop-color="#FFB15C" stop-opacity=".2"/><stop offset="1" stop-color="#FF9A4A" stop-opacity="0"/></radialGradient>
+  <radialGradient id="sconce-halo"><stop offset="0" stop-color="#FFD98A" stop-opacity=".24"/><stop offset=".35" stop-color="#FFB15C" stop-opacity=".09"/><stop offset="1" stop-color="#FF9A4A" stop-opacity="0"/></radialGradient>
   <clipPath id="cfire"><path d="M976 800V568Q976 480 1072 471Q1168 480 1168 568V800Z"/></clipPath><filter id="fblur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter><radialGradient id="fp0"><stop offset="0" stop-color="#FFFBE0"/><stop offset=".45" stop-color="#FFE27A" stop-opacity=".85"/><stop offset="1" stop-color="#FFB03B" stop-opacity="0"/></radialGradient><radialGradient id="fp1"><stop offset="0" stop-color="#FFC65A" stop-opacity=".95"/><stop offset=".5" stop-color="#FF8A2A" stop-opacity=".7"/><stop offset="1" stop-color="#E8501F" stop-opacity="0"/></radialGradient><radialGradient id="fp2"><stop offset="0" stop-color="#F0602A" stop-opacity=".8"/><stop offset=".55" stop-color="#B92A14" stop-opacity=".45"/><stop offset="1" stop-color="#6E1208" stop-opacity="0"/></radialGradient><radialGradient id="gf"><stop offset="0" stop-color="#FFB25C" stop-opacity=".6"/><stop offset=".4" stop-color="#FF7A2E" stop-opacity=".24"/><stop offset="1" stop-color="#FF5A1E" stop-opacity="0"/></radialGradient><radialGradient id="gr"><stop offset="0" stop-color="#E0465C" stop-opacity=".75"/><stop offset=".4" stop-color="#9E1F35" stop-opacity=".4"/><stop offset="1" stop-color="#6E1223" stop-opacity="0"/></radialGradient>
   <radialGradient id="lit"><stop offset="0" stop-color="#FFD98A" stop-opacity=".6"/><stop offset="1" stop-color="#FFB15C" stop-opacity="0"/></radialGradient>
   <radialGradient id="ball" cx=".35" cy=".3"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient>
@@ -446,114 +452,145 @@ svg.innerHTML = `<defs>${clips}
   <g pointer-events="none">${motes()}</g>
   <rect width="1600" height="900" fill="url(#vig)" pointer-events="none"/>${parkReturn()}`;
 
-const still = matchMedia('(prefers-reduced-motion: reduce)').matches;                    // (the view is fixed: nothing shifts with the pointer)
-const ladderEl = svg.querySelector('#ladder');
-requestAnimationFrame(() => document.body.classList.add('ready'));             // (the radio buttons show only now, together with the hall)
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;                    // (the view is fixed: nothing shifts with the pointer)
+  const ladderEl = svg.querySelector('#ladder');
+  const readyFrame = requestAnimationFrame(ready);             // (the radio buttons show only now, together with the hall)
 
-/* ---------- the globe: a click spins it twice round, fast, back to Greenwich ---------- */
-const globe = svg.querySelector('#globe'), gEl = { land: svg.querySelector('#gland'), grat: svg.querySelector('#ggrat'), prime: svg.querySelector('#gprime') }; let spin = null;
-const spinGlobe = (e) => { e.stopPropagation(); spin = { t: 0 }; };
-globe.addEventListener('click', spinGlobe); globe.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spinGlobe(e); } });
-function stepGlobe(dt) { if (!spin) return; spin.t += dt; const u = Math.min(1, spin.t / 1.5), G = globeGeo(-720 * (1 - (1 - u) * (1 - u) * (1 - u)), 37); gEl.land.setAttribute('d', G.land); gEl.grat.setAttribute('d', G.grat); gEl.prime.setAttribute('d', G.prime); if (u >= 1) spin = null; }
-/* ---------- the fire: flames computed pixel by pixel from flowing noise on a small canvas (92 x 110), shown through an <image> in the hearth ---------- */
-const fireImg = svg.querySelector('#fire'), fcv = document.createElement('canvas'); fcv.width = 92; fcv.height = 110;
-const fg = fcv.getContext('2d'), fdata = fg.createImageData(92, 110);
-const LUT = new Uint8ClampedArray(1024); { const st = [[0, 90, 8, 0], [.22, 190, 36, 8], [.45, 240, 96, 16], [.68, 255, 176, 44], [.86, 255, 228, 120], [1, 255, 250, 214]]; for (let i = 1; i < 256; i++) { const v = i / 255; let k = 1; while (v > st[k][0]) k++; const p = st[k - 1], q = st[k], u = (v - p[0]) / (q[0] - p[0]); LUT.set([p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u, p[3] + (q[3] - p[3]) * u, Math.min(1, v * 5) * 255], i * 4); } }
-const perm = new Uint8Array(512); { const r = rng(3); for (let i = 0; i < 256; i++) perm[i] = i; for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [perm[i], perm[j]] = [perm[j], perm[i]]; } for (let i = 0; i < 256; i++) perm[256 + i] = perm[i]; }
-const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), X = xi & 255, Y = yi & 255, a = perm[perm[X] + Y], b = perm[perm[X + 1] + Y], c = perm[perm[X] + Y + 1], d = perm[perm[X + 1] + Y + 1]; return (a + (b - a) * u + (c + (d - c) * u - a - (b - a) * u) * v) / 255; };
-const fbm = (x, y) => vn(x, y) * .5 + vn(x * 2.03, y * 2.03) * .27 + vn(x * 4.1, y * 4.1) * .15 + vn(x * 8.2, y * 8.2) * .08;
-let fireAt = 0;
-function stepFire(now) {
-  if (now < fireAt) return; fireAt = now + 30;                                // about 30 pictures a second
-  const W = 92, H = 110, d = fdata.data, t = now / 1000; let k = 0;
-  for (let j = 0; j < H; j++) { const y = 1 - j / H; for (let i = 0; i < W; i++) { const x = (i / W - .5) * 2, warp = (fbm(x * 1.6 + 7, y * 2 - t * 1.3) - .5) * .5, xx = x + warp * y, half = .8 * (1 - y * .78) + .03, env = Math.max(0, 1 - (xx / half) * (xx / half)), n = fbm(xx * 2.6, y * 3.2 - t * 2.4), n2 = fbm(xx * 5.5 + 3, y * 6 - t * 3.6); let v = env * (1.2 - y * 1.05) + (n - .5) * 1.25 + (n2 - .5) * .5 - y * .42; v = Math.max(0, Math.min(1, (v - .2) * 1.75)); const q = (v * 255 | 0) * 4; d[k++] = LUT[q]; d[k++] = LUT[q + 1]; d[k++] = LUT[q + 2]; d[k++] = LUT[q + 3]; } }
-  fg.putImageData(fdata, 0, 0); fireImg.setAttribute('href', fcv.toDataURL());
-}
-/* ---------- the cat: blinks; a click (or Enter) pets it ---------- */
-const catEl = svg.querySelector('#cat');
-const blink = () => { if (!catEl.classList.contains('pet')) { catEl.classList.add('blink'); setTimeout(() => catEl.classList.remove('blink'), 150); } setTimeout(blink, 2400 + Math.random() * 3600); };
-setTimeout(blink, 1800);
-const meow = new Audio('/sounds/cat_meow.mp3'); meow.preload = 'auto'; meow.volume = .28;          // (about 10 LU over the ambience: the file is -19 LUFS, the loop -34 LUFS at volume .5 = -40; plays only while the hall sound is on)
-const pet = () => { if (catEl.classList.contains('pet')) return; catEl.classList.remove('blink'); catEl.classList.add('pet'); if (isPlaying()) { try { meow.volume = Math.min(1, .28 * getSoundVolume()); meow.currentTime = 0; meow.play().catch(() => {}); } catch { /* no sound */ } } setTimeout(() => catEl.classList.remove('pet'), 1500); };
-catEl.addEventListener('click', pet); catEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pet(); } });
-/* ---------- the sections: Cards opens the card library, Action cards the binder of the action cards; the other two are still to come ---------- */
-let leaving = false;                                                                      // (the ladder rests at the door; a click sends it to the section first, then the page opens)
-const LADDER_REST = 795;
-svg.querySelectorAll('.bay').forEach((g) => {                // the bookcase under the pointer (or focused) lights up its label over the cornice
-  const plq = svg.querySelector(`.plq[data-bay="${g.dataset.bay}"]`), hot = (v) => () => plq && plq.classList.toggle('hot', v);
-  g.addEventListener('mouseenter', hot(true)); g.addEventListener('mouseleave', hot(false)); g.addEventListener('focus', hot(true)); g.addEventListener('blur', hot(false));
-});
-svg.querySelectorAll('.bay').forEach((g) => {
-  const to = LIVE[g.dataset.bay]; if (!to) return;
-  const b = BAYS.find((q) => q.id === g.dataset.bay), target = Math.round((b.x0 + b.x1) / 2 - 45);
-  const open = () => fadeOutThen(() => { location.href = to; });
-  const go = () => {
-    if (leaving) return; leaving = true;
-    if (still) { open(); return; }
-    let done = false; const finish = () => { if (done) return; done = true; ladderEl.removeEventListener('transitionend', onEnd); open(); };
-    const onEnd = (e) => { if (e.target === ladderEl && e.propertyName === 'transform') finish(); };
-    ladderEl.addEventListener('transitionend', onEnd); setTimeout(finish, 1800);
-    ladderEl.style.transform = `translate(${target}px,0)`;
+  /* ---------- the globe: a click spins it twice round, fast, back to Greenwich ---------- */
+  const globe = svg.querySelector('#globe'), gEl = { land: svg.querySelector('#gland'), grat: svg.querySelector('#ggrat'), prime: svg.querySelector('#gprime') }; let spin = null;
+  const spinGlobe = (e) => { e.stopPropagation(); spin = { t: 0 }; };
+  globe.addEventListener('click', spinGlobe); globe.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spinGlobe(e); } });
+  function stepGlobe(dt) { if (!spin) return; spin.t += dt; const u = Math.min(1, spin.t / 1.5), G = globeGeo(-720 * (1 - (1 - u) * (1 - u) * (1 - u)), 37); gEl.land.setAttribute('d', G.land); gEl.grat.setAttribute('d', G.grat); gEl.prime.setAttribute('d', G.prime); if (u >= 1) spin = null; }
+  /* ---------- the fire: flames computed pixel by pixel from flowing noise on a small canvas (92 x 110), shown in the hearth (the canvas itself in a
+     <foreignObject>, stretched to it like the picture it used to be copied into: no picture is encoded and decoded 30 times a second) ---------- */
+  const fcv = document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas'); fcv.width = 92; fcv.height = 110;
+  fcv.style.cssText = 'display:block;width:100%;height:100%';
+  svg.querySelector('#fire').appendChild(fcv);
+  const fg = fcv.getContext('2d'), fdata = fg.createImageData(92, 110);
+  const LUT = new Uint8ClampedArray(1024); { const st = [[0, 90, 8, 0], [.22, 190, 36, 8], [.45, 240, 96, 16], [.68, 255, 176, 44], [.86, 255, 228, 120], [1, 255, 250, 214]]; for (let i = 1; i < 256; i++) { const v = i / 255; let k = 1; while (v > st[k][0]) k++; const p = st[k - 1], q = st[k], u = (v - p[0]) / (q[0] - p[0]); LUT.set([p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u, p[3] + (q[3] - p[3]) * u, Math.min(1, v * 5) * 255], i * 4); } }
+  const perm = new Uint8Array(512); { const r = rng(3); for (let i = 0; i < 256; i++) perm[i] = i; for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [perm[i], perm[j]] = [perm[j], perm[i]]; } for (let i = 0; i < 256; i++) perm[256 + i] = perm[i]; }
+  const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), X = xi & 255, Y = yi & 255, a = perm[perm[X] + Y], b = perm[perm[X + 1] + Y], c = perm[perm[X] + Y + 1], d = perm[perm[X + 1] + Y + 1]; return (a + (b - a) * u + (c + (d - c) * u - a - (b - a) * u) * v) / 255; };
+  const fbm = (x, y) => vn(x, y) * .5 + vn(x * 2.03, y * 2.03) * .27 + vn(x * 4.1, y * 4.1) * .15 + vn(x * 8.2, y * 8.2) * .08;
+  let fireAt = 0;
+  function stepFire(now) {
+    if (now < fireAt) return; fireAt = now + 30;                                // about 30 pictures a second
+    const W = 92, H = 110, d = fdata.data, t = now / 1000; let k = 0;
+    for (let j = 0; j < H; j++) { const y = 1 - j / H; for (let i = 0; i < W; i++) { const x = (i / W - .5) * 2, warp = (fbm(x * 1.6 + 7, y * 2 - t * 1.3) - .5) * .5, xx = x + warp * y, half = .8 * (1 - y * .78) + .03, env = Math.max(0, 1 - (xx / half) * (xx / half)), n = fbm(xx * 2.6, y * 3.2 - t * 2.4), n2 = fbm(xx * 5.5 + 3, y * 6 - t * 3.6); let v = env * (1.2 - y * 1.05) + (n - .5) * 1.25 + (n2 - .5) * .5 - y * .42; v = Math.max(0, Math.min(1, (v - .2) * 1.75)); const q = (v * 255 | 0) * 4; d[k++] = LUT[q]; d[k++] = LUT[q + 1]; d[k++] = LUT[q + 2]; d[k++] = LUT[q + 3]; } }
+    fg.putImageData(fdata, 0, 0);
+  }
+  /* ---------- the cat: blinks; a click (or Enter) pets it ---------- */
+  const catEl = svg.querySelector('#cat');
+  let blinkTimer, blinkEnd, petEnd;
+  const blink = () => {
+    if (!catEl.classList.contains('pet')) {
+      catEl.classList.add('blink');
+      blinkEnd = setTimeout(() => catEl.classList.remove('blink'), 150);
+    }
+    blinkTimer = setTimeout(blink, 2400 + Math.random() * 3600);
   };
-  g.addEventListener('click', go); g.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-});
-addEventListener('pageshow', (e) => { if (!e.persisted) return; leaving = false; ladderEl.style.transition = 'none'; ladderEl.style.transform = `translate(${LADDER_REST}px,0)`; void ladderEl.getBoundingClientRect(); ladderEl.style.transition = ''; });
-/* ---------- the ambient sound: js/library_sound.js (the button, the volume slider, the remembered choice, the loop carried across the pages) ---------- */
-/* ---------- the gramophone: the tone arm follows the sound button, the record turns while the loop plays, a bigger volume slider opens on the lever ---------- */
-{
-  const arm = document.getElementById('gram-arm'), disc = document.getElementById('gram-disc');
-  const lever = document.getElementById('library-volume'), sbtn = document.getElementById('soundbtn'), armHit = document.getElementById('gram-armhit');
-  const UP = 20, PIVOT = ' 104 636';                                       // the arm's angle when lifted; its pivot (in the gramophone's own coordinates)
-  let lift = sbtn.classList.contains('on') ? 0 : 1, speed = 0, turn = 0, prev = performance.now(), drawnLift = -1;
-  (function gram(now) {
-    const dt = Math.min(64, now - prev); prev = now;
-    lift += ((sbtn.classList.contains('on') ? 0 : 1) - lift) * Math.min(1, dt / 120);           // (the arm follows the button: the button shows what really plays)
-    if (Math.abs(lift - drawnLift) > .001) { arm.setAttribute('transform', 'rotate(' + (UP * lift).toFixed(2) + PIVOT + ')'); drawnLift = lift; }
-    speed += ((isPlaying() && getSoundVolume() > 0 ? 1 : 0) - speed) * Math.min(1, dt / 450);   // (winds up and runs down like a real record)
-    if (speed > .002) { turn = (turn + speed * dt * .2) % 360; disc.setAttribute('transform', 'rotate(' + turn.toFixed(2) + ')'); }
-    requestAnimationFrame(gram);
-  })(prev);
-  armHit.addEventListener('click', () => sbtn.click());                     // the second way to switch the sound: drop or lift the arm
-  armHit.addEventListener('mouseenter', () => armHit.setAttribute('aria-label', sbtn.classList.contains('on') ? 'Lift the arm (mute)' : 'Drop the arm (sound on)'));
-  // the bigger slider: opens below the lever on hover or focus, stays while the pointer is on the lever or on it; 0-100 marks to click
-  const pop = document.createElement('div'); pop.id = 'volpop'; pop.setAttribute('role', 'group'); pop.setAttribute('aria-label', 'Library volume');
-  pop.innerHTML = '<input type="range" min="0" max="100" step="1" aria-label="Library volume"><div class="ticks">' + [0, 25, 50, 75, 100].map((v) => '<button type="button" data-v="' + v + '">' + v + '</button>').join('') + '</div>';
-  document.body.append(pop);
-  const big = pop.querySelector('input');
-  const sync = () => { big.value = lever.value; big.style.setProperty('--p', lever.value + '%'); };
-  const setVol = (v) => { lever.value = Math.max(0, Math.min(100, Math.round(v))); lever.dispatchEvent(new Event('input', { bubbles: true })); sync(); };
-  let hideT = 0, open = false, dragging = false;
-  const place = () => {
-    const r = lever.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight, cx = r.left + r.width / 2;
-    const left = Math.max(8, Math.min(innerWidth - w - 8, cx - w / 2));
-    pop.style.left = left + 'px'; pop.style.top = Math.min(innerHeight - h - 8, r.bottom + 12) + 'px';
-    pop.style.setProperty('--ax', Math.max(14, Math.min(w - 14, cx - left)) + 'px');
-  };
-  const show = () => { clearTimeout(hideT); sync(); place(); pop.classList.add('on'); open = true; };
-  const hideSoon = () => { if (dragging) return; clearTimeout(hideT); hideT = setTimeout(() => { pop.classList.remove('on'); open = false; }, 280); };
-  lever.addEventListener('mouseenter', show); lever.addEventListener('mouseleave', hideSoon);
-  lever.addEventListener('focus', show); lever.addEventListener('blur', hideSoon);
-  lever.addEventListener('input', sync);
-  lever.addEventListener('pointerdown', () => { dragging = true; show(); });
-  addEventListener('pointerup', () => { if (!dragging) return; dragging = false; if (!lever.matches(':hover') && !pop.matches(':hover')) hideSoon(); });
-  const wheel = (e) => { e.preventDefault(); show(); setVol(+lever.value + (e.deltaY < 0 ? 2 : -2)); };
-  lever.addEventListener('wheel', wheel, { passive: false }); pop.addEventListener('wheel', wheel, { passive: false });
-  big.addEventListener('input', () => setVol(+big.value));
-  pop.querySelectorAll('.ticks button').forEach((b) => b.addEventListener('click', () => setVol(+b.dataset.v)));
-  pop.addEventListener('mouseenter', () => clearTimeout(hideT)); pop.addEventListener('mouseleave', hideSoon);
-  pop.addEventListener('focusin', () => clearTimeout(hideT)); pop.addEventListener('focusout', (e) => { if (!pop.contains(e.relatedTarget) && e.relatedTarget !== lever) hideSoon(); });
-  pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { pop.classList.remove('on'); open = false; lever.focus(); } });
-  addEventListener('resize', () => { if (open) place(); });
-}
-function tick(now) {
-  const dt = Math.min(.05, (now - (tick.last || now)) / 1000); tick.last = now;
-  stepFire(now); stepGlobe(dt);
-  if (!still) requestAnimationFrame(tick);
-}
-requestAnimationFrame(tick);
+  blinkTimer = setTimeout(blink, 1800);
+  const meow = new Audio('/sounds/cat_meow.mp3'); meow.preload = 'auto'; meow.volume = .28;          // (about 10 LU over the ambience: the file is -19 LUFS, the loop -34 LUFS at volume .5 = -40; plays only while the hall sound is on)
+  const pet = () => { if (catEl.classList.contains('pet')) return; catEl.classList.remove('blink'); catEl.classList.add('pet'); if (isPlaying()) { try { meow.volume = Math.min(1, .28 * getSoundVolume()); meow.currentTime = 0; meow.play().catch(() => {}); } catch { /* no sound */ } } petEnd = setTimeout(() => catEl.classList.remove('pet'), 1500); };
+  catEl.addEventListener('click', pet); catEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pet(); } });
+  // Send the ladder to the chosen bay before opening its room.
+  function resetLadder() {
+    ladderEl.style.transition = 'none';
+    ladderEl.style.transform = 'translate(795px,0)';
+    void ladderEl.getBoundingClientRect();
+    ladderEl.style.transition = '';
+  }
 
-// SVG links do not expose HTMLAnchorElement.origin to the shared fade handler.
-svg.querySelector('#hall-return').addEventListener('click',e=>{
-  if(e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
-  e.preventDefault();fadeOutThen(()=>{location.href='/';});
-});
+  function moveLadder(target, navigationSignal) {
+    if (still) return;
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        ladderEl.removeEventListener('transitionend', onEnd);
+        resolve();
+      };
+      const onEnd = (event) => {
+        if (event.target === ladderEl && event.propertyName === 'transform') finish();
+      };
+      const timer = setTimeout(finish, 1800);
+      navigationSignal.addEventListener('abort', () => { resetLadder(); finish(); }, { once: true });
+      ladderEl.addEventListener('transitionend', onEnd);
+      ladderEl.style.transform = `translate(${target}px,0)`;
+    });
+  }
+  svg.querySelectorAll('.bay').forEach((g) => {                // the bookcase under the pointer (or focused) lights up its label over the cornice
+    const plq = svg.querySelector(`.plq[data-bay="${g.dataset.bay}"]`), hot = (v) => () => plq && plq.classList.toggle('hot', v);
+    g.addEventListener('mouseenter', hot(true)); g.addEventListener('mouseleave', hot(false)); g.addEventListener('focus', hot(true)); g.addEventListener('blur', hot(false));
+  });
+  svg.querySelectorAll('.bay').forEach((g) => {
+    const to = LIVE[g.dataset.bay]; if (!to) return;
+    const b = BAYS.find((q) => q.id === g.dataset.bay), target = Math.round((b.x0 + b.x1) / 2 - 45);
+    const go = () => navigate(to, (navigationSignal) => moveLadder(target, navigationSignal));
+    g.addEventListener('click', go); g.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  });
+  /* ---------- the gramophone: the tone arm follows the sound button, the record turns while the loop plays, a bigger volume slider opens on the lever ---------- */
+  let gramFrame, hideT;
+  const pop = document.createElement('div');
+  {
+    const arm = view.querySelector('#gram-arm'), disc = view.querySelector('#gram-disc');
+    const lever = view.querySelector('#library-volume'), sbtn = view.querySelector('#soundbtn'), armHit = view.querySelector('#gram-armhit');
+    const UP = 20, PIVOT = ' 104 636';                                       // the arm's angle when lifted; its pivot (in the gramophone's own coordinates)
+    let lift = sbtn.classList.contains('on') ? 0 : 1, speed = 0, turn = 0, prev = performance.now(), drawnLift = -1;
+    (function gram(now) {
+      const dt = Math.min(64, now - prev); prev = now;
+      lift += ((sbtn.classList.contains('on') ? 0 : 1) - lift) * Math.min(1, dt / 120);           // (the arm follows the button: the button shows what really plays)
+      if (Math.abs(lift - drawnLift) > .001) { arm.setAttribute('transform', 'rotate(' + (UP * lift).toFixed(2) + PIVOT + ')'); drawnLift = lift; }
+      speed += ((isPlaying() && getSoundVolume() > 0 ? 1 : 0) - speed) * Math.min(1, dt / 450);   // (winds up and runs down like a real record)
+      if (speed > .002) { turn = (turn + speed * dt * .2) % 360; disc.setAttribute('transform', 'rotate(' + turn.toFixed(2) + ')'); }
+      gramFrame = requestAnimationFrame(gram);
+    })(prev);
+    armHit.addEventListener('click', () => sbtn.click());                     // the second way to switch the sound: drop or lift the arm
+    armHit.addEventListener('mouseenter', () => armHit.setAttribute('aria-label', sbtn.classList.contains('on') ? 'Lift the arm (mute)' : 'Drop the arm (sound on)'));
+    // the bigger slider: opens below the lever on hover or focus, stays while the pointer is on the lever or on it; 0-100 marks to click
+    pop.id = 'volpop'; pop.setAttribute('role', 'group'); pop.setAttribute('aria-label', 'Science Library volume');
+    pop.innerHTML = '<input type="range" min="0" max="100" step="1" aria-label="Science Library volume"><div class="ticks">' + [0, 25, 50, 75, 100].map((v) => '<button type="button" data-v="' + v + '">' + v + '</button>').join('') + '</div>';
+    view.append(pop);
+    const big = pop.querySelector('input');
+    const sync = () => { big.value = lever.value; big.style.setProperty('--p', lever.value + '%'); };
+    const setVol = (v) => { lever.value = Math.max(0, Math.min(100, Math.round(v))); lever.dispatchEvent(new Event('input', { bubbles: true })); sync(); };
+    let open = false, dragging = false;
+    const place = () => {
+      const r = lever.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight, cx = r.left + r.width / 2;
+      const left = Math.max(8, Math.min(innerWidth - w - 8, cx - w / 2));
+      pop.style.left = left + 'px'; pop.style.top = Math.min(innerHeight - h - 8, r.bottom + 12) + 'px';
+      pop.style.setProperty('--ax', Math.max(14, Math.min(w - 14, cx - left)) + 'px');
+    };
+    const show = () => { clearTimeout(hideT); sync(); place(); pop.classList.add('on'); open = true; };
+    const hideSoon = () => { if (dragging) return; clearTimeout(hideT); hideT = setTimeout(() => { pop.classList.remove('on'); open = false; }, 280); };
+    lever.addEventListener('mouseenter', show); lever.addEventListener('mouseleave', hideSoon);
+    lever.addEventListener('focus', show); lever.addEventListener('blur', hideSoon);
+    lever.addEventListener('input', sync);
+    lever.addEventListener('pointerdown', () => { dragging = true; show(); });
+    addEventListener('pointerup', () => { if (!dragging) return; dragging = false; if (!lever.matches(':hover') && !pop.matches(':hover')) hideSoon(); }, { signal });
+    const acc = {}, wheel = (e) => { e.preventDefault(); show(); const n = wheelPoints(e, acc); if (n) setVol(+lever.value + n); };   // (park-sound.js: a wheel notch = 5 points, 20 notches end to end; it was 2 points, 50 notches)
+    lever.addEventListener('wheel', wheel, { passive: false }); pop.addEventListener('wheel', wheel, { passive: false });
+    big.addEventListener('input', () => setVol(+big.value));
+    pop.querySelectorAll('.ticks button').forEach((b) => b.addEventListener('click', () => setVol(+b.dataset.v)));
+    pop.addEventListener('mouseenter', () => clearTimeout(hideT)); pop.addEventListener('mouseleave', hideSoon);
+    pop.addEventListener('focusin', () => clearTimeout(hideT)); pop.addEventListener('focusout', (e) => { if (!pop.contains(e.relatedTarget) && e.relatedTarget !== lever) hideSoon(); });
+    pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { pop.classList.remove('on'); open = false; lever.focus(); } });
+    addEventListener('resize', () => { if (open) place(); }, { signal });
+  }
+  let hallFrame;
+  function tick(now) {
+    const dt = Math.min(.05, (now - (tick.last || now)) / 1000); tick.last = now;
+    stepFire(now); stepGlobe(dt);
+    if (!still) hallFrame = requestAnimationFrame(tick);
+  }
+  hallFrame = requestAnimationFrame(tick);
+
+
+  signal.addEventListener('abort', () => {
+    cancelAnimationFrame(readyFrame);
+    cancelAnimationFrame(gramFrame);
+    cancelAnimationFrame(hallFrame);
+    [blinkTimer, blinkEnd, petEnd, hideT].forEach(clearTimeout);
+    meow.pause();
+    pop.remove();
+  }, { once: true });
+  return { restore: resetLadder };
+}

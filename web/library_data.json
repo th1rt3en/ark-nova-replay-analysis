@@ -4532,7 +4532,7 @@
         },
         {
             "key": "S210",
-            "name": "Expert On The Americas",
+            "name": "Expert on the Americas",
             "type": "sponsor",
             "source": "base",
             "icons": [
@@ -4543,7 +4543,7 @@
         },
         {
             "key": "S211",
-            "name": "Expert On Europe",
+            "name": "Expert on Europe",
             "type": "sponsor",
             "source": "base",
             "icons": [
@@ -4554,7 +4554,7 @@
         },
         {
             "key": "S212",
-            "name": "Expert On Australia",
+            "name": "Expert on Australia",
             "type": "sponsor",
             "source": "base",
             "icons": [
@@ -4565,7 +4565,7 @@
         },
         {
             "key": "S213",
-            "name": "Expert On Asia",
+            "name": "Expert on Asia",
             "type": "sponsor",
             "source": "base",
             "icons": [
@@ -4576,7 +4576,7 @@
         },
         {
             "key": "S214",
-            "name": "Expert On Africa",
+            "name": "Expert on Africa",
             "type": "sponsor",
             "source": "base",
             "icons": [
@@ -4656,7 +4656,7 @@
         },
         {
             "key": "S222",
-            "name": "Release Of Patents",
+            "name": "Release of Patents",
             "type": "sponsor",
             "source": "base",
             "icons": [],
@@ -4727,7 +4727,7 @@
         },
         {
             "key": "S229",
-            "name": "Expert In Small Animals",
+            "name": "Expert in Small Animals",
             "type": "sponsor",
             "source": "base",
             "icons": [],
@@ -4736,7 +4736,7 @@
         },
         {
             "key": "S230",
-            "name": "Expert In Large Animals",
+            "name": "Expert in Large Animals",
             "type": "sponsor",
             "source": "base",
             "icons": [],
@@ -4823,7 +4823,7 @@
         },
         {
             "key": "S239",
-            "name": "Expert In Predators",
+            "name": "Expert in Predators",
             "type": "sponsor",
             "source": "base",
             "icons": [
@@ -4834,7 +4834,7 @@
         },
         {
             "key": "S240",
-            "name": "Expert In Herbivores",
+            "name": "Expert in Herbivores",
             "type": "sponsor",
             "source": "base",
             "icons": [
@@ -5144,7 +5144,7 @@
         },
         {
             "key": "S268",
-            "name": "Conference On Europe",
+            "name": "Conference on Europe",
             "type": "sponsor",
             "source": "marine_worlds",
             "icons": [
@@ -5155,7 +5155,7 @@
         },
         {
             "key": "S269",
-            "name": "Conference On Australia",
+            "name": "Conference on Australia",
             "type": "sponsor",
             "source": "marine_worlds",
             "icons": [

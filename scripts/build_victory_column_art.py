@@ -11,7 +11,7 @@ import json
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 WINNERS = ROOT / "web" / "emu_cup_winners" / "winners.json"

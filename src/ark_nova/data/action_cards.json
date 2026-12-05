@@ -153,7 +153,7 @@
     {
         "category": "association",
         "variant": 1,
-        "name": "Supply Association",
+        "name": "Duplicate Association",
         "level1": [
             "Perform 1 Association task with a maximum task strength of X.",
             "Take a Partner Zoo from the supply (not from the Association board).",
@@ -379,7 +379,7 @@
     {
         "category": "sponsors",
         "variant": 4,
-        "name": "Marketing Sponsor",
+        "name": "Marketing Sponsors",
         "level1": [
             "Play 1 Sponsor card with a maximum level of X.",
             "Or",

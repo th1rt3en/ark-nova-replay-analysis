@@ -1,4 +1,4 @@
-/* the map editor page (map_editor.html, js/map_editor.js) */
+/* the map editor page (drawing-board.html, js/map_editor.js) */
 body.mapeditor { padding-bottom: 2rem; }
 .mebar { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: .6rem 1rem; background: rgba(40, 25, 14, .92); border-bottom: 2px solid #1b110a; }
 .mebar h1 { margin: 0; font-size: 1.2rem; color: #f3e9d2; }

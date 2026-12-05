@@ -33,7 +33,9 @@ def _map(e: Exception) -> JSONResponse:
     if isinstance(e, RatedRefused):
         return _error(e.status, "rated", str(e))
     if isinstance(e, IllegalMove):
-        return _error(422, "illegal", str(e))
+        if e.status == 413:                                       # (the body was too large: that is not an illegal move)
+            return _error(413, "too_large", str(e))
+        return _error(422, "illegal", str(e))                    # (other statuses some refusals carry, e.g. 409, stay 422: the play page reads a 409 as "another move got in first")
     if isinstance(e, AbandonRefused):
         return _error(e.status or 409, "abandon", str(e), **e.body)
     if isinstance(e, EngineStopped):
@@ -68,9 +70,10 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
         except (LiveError, ValueError) as e:
             return _map(e)
 
-    def account_of(request: Request):
+    async def account_of(request: Request):
+        """The logged-in account; the store is asked in the thread pool (with the D1 store it is a network call, which must not hold up the event loop)."""
         accounts = getattr(request.app.state, "accounts", None)
-        return accounts.account_for(request.cookies.get("ark_session")) if accounts is not None else None
+        return await run_in_threadpool(accounts.account_for, request.cookies.get("ark_session")) if accounts is not None else None
 
     def game_or_404(game_id: str):
         return None if valid.match(game_id) else _error(404, "no_game", "No such game.")
@@ -91,7 +94,7 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
             body = await body_of(request)
         except LiveError as e:
             return _map(e)
-        return await run(service.create, bool(body.get("marine_worlds")), None, body.get("game_mode"), body.get("time_control"), bool(body.get("rated")), account_of(request), None, None, None, bool(body.get("bdw_maps")), body.get("map_options"))
+        return await run(service.create, bool(body.get("marine_worlds")), None, body.get("game_mode"), body.get("time_control"), bool(body.get("rated")), await account_of(request), None, None, None, bool(body.get("bdw_maps")), body.get("map_options"))
 
     @app.get("/api/games/{game_id}")
     async def lobby(game_id: str):
@@ -105,7 +108,7 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
             body = await body_of(request)
         except LiveError as e:
             return _map(e)
-        return await run(service.join, game_id, token_of(request, body) or "", str(body.get("name") or ""), account_of(request))
+        return await run(service.join, game_id, token_of(request, body) or "", str(body.get("name") or ""), await account_of(request))
 
     @app.get("/api/live/config")
     async def live_config():
@@ -167,13 +170,13 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
         """The seat of the logged-in account in a game between accounts (a lobby's game) and its key: the page keeps it in memory, no link carries it. 404 when the account has no seat."""
         if (bad := game_or_404(game_id)):
             return bad
-        seat = await run_in_threadpool(service.seat_for, game_id, account_of(request))
+        seat = await run_in_threadpool(service.seat_for, game_id, await account_of(request))
         return JSONResponse(seat) if seat else _error(404, "no_seat", "This account has no seat in this game.")
 
     @app.get("/api/me/games")
     async def my_games(request: Request):
         """The tables of the logged-in account (the way back to a table that was left without its link)."""
-        account = account_of(request)
+        account = await account_of(request)
         if account is None:
             return _error(401, "not_logged_in", "Log in to see your tables.")
         return JSONResponse({"games": await run_in_threadpool(service.my_games, account)}, headers={"Cache-Control": "no-store"})

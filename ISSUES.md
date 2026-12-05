@@ -1,5 +1,8 @@
 # Known issues
 
+(The counts below were measured on the full log corpus of their time, about 119-144 games with a final scoring; the `log_examples/` of a working copy
+is often a smaller set, and the tests that assert corpus sizes say so instead of failing on a rule. They are history, not a guarantee for the current code.)
+
 ## Endgame cards
 
 `scripts/check_endgame_cards.py` (all card effects of all logs, 119 games with a final scoring).

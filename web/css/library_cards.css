@@ -1,9 +1,9 @@
-/* The card library as a scrapbook (library/cards/index.html, js/library_cards.js): a red velvet scrapbook on a mahogany table; the cards are mounted on its parchment pages with photo corners.
+/* The card library as a scrapbook (science-library/cards/index.html, js/library_cards.js): a red velvet scrapbook on a mahogany table; the cards are mounted on its parchment pages with photo corners.
    A wooden drawer at the top pulls out over the book and holds the filters: a stamp per icon and a sheet to stamp on, a ruler (size), a gold sack (cost), a wax seal (person sponsors). */
 /* The site's own cursors, as everywhere else (style.css): a black arrow and a black hand with a white outline (web/cursors/). */
 :root { --cur-arrow: url(/cursors/arrow.svg) 3 2, default; --cur-hand: url(/cursors/hand.svg) 10 1, pointer; }
 html { cursor: var(--cur-arrow); }
-a:any-link { cursor: var(--cur-hand); }
+a:any-link, a[data-href] { cursor: var(--cur-hand); }
 button, summary, select { cursor: var(--cur-hand); } button:disabled { cursor: var(--cur-arrow); }
 input:not([type]), input[type="text"], input[type="search"] { cursor: text; }
 :root { --ink: #2A1210; --brass: #D9A441; --wood: #5C2A20; --velvet: #8E1B2E; --page: #EFE4C2; --drawer-h: 252px;
@@ -140,7 +140,7 @@ button { font: inherit; color: inherit; }
 }
 @media (prefers-reduced-motion: reduce) { .leaf, #drawer, .mount, .stamp, #marks button { transition: none; } .print, .stamp.hit { animation: none; } }
 
-/* the sound button (js/library_sound.js): a round plate at the top right, like the Library plate */
+/* the sound button (js/library_audio.js): a round plate at the top right, like the Library plate */
 .soundplate { left: auto; right: 12px; width: 30px; padding: 0; justify-content: center; cursor: var(--cur-hand); }
 .soundplate svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .soundplate .wave { display: none; } .soundplate.on .wave { display: inline; } .soundplate.on .mute { display: none; }

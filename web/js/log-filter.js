@@ -34,6 +34,8 @@ export function groupsOf(steps) {
       pend = [];
     }
     const back = !inBreak && !m && /^(.+) gains \d+ xtoken$/.exec(l);          // (X-back: the player puts the action card back instead of using it and gains an X-token; the next line is the card being placed)
+    const backOne = !inBreak && !m && /^(.+?) places action card \w+ at position \d+ and gains \d+ xtoken \(finishing action\)/.exec(l);          // (the same turn as one line: the replay joins the X token to the placing of the card)
+    if (backOne) { const seat = names.indexOf(backOne[1]); cur = 'xback'; owner = seat >= 0 ? seat : typeof s.actor === 'number' ? s.actor : null; }
     if (back && ((steps[i + 1] && steps[i + 1].label) || '').startsWith(back[1] + ' places action card')) {
       const seat = names.indexOf(back[1]);
       cur = 'xback'; owner = seat >= 0 ? seat : typeof s.actor === 'number' ? s.actor : null;

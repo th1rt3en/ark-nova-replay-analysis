@@ -32,3 +32,6 @@ bdw_maps/
 bga_replay/
 specs/
 *.mp4
+
+# Lossless originals of the HD bonus pictures (assets_src/icons_hd_lossless): never part of the image
+assets_src/

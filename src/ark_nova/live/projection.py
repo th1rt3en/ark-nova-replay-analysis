@@ -12,7 +12,6 @@ The replay shows everything because the log does. A live viewer gets `state_view
   the end of the game);
 - the open prompt keeps its kind and player: the arguments (which can name drawn cards) are not part of the view, the acting seat gets its own `decision`.
 """
-import copy
 from typing import Any
 
 from ark_nova.engine import ark360, gamestats
@@ -50,6 +49,7 @@ def project(state: GameState, role: str) -> dict:
     over = state.phase is Phase.OVER
     v["main_deck"], v["endgame_deck"] = [], []                              # (only the sizes stay: main_deck_size, endgame_deck_size)
     v["main_discard"] = []
+    v.pop("discard_order", None)                                            # (a fork's order of the discard pile: never in a live game, and never shown)
     v.pop("main_discard_size", None)
     v.pop("endgame_discard", None)
     v.pop("base_projects_unused", None)

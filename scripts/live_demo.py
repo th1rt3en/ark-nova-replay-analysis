@@ -2,7 +2,7 @@
 
     python scripts/live_demo.py [--port 8766] [--moves 160]
 
-Open http://localhost:8766/replay.html?table=E1 : a game that two scripted players played (with undo, restart and confirm) and one of them conceded.
+Open http://localhost:8766/observation-tower?table=E1 : a game that two scripted players played (with undo, restart and confirm) and one of them conceded.
 A second game (E2) is running: the script prints the two seat links for play.html (the page asks the server every 2 seconds: there is no socket server here).
 New games can be made with POST /api/games (see docs/live_game_plan.md section 6).
 """
@@ -37,7 +37,7 @@ def main() -> None:
     _join_both(client, game_id, players)
     _play(players, args.moves, random.Random(2))
     client.post(f"/api/games/{game_id}/concede", headers=players[0].h, json={})
-    print(f"recorded game {game_id}: http://localhost:{args.port}/replay.html?table={game_id}")
+    print(f"recorded game {game_id}: http://localhost:{args.port}/observation-tower?table={game_id}")
     live_id, live_players = _start(client)                                       # a second game, still running: play it in the browser
     for i, p in enumerate(live_players):
         client.post(f"/api/games/{live_id}/join", headers=p.h, json={"name": ["Ann", "Bob"][i]})

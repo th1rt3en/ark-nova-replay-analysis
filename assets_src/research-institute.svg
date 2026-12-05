@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 97">
+<!-- upper tower grid -->
+
+<polygon points="22.5,17 53.5,17 56,26.2 20,26.2" fill="#505050"/><path d="M22.5,17 L20.2,26.2 M53.5,17 L55.8,26.2" stroke="#fff" stroke-width="1.5" fill="none"/>
+<polygon points="16,5.5 60,5.5 55,19 25,19" fill="#fff" stroke="#505050" stroke-width="1"/>
+<g fill="#505050"><rect x="24.4" y="12.4" width="7.4" height="5.2"/><rect x="34" y="12.4" width="9" height="5.2"/><rect x="44.4" y="12.4" width="7" height="5.2"/>
+<rect x="23.4" y="20.2" width="8" height="5.2"/><rect x="33.5" y="20.2" width="10" height="5.2"/><rect x="45" y="20.2" width="9" height="5.2"/></g>
+<polygon points="10,26 66,26 70,90.5 5,90.5" fill="#505050"/>
+<path d="M10.0,26 H66.0 M9.3,34.5 H66.5 M8.7,43 H67.1 M8.0,51.5 H67.6 M7.4,60 H68.1 M6.7,68.5 H68.6 M6.0,77 H69.2 M5.5,84 H69.6 M5.0,90.5 H70.0 M10.0,26 L5.0,90.5 M21.2,26 L18.0,90.5 M32.4,26 L31.0,90.5 M43.6,26 L44.0,90.5 M54.8,26 L57.0,90.5 M66.0,26 L70.0,90.5" stroke="#fff" stroke-width="1.7" fill="none"/>
+<polygon points="10,26 66,26 70,90.5 5,90.5" fill="none" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/>
+<g><rect x="15" y="39" width="27" height="36" fill="#d9573d"/><circle cx="41" cy="57" r="17.2" fill="#dd5a40" stroke="#fff" stroke-width="1.4"/>
+<rect x="31.5" y="56" width="5.6" height="2.6" fill="#fff"/><polygon points="40.2,52 45.6,48.6 48.6,48.6 48.6,66 44.4,66 44.4,53.4 41.4,55" fill="#fff"/></g>
+</svg>

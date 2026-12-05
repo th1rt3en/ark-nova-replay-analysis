@@ -11,10 +11,11 @@ Not implemented (rulings unclear, see ISSUES.md): Venom, Constriction, Multiplie
 from itertools import combinations
 
 from ark_nova import data
-from ark_nova.engine import bonuses, build_action, cards_action, marks, tracks, venom
+from ark_nova.engine import bonuses, build_action, gamestats, cards_action, marks, tracks, venom
 from ark_nova.engine.actions import Action
 from ark_nova.engine.icons import card_icons, icon_counts
 from ark_nova.engine.rng import Rng
+from ark_nova.engine.cards import take_discard
 
 KINDS = ("digging", "scavenge", "glide", "glide_gain", "shark", "symbiosis", "cut_down", "trade", "extra_shift", "assertion", "dominance", "magnet", "pilfer", "venom", "constrict", "gain", "ability", "hypnosis", "mark", "marketing", "pay_appeal", "jumping")
 SIMPLE = {"Pack", "Petting Zoo Animal", "Iconic Animal", "Sprint", "Jumping", "Inventive", "Inventive: Bear", "Inventive: Primary", "Full-throated",
@@ -51,7 +52,7 @@ def _draw(state, seat: int, n: int) -> None:
     from ark_nova.engine.cards import ensure_main_deck
     ensure_main_deck(state, n)
     if len(state.main_deck) < n:
-        raise NotImplementedError("the deck would run out (reshuffling the discard pile is not implemented yet)")
+        raise NotImplementedError("the draw pile and the discard pile together hold fewer cards than this needs (the discard pile is reshuffled into the draw pile, but both are nearly empty): drawing fewer cards is not implemented")
     state.players[seat].hand += [state.main_deck.pop(0) for _ in range(n)]
 
 
@@ -150,10 +151,7 @@ def effects_for(state, seat: int, key: str, name: str, value) -> list:
     elif name == "Digging":
         return [{"kind": "digging", "source": key, "n": int(value), "optional": True}]
     elif name == "Scavenging":
-        rng = Rng(state.rng)
-        rng.shuffle(state.main_discard)
-        state.rng = rng.state
-        drawn = [state.main_discard.pop(0) for _ in range(min(int(value), len(state.main_discard)))]
+        drawn = take_discard(state, min(int(value), len(state.main_discard)))      # (shuffled first, as the rules say; a fork takes the top of its fixed order, engine/cards.py)
         return [{"kind": "scavenge", "source": key, "cards": drawn, "optional": not drawn}]
     elif name == "Glide":
         return [{"kind": "glide", "source": key, "max": int(value), "optional": True}]
@@ -216,10 +214,7 @@ def activate(state, seat: int, key: str, name: str, value) -> list:
     elif name == "Monkey Gang":
         _monkey_gang(state, seat)
     else:
-        rng = Rng(state.rng)
-        rng.shuffle(state.main_discard)
-        state.rng = rng.state
-        drawn = [state.main_discard.pop(0) for _ in range(min(int(value), len(state.main_discard)))]
+        drawn = take_discard(state, min(int(value), len(state.main_discard)))      # (shuffled first, as the rules say; a fork takes the top of its fixed order, engine/cards.py)
         return [{"kind": "scavenge", "source": key, "cards": drawn, "optional": not drawn}]
     return []
 
@@ -428,6 +423,10 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         from ark_nova.engine import sponsors_action
         if not e.get("free"):
             g._gain(state, action.player, money=-sponsors_action.level_for(state, action.player, card))
+        if e.get("map_space"):                                          # a sponsor of the notepad's Marketing: map 14's free person sponsor, map 1's tower
+            gamestats.map_count(state, action.player, "person_free" if e.get("person") else "tower_marketed")
+            if not e.get("person"):
+                gamestats.ensure(state)[action.player].setdefault("map_cards", []).append(card)
         if e.get("cube"):                                         # Okapi Stable: the cube is used up
             from ark_nova.engine import association
             loc = association.token_location(e["cube"])
@@ -448,6 +447,8 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         if e.get("per"):
             e["n"] = e["per"]["mult"] * (icon_counts(state, action.player)[e["per"]["icon"]] // e["per"]["every"])
         g._gain(state, action.player, **{{"appeal": "appeal", "money": "money", "reputation": "reputation", "conservation": "conservation", "xtoken": "x_tokens"}[e["res"]]: e["n"]})
+        if e.get("source") == "map1" and e["res"] == "appeal":          # maps 1 / 1a: the Observation Tower's appeal
+            gamestats.map_count(state, action.player, "tower_appeal", e["n"])
     elif k == "ability":
         venom.settle(state, action.player)
         state.prompt.args["pending"][i + 1:i + 1] = [{**x, "player": x.get("player", e.get("player", action.player))}
@@ -488,6 +489,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         rest.remove(keep)
         p.hand.append(keep)
         state.main_discard += rest
+        gamestats.count(state, p.seat, "discarded", len(rest))
     elif k == "glide":
         cards = list(a["cards"])
         if not 1 <= len(cards) <= e["max"] or any(cards.count(c) > p.hand.count(c) for c in cards):
@@ -497,6 +499,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
             p.hand.remove(c)
             state.main_discard.append(c)
             n += card_icons(c, state.config.marine_worlds)["SeaAnimal"]
+        gamestats.count(state, p.seat, "discarded", len(cards))
         state.prompt.args["pending"][i + 1:i + 1] = [{"kind": "glide_gain", "source": e["source"], "optional": False} for _ in range(n)]
     elif k == "glide_gain":
         choice = a["gain"]
@@ -519,6 +522,8 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
             marks.discard(state, c)
             from ark_nova.engine.association import project
             total += project(c, state.config.marine_worlds).get("appeal") or 0
+        if e.get("source") == "map14":                                  # map 14: a Shark Attack of a placement bonus (or of the Archaeologist's pick of one)
+            gamestats.map_count(state, p.seat, "shark_points", total // 2)
         g._gain(state, p.seat, appeal=total // 2)                  # half of the sum of the discarded animals' appeal, rounded down (log: 9 + 5 -> 7)
         # (the display is refilled at the end of the action, after the Hunter / Perception effects: the logs' fillPool comes last)
     elif k == "symbiosis":
@@ -588,4 +593,5 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
                 state.display[j] = None
                 marks.taken(state, c)
                 p.hand.append(c)
+                gamestats.count(state, p.seat, "from_range")
     fx._done(state, i)

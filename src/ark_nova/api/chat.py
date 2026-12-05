@@ -22,9 +22,10 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> None:
     table_id, lobby_id = re.compile(r"^E\d{1,9}$"), re.compile(r"^L\d{1,9}$")
 
-    def account_of(request: Request):
+    async def account_of(request: Request):
+        """The logged-in account; the store is asked in the thread pool (with the D1 store it is a network call, which must not hold up the event loop)."""
         accounts = getattr(request.app.state, "accounts", None)
-        return accounts.account_for(request.cookies.get("ark_session")) if accounts is not None else None
+        return await run_in_threadpool(accounts.account_for, request.cookies.get("ark_session")) if accounts is not None else None
 
     async def run(fn):
         try:
@@ -75,11 +76,11 @@ def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> N
             text, token = await text_of(request)
         except ChatError as e:
             return _error(e.status, e.code, str(e))
-        account = account_of(request)
+        account = await account_of(request)
         return await run(lambda: chat.post_table(game_id, token, account, text))
 
-    def need_account(request: Request):
-        account = account_of(request)
+    async def need_account(request: Request):
+        account = await account_of(request)
         if account is None:
             raise ChatError("Log in to use the lobbies.", 401, "login_needed")
         return account
@@ -89,7 +90,8 @@ def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> N
         if not lobby_id.match(lobby):
             return _error(404, "no_lobby", "No such lobby.")
         since = since_of(request)
-        return await run(lambda: chat.read_lobby(lobby, account_of(request), since))              # (anybody reads)
+        account = await account_of(request)
+        return await run(lambda: chat.read_lobby(lobby, account, since))              # (anybody reads)
 
     @app.post("/api/chat/lobbies/{lobby}")
     async def post_lobby(lobby: str, request: Request):
@@ -97,6 +99,7 @@ def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> N
             return _error(404, "no_lobby", "No such lobby.")
         try:
             text, _ = await text_of(request)
+            account = await need_account(request)
         except ChatError as e:
             return _error(e.status, e.code, str(e))
-        return await run(lambda: chat.post_lobby(lobby, need_account(request), text))
+        return await run(lambda: chat.post_lobby(lobby, account, text))

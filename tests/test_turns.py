@@ -315,3 +315,109 @@ def test_the_animals_action_cannot_be_chosen_in_live_play_without_an_animal_to_p
     s.players[s.prompt.player].hand = [c for c in s.players[s.prompt.player].hand if not c.startswith("A")]
     types = {a.args["type"] for a in game.legal_actions(s) if a.kind == "choose_action_card"}
     assert "animals" not in types and "cards" in types
+
+
+def test_the_turns_player_never_takes_back_the_other_players_choice_or_a_peek_at_hidden_cards():
+    """Live play audit (4 December 2026): a Restart took back the other player's scoring card discard, and opening Adapt / Horse Whisperer listed the scoring cards to draw /
+    the animals in the discard pile while the move could still be taken back. Now: everything a turn can take back is the turn player's own, the other seat's decisions
+    and the effects that show hidden cards end the undo."""
+    from ark_nova.engine import turns
+    from ark_nova.engine.state import GameState
+    seen = {"other": 0, "showing": 0, "rewind": 0}
+    for seed in (5, 8):
+        rng = random.Random(seed)
+        st = _game(seed=seed, mw=True)
+        for _ in range(2500):
+            if st.phase is Phase.OVER:
+                break
+            acts = legal_actions(st)
+            if not acts:
+                break
+            rew = [a for a in acts if a.kind in REWIND]
+            a = rng.choice(rew) if rew and rng.random() < 0.15 else rng.choice([x for x in acts if x.kind not in REWIND + ("concede",)] or acts)
+            try:
+                nxt = apply(st, a)
+            except NotImplementedError:
+                break
+            if a.kind in REWIND:
+                seen["rewind"] += 1
+                other = st.players[1 - st.active_player]
+                assert sorted(nxt.players[other.seat].endgame_hand) == sorted(other.endgame_hand) and sorted(nxt.players[other.seat].hand) == sorted(other.hand)
+            st = nxt
+            cp = st.checkpoint
+            if cp is None or st.phase not in turns.PLAYING:
+                continue
+            owner = cp.get("seat", st.active_player)                                                     # (the turn's player; in a break the one whose income it is)
+            assert all(int(x["player"]) == owner for x in cp["actions"]), cp["actions"]                    # nothing of the other seat can be taken back
+            if cp["actions"]:
+                born = turns._new_effects(GameState.from_dict(cp["state"]), st)
+                assert not [e for e in born if e.get("kind") in turns.SHOWING_EFFECTS], born              # an open Adapt / search: its opening is not behind the take-back point
+                assert not [e for e in born if e.get("player") is not None and e.get("player") != owner], born
+            pend = (st.prompt.args.get("pending") or []) if st.prompt is not None and st.prompt.kind == "effects" else []
+            seen["other"] += any(e.get("player") not in (None, st.active_player) for e in pend)
+            seen["showing"] += any(e.get("kind") in turns.SHOWING_EFFECTS for e in pend)
+    assert seen["rewind"] > 20 and seen["other"] > 0, seen
+
+
+def test_while_revealed_cards_wait_for_the_choice_nothing_else_reads_the_draw_pile():
+    """Live audit (4 December 2026): an animal with two Hunters; the second could be revealed while the first waited for its choice, both showed the same top card, and once
+    the first had kept it the second listed the next card, never revealed (a peek the player could take back). Now the open choice comes first."""
+    from ark_nova.engine import game
+    from ark_nova.engine.state import Prompt
+    s = game.new_game({"confirm_turns": True}, ["a", "b"], 3)
+    s.phase = Phase.TURN
+    h2 = {"kind": "reveal", "x": 2, "filter": "any", "optional": False, "source": "A000", "player": 0}
+    h1 = {"kind": "reveal", "x": 1, "filter": "any", "optional": False, "source": "A000", "player": 0}
+    s.prompt = Prompt(kind="effects", player=0, args={"pending": [h2, h1, {"kind": "take", "source": "bonus", "optional": False, "player": 0}], "resume": {"kind": "end", "seat": 0}})
+    first = [a for a in legal_actions(s) if a.player == 0]
+    assert Action(0, "choose_effect", {"index": 0, "reveal": True}) in first and Action(0, "choose_effect", {"index": 1, "reveal": True}) in first
+    after = apply(s, Action(0, "choose_effect", {"index": 0, "reveal": True}))
+    left = [a for a in legal_actions(after) if a.player == 0]
+    assert left and all(a.kind in REWIND or (a.kind == "choose_effect" and a.args.get("index") == 0 and "keep" in a.args) for a in left), left
+    assert {a.args["keep"] for a in left if a.kind == "choose_effect"} <= set(after.main_deck[:2])           # (only the two cards that were shown)
+    kept = apply(after, next(a for a in left if a.kind == "choose_effect"))
+    assert Action(0, "choose_effect", {"index": 0, "reveal": True}) in legal_actions(kept)                   # (then the other Hunter reveals the next cards)
+
+
+def test_a_players_break_income_can_be_taken_back_but_not_a_draw():
+    """Owner, 5 December 2026 (fork, sandbox and live play): each player's break income has its own checkpoint. Undo / Restart are that player's (not only the
+    turn's player's), Restart goes back to the income as it was laid out, a draw from the deck stays (it cannot be taken back), and the break's checkpoint ends with it."""
+    from ark_nova.engine import turns
+    seen = {"income": 0, "undone": 0, "deck": 0}
+    for seed in (5, 8, 13):
+        rng = random.Random(seed)
+        st = _game(seed=seed, mw=True)
+        for _ in range(3000):
+            if st.phase is Phase.OVER:
+                break
+            acts = legal_actions(st)
+            if not acts:
+                break
+            seat = turns._income_seat(st)
+            if seat is not None and st.checkpoint is not None and st.checkpoint.get("break"):
+                seen["income"] += 1
+                assert st.checkpoint["seat"] == seat
+                inc = [a for a in acts if a.player == seat and a.kind == "choose_effect" and str(a.args.get("apply", "")).startswith("income_")]
+                if inc and not turns.irreversible(st, inc[0], after := apply(st, inc[0])) and after.checkpoint is not None and after.checkpoint.get("break"):          # (the last income of the break ends it: nothing to take back then)
+                    rew = [a for a in legal_actions(after) if a.kind in REWIND]
+                    assert {a.player for a in rew} == {seat} and len(rew) == 2, rew                # Undo / Restart, the income player's
+                    back = apply(after, next(a for a in rew if a.kind == "restart_turn"))
+                    from ark_nova.engine.state import GameState
+                    start = GameState.from_dict(st.checkpoint["state"])                         # (Restart: the income as it was laid out, every income taken since then back)
+                    assert back.players[seat].money == start.players[seat].money and [e.get("kind") for e in back.prompt.args["pending"]] == [e.get("kind") for e in start.prompt.args["pending"]]
+                    assert back.checkpoint.get("break") and back.checkpoint["seat"] == seat
+                    seen["undone"] += 1
+                deck = [a for a in acts if a.player == seat and a.kind == "take_cards" and a.args.get("mode") == "deck"]
+                if deck:
+                    after = apply(st, deck[0])
+                    assert not [a for a in legal_actions(after) if a.kind in REWIND] or turns.rewind(after, next(a for a in legal_actions(after) if a.kind == "restart_turn")).rng == after.rng
+                    seen["deck"] += 1
+            if st.checkpoint is not None and st.checkpoint.get("break"):
+                assert turns._in_break(st)                                                     # (dropped when the break is over)
+            rew = [a for a in acts if a.kind in REWIND]
+            a = rng.choice(rew) if rew and rng.random() < 0.1 else rng.choice([x for x in acts if x.kind not in REWIND + ("concede",)] or acts)
+            try:
+                st = apply(st, a)
+            except NotImplementedError:
+                break
+    assert seen["income"] > 3 and seen["undone"] > 0, seen

@@ -48,7 +48,10 @@ export function captureAssoc(before, after) {
     return n ? { rect: rectOf(n), copy: tokenCopy(n) } : null;
   });
   cap.trackShots = tracks.map((t) => { const n = $('.trackcube[data-track="' + t.track + '"][data-seat="' + t.seat + '"]'); return { rect: rectOf(n), copy: n ? plainSvg(n) : null }; });
-  cap.takenShots = tk.map((t) => { const n = $('image[data-supply="' + t.type + '"]'); return rectOf(n); });
+  // (a species university, e.g. fac-science-bird, is taken from the board's blank species tile `fac-generic` when that tile left the board: it flies from there; taken from the supply, it comes from the deck)
+  const genericLeft = sup.left.some((t) => t.type === 'fac-generic');
+  const SUPPLY_OF = (type) => (genericLeft && /^fac-/.test(type) && !['fac-rep-hand', 'fac-science-rep', 'fac-science-science'].includes(type) ? 'fac-generic' : type);
+  cap.takenShots = tk.map((t) => { const n = $('image[data-supply="' + t.type + '"]') || $('image[data-supply="' + SUPPLY_OF(t.type) + '"]'); return rectOf(n); });
   cap.tiles = {};
   for (const seat of new Set(wk.map((w) => w.seat))) {
     const tile = tileOf(seat), b = tile && tile.querySelector('b');

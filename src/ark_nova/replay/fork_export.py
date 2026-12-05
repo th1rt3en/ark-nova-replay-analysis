@@ -11,7 +11,7 @@ import dataclasses
 import datetime
 import json
 
-from ark_nova.engine import gamestats
+from ark_nova.engine import gamestats, recorder
 from ark_nova.engine.actions import Action
 from ark_nova.engine.game import IllegalAction, apply, legal_actions
 from ark_nova.engine.state import GameState, Phase
@@ -19,6 +19,7 @@ from ark_nova.engine.version import ENGINE_VERSION
 from ark_nova.live import jsonpatch, stepdata
 from ark_nova.replay import fork as forking
 from ark_nova.replay.options import step_options
+from ark_nova.replay.view import state_view
 
 RECORD_FORMAT = 1
 MAX_ACTIONS = 3000
@@ -58,7 +59,8 @@ def build_record(table_id, start: GameState, actions: list, players: list, origi
     viewer = stepdata.viewer_header(start)
     viewer["colors"] = [p.get("color") for p in players]
     base = f"fork #{origin['parent_fork']} of table #{table_id}" if origin.get("parent_fork") else f"table #{table_id}"       # (a fork of an exported fork says so)
-    viewer["initial_label"] = f"Fork of {base} after step {origin.get('step')}" + (f": {origin['label']}" if origin.get("label") else "")
+    origin = {**origin, "move": forking.move_addresses(prefix)[-1] if prefix else origin.get("move")}          # (BGA's move number of the fork point, as the replay's address shows it)
+    viewer["initial_label"] = f"Fork of {base} after move {origin.get('move') or origin.get('step')}" + (f": {origin['label']}" if origin.get("label") else "")
     viewer["initial_options"] = step_options(start)
     state, eff, steps, kept = start, [], [], []
     for n, item in enumerate(actions, 1):
@@ -66,13 +68,18 @@ def build_record(table_id, start: GameState, actions: list, players: list, origi
         if _canon(act) not in {_canon(a) for a in legal_actions(state)}:
             raise ForkExportError(f"move {n} is not legal in its position")
         try:
-            new = apply(state, act)
+            with recorder.recording() as rec:                             # (a board per log line, kept as `subs`: `sub_patches`)
+                new = apply(state, act)
         except (IllegalAction, NotImplementedError) as e:
             raise ForkExportError(f"move {n} could not be played: {e}") from e
         step = stepdata.step_for(state, act, new, n, eff, names[act.player])
         step["label"] = forking.bga_label(state, act, new, names, names[act.player])          # (the log of the step in BGA's words, as the fork page shows it)
         if new.phase is Phase.OVER:
             step["label"] += "\n" + stepdata.announcement(new, names)
+        if step.get("control") is None:
+            subs = sub_patches(state, rec.marks, step["label"])
+            if subs:
+                step["subs"] = subs
         steps.append({"n": n, "step": step})
         kept.append({"n": n, "action": {"player": act.player, "kind": act.kind, "args": act.args}})
         state = new
@@ -80,11 +87,26 @@ def build_record(table_id, start: GameState, actions: list, players: list, origi
     return {
         "format": RECORD_FORMAT, "kind": "fork", "table_id": str(table_id), "engine_version": ENGINE_VERSION, "status": "finished" if over else "stopped",
         "end_reason": "the game was played to the end" if over else "the fork was stopped before the end", "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        "origin": {k: origin.get(k) for k in ("table_id", "step", "seed", "label", "parent_fork")}, "player_ids": [str(p.get("id", i + 1)) for i, p in enumerate(players)], "names": names,
+        "origin": {k: origin.get(k) for k in ("table_id", "step", "move", "seed", "label", "parent_fork")}, "player_ids": [str(p.get("id", i + 1)) for i, p in enumerate(players)], "names": names,
         "start_state": start.to_dict(), "viewer": viewer, "viewer_schema_version": viewer["viewer_schema_version"], "actions": kept, "n_actions": len(kept), "steps": steps,
         "result": result_of(state), "stats": gamestats.final(state), "end": end_info(state),
         **({"prefix": pack_prefix(prefix), "prefix_setup_steps": sum(1 for st in prefix if (st.get("state") or {}).get("phase") == "setup")} if prefix else {}),
     }
+
+
+def sub_patches(old: GameState, marks: list, label: str) -> list:
+    """The lines of a move before its last with their boards (fork.py `sub_steps`), stored as [{label, patch}]: each board as a patch against the one before it (the first
+    against the position before the move). `replay_from_record` makes them steps of their own; a reader that does not know them shows the move as one step."""
+    try:
+        subs = forking.sub_steps(old, marks, label)
+    except Exception:                                                         # noqa: BLE001 (the boards are for the eye only: an export must never fail because of them)
+        return []
+    out, prev = [], state_view(old)
+    for x in subs:
+        view = {k: v for k, v in x["state"].items() if k != "main_deck_known"}
+        out.append({"label": x["label"], "patch": jsonpatch.diff(prev, view)})
+        prev = view
+    return out
 
 
 def position_at(record: dict, step: int) -> GameState:

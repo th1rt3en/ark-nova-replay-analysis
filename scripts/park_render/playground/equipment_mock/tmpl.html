@@ -1,0 +1,46 @@
+<title>Seesaw and Roundabout</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{--bg:#1f2a22;--bar:#26332a;--fg:#eef0e6;--mut:#aeb8a6;--acc:#E9662A;--line:#3b4a3f;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif;margin:0}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bar);border-bottom:1px solid var(--line);padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:8px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bar)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.row b{width:96px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:4px;padding:5px 10px;cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.desc{color:var(--mut);font-size:13px;min-width:0}
+.desc span{color:var(--fg)}
+.view{margin-left:auto;display:flex;gap:6px}
+.wrap{padding-block:12px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.stage{position:relative;width:100%;overflow:hidden;border-radius:4px}
+.stage img{position:absolute;display:block;max-width:none}
+.stage img.base{inset:0;width:100%;height:100%}
+</style>
+<div class="bar">
+  <div class="row"><b>Seesaw</b><span id="rowS" class="row"></span><span class="view"><button id="vF">Full park</button><button id="vC" aria-pressed="true">Close-up</button></span></div>
+  <div class="desc" id="dS"></div>
+  <div class="row"><b>Roundabout</b><span id="rowR" class="row"></span></div>
+  <div class="desc" id="dR"></div>
+</div>
+<div class="wrap"><div class="stage" id="st"></div></div>
+<script>
+const O=__OPTS__, BASE={F:{src:'__FULL__',x:0,y:0,w:1920,h:1080},C:{src:'__CLOSE__',x:800,y:520,w:560,h:340}};
+let sel={S:'S1',R:'R1'},view='C';
+function pct(v,a,b){return (v-a)/b*100+'%'}
+function draw(){
+  const b=BASE[view],st=document.getElementById('st');st.style.aspectRatio=b.w+'/'+b.h;
+  let h=`<img class="base" src="${b.src}" alt="">`;
+  const ids=[sel.R,sel.S];
+  for(const L of ['ground','body'])for(const i of ids){const o=O[i];
+    h+=`<img src="${o[L]}" alt="" style="left:${pct(o.x,b.x,b.w)};top:${pct(o.y,b.y,b.h)};width:${o.w/b.w*100}%;height:${o.h/b.h*100}%">`}
+  st.innerHTML=h;
+  for(const k of 'SR'){document.getElementById('d'+k).innerHTML=`<span>${O[sel[k]].name}:</span> ${O[sel[k]].doc}`;
+    document.querySelectorAll('#row'+k+' button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.id===sel[k]))}
+  vF.setAttribute('aria-pressed',view==='F');vC.setAttribute('aria-pressed',view==='C');
+}
+for(const k of 'SR'){const r=document.getElementById('row'+k);
+  for(const i of Object.keys(O).filter(i=>i[0]===k)){const bt=document.createElement('button');bt.dataset.id=i;bt.textContent=i.slice(1)+' '+O[i].name;bt.onclick=()=>{sel[k]=i;draw()};r.appendChild(bt)}}
+vF.onclick=()=>{view='F';draw()};vC.onclick=()=>{view='C';draw()};
+draw();
+</script>

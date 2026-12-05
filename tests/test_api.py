@@ -69,11 +69,12 @@ def test_lookup_invalid():
     assert r.status_code == 400 and r.json()["status"] == "invalid"
 
 
-def test_lookup_not_indexed_requests_indexing(caplog):
+def test_lookup_not_indexed_points_to_the_upload_and_logs_the_table(caplog):
     with caplog.at_level("INFO"):
         r = client().get("/api/lookup", params={"q": "123"})
     assert r.status_code == 404 and r.json()["status"] == "not_indexed"
-    assert "indexed yet" in r.json()["message"] and "123" in caplog.text
+    assert "not in our index yet" in r.json()["message"] and "/guide.html" in r.json()["message"] and "123" in caplog.text
+    assert "raised" not in r.json()["message"]                         # (no request is queued anywhere: the answer must not promise one)
 
 
 def test_lookup_indexed_not_logged_goes_to_submit_page():
@@ -83,7 +84,7 @@ def test_lookup_indexed_not_logged_goes_to_submit_page():
 
 def test_lookup_logged_goes_to_replay():
     r = client(TableRecord(5, "gs://b/x.json")).get("/api/lookup", params={"q": "5"})
-    assert r.json() == {"status": "ready", "table_id": 5, "next": "/replay.html?table=5"}
+    assert r.json() == {"status": "ready", "table_id": 5, "next": "/observation-tower?table=5"}
 
 
 def test_lookup_rejects_non_2p():
@@ -143,8 +144,23 @@ def test_verify_rejects_other_games_and_unfinished():
 def test_pages_served():
     c = client()
     assert "Park Nova" in c.get("/").text
-    for page in ("submit.html", "guide.html", "replay.html", "style.css", "js/logstore.js"):
+    for page in ("submit.html", "guide.html", "observation-tower.html", "style.css", "js/logstore.js"):
         assert c.get("/" + page).status_code == 200
+
+
+
+def test_park_places_have_pretty_addresses_and_the_old_ones_move_on():
+    c = client()
+    for path, title in (("/observation-tower", "Observation Tower"), ("/adventure-playground", "Adventure Playground"), ("/reconstruction", "Reconstruction"),
+                        ("/arcade", "Arcade"), ("/arcade/daily-hand", "Daily starting hand"), ("/science-library", "Science Library"),
+                        ("/science-library/cards/", "Card library"), ("/drawing-board", "Drawing Board")):
+        r = c.get(path)
+        assert r.status_code == 200 and f"<title>{title}" in r.text, path
+    for old, new in (("/replay.html", "/observation-tower"), ("/lobbies.html", "/adventure-playground"), ("/sandbox.html", "/reconstruction"),
+                     ("/map_editor.html", "/drawing-board"), ("/minigames/", "/arcade"), ("/minigames/whos_ahead.html", "/arcade/who-is-winning"), ("/arcade/daily_hand", "/arcade/daily-hand"), ("/arcade/whos_ahead", "/arcade/who-is-winning"),
+                     ("/library/", "/science-library"), ("/library/maps/", "/science-library/maps")):
+        r = c.get(old)
+        assert r.status_code == 200 and f"location.replace('{new}' + location.search + location.hash)" in r.text, old
 
 
 def test_map_id_from_bigquery_name():
@@ -216,8 +232,8 @@ def test_setup_steps_show_the_deal_before_the_initial_discard():
 def test_redirects_to_pages_when_configured(monkeypatch):
     monkeypatch.setenv("PAGES_URL", "https://site.example/")
     c = TestClient(create_app(Settings(), Idx(), Logs({})), follow_redirects=False)
-    r = c.get("/replay.html?table=5")
-    assert r.status_code == 307 and r.headers["location"] == "https://site.example/replay.html?table=5"
+    r = c.get("/observation-tower?table=5")
+    assert r.status_code == 307 and r.headers["location"] == "https://site.example/observation-tower?table=5"
     assert c.get("/healthz").json() == {"status": "ok"}
     assert c.get("/api/tables/999").status_code != 307
 

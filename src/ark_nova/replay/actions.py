@@ -6,7 +6,7 @@ comes from, used to line up BGA's own list of legal placements), or a string say
 (unknown event, unexplained X-token change, ...).
 """
 from dataclasses import dataclass, field
-from typing import Optional, Union
+from typing import Union
 
 from ark_nova import data
 from ark_nova.engine.actions import Action
@@ -920,7 +920,8 @@ def turn_actions(events: list[Event], seat: int, seat_of: dict[str, int], move_o
         hypnosis = str(cleanup_event.args.get("player_id")) != mine                  # Hypnosis, declined: the card of the other player goes to its slot 1 and the hypnotiser gets the X token
         if hypnosis and xdelta != 1:
             return "unexplained X token change"
-        extra = {"hypnosis": True} if hypnosis else ({"repeat": again_} if again_ else {})
+        extra = {"hypnosis": True} if hypnosis else {}
+        n_skip = 1 if hypnosis else 1 + again_                          # (a Multiplier X-back is one more skip_action each, at the engine's `xback` prompt)
         sold = [i for i, x in enumerate(actions) if x.kind == "harbor_sell"]          # (map 4: a card sold before the skipped action card is still sold, 688371482 turn 51)
         later = [i for i, x in enumerate(actions) if hypnosis and x.kind == "choose_effect" and set(x.args) == {"type"} and orders[i] > cleanup_order]       # (the Clever / Boost of the first action, logged after the hypnosis that was put back: 717818868 turn 65)
         marks = [e for e in events if hypnosis and e.type == "markCard" and e.order > cleanup_order and e.order not in CONSUMED_MARKS and isinstance(e.args.get("cards"), dict) and str(e.args.get("player_id")) in seat_of]
@@ -928,9 +929,9 @@ def turn_actions(events: list[Event], seat: int, seat_of: dict[str, int], move_o
         from ark_nova.replay.view import render_log as _render
         boost_ev = [e for e in events if hypnosis and e.type == "actionCardCleanup" and e.order > cleanup_order and "Boost effect" in _render(e.log, e.args) and str(e.args.get("player_id")) == mine]
         boost_acts = [Action(seat, "choose_effect", {"boost": parse_action_type(e.args["actionCard"]["type"])[0], **({"position": int(e.args["position"])} if e.args.get("position") else {})}) for e in boost_ev]      # (the Boost of an animal played in the turn before, decided here: 736722003 turn 62)
-        return TurnPlan([actions[i] for i in sold] + [Action(seat, "skip_action", {"type": cleanup_type, **extra})] + [actions[i] for i in later] + boost_acts + mark_acts,
-                        [moves[i] for i in sold] + [move_of[cleanup_order]] + [moves[i] for i in later] + [move_of[e.order] for e in boost_ev] + [move_of[e.order] for e in marks], False,
-                        orders=[orders[i] for i in sold] + [cleanup_order] + [orders[i] for i in later] + [e.order for e in boost_ev] + [e.order for e in marks])
+        return TurnPlan([actions[i] for i in sold] + [Action(seat, "skip_action", {"type": cleanup_type, **extra})] * n_skip + [actions[i] for i in later] + boost_acts + mark_acts,
+                        [moves[i] for i in sold] + [move_of[cleanup_order]] * n_skip + [moves[i] for i in later] + [move_of[e.order] for e in boost_ev] + [move_of[e.order] for e in marks], False,
+                        orders=[orders[i] for i in sold] + [cleanup_order] * n_skip + [orders[i] for i in later] + [e.order for e in boost_ev] + [e.order for e in marks])
     xlimits = sum(1 for i in range(len(events) - 1) if events[i].type == "slideMeeples" and not events[i].log and events[i + 1].type == "midmessage" and "cannot have more than" in (events[i + 1].log or "") and "x-tokens" in (events[i + 1].log or ""))      # the X tokens of the notepad bonus that the player could not gain (already at 5): the message comes right after the cube of the support moves
     xlimits -= sum(1 for sup in assoc.all_supports if isinstance(sup.args.get("bonus"), dict) and sup.args["bonus"].get("type") == "xtoken")          # (a support that shows its X tokens, capped, explains its message: 853928382 turn 81)
     for sup in assoc.all_supports:                                           # a notepad bonus that leaves no trace: the keyword space (3) of the map (Clever, Pouch, Determination, Marketing ...), which is only
