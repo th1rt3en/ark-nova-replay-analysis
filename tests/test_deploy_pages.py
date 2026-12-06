@@ -16,7 +16,7 @@ def _deploy():
 
 def test_production_shows_only_the_replay_and_the_import_page(tmp_path):
     d = _deploy()
-    assert d.ONLY_REPLAY and d.PUBLIC_PAGES == {"observation-tower.html", "replay.html", "import.html", "fork.html", "stats.html", "online.html"}      # (the statistics page needs the admin secret)
+    assert d.ONLY_REPLAY and not d.FORK_PUBLIC and d.PUBLIC_PAGES == {"observation-tower.html", "replay.html", "import.html", "stats.html", "online.html"}      # (fork off: owner 2026-12-07)      # (the statistics page needs the admin secret)
     site = tmp_path / "site"
     for name in [p.relative_to(ROOT / "web").as_posix() for p in (ROOT / "web").rglob("*.html")]:
         (site / name).parent.mkdir(parents=True, exist_ok=True)
@@ -32,8 +32,7 @@ def test_production_shows_only_the_replay_and_the_import_page(tmp_path):
         else:
             assert text == hidden, name
     replay = (site / "observation-tower.html").read_text(encoding="utf-8")             # (the viewer; replay.html is its old address, a redirect page)
-    assert 'class="soonwrap"' not in replay and '<button id="fork" class="forkbtn"' in replay           # Fork is fully on (owner, 2026-12-01): the button as in develop
-    fork = (site / "fork.html").read_text(encoding="utf-8")
-    assert fork != hidden and "window.FORK_MODE" in fork                                 # the page the Fork button opens
+    assert "#fork, .forkbtn { display: none !important; }" in replay                    # Fork off on production (owner, 2026-12-07): the button is hidden
+    assert (site / "fork.html").read_text(encoding="utf-8") == hidden                   # and the fork page is the hidden page
     assert "location.replace('/observation-tower'" in (site / "replay.html").read_text(encoding="utf-8")
     assert (site / "index.html").read_text(encoding="utf-8") == hidden

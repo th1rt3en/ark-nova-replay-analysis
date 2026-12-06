@@ -45,6 +45,9 @@ IMG_DIR = ROOT / "vendor" / "Next-Ark-Nova-Cards" / "public" / "img"       # car
 log = logging.getLogger(__name__)
 
 
+FORK_ROUTE = re.compile(r"^/api/(fork(/|$)|tables/[^/]+/forks?(/|$))")       # the fork's routes (DISABLED_FEATURES "fork"): open, apply, export, an exported fork
+
+
 def _default_index(settings: Settings) -> TableIndex:
     if not (settings.bq_table and settings.bq_logs_table):
         return NotConfiguredIndex()
@@ -225,10 +228,11 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     # Features switched off (DISABLED_FEATURES): their public routes answer "coming soon". The replay and the fork stay; the internal routes (the daily rollover) keep working.
     gated = {"live": ("/api/games", "/api/live", "/api/lobbies", "/api/chat"), "accounts": ("/api/auth", "/api/players", "/api/leaderboard", "/api/maps"), "minigames": ("/api/minigames",), "sandbox": ("/api/sandbox",)}
     blocked = tuple(path for name, paths in gated.items() if name in st.disabled_features for path in paths)
-    if blocked:
+    fork_off = "fork" in st.disabled_features                                  # (owner 2026-12-07: the fork off on production; the replay stays)
+    if blocked or fork_off:
         @app.middleware("http")
         async def coming_soon(request: Request, call_next):
-            if request.url.path.startswith(blocked):
+            if request.url.path.startswith(blocked) or (fork_off and FORK_ROUTE.match(request.url.path)):
                 return JSONResponse(status_code=404, content={"status": "coming_soon", "message": "This feature is coming soon."})
             return await call_next(request)
     if accounts is None:

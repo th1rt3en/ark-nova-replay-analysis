@@ -278,3 +278,19 @@ def test_a_fork_that_could_not_be_saved_does_not_count(world):
         world.app.state.settings, world.store.save = before, save
         del world.headers["x-forwarded-for"]
     assert again.status_code == 200
+
+
+def test_the_fork_switch_closes_every_fork_route():
+    """Owner 2026-12-07: the fork off on production (DISABLED_FEATURES "fork"); the replay stays."""
+    import dataclasses
+
+    from fastapi.testclient import TestClient
+
+    from ark_nova.api.main import create_app
+    from ark_nova.config import Settings
+    app = create_app(dataclasses.replace(Settings.from_env(), disabled_features=frozenset({"fork"})))
+    c = TestClient(app)
+    for method, path in (("post", "/api/tables/123/fork"), ("post", "/api/fork/apply"), ("post", "/api/tables/123/forks"), ("get", "/api/tables/123/forks/1/replay")):
+        r = c.post(path, json={}) if method == "post" else c.get(path)
+        assert r.status_code == 404 and r.json()["status"] == "coming_soon", path
+    assert c.get("/api/tables/123/replay").json().get("status") != "coming_soon"

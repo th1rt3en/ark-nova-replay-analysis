@@ -76,7 +76,8 @@ def coming_soon(site: Path) -> None:
 # the viewer is observation-tower.html since the park's places were renamed, replay.html is its old address (a redirect page, kept so old links and the extension still arrive);
 # every other page, the start page included, is a plain "not available" page without links (pages/hidden.html). Set it to False to go back to the coming-soon copy above.
 ONLY_REPLAY = True
-PUBLIC_PAGES = {"observation-tower.html", "replay.html", "import.html", "fork.html", "stats.html", "online.html"}      # (fork.html: the Fork button is fully on, owner 2026-12-01; stats.html: the site statistics, owner 2026-12-01; it shows nothing without the admin secret, INTERNAL_SECRET; online.html sends there)
+FORK_PUBLIC = False                 # owner 2026-12-07: "Fork is enabled on prod by mistake, disable it now": fork.html is the hidden page and the replay's Fork button is not shown
+PUBLIC_PAGES = {"observation-tower.html", "replay.html", "import.html", "stats.html", "online.html"} | ({"fork.html"} if FORK_PUBLIC else set())      # (fork.html: only while FORK_PUBLIC; stats.html: the site statistics, owner 2026-12-01; it shows nothing without the admin secret, INTERNAL_SECRET; online.html sends there)
 
 
 def only_replay(site: Path) -> None:
@@ -87,6 +88,8 @@ def only_replay(site: Path) -> None:
         if name in PUBLIC_PAGES:
             text = page.read_text(encoding="utf-8")
             plain = re.sub(r'<a class="brand" href="/"[^>]*>(.*?)</a>', r'<span class="brand">\1</span>', text, flags=re.S)
+            if not FORK_PUBLIC and 'id="fork"' in plain:                   # (the Fork button stays in the markup for the scripts, hidden)
+                plain = plain.replace("</head>", '<style>#fork, .forkbtn { display: none !important; }</style>\n</head>', 1)
             if plain != text:
                 page.write_text(plain, encoding="utf-8")
         else:
