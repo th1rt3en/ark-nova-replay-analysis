@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 DEFAULT_BQ_TABLE = "freestyle-190711.ark_nova.all_games_stat"
 DEFAULT_BQ_LOGS_TABLE = "freestyle-190711.ark_nova_processing.logs_archive_mapping"
+DEFAULT_BQ_RAW_TABLE = "freestyle-190711.ark_nova.all_games_stat_raw"
 DEFAULT_GCS_BUCKET = "temp-common-storage"
 
 
@@ -17,6 +18,7 @@ def _flag(name: str, default: bool) -> bool:
 class Settings:
     bq_table: str = DEFAULT_BQ_TABLE  # indexed games, e.g. freestyle-190711.ark_nova.all_games_stat (table_id, player_id, map)
     bq_index_table: str = ""  # optional clustered copy of the stats columns the app reads (scripts/setup_table_index.py), e.g. freestyle-190711.ark_nova.table_index; empty = read the view
+    bq_raw_table: str = DEFAULT_BQ_RAW_TABLE  # the view's source table: a table missing from the index copy is first looked for here (its table_id column only, ~60 MB) before the view (~625 MB); empty = straight to the view
     bq_logs_table: str = DEFAULT_BQ_LOGS_TABLE  # e.g. freestyle-190711.ark_nova_processing.logs_archive_mapping (table_id, file_name)
     gcs_bucket: str = DEFAULT_GCS_BUCKET  # raw BGA logs, e.g. temp-common-storage
     rate_limit_enabled: bool = False  # hook exists but nothing is limited yet
@@ -47,6 +49,7 @@ class Settings:
         return cls(
             bq_table=os.environ.get("BQ_TABLE", DEFAULT_BQ_TABLE),
             bq_index_table=os.environ.get("BQ_INDEX_TABLE", ""),
+            bq_raw_table=os.environ.get("BQ_RAW_TABLE", DEFAULT_BQ_RAW_TABLE),
             bq_logs_table=os.environ.get("BQ_LOGS_TABLE", DEFAULT_BQ_LOGS_TABLE),
             gcs_bucket=os.environ.get("GCS_BUCKET", DEFAULT_GCS_BUCKET),
             rate_limit_enabled=_flag("RATE_LIMIT_ENABLED", False),

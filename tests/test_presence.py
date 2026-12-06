@@ -8,7 +8,7 @@ from ark_nova.live.keeper import LiveError
 
 
 class Idx:
-    def find(self, table_id):
+    def find(self, table_id, fallback=True):
         return None
 
 

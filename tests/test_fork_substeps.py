@@ -15,7 +15,7 @@ class Idx:
     def __init__(self, rec):
         self.rec = rec
 
-    def find(self, table_id):
+    def find(self, table_id, fallback=True):
         return self.rec if table_id == self.rec.table_id else None
 
 

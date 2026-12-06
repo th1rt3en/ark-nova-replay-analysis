@@ -7,13 +7,19 @@ however selective the filter is. This table has one row per (table, player) with
 It replaces the table, so it can run as a BigQuery scheduled query (the SQL below is the query; every 6 hours is plenty; about 640 MB per run without `--with-options`: the copy only has to be fresh for finished games,
 a table that is not in it yet is still looked up in the view while its id is recent, see `BigQueryIndex.MISS_WINDOW`). With `--dry-run` it only reports what the query would read.
 Needs credentials (`gcloud auth application-default login`). Then set `BQ_INDEX_TABLE` on Cloud Run (`--update-env-vars BQ_INDEX_TABLE=<the table>`); without it the app reads the view.
+
+2026-12-06 (cost): the table is also partitioned by ranges of 250,000 table ids, so a lookup reads one partition and is billed BigQuery's minimum of 10 MB (it was
+26 MB on average with clustering only), and each row carries the table's log (`file_name` of `logs_archive_mapping`, NULL when the log is not processed yet), so a
+table in the copy needs no second lookup in the mapping (18 MB each). The scheduled query "ark_nova table_index refresh" runs this SQL every 12 hours: keep the two the same.
 """
 import argparse
 
 SOURCE = "freestyle-190711.ark_nova.all_games_stat"
+LOGS = "freestyle-190711.ark_nova_processing.logs_archive_mapping"
 RAW = "freestyle-190711.ark_nova.all_games_stat_raw"
 SQL = """
 CREATE OR REPLACE TABLE `{table}`
+PARTITION BY RANGE_BUCKET(table_id, GENERATE_ARRAY(0, 2000000000, 250000))
 CLUSTER BY table_id AS
 {options_cte}
 SELECT
@@ -28,8 +34,10 @@ SELECT
   v.pre_match_arena_rating,
   {peaceful} AS peaceful_option,
   v.processed_at,
+  l.file_name,
   CURRENT_TIMESTAMP() AS as_of
 FROM `{source}` AS v
+LEFT JOIN (SELECT SAFE_CAST(table_id AS INT64) AS table_id, ANY_VALUE(file_name) AS file_name FROM `{logs}` GROUP BY 1) AS l USING (table_id)
 {options_join}
 """
 OPTIONS_CTE = """WITH options AS (
@@ -49,7 +57,7 @@ def main() -> None:
     from google.cloud import bigquery
 
     client = bigquery.Client()
-    sql = SQL.format(table=a.table, source=SOURCE,
+    sql = SQL.format(table=a.table, source=SOURCE, logs=LOGS,
                      options_cte=OPTIONS_CTE.format(raw=RAW) if a.with_options else "",
                      peaceful="o.peaceful_option" if a.with_options else "CAST(NULL AS STRING)",
                      options_join="LEFT JOIN options AS o USING (table_id, player_id)" if a.with_options else "")

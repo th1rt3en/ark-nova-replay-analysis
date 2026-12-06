@@ -18,7 +18,7 @@ class Idx:
     def __init__(self, *records):
         self.records = {r.table_id: r for r in records}
 
-    def find(self, table_id):
+    def find(self, table_id, fallback=True):
         return self.records.get(table_id)
 
 
@@ -241,11 +241,11 @@ def test_redirects_to_pages_when_configured(monkeypatch):
 STATS_ROW = {"table_id": 5, "player_id": 1, "map": "Map 3a: Silver Lake", "is_mw": 1}
 
 
-def stats_index(rows, index_table=""):
+def stats_index(rows, index_table="", raw_table=""):
     """A BigQueryIndex whose BigQuery calls are answered by `rows(sql, table_id)`; returns it with the list of the queries made."""
     from ark_nova.storage.index import BigQueryIndex
 
-    idx = BigQueryIndex("stats", "logs", index_table)
+    idx = BigQueryIndex("stats", "logs", index_table, raw_table)
     calls = []
 
     def run(sql, table_id=None):
@@ -277,7 +277,7 @@ def test_bigquery_index_keeps_the_rows_of_a_finished_game_for_a_day():
         idx = BigQueryIndex("stats", "logs")
         idx._cache.get_or_load = lambda key, load, ttl, rows=rows: seen.append(ttl(rows)) or rows
         idx.stats_rows(5)
-    assert seen == [BigQueryIndex.FINAL_TTL, BigQueryIndex.HIT_TTL, BigQueryIndex.MISS_TTL]
+    assert seen == [BigQueryIndex.FINAL_TTL, BigQueryIndex.HIT_TTL, BigQueryIndex.STATS_MISS_TTL]
 
 
 def test_bigquery_index_knows_a_game_with_an_arena_rating():
@@ -335,6 +335,12 @@ def test_a_table_missing_from_the_index_is_looked_up_in_the_view_only_while_it_i
     assert [c for c in calls if "MAX" in c[0] or c[0] == "`stats_ix`" and c[1] is None] == [("`stats_ix`", None)]      # (the newest id is asked once and kept)
 
 
+def test_the_table_index_carries_the_log_so_the_mapping_is_not_asked():
+    idx, calls = stats_index(lambda sql, t: [dict(STATS_ROW, peaceful_option=None, file_name="2026/5.json")] if "`stats_ix`" in sql else [], "stats_ix")
+    assert idx.find(5).gcs_path == "2026/5.json"
+    assert [c[0] for c in calls] == ["`stats_ix`"]
+
+
 def test_an_unreadable_table_index_falls_back_to_the_view():
     def rows(sql, table_id):
         if "`stats_ix`" in sql:
@@ -343,6 +349,55 @@ def test_an_unreadable_table_index_falls_back_to_the_view():
 
     idx, _ = stats_index(rows, "stats_ix")
     assert idx.find(5).player_maps == {"1": "3a"}
+
+
+def test_a_table_the_raw_stats_do_not_have_is_never_looked_up_in_the_view():
+    # (2026-12-06: the view is billed ~625 MB per lookup; a game that just ended is in neither the copy nor the raw table, and the raw table's table_id column is ~60 MB)
+    present = {948_900_001}
+
+    def rows(sql, table_id):
+        if "MAX(table_id)" in sql:
+            return [{"newest": 949_000_000}]
+        if "`raw`" in sql:
+            return [{"n": 2 if table_id in present else 0}]
+        return [dict(STATS_ROW, table_id=table_id)] if "`stats`" in sql and table_id in present else []
+
+    idx, calls = stats_index(rows, "stats_ix", "raw")
+    for _ in range(3):
+        assert idx.find(948_900_000) is None
+    assert ("`stats`", 948_900_000) not in calls and calls.count(("`raw`", 948_900_000)) == 1      # (asked once, then kept)
+    assert idx.find(948_900_001).player_maps == {"1": "3a"}                                         # (processed since the copy was made: read in the view)
+    assert ("`stats`", 948_900_001) in calls
+
+
+def test_the_upload_path_reads_only_the_table_index():
+    idx, calls = stats_index(lambda sql, t: [], "stats_ix", "raw")
+    assert idx.find(948_900_000, fallback=False) is None
+    assert [c[0] for c in calls] == ["`stats_ix`"]
+    idx, calls = stats_index(lambda sql, t: [dict(STATS_ROW, peaceful_option=None)] if "`stats_ix`" in sql else [], "stats_ix", "raw")
+    assert idx.find(5, fallback=False).player_maps == {"1": "3a"} and idx.find(5).player_maps == {"1": "3a"}
+    assert [c[0] for c in calls].count("`stats_ix`") == 1                                          # (the full lookup reuses the copy's answer)
+
+
+def test_lookups_of_the_same_table_at_the_same_time_make_one_query():
+    import threading
+    import time
+
+    started = threading.Event()
+
+    def rows(sql, table_id):
+        started.set()
+        time.sleep(0.2)
+        return [STATS_ROW] if "`stats`" in sql else []
+
+    idx, calls = stats_index(rows)
+    out = []
+    threads = [threading.Thread(target=lambda: out.append(idx.stats_rows(5))) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert out == [[STATS_ROW]] * 4 and calls == [("`stats`", 5)]
 
 
 def test_the_elo_source_of_the_mini_games_reads_the_index_rows():

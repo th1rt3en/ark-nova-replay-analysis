@@ -9,7 +9,7 @@ from ark_nova.replay import preview
 
 
 class Idx:
-    def find(self, table_id):
+    def find(self, table_id, fallback=True):
         return None
 
 

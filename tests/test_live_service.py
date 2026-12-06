@@ -16,7 +16,7 @@ from ark_nova.live.service import LiveService
 
 
 class Idx:
-    def find(self, table_id):
+    def find(self, table_id, fallback=True):
         return None
 
 

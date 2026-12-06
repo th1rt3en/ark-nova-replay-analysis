@@ -43,7 +43,7 @@ class LocalIndex:
     def __init__(self, remote=None):
         self.remote = remote
 
-    def find(self, table_id):
+    def find(self, table_id, fallback=True):
         if (LOG_DIR / f"{table_id}.json").exists():
             return TableRecord(table_id, f"{table_id}.json", elos=_PlaceholderElos())           # (placeholder Elo 123 for every player, local only; maps are inferred from the log, or read from data_manual/sample_maps.json)
         return self.remote.find(table_id) if self.remote is not None else None

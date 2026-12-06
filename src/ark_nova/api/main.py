@@ -48,7 +48,7 @@ def _default_index(settings: Settings) -> TableIndex:
     if not (settings.bq_table and settings.bq_logs_table):
         return NotConfiguredIndex()
     from ark_nova.storage.index import BigQueryIndex
-    return BigQueryIndex(settings.bq_table, settings.bq_logs_table, settings.bq_index_table)
+    return BigQueryIndex(settings.bq_table, settings.bq_logs_table, settings.bq_index_table, settings.bq_raw_table)
 
 
 def _code_version() -> str:
@@ -384,7 +384,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             return None
         if row is None:
             return None
-        base = app.state.index.find(table_id) or TableRecord(table_id)
+        base = app.state.index.find(table_id, fallback=False) or TableRecord(table_id)     # (the row stands in for the index: no lookup in the view)
         return dataclasses.replace(base, gcs_path=f"{KEPT}{table_id}", player_maps=base.player_maps or row["maps"], marine_worlds=row["marine_worlds"] if not base.player_maps else base.marine_worlds,
                                    same_map=base.same_map or row["same_map"], elos=base.elos or row["elos"], elos_after=base.elos_after or row["elos_after"],
                                    elo_changes=base.elo_changes or row["elo_changes"], base_projects=base.base_projects or [k for k in row["base_projects"] if k],
@@ -799,14 +799,14 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         projects = _clean_base_projects(base_projects)
         seen_maps = _clean_maps(maps)
         if index_info is None:
-            base = app.state.index.find(table_id) or TableRecord(table_id)
+            base = app.state.index.find(table_id, fallback=False) or TableRecord(table_id)     # (the extension's upload: no lookup in the view, see BigQueryIndex)
             changes = {"base_projects": projects}
             if seen_maps and not base.player_maps:
                 changes.update(player_maps=seen_maps, marine_worlds=None)       # (no table info: the log tells whether it is Marine Worlds)
             return dataclasses.replace(base, **changes)
         if not isinstance(index_info, dict) or str(index_info.get("id")) != str(table_id):
             return None
-        base = app.state.index.find(table_id) or TableRecord(table_id)
+        base = app.state.index.find(table_id, fallback=False) or TableRecord(table_id)
         changes = {"elos": elos_from_tableinfo(index_info), "elos_after": elos_after_from_tableinfo(index_info), "elo_changes": elo_changes_from_tableinfo(index_info), "same_map": same_map_of(index_info), "base_projects": projects, **({"peaceful": peaceful_of(index_info)} if peaceful_of(index_info) is not None else {})}
         if not base.player_maps:                              # the table is not indexed: its table info tells the maps and the Marine Worlds flag
             changes.update(player_maps={**maps_from_tableinfo(index_info), **seen_maps}, marine_worlds=marine_worlds_of(index_info))

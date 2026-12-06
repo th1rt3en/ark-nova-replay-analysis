@@ -104,7 +104,7 @@ def test_the_upload_does_not_wait_for_it():
             return True
 
     class Idx:
-        def find(self, table_id):
+        def find(self, table_id, fallback=True):
             return None
 
     class Logs:
@@ -127,7 +127,7 @@ def test_the_upload_does_not_wait_for_it():
 
 def _client(contributions):
     class Idx:
-        def find(self, table_id):
+        def find(self, table_id, fallback=True):
             return None
 
     class Logs:
@@ -198,6 +198,7 @@ def test_a_kept_table_opens_like_a_logged_one_and_is_cached():
     c._gcs.objects["all_games_logs/607674960.txt"] = LOG.read_bytes()
     c._bq.rows.append(("t", {"table_id": 607674960, "base_0": "P101", "base_1": "P102", "base_2": "P103", "maps": json.dumps(_extras()["maps"]), "elos": json.dumps(_extras()["elos"]),
                              "elos_after": json.dumps({p: e + 5 for p, e in _extras()["elos"].items()}), "elo_changes": json.dumps({p: 5 for p in _extras()["elos"]}), "same_map": False, "marine_worlds": _extras()["marine_worlds"]}))
+    c._missing.clear()                                                                     # (a row written behind the store's back: its own writes forget the miss, see _insert)
     assert client.get("/api/tables/607674960/kept").json() == {"kept": True, "complete": True}
     r = client.get("/api/tables/607674960/replay")
     assert r.status_code == 200 and r.headers["etag"]
@@ -257,3 +258,34 @@ def test_a_kept_row_without_the_peaceful_option_gets_a_newer_row_once():
     assert len(c._bq.rows) == 2 and c.record(7)["peaceful"] is False
     assert c.keep(7, None, ["P101", "P102", "P103"], known) is False                          # (and not again)
     assert len(c._bq.rows) == 2
+
+
+def test_a_table_without_a_row_is_not_asked_again_until_a_row_is_written():
+    from ark_nova.storage import contributions as cmod
+
+    asked = []
+
+    class Job:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def result(self):
+            return self.rows
+
+    class Bq:
+        rows = []
+
+        def query(self, sql, job_config=None):
+            asked.append(sql)
+            return Job(list(self.rows))
+
+        def insert_rows_json(self, table, rows):
+            Bq.rows = [dict(rows[0])]
+            return []
+
+    c = cmod.Contributions("bucket", "proj.ds.appendix")
+    c._bq = Bq()
+    assert c.record(7) is None and c.record(7) is None
+    assert len(asked) == 1                                              # (a miss is kept for MISS_SECONDS: each query is billed 10 MB)
+    c._insert(7, ["P101", "P102", "P103"], {"maps": {"1": "3"}})
+    assert c.record(7)["maps"] == {"1": "3"} and len(asked) == 2       # (writing a row forgets the miss)

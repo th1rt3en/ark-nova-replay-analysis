@@ -5,6 +5,7 @@ while the replay is built, so it never makes the player wait; it is best effort 
 import json
 import logging
 import threading
+import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -16,6 +17,7 @@ JSON_FIELDS = ("maps", "elos", "elos_after", "elo_changes")          # dict colu
 FLAG_FIELDS = ("same_map", "marine_worlds", "peaceful")             # BOOL columns (`peaceful`: BGA's option 103, NULL = not known)
 MAX_BUSY = 64                       # tables being kept at once at most; more are skipped (and kept the next time their log is brought) instead of piling up work
 MAX_ROWS = 2000                     # complete rows kept in memory (the least recently read go first)
+MISS_SECONDS = 600.0                # a table without a complete row is not asked again for this long (each query is billed 10 MB; a row written here clears it)
 
 
 class Contributions:
@@ -27,6 +29,7 @@ class Contributions:
         self._lock = threading.Lock()
         self._busy: set[int] = set()                    # tables being kept right now (a reload sends the same log again)
         self._rows: OrderedDict[int, dict] = OrderedDict()      # complete rows already read (a row is never changed: a later one replaces it, and a complete row is the last word); at most MAX_ROWS
+        self._missing: OrderedDict[int, float] = OrderedDict()   # table -> until when it is known to have no complete row (MISS_SECONDS)
         self._pool: ThreadPoolExecutor | None = None    # two workers for the uploads (made at the first one): a bounded number of threads, whatever the number of tables
 
     @property
@@ -89,6 +92,8 @@ class Contributions:
             if (hit := self._rows.get(table_id)) is not None:
                 self._rows.move_to_end(table_id)
                 return hit
+            if self._missing.get(table_id, 0.0) > time.monotonic():
+                return None
         try:
             from google.cloud import bigquery
         except ImportError:                             # (only a client handed in, as in the tests, can run without the library)
@@ -99,6 +104,7 @@ class Contributions:
         job = self._bq.query(f"SELECT * FROM `{self.bq_table}` WHERE table_id = @t AND maps IS NOT NULL ORDER BY created_at DESC LIMIT 1", job_config=config)
         rows = list(job.result())
         if not rows:
+            self._note_missing(table_id)
             return None
         row = dict(rows[0].items()) if hasattr(rows[0], "items") else dict(rows[0])
         out = {"base_projects": [row.get(f"base_{i}") for i in range(3)]}
@@ -107,12 +113,20 @@ class Contributions:
         for field in FLAG_FIELDS:
             out[field] = bool(row.get(field)) if field != "peaceful" or row.get(field) is not None else None
         if not out["maps"]:
+            self._note_missing(table_id)
             return None
         with self._lock:
             self._rows[table_id] = out
             while len(self._rows) > MAX_ROWS:
                 self._rows.popitem(last=False)
         return out
+
+    def _note_missing(self, table_id: int) -> None:
+        with self._lock:
+            self._missing[table_id] = time.monotonic() + MISS_SECONDS
+            self._missing.move_to_end(table_id)
+            while len(self._missing) > MAX_ROWS:
+                self._missing.popitem(last=False)
 
     def keep(self, table_id: int, raw: dict | None, projects, extras: dict | None = None) -> bool:
         """Writes the log and the row. Returns False when nothing new was written. A log that is kept already is not written again, but a row with the maps is added
@@ -153,3 +167,4 @@ class Contributions:
             raise RuntimeError(f"BigQuery refused the row: {errors}")
         with self._lock:
             self._rows.pop(int(table_id), None)         # (the newest row changed)
+            self._missing.pop(int(table_id), None)

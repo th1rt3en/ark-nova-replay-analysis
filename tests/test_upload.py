@@ -15,7 +15,7 @@ INFO = ROOT / "tests" / "fixtures" / "tableinfos_607674960.json"
 
 
 class Idx:
-    def find(self, table_id):
+    def find(self, table_id, fallback=True):
         return None                                      # nothing is indexed
 
 

@@ -38,7 +38,7 @@ class TableRecord:
 
 
 class TableIndex(Protocol):
-    def find(self, table_id: int) -> TableRecord | None:
+    def find(self, table_id: int, fallback: bool = True) -> TableRecord | None:
         """None when the table is not indexed."""
         ...
 
@@ -46,7 +46,7 @@ class TableIndex(Protocol):
 class NotConfiguredIndex:
     """Default until BigQuery is configured: every table is 'not indexed'."""
 
-    def find(self, table_id: int) -> TableRecord | None:
+    def find(self, table_id: int, fallback: bool = True) -> TableRecord | None:
         return None
 
 
@@ -67,20 +67,28 @@ class BigQueryIndex:
 
     `index_table` (optional, built by `scripts/setup_table_index.py`): a clustered copy of the columns below, one row per player and table. A lookup there reads a few KB
     instead of the whole view; a table that is not in it is looked up in the view only when it is recent (games finish and are processed days after their table id was
-    made, so the copy lags)."""
+    made, so the copy lags).
+
+    Cost (2026-12-06): the view is billed about 625 MB per lookup, found or not, and most tables the copy lacks are games that just ended and are not processed
+    yet (the extension's replays): so before the view, `raw_table` (the view's source) is asked whether it has the table at all, which reads only its table_id
+    column (about 60 MB), and an absent table is not asked again for RAW_MISS_TTL. `fallback=False` (the extension's upload path, whose table info stands in for
+    the index) reads the copy only."""
 
     HIT_TTL = 3600.0
     FINAL_TTL = 24 * 3600.0          # rows of a finished, rated game never change
     MISS_TTL = 60.0
+    STATS_MISS_TTL = 600.0           # a table that is not indexed (it gets into the copy at its next refresh, every 12 h)
+    RAW_MISS_TTL = 1800.0            # a table the raw stats table does not have yet (games are processed hours to days after they end)
     SNAPSHOT_TTL = 600.0
     MISS_WINDOW = 25_000_000         # a table id this far below the newest one of `index_table` is not looked up in the view (about 50 days of table ids)
 
-    def __init__(self, stats_table: str, logs_table: str, index_table: str = ""):
+    def __init__(self, stats_table: str, logs_table: str, index_table: str = "", raw_table: str = ""):
         self._client = None  # created on first use, so importing the app needs neither the `gcp` extra nor credentials
         self._cache = TTLCache()  # one entry per (table, id) query
         self._stats_table = stats_table
         self._logs_table = logs_table
         self._index_table = index_table
+        self._raw_table = raw_table
 
     def _query(self, sql: str, table_id: int | str) -> list:
         """Cached: results stay for an hour, empty ones (not indexed / not logged yet) only a minute since they change once the table is processed."""
@@ -95,18 +103,34 @@ class BigQueryIndex:
 
     # --- the stats rows of a table: one query, shared by the replay, the Elo chips and the mini games ---
 
-    def stats_rows(self, table_id: int) -> list[dict]:
-        def ttl(rows):
-            if not rows:
-                return self.MISS_TTL
-            return self.FINAL_TTL if all(r.get("post_match_elo") is not None for r in rows) else self.HIT_TTL
+    def _stats_ttl(self, rows: list[dict]) -> float:
+        if not rows:
+            return self.STATS_MISS_TTL
+        return self.FINAL_TTL if all(r.get("post_match_elo") is not None for r in rows) else self.HIT_TTL
 
-        return self._cache.get_or_load(("stats", table_id), lambda: self._load_stats(table_id), ttl)
+    def stats_rows(self, table_id: int, fallback: bool = True) -> list[dict]:
+        """`fallback=False`: only the copy (`index_table`) is read, never the view (when there is a copy)."""
+        if not fallback and self._index_table:
+            known = self._cache.peek(("stats", table_id))
+            return known if known is not None else self._copy_rows(table_id)
+        return self._cache.get_or_load(("stats", table_id), lambda: self._load_stats(table_id), self._stats_ttl)
+
+    def _copy_rows(self, table_id: int) -> list[dict]:
+        return self._cache.get_or_load(("copy", table_id), lambda: self._run(f"SELECT {STATS_COLUMNS}, peaceful_option, file_name FROM `{self._index_table}` WHERE table_id = @table_id",
+                                                                            table_id), self._stats_ttl)
+
+    def _in_raw(self, table_id: int) -> bool:
+        """Whether the raw stats table has a row of the table (reads its table_id column only)."""
+        def load():
+            rows = self._run(f"SELECT COUNT(*) AS n FROM `{self._raw_table}` WHERE table_id = @table_id", table_id)
+            return bool(rows and rows[0].get("n"))
+
+        return self._cache.get_or_load(("raw", table_id), load, lambda found: self.HIT_TTL if found else self.RAW_MISS_TTL)
 
     def _load_stats(self, table_id: int) -> list[dict]:
         if self._index_table:
             try:
-                rows = self._run(f"SELECT {STATS_COLUMNS}, peaceful_option FROM `{self._index_table}` WHERE table_id = @table_id", table_id)
+                rows = self._copy_rows(table_id)
                 if rows:
                     return rows
                 newest = self._newest_indexed()
@@ -114,6 +138,12 @@ class BigQueryIndex:
                     return []
             except Exception:                                                     # noqa: BLE001
                 log.warning("table index %s unreadable, using the view", self._index_table, exc_info=True)
+        if self._raw_table:
+            try:
+                if not self._in_raw(table_id):
+                    return []
+            except Exception:                                                     # noqa: BLE001
+                log.warning("raw stats table %s unreadable, using the view", self._raw_table, exc_info=True)
         try:
             return self._run(f"SELECT {STATS_COLUMNS} FROM `{self._stats_table}` WHERE table_id = @table_id", table_id)
         except Exception:                                                         # noqa: BLE001
@@ -135,11 +165,13 @@ class BigQueryIndex:
             return {}
         return {str(r["player_id"]): round(r["pre_match_elo"]) for r in rows if r.get("pre_match_elo") is not None}
 
-    def find(self, table_id: int) -> TableRecord | None:
-        stats = self.stats_rows(table_id)
+    def find(self, table_id: int, fallback: bool = True) -> TableRecord | None:
+        """`fallback=False`: only the copy is read for the stats (see `stats_rows`)."""
+        stats = self.stats_rows(table_id, fallback)
         if not stats:
             return None
-        logs = self._query(f"SELECT table_id, file_name FROM `{self._logs_table}` WHERE table_id = @table_id LIMIT 1", str(table_id))
+        copied = next((r["file_name"] for r in stats if r.get("file_name")), None)       # (the copy carries the log: no lookup in the mapping)
+        logs = [{"file_name": copied}] if copied else self._query(f"SELECT table_id, file_name FROM `{self._logs_table}` WHERE table_id = @table_id LIMIT 1", str(table_id))
         after, change = self._elo_after(stats)
         arena, peaceful = self._flags(stats)
         return TableRecord(table_id=table_id, gcs_path=logs[0]["file_name"] if logs else None,

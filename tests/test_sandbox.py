@@ -10,7 +10,7 @@ from ark_nova.replay import sandbox
 
 
 class Idx:
-    def find(self, table_id):
+    def find(self, table_id, fallback=True):
         return None
 
 

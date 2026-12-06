@@ -87,7 +87,7 @@ class Idx:
     def __init__(self, *records):
         self.records = {r.table_id: r for r in records}
 
-    def find(self, table_id):
+    def find(self, table_id, fallback=True):
         return self.records.get(table_id)
 
 
