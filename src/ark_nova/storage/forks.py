@@ -149,11 +149,11 @@ class GcsForkStore:
     def _add(self, player: str, day: str, delta: int, limit: int) -> bool:
         from google.api_core.exceptions import NotFound, PreconditionFailed
         for _ in range(25):
-            try:
+            try:                                                     # (the read too: another export can replace the file between get_blob and the download)
                 blob = self.bucket.get_blob(quota_path(player, day))
-            except NotFound:
-                blob = None
-            n, gen = (int(blob.download_as_bytes(if_generation_match=blob.generation)), blob.generation) if blob is not None else (0, 0)
+                n, gen = (int(blob.download_as_bytes(if_generation_match=blob.generation)), blob.generation) if blob is not None else (0, 0)
+            except (PreconditionFailed, NotFound):
+                continue
             if delta > 0 and limit and n >= limit:
                 return False
             if delta < 0 and n <= 0:

@@ -370,6 +370,19 @@ def test_a_table_the_raw_stats_do_not_have_is_never_looked_up_in_the_view():
     assert ("`stats`", 948_900_001) in calls
 
 
+def test_the_upload_path_falls_back_when_the_table_index_is_unreadable():
+    # (review 2026-12-07: with fallback=False an error of the copy made the extension's upload fail; before, it fell back to the full lookup)
+    def rows(sql, table_id):
+        if "`stats_ix`" in sql:
+            raise RuntimeError("Not found: Table stats_ix")
+        if "`raw`" in sql:
+            return [{"n": 1}]
+        return [STATS_ROW] if "`stats`" in sql else []
+
+    idx, _ = stats_index(rows, "stats_ix", "raw")
+    assert idx.find(5, fallback=False).player_maps == {"1": "3a"}
+
+
 def test_the_upload_path_reads_only_the_table_index():
     idx, calls = stats_index(lambda sql, t: [], "stats_ix", "raw")
     assert idx.find(948_900_000, fallback=False) is None

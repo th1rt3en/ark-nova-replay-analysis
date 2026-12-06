@@ -172,7 +172,7 @@ def test_the_daily_count_is_per_player_and_per_day(tmp_path, make):
 
 def test_the_gcs_count_writes_only_over_the_count_it_read():
     """Two exports at the same moment: the second write finds the file changed (generation) and counts again from the new value."""
-    from google.api_core.exceptions import PreconditionFailed
+    PreconditionFailed = pytest.importorskip("google.api_core.exceptions").PreconditionFailed
 
     from ark_nova.storage.forks import GcsForkStore
 
@@ -182,6 +182,11 @@ def test_the_gcs_count_writes_only_over_the_count_it_read():
             self.generation = files[name][1] if name in files else None
 
         def download_as_bytes(self, if_generation_match=None):
+            if bucket.read_race:                                           # (another export replaces the file between get_blob and the download, once)
+                bucket.read_race = False
+                self.files[self.name] = (self.files[self.name][0], self.files[self.name][1] + 1)
+            if if_generation_match is not None and self.files[self.name][1] != if_generation_match:
+                raise PreconditionFailed("changed")
             return self.files[self.name][0]
 
         def upload_from_string(self, data, content_type=None, if_generation_match=None):
@@ -195,7 +200,7 @@ def test_the_gcs_count_writes_only_over_the_count_it_read():
 
     class Bucket:
         def __init__(self):
-            self.files, self.race = {}, True
+            self.files, self.race, self.read_race = {}, True, False
 
         def get_blob(self, name):
             return Blob(self.files, name) if name in self.files else None
@@ -211,6 +216,9 @@ def test_the_gcs_count_writes_only_over_the_count_it_read():
     assert not s.take("address:1", "2026-12-06", 3)
     s.give_back("address:1", "2026-12-06")
     assert [int(v[0]) for v in bucket.files.values()] == [2] and s.take("address:1", "2026-12-06", 3)
+    s.give_back("address:1", "2026-12-06")
+    bucket.read_race = True                                                # (review 2026-12-07: a read that loses the race is retried, not an error)
+    assert s.take("address:1", "2026-12-06", 3) and [int(v[0]) for v in bucket.files.values()] == [3]
 
 
 def test_an_export_over_the_daily_limit_is_refused(world):
@@ -230,6 +238,24 @@ def test_an_export_over_the_daily_limit_is_refused(world):
         del world.headers["x-forwarded-for"]
     assert ok.status_code == 200 and other.status_code == 200
     assert over.status_code == 429 and over.json()["status"] == "daily_limit" and "1 forks today" in over.json()["message"]
+
+
+def test_the_daily_limit_counts_cloudflares_address_not_the_forwarded_one(world):
+    """Review 2026-12-07: X-Forwarded-For's first entry is whatever the browser sends; behind Cloudflare the address is CF-Connecting-IP (as the accounts use)."""
+    fk, start, actions = _fork(world, moves=2)
+    import dataclasses
+    before = world.app.state.settings
+    world.app.state.settings = dataclasses.replace(before, fork_export_daily_limit=1)
+    try:
+        world.headers["cf-connecting-ip"] = "3.3.3.3"
+        world.headers["x-forwarded-for"] = "4.4.4.4"
+        ok = _export(world, fk, start, actions)
+        world.headers["x-forwarded-for"] = "5.5.5.5"                                     # (a made-up forwarded address: still the same player)
+        over = _export(world, fk, start, actions)
+    finally:
+        world.app.state.settings = before
+        del world.headers["x-forwarded-for"], world.headers["cf-connecting-ip"]
+    assert ok.status_code == 200 and over.status_code == 429
 
 
 def test_a_fork_that_could_not_be_saved_does_not_count(world):

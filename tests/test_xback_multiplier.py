@@ -71,3 +71,17 @@ def test_no_x_back_in_the_repetition_of_a_performed_action():
     st.prompt = Prompt(kind="choose_action_card", player=seat, args={"only": [t], "optional": True, "repeat": True, "type": t, "carry": {}})
     assert not any(a.kind == "skip_action" for a in legal_actions(st))
     assert any(a.kind == "skip_extra" for a in legal_actions(st))
+
+
+def test_an_x_back_of_a_determination_action_keeps_the_next_extra_action():
+    """The second action of Determination put back for an X token: the turn goes on with what waited behind it (the next extra action), like Pass."""
+    st = copy.deepcopy(_turn())
+    seat = st.prompt.player
+    p = st.players[seat]
+    p.x_tokens = 1
+    types = [c.type for c in p.action_cards if c.type != "animals"]
+    nxt = {"types": ["sponsors"], "optional": True}
+    st.prompt = Prompt(kind="choose_action_card", player=seat, args={"only": types, "optional": False, "determination": True, "carry": {"extra": nxt}})
+    for move in ([a for a in legal_actions(st) if a.kind == "skip_action" and a.args["type"] == types[0]], [a for a in legal_actions(st) if a.kind == "skip_extra"]):
+        after = apply(st, move[0])
+        assert after.active_player == seat and after.prompt.kind == "choose_action_card" and after.prompt.args.get("only") == ["sponsors"], move[0]

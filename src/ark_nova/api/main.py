@@ -19,7 +19,8 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from ark_nova.api.ratelimit import BodyLimitMiddleware, client_key, rate_limit_middleware
+from ark_nova.api.accounts import client_ip
+from ark_nova.api.ratelimit import BodyLimitMiddleware, rate_limit_middleware
 from ark_nova.api.tableid import parse_table_id
 from ark_nova.config import Settings
 from ark_nova.parser.verify import verify_log
@@ -735,7 +736,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         taken = None
         if limit > 0:
             acc = await run_in_threadpool(app.state.accounts.account_for, request.cookies.get("ark_session")) if app.state.accounts is not None else None
-            player = f"account:{acc.id}" if acc is not None else f"address:{client_key(request)}"
+            player = f"account:{acc.id}" if acc is not None else f"address:{client_ip(request)}"       # (Cloudflare's address of the browser, as the accounts use: X-Forwarded-For's first entry is whatever the browser sent)
             day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             if not await run_in_threadpool(app.state.fork_store.take, player, day, limit):
                 return _error(429, "daily_limit", f"You have exported {limit} forks today, the most a player can. Try again tomorrow (the day changes at midnight UTC).")

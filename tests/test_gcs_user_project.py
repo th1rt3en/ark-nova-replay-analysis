@@ -2,7 +2,9 @@
 
 Checked with the real storage client (anonymous, no request is sent: a listing only goes out when it is iterated). A fake client that accepted any argument hid
 that `Client.list_blobs` takes no `user_project` (2026-12-06)."""
-from google.cloud import storage
+import pytest
+
+storage = pytest.importorskip("google.cloud.storage")
 
 from ark_nova.storage import gcs
 

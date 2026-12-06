@@ -112,7 +112,12 @@ class BigQueryIndex:
         """`fallback=False`: only the copy (`index_table`) is read, never the view (when there is a copy)."""
         if not fallback and self._index_table:
             known = self._cache.peek(("stats", table_id))
-            return known if known is not None else self._copy_rows(table_id)
+            if known is not None:
+                return known
+            try:
+                return self._copy_rows(table_id)
+            except Exception:                                                     # noqa: BLE001  (an unreadable copy: the usual lookup, as before fallback=False)
+                log.warning("table index %s unreadable, using the full lookup", self._index_table, exc_info=True)
         return self._cache.get_or_load(("stats", table_id), lambda: self._load_stats(table_id), self._stats_ttl)
 
     def _copy_rows(self, table_id: int) -> list[dict]:

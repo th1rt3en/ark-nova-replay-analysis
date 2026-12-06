@@ -1177,7 +1177,7 @@ def _skip_action(state: GameState, action: Action) -> None:
         if pr.args.get("type") != card.type or "Multiplier" not in card.tokens:
             raise IllegalAction("no Multiplier X-back of this card")
         card.tokens.remove("Multiplier")
-    carry = (pr.args.get("carry") or {}) if again else {}
+    carry = (pr.args.get("carry") or {}) if pr is not None and pr.kind == "choose_action_card" else {}       # (an X-back of a second action (Determination) keeps what waits behind it: the next extra action, the first action's Clever)
     x_before = p.x_tokens
     p.x_tokens = min(MAX_X_TOKENS, p.x_tokens + 1)
     gamestats.xtokens(state, p.seat, p.x_tokens - x_before)
