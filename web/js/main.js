@@ -44,7 +44,7 @@ function blankZoo(seat) {                                                // the 
   return box;
 }
 function zooBoards(st) {
-  const zoos = $('zoos'), order = seatOrder(), layout = (FORK && !PLAY) || SANDBOX || MINIGAME ? 'side' : S.zooLayout;                // (a live game follows the setting)
+  const zoos = $('zoos'), order = seatOrder(), layout = MINIGAME ? 'side' : S.zooLayout;                // (every mode follows the setting, the mini games aside; owner 2026-12-11)
   zoos.classList.toggle('zoos-tabs', layout === 'tabs');
   zoos.classList.toggle('zoos-stack', layout === 'stack');
   zoos.classList.toggle('zoos-beside', layout === 'tabs' || layout === 'stack');       // (tabbed and top / bottom: the zoo box in the display's column, the played cards in the association element's column)
@@ -257,7 +257,7 @@ function init() {
   else if (!MINIGAME) {
     initForkReplay();                                                      // (an exported fork: where it began and the way back to the table)
     const fb = $('fork');
-    if (fb) fb.onclick = () => { if (S.replay.steps[S.step].fork) window.open(forkLink({ move: moveAddress(S.step), seed: nextForkSeed(), pov: S.pov, orient: S.orient, source: params.get('source'), fork: S.replay.fork_replay && S.step > S.replay.fork_replay.step ? S.replay.fork_replay.id : null }), '_blank'); };       // (forksave.js: the short address; the fork takes the next seed number; a step of an exported fork's own moves is forked from its record, the steps before it are the original game's)
+    if (fb) fb.onclick = () => { if (S.replay.steps[S.step].fork) { const url = forkLink({ move: moveAddress(S.step), seed: nextForkSeed(), pov: S.pov, orient: S.orient, source: params.get('source'), fork: S.replay.fork_replay && S.step > S.replay.fork_replay.step ? S.replay.fork_replay.id : null }); window.open(url + '&new=1', '_blank'); } };       // (`new=1`: the fork page shows its Beta notice, forkbeta.js; forksave.js: the short address; the fork takes the next seed number; a step of an exported fork's own moves is forked from its record, the steps before it are the original game's)
   }
   const [h1, h2, hr] = PLAY ? [S.replay.steps.length - 1, 0] : FORK && S.forkRestored ? ((h) => [Math.max(h[0], S.forkAt), h[0] < S.forkAt ? 0 : h[1]])(stepOfHash(location.hash)) : FORK || MINIGAME ? [S.forkAt, 0] : stepOfHash(location.hash);          // (a fork whose moves came back from the tab's storage opens on the move of its address, forksave.js)          // (a fork opens on its own first step: the game before it is its history)
   if (loadProgress) loadProgress.done();

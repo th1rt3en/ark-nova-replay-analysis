@@ -5,6 +5,8 @@
 `replay_from_record(record)` returns the same JSON as `build_replay_view` makes from a BGA log (players, maps, cards, one state per step), with the *effective history*:
 a move that was taken back by an undo or a restart is not in it, and the numbers run 0..N without gaps.
 """
+import re
+
 from ark_nova.live import jsonpatch
 
 SUPPORTED_VIEWER_SCHEMAS = (1,)
@@ -128,9 +130,13 @@ def unpack_prefix(prefix: list) -> list:
     return steps
 
 
+_TAKE_RANGE = re.compile(r"\b(takes .+?) in reputation range from the display\b")          # (the same as replay/merge.py `reword_take`: this module imports nothing of the replay)
+
+
 def _step(index: int, label: str, view: dict, options, actor, record: dict) -> dict:
     state = dict(view)
     state["main_deck_known"] = len(state.get("main_deck") or [])                        # (the whole draw pile order is in the record)
+    label = _TAKE_RANGE.sub(r"\1 from reputation range", label) if isinstance(label, str) else label          # (a record written before 2026-12-11 says "in reputation range from the display")
     return {"index": index, "move_id": None, "label": label, "state": state, "engine": {"source": "engine", "status": "ok", "detail": ""}, "options": options, "actor": actor,
             "label_pov": None, "fork": False}
 

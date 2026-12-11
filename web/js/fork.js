@@ -2,11 +2,13 @@
 import { stageBreaks } from './break-stages.js';
 import { $, el, seatColor, seatName, seatText, svg } from './util.js';
 import { FORK, PLAY, S, SANDBOX, params } from './state.js';
-import { legalPlacement, placementCells, spriteOf, zooBoard } from './board.js';
+import { placementCells, spriteOf, zooBoard } from './board.js';
+import { showForkBeta } from './forkbeta.js';
 import { associationStrip, bonusPanel, slotGlyph } from './association.js';
 import { curState, orientParam, povParam } from './pov.js';
 import { cardMarks, cardName, orderedKeys } from './cards.js';
 import { ACTION_ICON, ICON_IDS, iconUrl, pic } from './icons.js';
+import { snapPickOpen, sponsorGated } from './action-bar.js';
 import { allRunTarget, markAutoRun, snapPrompt, snapWho, snapViewActive, cardSnapOpen, deadEffect, blockedBuild, optionalOnly, passAllOptional, forkActs, projectCancel, stepCancel, CARD_PICKS, GATED_PICKS, MAP_PICKS, promptSentence, incomeBarOn, takeAllowed, animalsChoicePending, bpickInfo, cardPickAct, pastStep, pickCardOf, refreshBar, turnButtons, speciesChoiceOpen, assocViewOf } from './action-bar.js';
 const FINISH_KINDS = new Set(['finish_animals', 'finish_build', 'finish_sponsors', 'finish_association']);          // (the end of a level II action: a Pass)
 import { parkChoice } from './park.js';
@@ -62,7 +64,10 @@ function forkDialog(rows, note, sub) {
   panel.append(...rows);
   const foot = el('div', 'forkfoot');
   foot.append(note);
-  box.append(head, panel, foot);
+  const help = el('div', 'forkhelp');                                       // (the strip under the note: where to report issues, owner 2026-12-11)
+  const dc = el('a', '', 'Discord server'); dc.href = 'https://discord.gg/uUSQE2BEte'; dc.target = '_blank'; dc.rel = 'noopener noreferrer';
+  const line = el('span'); line.append('Found a bug? Please report it on our ', dc, '.'); help.append(line);       // (one span: in the flex strip a loose text node loses its trailing space)
+  box.append(head, panel, foot, help);
   modal.append(box);
   modal.addEventListener('mousedown', (e) => { if (e.target === modal) closeForkDialog(); });          // (a click beside the window closes it)
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeForkDialog(); } }, true);
@@ -73,6 +78,7 @@ export function closeForkDialog() { const m = $('forkModal'); if (m) m.hidden = 
 
 export function initFork() {
   document.title = 'Fork - Park Nova';
+  if (params.get('new') === '1') showForkBeta();                             // (the Beta notice: only a fork just opened from the replay's Fork button, `new=1`; the short address below drops it, so F5 and Fork again do not show it; a copied Fork URL carries it too)
   const box = $('forkinfo');
   box.hidden = false;
   const back = el('a', '', '#' + S.replay.table_id);
@@ -91,7 +97,7 @@ export function initFork() {
   shuffle.onclick = () => again(String(nextForkSeed()));                   // (the next seed number of the table, load.js `nextForkSeed`)
   const copy = iconButton('link', 'Copy Fork URL', 'Share a link to this fork (same position and seed, but without your moves)');
   copy.onclick = async () => {
-    const url = location.origin + link(S.forkInfo.seed - 1);                 // (a log kept in this browser, source=upload: the link opens here only)
+    const url = location.origin + link(S.forkInfo.seed - 1) + '&new=1';          // (`new=1`: whoever opens the link sees the Beta notice once, forkbeta.js)                 // (a log kept in this browser, source=upload: the link opens here only)
     try { await navigator.clipboard.writeText(url); setLabel(copy, 'Copied'); } catch (e) { window.prompt('Link of this fork', url); }
     setTimeout(() => { setLabel(copy, 'Copy Fork URL'); }, 1500);
   };
@@ -107,7 +113,11 @@ export function initFork() {
   sub.append(part('Table', back), el('i', 'forkdot'), part('Seed', '#' + seedText(S.forkInfo.move, S.forkInfo.seed - 1)));
   forkDialog([forkGroup('Fork again', 'forkseg', use, shuffle), forkGroup('Share', 'forkminor', copy, exp), out], notes, sub);
   const fb = $('fork');
-  if (fb) { fb.disabled = false; fb.title = 'Create new fork or export'; fb.setAttribute('aria-label', 'Create new fork or export'); fb.onclick = openForkDialog; }
+  if (fb) {
+    fb.disabled = false; fb.removeAttribute('title'); fb.setAttribute('aria-label', 'Fork menu'); fb.onclick = openForkDialog;          // (no tooltip, owner rule)
+    const ic = fb.querySelector('svg.forkicon');                            // the fork page: three dots, the menu of the fork (Fork again, Share), not the replay's fork sign (owner 2026-12-11, option C of the mock)
+    if (ic) ic.innerHTML = '<g fill="currentColor"><circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/></g>';
+  }
   try { history.replaceState(null, '', link(S.forkInfo.seed - 1) + location.hash); } catch (e) { /* the address stays as it is */ }          // (the short address with the seed: a reload of the page is the same fork, with its moves: forksave.js)
   document.body.classList.add('forkpage');
 }
@@ -163,20 +173,12 @@ export function startAutoPlace() {
   S.autoPlace = false;
   if (pick) S.placement = { seat: pick.player, type: pick.args.type, extra: !!pick.args.extra, move: false, x: null, y: null, rot: 0, locked: true };
 }
-// the Confirm of a building placement (the bar, the free building's view): present only when the piece stands on a legal spot of the zoo map (`legalPlacement`), else nothing
-export function placeConfirm() {
-  const legal = S.placement ? legalPlacement(S.placement) : null;
-  if (!legal) return null;
-  const ok = el('button', 'forkmove forkconfirm', 'Confirm');
-  ok.type = 'button'; ok.disabled = S.forkBusy;
-  ok.onclick = () => { if (!S.forkBusy) playFork(legal); };
-  return ok;
-}
 // The arrow of a trade button, "[5 money] -> [1 X token]" (owner 2026-12-11, was "Trade A for B"): a line with a solid head in the button's text colour, its middle on the
 // middle of the icons and the same space on both sides (parkposter.css `.tradearrow`)
 const TRADE_ARROW = '<svg viewBox="0 0 24 16" class="tradearrow" aria-hidden="true"><path d="M2 8h12" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/><path d="M12.5 1.8 22 8l-9.5 6.2z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
 function tradeArrow() { const t = document.createElement('template'); t.innerHTML = TRADE_ARROW; return t.content.firstChild; }
 // the buildings that can be placed: a button per piece; once one is chosen the zoo map takes the clicks (see zooBoard)
+const BUILD_ROW = ['size-1', 'size-2', 'size-3', 'size-4', 'size-5', 'kiosk', 'pavilion', 'small-aquarium', 'large-aquarium', 'petting-zoo', 'large-bird-aviary', 'reptile-house'];          // (the order of the Build buttons, owner 2026-12-11)
 function renderPlacementControls(box, placeActs) {
   const wrap = el('div', 'placectl');
   const seat = placeActs[0].player;
@@ -189,7 +191,9 @@ function renderPlacementControls(box, placeActs) {
   const reefBuild = ((((S.replay.steps[S.step].options || {}).effects) || [])).some((e) => e.kind === 'build' && e.reef);          // (the building comes from a Reef Dweller effect)
   const coralIcon = () => { const i = el('img', 'icon'); i.src = iconUrl(ICON_IDS.reef); i.alt = 'Reef'; i.height = 26; return i; };
   const pieceName = (t) => (/^size-\d+$/.test(t) ? t + ' enclosure' : t.replace(/-/g, ' '));          // ("size-2 enclosure", "kiosk", "petting zoo")
-  if (!S.placement && pieces.length === 1) {                                      // a single piece (a sponsor's building: Expert Americas' kiosk...): its own button, no menu
+  const prompt = ((S.replay.steps[S.step].options || {}).prompt);
+  const rowMode = !pieces.some((p) => p.move) && (prompt === 'build_place' || pieces.length > 1);
+  if (!rowMode && !S.placement && pieces.length === 1) {                                      // a single piece (a sponsor's building: Expert Americas' kiosk...): its own button, no menu
     const p = pieces[0];
     const name = pieceName(p.type);
     const spBuild = !reefBuild && !p.move ? (((S.replay.steps[S.step].options || {}).effects) || []).find((e) => e.kind === 'build' && e.type === p.type && /^S\d{3}$/.test(String(e.source || ''))) : null;          // (a sponsor's building: its name on a grey button, like the other triggers; owner 2026-12-10)
@@ -206,47 +210,34 @@ function renderPlacementControls(box, placeActs) {
       render();
     };
     wrap.append(b);
-  } else if (!S.placement) {
-    // one "Place building" button; its menu lists the pieces (a row of pieces would make the move bar tall)
-    const row = el('div', 'forkrow placepick');
-    const toggle = el('button', 'forkmove placetoggle', 'Place a building \u25BE');
-    toggle.type = 'button'; toggle.disabled = S.forkBusy;
-    if (reefBuild && ICON_IDS.reef) { toggle.replaceChildren(coralIcon(), el('b', '', ':'), 'Place a building \u25BE'); }          // (a Reef Dweller effect: the coral icon)
-    const menu = el('div', 'placemenu');
-    menu.hidden = true;
-    toggle.onclick = (ev) => {
-      ev.stopPropagation();
-      menu.hidden = !menu.hidden;
-      if (!menu.hidden) {
-        const close = (e) => { if (!menu.contains(e.target)) { menu.hidden = true; document.removeEventListener('click', close); } };
-        document.addEventListener('click', close);
-      }
-    };
-    for (const p of pieces) {
-      const b = el('button', 'forkmove piece');
+  } else if (rowMode) {
+    // the Build action (and any choice of several pieces): one blue button per piece that can be built, in a fixed order;
+    // a chosen piece adds Cancel (drops the piece; the ✓ on the map places it) (owner 2026-12-11, no prompt text: the bar has no room for it)
+    const row = el('div', 'buildrow');
+    if (reefBuild && ICON_IDS.reef) row.append(coralIcon(), el('b', '', ':'));
+    const bd = ((S.replay.steps[S.step].options || {}).build) || {};
+    const slots = BUILD_ROW.flatMap((t) => [{ t, extra: false }, { t, extra: true }]);          // (Pavilion / Kiosk Build: its additional pavilion / kiosk is a button of its own, right after the normal one, with the card's variant badge, BGA)
+    for (const p of pieces) if (!slots.some((q) => q.t === p.type && q.extra === p.extra)) slots.push({ t: p.type, extra: p.extra });          // (a piece outside the usual set: at the end)
+    for (const { t, extra } of slots) {
+      const p = pieces.find((q) => q.type === t && q.extra === extra);
+      if (!p) continue;                                                             // (a piece that cannot be built is not shown, owner 2026-12-11)
+      const b = el('button', 'forkmove buildpc' + (/aquarium/.test(t) ? ' aqua' : '') + (extra ? ' bonuspc' : '') + (S.placement && S.placement.type === t && !!S.placement.extra === extra ? ' sel' : ''));
       b.type = 'button'; b.disabled = S.forkBusy;
-      b.style.setProperty('--pc', seatColor(seat));
-      const sp = spriteOf({ type: p.type });
-      if (sp) { const img = el('img'); img.src = '/enclosures/' + sp.image + '?v=art20261112'; img.alt = ''; const k = Math.min(0.12, 70 / sp.size[1]); img.style.width = (sp.size[0] * k) + 'px'; img.style.height = (sp.size[1] * k) + 'px'; b.append(img); }
-      b.append(el('span', '', (p.move ? 'Reposition the ' : '') + p.type.replace(/-/g, ' ') + (p.extra ? ' (additional)' : '') + (p.move ? ' (crane)' : '')));          // (the piece only, not how many places it has: finding them is the player's job, owner 2026-12-11)
-      b.onclick = () => {
-        S.placement = { seat, type: p.type, extra: p.extra, move: p.move, x: null, y: null, rot: 0 };
-        render();
-      };
-      menu.append(b);
+      b.setAttribute('aria-label', (extra ? 'additional ' : '') + pieceName(t));
+      const sp = spriteOf({ type: t });
+      if (sp) { const img = el('img'); img.src = '/enclosures/' + sp.image + '?v=art20261112'; img.alt = ''; b.append(img); }
+      if (extra) { const v = el('img', 'variant'); v.src = '/action_icons/build_' + bd.variant + '_' + (bd.level === 2 ? 2 : 1) + '.webp'; v.alt = ''; b.append(v); }
+      b.onclick = () => { S.placement = { seat, type: p.type, extra: p.extra, move: false, x: null, y: null, rot: 0 }; render(); };
+      row.append(b);
     }
-    row.append(toggle, menu);
+    if (S.placement) {                                                              // (no Confirm here: the ✓ on the zoo map places the building, owner 2026-12-11)
+      const cancel = el('button', 'forkmove passbtn skipcancel', 'Cancel');
+      cancel.type = 'button'; cancel.disabled = S.forkBusy;
+      cancel.onclick = () => { S.placement = null; render(); };
+      row.append(cancel);
+    }
     wrap.append(row);
-  } else {
-    const ok = placeConfirm();                                                      // (only once the piece stands on a legal spot: nothing to press while still choosing where and how)
-    const cancel = el('button', 'forkmove');
-    cancel.type = 'button'; cancel.textContent = 'Choose another piece';
-    cancel.onclick = () => { S.placement = null; render(); };
-    const row = el('div', 'forkrow');
-    if (ok) row.append(ok);
-    if (pieces.length > 1 && !S.placement.locked) row.append(cancel);                // (one piece only: nothing else to choose, the ✕ on the map cancels)
-    if (row.children.length) wrap.append(row);
-  }
+  }                                                                                 // (a single piece being placed: nothing in the bar, the ✓ on the map places it)
   box.append(wrap);
 }
 
@@ -415,7 +406,7 @@ function actionStopped() {
 }
 export async function playFork(action) {
   if (action && action.blocked) { await actionStopped(); return; }
-  if (PLAY) return playLive(action);
+  if (PLAY) { const r = await playLive(action); S.sponsorPick = null; S.snapPick = null; return r; }          // (the Sponsors pick stays open while the move is made, and closes once it is: Undo back to the step shows the choice again, and the choice does not flash in between; owner 2026-12-11)
   if (S.forkBusy || S.step < S.forkAt) return;
   parkChoice(action);                                                       // (a free action: the open decision comes back after it, park.js)
   const assocView = assocViewOf(action);                                    // (a university: its Cancel / Undo reopen the choice it came from)
@@ -440,6 +431,7 @@ export async function playFork(action) {
     }
     S.assocPending = assocView;
     commitSteps(steps);
+    S.sponsorPick = null; S.snapPick = null;
   } catch (err) {
     S.forkBusy = false; S.soleRun = null; S.keepSpend = 0;                 // (the move failed: see the declined warning above)
     renderForkMoves(err.message);
@@ -464,7 +456,7 @@ export function forkBar() {
   document.body.classList.toggle('storepick', S.pickOpen !== null && S.pickOpen !== undefined && effKinds.get(S.pickOpen) === 'store');          // Store (map 11): the card picked to be stored gets Sunbathing's seal with the store icon
   const dispSel = [...cardMarks].map((m) => /^display#(\d+)$/.exec(m)).filter(Boolean).map((x) => (curState().display || [])[+x[1]]);
   document.body.classList.toggle('takepick', dispSel.some((k) => k && acts.some((a) => a.kind === 'take_cards' && a.args.card === k)));
-  document.body.classList.toggle('snappick', dispSel.some((k) => k && acts.some((a) => a.kind === 'take_cards' && a.args.card === k) && !acts.some((a) => a.kind === 'take_cards' && a.args.card === k && a.args.mode !== 'snap')));          // (the card is only snappable: the seal shows Snapping's icon, not the draw icon; owner 2026-12-09)          // a display card selected to be taken (Cards action, placement / reputation bonus, the break's takes): the orange seal with the draw icon (parkposter.css), not the green check
+  document.body.classList.toggle('snappick', dispSel.some((k) => k && acts.some((a) => a.kind === 'take_cards' && a.args.card === k) && (!acts.some((a) => a.kind === 'take_cards' && a.args.card === k && a.args.mode !== 'snap') || (snapPickOpen() && cur.options && cur.options.take && cur.options.take.remaining !== undefined))));          // (the card is only snappable: the seal shows Snapping's icon, not the draw icon; owner 2026-12-09)          // a display card selected to be taken (Cards action, placement / reputation bonus, the break's takes): the orange seal with the draw icon (parkposter.css), not the green check
   const playing = acts.some((a) => a.kind === 'play_animal' || a.kind === 'play_sponsor' || (a.kind === 'association_task' && a.args.task === 'conservation' && a.args.project));
   document.body.classList.toggle('playpick', playing && !sunpick && !document.body.classList.contains('takepick'));          // a card picked to be played (an animal, a sponsor, a conservation project; hand or display): the draft's orange frame and star seal, not the green check (owner 2026-12-10)
   document.body.classList.toggle('discarding', !sunpick && acts.some((a) => a.kind === 'discard_cards' || (a.kind === 'choose_effect' && DISCARDING.has(effKinds.get(a.args.index)))));
@@ -685,15 +677,12 @@ export function forkBar() {
     for (const a of acts) if (a.kind === 'choose_effect' || a.kind === 'skip_effect') S.forkClaimed.add(a);
     bar.append(w, el('b', '', ' ' + (done.length ? 'may' : 'must') + ' build ' + (/^[aeiou]/.test(piece) ? 'an ' : 'a ') + piece + ' for free'));
     for (const a of done) { S.forkClaimed.add(a); const pb = el('button', 'forkmove passbtn', 'Pass'); pb.type = 'button'; pb.disabled = S.forkBusy; pb.onclick = () => { if (!S.forkBusy) playFork(a); }; bar.append(pb); }
-    const okFree = placeConfirm();
-    if (okFree) bar.append(okFree);
   } else if (placeActs.length && !(moveOnly && !S.placement) && !incomeBarOn(cur.options) && !cardSnapOpen(cur.options)) renderPlacementControls(bar, placeActs);          // (an animal's Snapping opened: only its view)          // (the break's income bar: the enclosure starts with its income button and is placed with the ✓ on the map, no "size 2" / Place the building in the bar)          // (the break's income bar: the enclosure starts with its income button)
   if (!freeBuild && !S.placement && !incomeBarOn(cur.options) && !cardSnapOpen(cur.options)) {          // a sponsor's building with no legal place: its grey button, greyed out and unclickable (owner 2026-12-11); the Pass passes it
     for (const e of (((cur.options && cur.options.effects) || [])).filter(blockedBuild)) {
       const wrap = el('div', 'placectl'), b = el('button', 'forkmove placeone abtn incbtn');
       b.type = 'button'; b.disabled = true;
       const piece = /^size-\d+$/.test(e.type) ? 'size-' + e.type.slice(5) + ' enclosure' : String(e.type).replace(/-/g, ' ');
-      b.title = 'No place for the ' + piece;
       const sp = spriteOf({ type: e.type });
       if (sp) { const img = el('img'); img.src = '/enclosures/' + sp.image + '?v=art20261112'; img.alt = ''; const k = Math.min(0.12, 28 / sp.size[1]); img.style.width = (sp.size[0] * k) + 'px'; img.style.height = (sp.size[1] * k) + 'px'; b.append(img); }
       b.append(el('b', '', cardName(e.source)));
@@ -705,8 +694,10 @@ export function forkBar() {
     if (moveOnly && !(S.placement && S.placement.move)) { S.forkClaimed.add(a); continue; }
     S.forkClaimed.add(a); bar.append(btn(a, 'Skip the reposition', false));
   }
-  const handActs = acts.filter((a) => a.args && a.args.card && !a.args.from_display && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength');
-  const dispActs = acts.filter((a) => a.args && a.args.card && (a.args.from_display || (a.kind === 'take_cards' && a.args.mode !== 'deck')) && takeAllowed(a));          // (the break's income bar: only the take that was opened)
+  const spGated = sponsorGated();                                                  // (the Sponsors choice: a sponsor is chosen after Play a sponsor; until then its moves are claimed but not offered)
+  if (spGated) for (const a of acts) if (a.kind === 'play_sponsor') S.forkClaimed.add(a);
+  const handActs = acts.filter((a) => a.args && a.args.card && !a.args.from_display && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength' && !(spGated && a.kind === 'play_sponsor'));
+  const dispActs = acts.filter((a) => a.args && a.args.card && (a.args.from_display || (a.kind === 'take_cards' && a.args.mode !== 'deck')) && takeAllowed(a) && !(spGated && a.kind === 'play_sponsor'));          // (the break's income bar: only the take that was opened)
   const discardActs = acts.filter((a) => a.kind === 'discard_cards');
   const marketActs = acts.filter((a) => a.kind === 'choose_effect' && typeof a.args.card === 'string' && ((cur.options && cur.options.effects) || []).some((e) => e.index === a.args.index && e.kind === 'marketing'));
   for (const a of marketActs) S.forkClaimed.add(a);
@@ -1029,7 +1020,10 @@ export function forkBar() {
       for (const a of mine.filter((x) => !('x' in x.args))) bar.append(btn(a, 'Confirm: ' + a.text, true));       // (a flock animal needs no enclosure)
       bar.append(cancelSel());
     } else {                                                                        // a sponsor, a card of the display...: "must confirm: Play Explorer" (several ways: one button each)
-      if (mine.length === 1 && mine[0].kind === 'take_cards' && mine[0].args.mode === 'snap' && (snapViewActive(cur.options) || cardSnapOpen(cur.options))) snapBar(mine[0].player);          // (a bonus's snap view, or an animal's Snapping opened with its button)
+      if (mine.length === 1 && mine[0].kind === 'take_cards' && mine[0].args.mode === 'snap' && snapPickOpen() && cur.options && cur.options.take && cur.options.take.remaining !== undefined) ownBar(mine[0].player, 'must snap 1 card from the display');          // (the Cards action's Snap pick: the line stays the same with a card selected; owner 2026-12-11)
+      else if (mine.length === 1 && mine[0].kind === 'take_cards' && mine[0].args.mode === 'snap' && (snapViewActive(cur.options) || cardSnapOpen(cur.options))) snapBar(mine[0].player);          // (a bonus's snap view, or an animal's Snapping opened with its button)
+      else if (mine.length === 1 && mine[0].kind === 'take_cards' && mine[0].args.mode === 'range' && cur.options && cur.options.take && cur.options.take.remaining !== undefined) ownBar(mine[0].player, 'must take ' + cardName(k) + ' from reputation range');          // (the Cards action's take from the display range; owner 2026-12-11)
+      else if (mine.every((a) => a.kind === 'play_sponsor') && cur.options && cur.options.sponsors && S.sponsorPick === S.step) ownBar(mine[0].player, 'must play a sponsor from ' + (cur.options.sponsors.level >= 2 ? 'hand or display' : 'hand'));          // (the Sponsors pick: the line stays the same with a sponsor selected, only Confirm / Cancel are added; owner 2026-12-11)
       else ownBar(mine[0].player, mine.length === 1 ? 'must confirm: ' + mine[0].text : 'must choose how to use ' + cardName(k));
       for (const a of mine) bar.append(btn(a, mine.length === 1 ? 'Confirm' : a.text, mine.length === 1));
       bar.append(cancelSel());
@@ -1248,7 +1242,9 @@ function rightDock(pill) {
 }
 function sizeDock(bar, pill) {
   bar.classList.add('hassell');
-  bar.style.setProperty('--sellw', (rightDock(pill).offsetWidth + 16) + 'px');
+  const d = rightDock(pill), set = () => bar.style.setProperty('--sellw', (d.offsetWidth + 16) + 'px');
+  set();
+  if (!d.sizeWatch && window.ResizeObserver) { d.sizeWatch = new ResizeObserver(set); d.sizeWatch.observe(d); }          // (the dock's real width: its icons may not be loaded yet when it is first measured; the dock is made again with every bar)
 }
 export function sellButton(bar, seat, off = false) {
   const pill = bar.parentElement;

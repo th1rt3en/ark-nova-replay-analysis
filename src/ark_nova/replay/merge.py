@@ -36,10 +36,20 @@ def _after_dig(steps: list, i: int) -> bool:
     return i > 0 and steps[i - 1].get("move_id") == steps[i].get("move_id") and " digs " in str(steps[i - 1].get("label") or "")
 
 
+# A take within the reputation range: BGA words it "X takes A in reputation range from the display"; the viewer, the fork and the live log say "X takes A from reputation range"
+# (owner 2026-12-11: every mode). `reword_take` turns BGA's line into ours; the checks here accept both.
+_TAKE_RANGE = re.compile(r"\b(takes .+?) in reputation range from the display\b")
+
+
+def reword_take(text):
+    """BGA's "X takes A in reputation range from the display" in our words: "X takes A from reputation range" (any other text unchanged)."""
+    return _TAKE_RANGE.sub(r"\1 from reputation range", text) if isinstance(text, str) else text
+
+
 def _takes(step: dict, name: str) -> bool:
-    """The step "X takes ... in reputation range from the display" of the player `name`."""
+    """The step "X takes ... from reputation range" (BGA: "X takes ... in reputation range from the display") of the player `name`."""
     text = str(step.get("label") or "")
-    return text.startswith(name + " takes ") and " in reputation range" in text
+    return text.startswith(name + " takes ") and (" in reputation range" in text or " from reputation range" in text)
 
 
 def _replenish(step: dict) -> bool:

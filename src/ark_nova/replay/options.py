@@ -133,14 +133,14 @@ def _unusable_cards(state: GameState, acts: list) -> list:
 
 
 def _expedition_buttons(state: GameState, pending: list, entry: dict) -> list:
-    """Marine Research Expedition is two buttons: the expedition (send a person sponsor away, greyed out without one) and Scuba Dive 3."""
+    """Marine Research Expedition is two buttons: Scuba Dive 3 and the expedition (send a person sponsor away, greyed out without one)."""
     e = pending[entry["index"]] if isinstance(entry.get("index"), int) and entry["index"] < len(pending) else {}
     if entry.get("kind") != "expedition" or e.get("kind") != "expedition":
         return [entry]
     owner = e.get("player", 0)
     persons = [s for s in state.players[owner].sponsors if data.cards_by_key().get(s, {}).get("type") == "HUMAN"]
-    return [{**entry, "name": "Expedition", "option": "send", "enabled": bool(persons)},
-            {**entry, "name": "Scuba Dive 3", "option": "scuba", "enabled": True}]
+    return [{**entry, "name": "Scuba Dive 3", "option": "scuba", "enabled": True},          # (Scuba Dive first, the expedition second; owner 2026-12-11)
+            {**entry, "name": "Expedition", "option": "send", "enabled": bool(persons)}]
 
 
 def _place_entry(state: GameState, e: dict, who: int) -> dict:

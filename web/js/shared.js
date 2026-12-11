@@ -6,7 +6,7 @@ import { PREVIEW_CARDS, card, cardMarks, ghost, zoneNew } from './cards.js';
 import { ICON_IDS, iconUrl, moneyTile, moneyTwo } from './icons.js';
 import { associationBoard } from './association.js';
 import { blockedCube, markCube, markOwner, projectPanel } from './projects.js';
-import { actionBar, afterMark, cardPickAct, forkActs, forkCardChoosable, forkSingleSelect, incomeBarOn, pickCardOf, sharkActs, takeAllowed } from './action-bar.js';
+import { actionBar, afterMark, cardPickAct, forkActs, forkCardChoosable, forkSingleSelect, incomeBarOn, pickCardOf, sharkActs, snapPickOpen, sponsorGated, takeAllowed } from './action-bar.js';
 import { CT_BONUS_DX, CT_H, conservationTrackSvg, pentagonShape } from './ctrack.js';
 import { REP16_X, REP_W, reputationTrackSvg } from './reptrack.js';
 import { fitDisplay } from './layout.js';
@@ -122,7 +122,7 @@ export function renderShared(st) {
     const sharks = FORK ? sharkActs() : [];
     const snapKeys = FORK && S.snapMode === 'snap' ? forkActs((a) => a.kind === 'sponsor_side' && a.args.op === 'discard_snap' && a.args.card === S.snapCard).map((a) => a.args.take) : (FORK && (S.snapMode === 'discard' || S.snapMode === 'sun_money' || S.snapMode === 'sun_strength') ? [] : null);       // (Sponsors variant 4: the sponsors that can be snapped; none while the sponsor to discard is chosen)
     const incOpen = FORK && incomeBarOn(S.replay.steps[S.step].options) && S.takeOpen !== null && S.takeOpen !== undefined;          // (the break's income bar with a card take open: the cards it cannot take are greyed out, the others' ranges do not count)
-    const dim = incOpen ? !!k && !forkActs((a) => a.kind === 'take_cards' && a.args.card === k && takeAllowed(a)).length : (allowed && k && !allowed.range.includes(k) && !allowed.snap.includes(k)) || (sps && sps.level >= 2 && k && !sps.display.includes(k)) || (pickKeys.length && k && !pickKeys.includes(k)) || (snapKeys && k && !snapKeys.includes(k)) || (sharks.length && k && !sharks.some((a) => a.args.cards.includes(k)));
+    const dim = incOpen ? !!k && !forkActs((a) => a.kind === 'take_cards' && a.args.card === k && takeAllowed(a)).length : (allowed && k && (FORK && allowed.remaining !== undefined && !incomeBarOn(S.replay.steps[S.step].options) ? !(snapPickOpen() ? allowed.snap : allowed.range).includes(k) : !allowed.range.includes(k) && !allowed.snap.includes(k))) || (sps && sps.level >= 2 && k && !sps.display.includes(k)) || (sps && k && (sponsorGated() || (FORK && S.sponsorPick === S.step && !sps.display.includes(k)))) || (pickKeys.length && k && !pickKeys.includes(k)) || (snapKeys && k && !snapKeys.includes(k)) || (sharks.length && k && !sharks.some((a) => a.args.cards.includes(k)));
     const shown = k ? card(k, (displayNew.isNew(k) ? 'card-new' : '') + (dim ? ' dim' : '') + (FORK && cardMarks.has('display#' + i) ? ' marked' : ''), 'display') : null;
     if (shown) f.append(shown);
     if (k && FORK) {                                                              // a card of the display can be chosen for a move

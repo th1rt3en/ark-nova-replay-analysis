@@ -214,7 +214,7 @@ export function sidePanel(st) {
     box.style.setProperty('--pc', seatColor(seat));
     if (isLight(seatColor(seat))) box.classList.add('light');
     { const tone = chipTone(seatColor(seat)); if (tone) box.classList.add(tone); }
-    const head = el('div', 'pphead' + (st.active_player === seat && st.phase !== 'over' ? ' on' : ''));          // (`on`: the player whose turn it is; no style for now)
+    const head = el('div', 'pphead' + (st.active_player === seat && st.phase !== 'over' ? ' on' : ''));          // (`on`: the player whose turn it is; the box's `.active` draws the ring, parkposter.css)
     const pl = S.replay.players[seat];
     const name = el('a', 'ppname');
     squeezeName(name, pl.name);

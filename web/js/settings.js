@@ -108,7 +108,7 @@ export function setupSettings() {
   S.snakeSounds = st.snakeSounds !== false;                                // default: on
   S.stepSound = st.stepSound !== false;                                    // default: on (step-sound.js; a saved choice, on or off, stays)
   if (S.stepSound) preloadSounds();                                       // (decoded before the first step, so the first hits are on time)
-  S.zooLayout = ['side', 'tabs', 'stack'].includes(st.zoos) && (!FORK || PLAY) && !SANDBOX && !MINIGAME ? st.zoos : 'side';       // default: side by side (only the replay: a fork needs both boards)
+  S.zooLayout = ['side', 'tabs', 'stack'].includes(st.zoos) && !MINIGAME ? st.zoos : 'side';       // default: side by side (every mode but the mini games, owner 2026-12-11: also the fork and the sandbox)
   // (the Key events graph of the results is not restored: every new session starts with the default order and everything folded to a strip; changes only last while the page lives)
   S.boardSwitch = st.boardSwitch !== false;                                 // default: on (the Tabbed layout goes to the other player's board for key actions, card-motion.js)
   S.playedMode = PLAYED_MODES.some(([v]) => v === st.played) ? st.played : 'drawer';          // (default: the slide-out drawer; the old value 'side' was the drawer too)
@@ -240,7 +240,7 @@ export function setupSettings() {
   const playedRow = el('div', 'setrow');                                  // where the played cards are shown (zoo.js)
   const psel = el('select', 'setselect'); psel.setAttribute('aria-label', 'Played cards');
   const syncPlayedOptions = () => {                                       // the tabbed and the top / bottom layouts list only "Cards next to the map"; the side-by-side layout lists the first three (the tray is greyed without the floating hand)
-    const beside = (!FORK || PLAY) && !SANDBOX && !MINIGAME && (S.zooLayout === 'tabs' || S.zooLayout === 'stack');      // (the same test as zoo.js `besideLayout`)
+    const beside = !MINIGAME && (S.zooLayout === 'tabs' || S.zooLayout === 'stack');      // (the same test as zoo.js `besideLayout`)
     psel.replaceChildren();
     for (const [v, t] of PLAYED_MODES) {
       if (beside ? v !== 'beside' : v === 'beside') continue;                // (the options that do not belong to the layout are not listed at all)

@@ -179,7 +179,7 @@ def describe_action(a: Action, state: GameState | None = None) -> str:
         if mode == "deck":
             n = args.pop("count", 1)
             return f"Draw {n} card{'s' if n != 1 else ''} from the deck"
-        return ("Snap " if mode == "snap" else "Take ") + _name(args.pop("card", "?")) + (" from the display" if mode == "snap" else " in reputation range")
+        return ("Snap " if mode == "snap" else "Take ") + _name(args.pop("card", "?")) + (" from the display" if mode == "snap" else " from reputation range")
     if k in ("choose_effect", "skip_effect"):
         pending = (state.prompt.args.get("pending") if state is not None and state.prompt is not None else None) or []
         i = args.pop("index", 0)
@@ -333,7 +333,7 @@ _LINE_TAGS = (("break", re.compile(r"\badvances (?:the )?break\b")), ("card_back
               ("sponsor", re.compile(r"\bpays \d+ to buy\b|^(?!.*\band places it\b).*\b(?:plays|buys)\b")), ("upgrade", re.compile(r"\bupgrades\b")),
               ("animal", re.compile(r"\b(?:plays|buys) .* and places it\b")), ("worker", re.compile(r"\bgets a worker\b")),
               ("marker", re.compile(r"\bremoved a marker\b")), ("wave_out", re.compile(r"\bis removed from the display by the wave\b")),
-              ("discard", re.compile(r"\bdiscards (?!.*\b(?:during break|for the \w+ ability)\b)")), ("adapt", re.compile(r"\bdraws .* for the Adapt ability\b")), ("take", re.compile(r"\bsnaps .* from the display\b|\btakes .* in reputation range from the display\b|\bdraws .* from the deck$")),
+              ("discard", re.compile(r"\bdiscards (?!.*\b(?:during break|for the \w+ ability)\b)")), ("adapt", re.compile(r"\bdraws .* for the Adapt ability\b")), ("take", re.compile(r"\bsnaps .* from the display\b|\btakes .* (?:in reputation range from the display|from reputation range)\b|\bdraws .* from the deck$")),
               ("gain", re.compile(r"\bgains\b|\bdonates\b|\bspends? \d+ money to gain\b")))          # (a donation's board: the conservation point it gains, association.py `make_donation`)
 
 
@@ -447,7 +447,7 @@ def narrate(before: GameState, action: Action, after: GameState, who: str) -> st
         if mode == "deck":
             text = f"drew {_plural(args.get('count', 1), 'card')} from the deck"
         else:
-            text = ("snapped " if mode == "snap" else "took ") + _name(args.get("card", "?")) + " from the display"
+            text = ("snapped " if mode == "snap" else "took ") + _name(args.get("card", "?")) + (" from the display" if mode == "snap" else " from reputation range")
     elif k == "initial_discard":                                           # (the opening discard: the same short line as in the replay and the live games)
         text = f"discards {_plural(len(args.get('cards', [])), 'card')}"
     elif k == "discard_cards":

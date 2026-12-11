@@ -34,6 +34,8 @@ export function legalPlacement(p) {
 const MAP = { x0: 96, y0: 88, dx: 115, dy: 66.5 };
 // the buildings are drawn with a thin gap between neighbours (ENC_GAP px cut off the outside of each outline); with the setting "Show enclosure borders" (S.encBorders) they also get a BGA-like border (ENC_BORDER px inside the outline)
 let maskCount = 0;                                  // (mask / clip ids must be unique in the whole page, not per map)
+let wheelAt = 0;                                    // (the last turn of a building by the mouse wheel: the placement on the zoo map)
+const GLYPH = { '\u2713': 'M-14.5 0L-4.5 10L14.5-10', '\u2715': 'M-11-11L11 11M11-11L-11 11' };          // (the ✓ / ✕ of the placement ring, their box centred on 0,0)
 const ENC_GAP = 3, ENC_BORDER = 8, ENC_BORDER_COLOUR = '#A68731';
 const SPRITE_SCALE = (MAP.dx / 1.5) / 136;      // the building sprites are drawn with hexes of circumradius 136 px
 const cellCentre = (x, y) => [MAP.x0 + x * MAP.dx, MAP.y0 + y * MAP.dy];
@@ -349,52 +351,61 @@ export function zooBoard(map, player, seat) {
     s.append(g);
   }
   if (FORK && S.placement && S.placement.seat === seat) {
-    // every hex is a target for the anchor; until one is chosen the building follows the cursor (anchor on the hex under it), green / red like the placed one
+    // BGA's way (owner 2026-12-11): the building's outline follows the cursor (black where it can stand, red where not) with its anchor as a crosshair and the
+    // ring of buttons around it; a left click pre-places it (dark green when legal, the ✓ turns blue), the turn buttons or the mouse wheel turn it, a click on any
+    // other hex moves it there (legal or not), the ✓ places it, the ✕ (ours, BGA has none) takes the pre-placement back (the outline follows the cursor again). No picture of the building, so the map's bonuses stay visible.
+    const P = S.placement;
+    const widget = (x, y, live) => {
+      const g = svg('g', live ? { class: 'placew' } : { class: 'placew hov', 'pointer-events': 'none' });
+      const cells = placementCells(P.type, x, y, P.rot);
+      const legal = !!legalPlacement({ ...P, x, y });
+      const tone = !legal ? 'pl-bad' : live ? 'pl-set' : 'pl-ok';          // (own classes: the other map picks keep their green / red .ok / .bad)
+      g.append(svg('path', { d: outlinePath(cells), class: 'placeborder ' + tone, 'pointer-events': 'none' }));
+      const [ax, ay] = cellCentre(x, y);
+      const cross = svg('g', { class: 'anchormark ' + tone, 'pointer-events': 'none' });          // the anchor: a crosshair in the colour of the outline
+      cross.append(svg('circle', { cx: ax, cy: ay, r: 20, class: 'anchorring' }), svg('circle', { cx: ax, cy: ay, r: 4.5, class: 'anchorpip' }));
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) cross.append(svg('line', { x1: ax + dx * 11, y1: ay + dy * 11, x2: ax + dx * 30, y2: ay + dy * 30, class: 'anchorcross' }));
+      g.append(cross);
+      let reach = 0;                                                                // (the ring holds every rotation: the buttons stay where they are while the piece turns)
+      for (let k = 0; k < 6; k++) for (const c of placementCells(P.type, x, y, k)) { const [cx, cy] = cellCentre(c[0], c[1]); reach = Math.max(reach, Math.hypot(cx - ax, cy - ay)); }
+      const r = reach + 112;
+      g.append(svg('circle', { cx: ax, cy: ay, r, class: 'placering', 'pointer-events': 'none' }));
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const button = (cx, cy, glyph, cls, onclick) => {
+        const b = svg('g', { class: 'placebtn ' + cls, transform: 'translate(' + clamp(cx, 40, 1082).toFixed(0) + ' ' + clamp(cy, 40, 936).toFixed(0) + ')' });
+        b.append(svg('circle', { r: 36 }));
+        if (GLYPH[glyph]) b.append(svg('path', { d: GLYPH[glyph], class: 'glyph' }));          // (the ✓ and the ✕ as paths whose box is centred on the circle: a font's glyph sits off centre)
+        else { const gl = svg('text', { y: 14, 'text-anchor': 'middle' }); gl.textContent = glyph; b.append(gl); }
+        if (live && onclick) b.addEventListener('click', (e) => { e.stopPropagation(); onclick(); });
+        g.append(b);
+      };
+      const d = r * Math.SQRT1_2;
+      button(ax - r, ay, '\u21B6', 'rot', () => { P.rot = (P.rot + 5) % 6; renderZoos(); });
+      button(ax + r, ay, '\u21B7', 'rot', () => { P.rot = (P.rot + 1) % 6; renderZoos(); });
+      button(ax + d, ay + d, '\u2713', 'okbtn' + (live && legal ? '' : ' off'), live && legal ? () => playFork(legalPlacement(P)) : null);
+      if (live) button(ax - d, ay + d, '\u2715', 'cancelbtn', () => { P.x = null; P.y = null; renderZoos(); });          // (only the pre-placement: the building follows the cursor again; the bar's Cancel drops the piece)
+      return g;
+    };
     const hover = svg('g', { class: 'hoverplace', 'pointer-events': 'none' });
     for (const h of map.hexes || []) {
       const poly = svg('polygon', { points: hexPoints(h.x, h.y), class: 'pickhex' });
-      poly.addEventListener('click', () => { S.placement.x = h.x; S.placement.y = h.y; renderZoos(); });
-      poly.addEventListener('mouseenter', () => {
-        if (S.placement.x !== null) return;
-        const cells = placementCells(S.placement.type, h.x, h.y, S.placement.rot);
-        const legal = !!legalPlacement({ ...S.placement, x: h.x, y: h.y });
-        const ghost = drawBuilding({ type: S.placement.type, x: h.x, y: h.y, rotation: S.placement.rot, cells }, '');
-        ghost.setAttribute('class', 'ghost');
-        hover.replaceChildren(ghost, svg('path', { d: outlinePath(cells), class: 'placeborder ' + (legal ? 'ok' : 'bad') }));
-      });
+      poly.addEventListener('click', () => { P.x = h.x; P.y = h.y; renderZoos(); });          // (pre-placed here, or moved here: legal or not)
+      poly.addEventListener('mouseenter', () => { if (P.x === null) hover.replaceChildren(widget(h.x, h.y, false)); });
       poly.addEventListener('mouseleave', () => hover.replaceChildren());
       s.append(poly);
     }
     s.append(hover);
-    if (S.placement.x !== null) {
-      const cells = placementCells(S.placement.type, S.placement.x, S.placement.y, S.placement.rot);
-      const legal = !!legalPlacement(S.placement);
-      const ghost = drawBuilding({ type: S.placement.type, x: S.placement.x, y: S.placement.y, rotation: S.placement.rot, cells }, '');
-      ghost.setAttribute('class', 'ghost');
-      ghost.setAttribute('pointer-events', 'none');
-      s.append(ghost);
-      s.append(svg('path', { d: outlinePath(cells), class: 'placeborder ' + (legal ? 'ok' : 'bad'), 'pointer-events': 'none' }));
-      const [ax, ay] = cellCentre(S.placement.x, S.placement.y);                      // the anchor of the building, drawn on top of it while it is being placed
-      const anchor = svg('g', { class: 'anchormark', 'pointer-events': 'none' });
-      anchor.append(svg('circle', { cx: ax, cy: ay, r: 17, class: 'anchordot' }), svg('line', { x1: ax - 11, y1: ay, x2: ax + 11, y2: ay, class: 'anchorcross' }),
-                    svg('line', { x1: ax, y1: ay - 11, x2: ax, y2: ay + 11, class: 'anchorcross' }));
-      s.append(anchor);
-      const centres = [0, 1, 2, 3, 4, 5].flatMap((k) => placementCells(S.placement.type, S.placement.x, S.placement.y, k)).map((c) => cellCentre(c[0], c[1]));      // (the cells of every rotation: the buttons stay where they are while the piece turns)
-      const xs = centres.map((c) => c[0]), ys = centres.map((c) => c[1]);
-      const minX = Math.min(...xs), maxX = Math.max(...xs), midY = (Math.min(...ys) + Math.max(...ys)) / 2, midX = (minX + maxX) / 2, maxY = Math.max(...ys);
-      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-      const button = (cx, cy, glyph, title, onclick, cls) => {
-        const g = svg('g', { class: 'placebtn ' + (cls || ''), transform: 'translate(' + clamp(cx, 40, 1082).toFixed(0) + ' ' + clamp(cy, 40, 936).toFixed(0) + ')' });
-        const gl = svg('text', { y: 12, 'text-anchor': 'middle' });
-        gl.textContent = glyph;
-        g.append(svg('circle', { r: 34 }), gl);
-        g.addEventListener('click', (e) => { e.stopPropagation(); onclick(); });
-        s.append(g);
-      };
-      button(minX - 105, midY, '\u21B6', 'Turn counter-clockwise', () => { S.placement.rot = (S.placement.rot + 5) % 6; renderZoos(); }, 'rot');
-      button(maxX + 105, midY, '\u21B7', 'Turn clockwise', () => { S.placement.rot = (S.placement.rot + 1) % 6; renderZoos(); }, 'rot');
-      if (legal) button(midX - 48, maxY + 110, '\u2713', 'Place the building here', () => playFork(legalPlacement(S.placement)), 'okbtn');
-      button(midX + (legal ? 48 : 0), maxY + 110, '\u2715', 'Cancel', () => { S.placement = null; render(); }, 'cancelbtn');
+    if (P.x !== null) {
+      s.append(widget(P.x, P.y, true));
+      s.addEventListener('contextmenu', (e) => { e.preventDefault(); P.x = null; P.y = null; renderZoos(); });          // (a right click takes the pre-placement back, like the ✕)
+      s.addEventListener('wheel', (e) => {                                          // the mouse wheel turns a pre-placed building (one step per notch; a touchpad's stream is slowed down)
+        e.preventDefault();
+        const now = Date.now();
+        if (now - wheelAt < 120 || !e.deltaY) return;
+        wheelAt = now;
+        P.rot = (P.rot + (e.deltaY > 0 ? 1 : 5)) % 6;
+        renderZoos();
+      }, { passive: false });
     }
   }
   if (!(FORK && S.placement) && !(S.preview && S.preview.seats.includes(seat))) {                // a right click on a map without a preview: the picker of the enclosures (bpreview.js); with the setting off the browser's menu stays

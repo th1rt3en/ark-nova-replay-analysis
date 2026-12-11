@@ -58,6 +58,8 @@ export const S = {
   forkDockStep: -1,   // fork: the legal actions the controls of the bar stand for / the choices of a button with several / the last error
   thresholdMode: null,   // fork: the upgrade / worker choice the viewer opened ({index, stage: 'choose' | 'upgrade'})
   marketMode: null,
+  snapPick: null,      // fork / sandbox / live: the step on which Snap opened the pick of the Cards action (action-bar.js `takeBar`)
+  sponsorPick: null,   // fork / sandbox / live: the step on which Play a sponsor opened the pick of the Sponsors action (action-bar.js `sponsorsBar`)
   unstoreMode: null,   // fork / sandbox / live, map 11 (Caves): the seat whose unstore view is open (the one icon button at the right end of the move bar was clicked): stored cards are picked, then Confirm / Cancel
   harborMode: null,    // fork / sandbox / live: the seat whose Commercial Harbor sale is open ("Sell 1 card for 3" was clicked): a hand card is picked, then Confirm Sell
   autoMarket: null,

@@ -1,3 +1,133 @@
+## Player boxes: a ring in the light player colour shows whose turn it is — 11 December 2026
+
+Owner (mock "Whose turn options", ring 3). Every mode (replay, fork, sandbox, live play); not after the end of the game.
+
+- `web/js/side-panel.js` already gives the box of the player whose turn it is the class `active` (`st.active_player === seat && st.phase !== 'over'`).
+- `web/css/parkposter.css` (after `body.viewer .pp`): `--pl: color-mix(in srgb, var(--pc) 50%, #fff)` (a light tint of the player's colour); `.pp.active { position: relative; z-index: 1; box-shadow: 0 6px 0 var(--ink), 0 0 0 4px var(--pl), 0 6px 0 4px var(--pl), 0 3px 14px 4px var(--pl) }` (the box's own ink drop shadow, then the ring twice, the second one 6 px lower so it goes round the drop shadow too, then the glow).
+- `#paneControl` (it clips sideways) has 16 px more padding on the left and a -16 px left margin, so the ring and the glow are not cut off and nothing moves.
+
+## Move bar: a long bar breaks into a second line before the right dock — 11 December 2026
+
+Owner: a long bar (the Build buttons with the notepad tokens in the right dock) ran under the dock. Fork, sandbox and live play.
+
+- `web/js/fork.js` `sizeDock`: the bar's room for the dock (`--sellw` = the dock's width + 16 px, the bar's right padding) is set again by a `ResizeObserver` on the dock (its icons may not be loaded when it is first measured).
+- `web/css/parkposter.css` (after `.actionbar.hassell`): `.movepill .actionbar > * { max-width: 100%; min-width: 0 }` (no part of the bar is wider than the bar's room, so the bar wraps instead of running into its padding) and `.placectl .buildrow { flex-wrap: wrap; justify-content: center; row-gap: 6px }`.
+
+## Fork and sandbox: the "Player boards" setting works (Side by side / Top / bottom / Tabbed) — 11 December 2026
+
+Owner: the setting could be chosen in the fork and the sandbox but did nothing (both were forced to Side by side, "a fork needs both boards"). Every mode now follows it except the mini games (one board, `MINIGAME`).
+
+- `web/js/settings.js`: `S.zooLayout` is read from the saved settings in every mode but the mini games; the played-cards option "Cards next to the map" follows the same test (`beside`).
+- `web/js/main.js` `zooBoards`: `layout = MINIGAME ? 'side' : S.zooLayout`.
+- `web/js/zoo.js`: `tabbedLayout()` / `besideLayout()` no longer exclude the fork and the sandbox.
+- No other setting had a fork / sandbox exception.
+
+## Placing a building on the zoo map works like BGA — 11 December 2026
+
+Owner (BGA screenshots). Fork, sandbox and live play; every placement on the map uses it (the Build action, a sponsor's building, a bonus's free building, the break's income enclosure, the crane).
+
+- `web/js/board.js` (`zooBoard`, the `S.placement` block; `widget(x, y, live)`): no picture of the building any more, only its outline, so the map's bonuses stay visible. While no spot is chosen the outline follows the cursor (anchor on the hex under it): black where the building can stand, red where not, with the anchor drawn as a crosshair (ring r 20, four ticks from 11 to 30, a dot r 4.5, in the outline's colour) and the ring of buttons around it (BGA's dotted ring centred on the anchor, radius = the farthest cell centre of all six rotations + 112, so the buttons never move while the piece turns; turn left / turn right at its left and right, the ✓ at its lower right, greyed); this hover drawing takes no clicks.
+- A left click on a hex pre-places the building there (`S.placement.x / y`): outline and crosshair dark green when legal (red when not), the ✓ turns Confirm blue and places it, the ✕ at the lower left (ours, BGA has none) only takes the pre-placement back (`x / y = null`): the piece stays chosen and its outline follows the cursor again. Dropping the piece is the bar's Cancel. The turn buttons and the mouse wheel over the map turn it (wheel down = clockwise, at most one step per 120 ms, `wheelAt`; the page does not scroll then). A click on any other hex moves the anchor there, legal or not, keeping the rotation. A right click on the map takes the pre-placement back, like the ✕. The ✓ and the ✕ are SVG paths centred on the circle (`GLYPH`, stroke 7, round caps: white on the ✓, #111 on the ✕), not font glyphs.
+- The move bar has no Confirm for a placement any more (the Build buttons' row, a single sponsor building, the crane, a bonus's free building: `placeConfirm` is removed from fork.js): the ✓ on the map places the building.
+- `web/css/replay.css` (fork placement block): `.pickhex` is invisible (no hover fill, no crosshair cursor), `.placeborder.pl-ok` #111, `.pl-set` #1e6b1e, `.pl-bad` #e0301f (9 px, no glow; the green / red `.ok` / `.bad` with their glow stay for the other map picks: cut down, reposition, enlarge, the building preview), `.anchormark.pl-ok/.pl-set/.pl-bad`, `.placering` (#111, 7 px round dots every 17 px), `.placebtn` white with a 4 px #111 ring and a #111 glyph, `.okbtn` #4a76b8 with a white ✓, `.okbtn.off` grey #b9b9b9, `.cancelbtn` #e8c9c2. The old `.anchordot` rule is gone (`.ghost` stays for Conference on Australia's enlarged enclosure).
+
+## Build action: "X must build" and one button per piece, no menu — 11 December 2026
+
+Owner (mock "Build menu options"). Fork, sandbox and live play; the replay is unchanged ("X must build a building of size at most N").
+
+- The "Place a building ▾" button and its drop-down menu (`.placemenu`, `.placetoggle`) are gone, also from `web/css/table.css`; so is "Choose another piece".
+- `web/js/fork.js` `renderPlacementControls`: when the step is the Build action (`options.prompt === 'build_place'`) or several pieces are offered (and none is a crane reposition), the bar shows one button per piece in the fixed order `BUILD_ROW`: size 1, 2, 3, 4, 5, kiosk, pavilion, small aquarium, large aquarium, petting zoo, large bird aviary, reptile house (a piece outside this set is added at the end). Each button holds only the piece's sprite (`spriteOf`), no name (`aria-label` has it). Only the pieces the engine offers are shown: a piece that cannot be built (no money, no room, a special enclosure already built, Build not upgraded, not a Marine Worlds game, ...) has no button. A Reef Dweller build puts the coral icon and ":" in front.
+- Pavilion Build / Kiosk Build (Build card variant 1 / 2, the badge from `options.build.variant` / `level`): the additional pavilion / kiosk (the engine's `place_building` with `extra: true`) is a button of its own, right after the normal pavilion / kiosk, with the card's round variant badge (`/action_icons/build_<variant>_<1|2>.webp`, 22 px on the top-left corner, `.bonuspc .variant`); not shown when it cannot be placed (used, no money, no room). The normal pavilion / kiosk button only places the normal one.
+- Clicking a piece starts its placement (`S.placement`); the chosen button is marked (`.sel`) and Cancel (`passbtn skipcancel`, 8 px after the row) is added: it clears `S.placement`. No Confirm in the bar: the ✓ on the zoo map places the building. Another piece can be clicked at any time. The map's own ✓ / ✕ / turn buttons are unchanged.
+- `web/js/action-bar.js`: the Build prompt is "X must build" ("may build" when ending the action is offered): `PROMPT_TEXT.build_place`, `promptSentence`; after it the action badge, the name and the piece buttons.
+- A single sponsor building (Expert on the Americas' kiosk ...), a free building of a bonus and the crane keep their own controls.
+- `web/css/parkposter.css` (end): `.buildrow` (flex, 6 px gap, no gaps between groups), `.forkmove.buildpc` (50 x 36 px, Confirm blue #4a76b8, hover #5a86c8; the sprite at most 40 x 30 px with a strong shadow `drop-shadow(0 1px 1.5px rgba(0,0,0,.9)) drop-shadow(0 0 2px rgba(0,0,0,.6))`; `.aqua` adds `brightness(1.12) drop-shadow(0 0 2px rgba(255,255,255,.5))`), `.sel` (the chosen piece) = orange #f8a43a, hover #ffb655, Cancel 8 px after the row.
+
+## Marine Research Expedition: Scuba Dive first — 11 December 2026
+
+Every mode, backend (`replay/options.py` `_expedition_buttons`, one-line order swap; on the interim-check list for Thong). The two buttons of Marine Research Expedition are now Scuba Dive 3 on the left and the expedition (send a person away) on the right; the bar draws the effect buttons in the order of the options.
+
+## Take from the reputation range: "X takes A from reputation range" — 11 December 2026
+
+Every mode, backend included (on the interim-check list for Thong). BGA logs "X takes A in reputation range from the display"; our text is now "X takes A from reputation range".
+- Replay: `replay/merge.py` `reword_take` rewrites the step labels (and `label_pov`) at the end of `replay/view.py` `build_replay_view`, after the merges that read BGA's line; `merge._takes` accepts both wordings. The parsing of the raw BGA log (`replay/actions.py`, `builder.py`, `web/js/results.js`) still reads BGA's own text and is unchanged.
+- Live play: `live/bgalog.py` writes the new wording. Recorded live games written before today are reworded when replayed (`replay/from_record.py` `_step`, its own copy of the regex: the module imports nothing of the replay).
+- Fork: the move text "Take A from reputation range" and the narration "took A from reputation range" (`replay/fork.py`); its `_LINE_TAGS` take tag reads both wordings.
+- `web/js/card-motion.js` `givenTo`: a card that leaves the display goes to the player of a line ending in "from the display" or "from reputation range" (otherwise the take would not fly to the hand).
+- Test: `tests/test_take_wording.py`. docs/log_events.md keeps BGA's template (it documents BGA's log).
+
+## Cards action: Snap, Draw 1, Draw all buttons — 11 December 2026
+
+Every mode (replay shows them, fork / sandbox / live play click them). Files: `web/js/action-bar.js` (`takeBar`, Cards-action branch; `takeAllowed`, `cardsAction`, `snapPickOpen`; Undo of `turnButtons` closes the pick), `shared.js` (display dimming), `fork.js` (pick line with a card selected, `S.snapPick` reset after a move), `state.js` (`snapPick`), `css/parkposter.css` (`.spfan`), new picture `web/icons_hd/take-all-fan.webp` (fan of three cards).
+- Prompt stays "must draw cards" with up to three buttons: **Snap** (snap icon), **Draw 1** (card-draw icon), **Draw all (from deck)** (fan of three cards). Each shows only when possible: no Snap without a snappable card, no Draw 1 on a Cards action that is not upgraded (only Draw all then; a deck of one card gives just Draw 1).
+- Snap opens a pick (`S.snapPick` = the step): line "must snap 1 card from the display", display cards that can be snapped are lit, a selected card only adds Confirm / Cancel; Undo closes the pick. Before the pick a click on a display card takes it from the reputation range as before (snap-only cards are dimmed).
+- The prompt ends with the count of the cards drawn so far out of those that can be drawn: "must draw cards (0/4)", then (1/4) after a draw (`taken` / `taken + remaining` of the engine's take options).
+- A display card selected in the Cards action's range take: "must take <card> from reputation range" (fork.js, instead of "must confirm: Take <card> in reputation range").
+- Labels: "Draw 1 from deck" and "Draw all from deck". The seal of a display card selected in the Snap pick shows the Snapping icon (fork.js `snappick`).
+- Draw all draws every remaining deck card in one go (the largest count of the engine's deck moves); the in-between counts have no button.
+
+## Move bar: the Cards action says "must draw cards" — 11 December 2026
+
+Owner: the prompt of the Cards action was "X must take 2 cards from deck or display in reputation range or snap 1 card(s)" (and "more", "(and discard N)", "draw N cards from the deck" variants). It is now always "X must draw cards" (`takeBar` in `web/js/action-bar.js`, the branch with `take.remaining`). The deck / display / snap buttons and the discard step say the rest. The prompts of a single take from a bonus, project or sponsor ("X must take 1 card from deck (Science Lab)") are unchanged.
+
+## Move bar: Conference on Australia greys out like the other sponsor buildings — 11 December 2026
+
+Owner: Expert on the Americas / Asia / Europe (and Franchise Business, Expansion Area, Landscape Gardener) already stay in the bar, faded and unclickable, when the building has no place (`blockedBuild`). Conference on Australia's enlarge behaves the same now when there is no standard enclosure to enlarge: `blockedEnlarge` (`web/js/action-bar.js`) keeps its card button, `.abtn.off` (40 % opacity, the not-doable style of the action cards and Play a sponsor), unclickable; it is not a dead effect (no automatic skip), so Pass stays the way on. The tooltip "No place for the ..." of the blocked building button is removed (`web/js/fork.js`; owner rule: no tooltips). The 40 % fade is the same as every disabled `forkmove` button (`.forkmove:disabled`, `.abtn.off`).
+
+## Move bar: no flash of the Sponsors choice after Confirm — 11 December 2026
+
+Owner: after a sponsor was selected and confirmed the bar showed "must break or play sponsors" for a moment before the step changed. `playFork` (`web/js/fork.js`) closed the Sponsors pick (`S.sponsorPick`) when the move started; now it closes it once the move is committed (`commitSteps`, in live play after `playLive`), so the bar keeps the pick's line meanwhile. Undo back to the step still shows the choice.
+
+## Move bar: the Sponsors pick keeps its line when a sponsor is selected — 11 December 2026
+
+Owner: with a sponsor selected in the Sponsors pick the line changed to "X must confirm: Play Y". It now stays "X must play a sponsor from hand (or display)"; only Confirm and Cancel are added (`web/js/fork.js`, the selected-card branch of `forkBar`). Other selections (Marketing, animals, effects) keep their own lines.
+
+## Move bar: the Sponsors pick has no Cancel — 11 December 2026
+
+Owner: "X must play a sponsor from hand (or display)" no longer has a Cancel button; Undo does the same. While the pick is open (`S.sponsorPick === S.step`) `turnButtons` (`web/js/action-bar.js`) enables Undo and its click only closes the pick (no step is taken back) and shows "must break or play sponsors" again. The words are "from hand" for a Sponsors action that is not upgraded (side I) and "from hand or display" on side II (`sponsors.level`, as before). With the pick open the display's cards that cannot be played are greyed out too (all of them on side I; `web/js/shared.js`).
+
+## Move bar: the Sponsors badge shows the card's strength — 11 December 2026
+
+Owner: the action badge in front of the prompt showed 4 for a Sponsors II action chosen with strength 3. `actionBadge` (`web/js/action-bar.js`) showed the engine's `sponsors.left`, the level budget of the action, which is strength + 1 on side II (and goes down as sponsors are played). It now shows `sponsors.strength`, the card's strength (X tokens included). Checked on the other actions: Animals, Cards and Association show `current_action.strength`; Build shows `build.remaining`, which starts at the strength and goes down as buildings are paid for (unchanged).
+
+## Move bar: the Sponsors action asks "break or play sponsors" first — 11 December 2026
+
+Owner (all modes: replay, fork, sandbox, live play). The Sponsors action is either playing sponsors or breaking, so the bar starts with that choice: "X must break or play sponsors", then two buttons:
+
+- **Play a sponsor** (the sponsor card icon `r7c6`; class `keepcase`: the bar does not capitalise "sponsor"). It is always shown; without a sponsor that can be played it has the not-doable style `.abtn.off`. In fork / sandbox / live play a click opens the pick (`S.sponsorPick` = the step, state.js): "X must play a sponsor from hand (or display)" with Cancel back to the choice; only then are the sponsors of the hand and the display lit and clickable (`sponsorGated` in action-bar.js, used by `forkCardChoosable`, dock.js `dimFor`, shared.js display dim and fork.js `handActs` / `dispActs`, which still claim the gated moves). A clicked card is confirmed as before ("must confirm: Play X", Confirm / Cancel). The extra click is for clarity; the rules are unchanged.
+- **Break for** <money> (replaces "Break N, Gain M"): the break counter's mug with its steam (`breakMug`: the steam is the top 29.5 px of `r3c14.webp` through a clip path, the cup a traced vector `MUG_PATH` so it stays sharp; 32 px high like the counter's, 2 px more room after it), then the money icon with the gain (`amountIcon`).
+
+After a sponsor was played (level II: "may play another sponsor card") and in the other cases the bar is as before. CSS: `.spbtn` at the end of `web/css/parkposter.css`.
+
+## Fork page: a Discord line in the Fork menu — 11 December 2026
+
+Owner (option A of the mock, in a tinted strip): the Fork menu ends with a strip under the grey note, "Found a bug? Please report it on our Discord server.", "Discord server" linking to https://discord.gg/uUSQE2BEte (new tab).
+
+- `web/js/fork.js` `forkDialog`: a `div.forkhelp` after `.forkfoot` (link with `rel="noopener noreferrer"`, no tooltip).
+- `web/css/parkposter.css` (end): `.forkhelp` is a flex strip (text centered both ways, min-height 54 px), fill #BCC8EF, 3 px solid #3A4A94 top rule; the link in #3A4A94, underlined.
+
+## Fork page: the control panel's Fork button shows three dots — 11 December 2026
+
+Owner (option C of the mock): on the fork page the blue button opens the fork's menu (Fork again, Share), so it shows a "more" sign of three dots instead of the replay's fork sign. The replay keeps the fork sign.
+
+- `web/js/fork.js` `initFork`: the button's `svg.forkicon` gets three filled dots (r 2.1 at x 5 / 12 / 19 of the 24 viewBox, in the paper colour); its tooltip is removed (owner rule: no tooltips), `aria-label` "Fork menu".
+
+## Fork page: a Beta notice when the fork opens — 11 December 2026
+
+Owner: the replay's Fork button opens the fork in a new tab at once, as before; the fork page then shows a lightbox over the board, every time a fork is opened this way or from a copied Fork URL (not after F5, not after Fork again with the same or a new seed): "Beta" on a Fork-blue stamp, "Welcome to the fork! It's still in beta, so you may run into bugs, and the interface is still a work in progress." and "Please report any issues on our Discord server.", with "Open Discord" (https://discord.gg/uUSQE2BEte, a new tab; the notice stays) and "Got it". Only the fork page (`fork.html`); the replay, the replay of an exported fork, the sandbox and live play never show it.
+
+- `web/js/forkbeta.js` (`showForkBeta()`): builds the lightbox; "Got it", a click beside the box and Esc close it. Nothing is stored in the browser.
+- `web/js/main.js`: the replay's Fork button opens the fork with `&new=1` added to its address (`window.open(url + '&new=1', '_blank')`); `web/js/fork.js` `initFork` calls `showForkBeta()` only when `new=1` is in the address. The short address that `initFork` writes with `history.replaceState` (`link(...)`, forksave.js `forkLink`) has no `new`, so a reload does not show it; Fork again makes addresses without it; Copy Fork URL adds `&new=1` to the copied link.
+- `web/css/parkposter.css` (end): `.betaback` / `.betabox` / `.betastamp` / `.betabtn` (the look of the "Impossible to undo" pop-up: the dim, the ink border and shadow, BGA-style buttons; no tooltip).
+
+## Replay: the card choice after paying X tokens (Hypnosis, second actions) — 11 December 2026
+
+Bug (958816262 #245): after "Papa Emeritus V pays 1 xtoken for increasing card strength" under Hypnosis, the move bar showed the player's own five cards (+1) instead of the opponent's first three. Replay only (fork, sandbox and live play always have the engine's options).
+
+- Cause: BGA logs the X token payment (and an X-back's "gains 1 xtoken") before the card choice; the engine does both in one action (`choose_action_card` with `spend`), so that line had no engine state and no `options`, and `action-bar.js` fell back to "must choose an action card" with the player's own cards.
+- `replay/view.py` `build_replay_view`: such lines, logged before the move's first engine action while the engine waits at `choose_action_card` at the start of the move, get the options of that state. The bar then shows Hypnosis' opponent cards, "must choose the second action" (Determination and other extra actions) and greys out unusable cards in normal turns too.
+- Checked on the 43 sample logs: 400 steps gain their options (all 3 Hypnosis payments, 1 Hypnosis X-back, 19 second-action payments, the rest normal turns); no other step's options, board or label changed.
+
 ## Production: the Fork button stays in the control panel, paled out, while the fork is off — 11 December 2026
 
 Owner: the production replay's control panel must look like the local one; only the Fork button is switched off, and Thong turns it on by setting `FORK_PUBLIC`.

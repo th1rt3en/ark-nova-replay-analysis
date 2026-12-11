@@ -8,7 +8,7 @@ import { pointsBadge } from './egpoints.js';
 import { endgameDiscardAt } from './egdiscard.js';
 import { iconUrl } from './icons.js';
 import { motionOff } from './motion.js';
-import { animalsChoicePending, cardPickAct, forkActs, pickCardOf } from './action-bar.js';
+import { animalsChoicePending, cardPickAct, forkActs, pickCardOf, sponsorGated } from './action-bar.js';
 // the colour of the round buttons of the tray (and the water line of the fork's buttons): a white player is plain white there, not the grey the rest of the page uses so that the white font and the pale paper do not swallow it
 const discColor = (s) => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(seatRawColor(s) || ''); return m && Math.min(...[1, 2, 3].map((i) => parseInt(m[i], 16))) >= 235 ? '#ffffff' : seatColor(s); };
 import { playedChips, playedMode, withCubes } from './zoo.js';
@@ -59,9 +59,11 @@ function handDim(seat) {
     const keys = forkActs((a) => a.player === seat && a.kind === 'sponsor_side' && a.args.op === 'discard_snap').map((a) => a.args.card);
     return (k) => !keys.includes(k);
   }
-  if (FORK) {                                                           // a card is to be played: the cards the engine does not let the player play (not an animal / a sponsor, a requirement, the price or an enclosure that cannot be met) are greyed out
-    const ok = forkActs((a) => a.player === seat && a.args && a.args.card && !a.args.from_display && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength').map((a) => a.args.card);
-    if (ok.length) return (k) => !ok.includes(k);
+  if (FORK) {
+    const gated = sponsorGated();                                      // (owner 2026-12-11: a sponsor is played after the Play a sponsor button)
+                                                                        // a card is to be played: the cards the engine does not let the player play (not an animal / a sponsor, a requirement, the price or an enclosure that cannot be met) are greyed out
+    const ok = forkActs((a) => a.player === seat && a.args && a.args.card && !a.args.from_display && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength' && !(a.kind === 'play_sponsor' && gated)).map((a) => a.args.card);
+    if (ok.length || gated) return (k) => !ok.includes(k);          // (the Sponsors choice before Play a sponsor: the sponsors are greyed out too)
   }
   const reveal = revealDim(seat);
   if (reveal) return reveal;

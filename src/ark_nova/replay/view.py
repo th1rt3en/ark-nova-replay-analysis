@@ -15,7 +15,7 @@ from typing import Any
 from ark_nova import data
 from ark_nova.data import map_quirks
 from ark_nova.replay import map_texts
-from ark_nova.replay.merge import mark_merges
+from ark_nova.replay.merge import mark_merges, reword_take
 from ark_nova.engine import association, endgame, tracks
 from ark_nova.engine.breaks import hand_limit, kiosk_income, map_ability_income, map_income, sponsor_income
 from ark_nova.engine.game import deck_cards
@@ -1301,9 +1301,11 @@ def build_replay_view(raw_log: dict, record: TableRecord, with_states: bool = Fa
                                   sponsor_event_gains(raw_log, parsed, known_maps))
     first_discard = next((m.index for m in parsed.moves if any(e.type == "pDiscardCards" for e in m.events)), None)       # the move of the initial discards
     initial_discard = [list(setup.discarded.get(pid, [])) for pid in config.player_ids]
+    prev_end = None                                                          # (the engine state at the end of the previous move: where the next move starts)
     split_extra = 0                                                          # (steps added by splitting a move in two, they count as setup steps)
     for mv, final, g in zip(rep.moves, rep.states, groups):
         me = eng.moves[mv.index]
+        start_state, prev_end = prev_end, me.end
         hide_discard = mv.index == first_discard
         views = [state_view(s) for s in rep.substates.get(mv.index, [])] + [state_view(final)]
         labels = [label for label, _ in g] if not hide_discard else group_labels(mv, names, None, True)
@@ -1361,6 +1363,11 @@ def build_replay_view(raw_log: dict, record: TableRecord, with_states: bool = Fa
             for i, src in enumerate(source):
                 if src == "engine":
                     options[i] = _without_unstore(step_options(me.end if i == len(views) - 1 else me.state_before(g[i + 1][1])))
+        if me.end is not None and start_state is not None and start_state.prompt is not None and start_state.prompt.kind == "choose_action_card":
+            for i, src in enumerate(source[:-1]):                         # lines logged before the move's first engine action (BGA's "pays 1 xtoken for increasing card strength", an X-back's "gains 1 xtoken"):
+                if src != "log":                                          # the card is still being chosen, so the bar shows that choice (Hypnosis: the opponent's cards; Determination: the second action),
+                    break                                                 # not the viewer's guess of the player's own five cards
+                options[i] = _without_unstore(step_options(start_state))
         for i, o in enumerate(options):
             v = views[i]
             if o is not None and o.get("effects") and i in engine_vals:
@@ -1476,6 +1483,10 @@ def build_replay_view(raw_log: dict, record: TableRecord, with_states: bool = Fa
     mark_merges(steps, [names.get(pid, pid) for pid in config.player_ids])               # (runs of draws / digs / snaps of one player: one step for the viewer who follows the other one, replay/merge.py)
     _endgame_unscored(steps, [names.get(pid, pid) for pid in config.player_ids], bool(config.marine_worlds))
     _university_tiles(steps)
+    for st in steps:                                                          # (BGA's "X takes A in reputation range from the display" in our words, after the merges that read it: replay/merge.py `reword_take`)
+        st["label"] = reword_take(st["label"])
+        if st.get("label_pov"):
+            st["label_pov"] = [reword_take(t) for t in st["label_pov"]]
     states = [st["state"] for st in steps]
     keys: set[str] = set()
     _card_keys(states, keys)

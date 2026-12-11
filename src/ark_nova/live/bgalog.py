@@ -474,7 +474,7 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
             L.secret(f"{who} draws {names_of(drawn)} from the deck", f"{who} draws {n_cards(len(drawn))} from the deck", f"You draw {names_of(drawn)} from the deck")
         else:
             c = a.get("card", "?")
-            L.add(f"{who} snaps {card(c)} from the display" if mode == "snap" else f"{who} takes {card(c)} in reputation range from the display")
+            L.add(f"{who} snaps {card(c)} from the display" if mode == "snap" else f"{who} takes {card(c)} from reputation range")          # (BGA: "... in reputation range from the display"; our words, owner 2026-12-11)
             _display_refill(old, new, L)
     elif k == "discard_cards":
         cards = list(a.get("cards", []))

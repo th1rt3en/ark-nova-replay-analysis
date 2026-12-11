@@ -24,7 +24,7 @@ import { showPlayed } from './zoo.js';
 // The decision comes from the rules engine (`step.options`: its prompt and a summary of legal_actions) on the steps the engine played; on the other
 // steps the bar is guessed from the log-built state (only the choice of an action card).
 export const PROMPT_TEXT = {
-  build_place: 'must place a building', cards_take: 'must take cards', cards_discard: 'must discard cards', sponsors_play: 'may play a sponsor',
+  build_place: 'must build', cards_take: 'must take cards', cards_discard: 'must discard cards', sponsors_play: 'may play a sponsor',
   animals_play: 'may play an animal', association_tasks: 'may perform an association task', effects: 'must resolve an effect', confirm_turn: 'must confirm the turn',
 };
 // The first sentence of a decision follows what the engine offers, not only the kind of decision (Fork UI audit: "must place a building" while ending the action was
@@ -34,7 +34,7 @@ export const skippable = (e) => !!e && (FORK ? forkActs((a) => a.kind === 'skip_
 const BUILD_EFFECTS = new Set(['build', 'pbonus', 'project_bonus']);
 export function promptSentence(o) {
   const k = (o && o.kinds) || {};
-  if (o.prompt === 'build_place') return k.finish_build ? 'may place a building' : 'must place a building';
+  if (o.prompt === 'build_place') return k.finish_build ? 'may build' : 'must build';          // (owner 2026-12-11: "X must build", the piece buttons follow)
   if (o.prompt === 'animals_play') {                                         // "must play an animal from hand (1/2)": where by the card's side (I: the hand, II: the hand or the display), not by what can be played;
     const an = o.animals || {}, where = an.level ? (an.level >= 2 ? ' from hand or display' : ' from hand') : '';          // the count only when the action plays two (BGA's "(1/2)", "(2/2)"; owner 2026-12-10)
     const count = an.max > 1 && an.n <= an.max ? ' (' + an.n + '/' + an.max + ')' : '';
@@ -137,6 +137,7 @@ export function forkCardChoosable(key) {
     if (a.kind === 't1_discard' && !S.t1Mode) continue;          // (map T1: the hand card for +1 strength is clickable only once the discard button opened the pick, `t1Bar`)
     if (!takeAllowed(a)) continue;                                              // (the break's income bar: a card take counts once its button opened it)
     if (a.kind === 'sponsor_side' && /^discard_/.test(g.op || '') && !S.snapMode) continue;
+    if (a.kind === 'play_sponsor' && sponsorGated()) continue;                    // (the Sponsors choice: a sponsor is clickable once Play a sponsor opened the pick)
     if (a.kind === 'choose_effect' && (CARD_PICKS.has(effectKindOf(a)) || GATED_PICKS.has(effectKindOf(a))) && S.pickOpen !== g.index) continue;
     for (const f of ['card', 'cards', 'keep', 'take', 'play', 'display', 'hand', 'discard', 'store']) {
       const v = g[f];
@@ -203,7 +204,9 @@ export function turnButtons(bar, turn, active, confirm = null) {
   for (const [cls, label, target] of [...(confirm ? [['confirm', 'Confirm', 0]] : []), ['undo', 'Undo', t.undo], ['restart', 'Restart', t.restart]]) {
     const b = el('button', 'turnbtn ' + cls, label);
     b.type = 'button';
-    b.disabled = cls === 'confirm' ? !!S.forkBusy : target === null;
+    const pickOpen = cls === 'undo' && !confirm && ((S.sponsorPick !== null && S.sponsorPick === S.step) || snapPickOpen());          // (the Sponsors pick is open: Undo closes it and shows the choice again)
+    b.disabled = cls === 'confirm' ? !!S.forkBusy : target === null && !pickOpen;
+    if (pickOpen) { b.onclick = () => { S.sponsorPick = null; S.snapPick = null; for (const m of [...cardMarks]) if (/:hand#|^display#/.test(m)) cardMarks.delete(m); S.forkDockStep = -1; render(); }; bar.append(b); continue; }
     b.onclick = () => { if (cls === 'confirm') playFork(confirm); else { const re = cls === 'undo' ? reopenAfterUndo() : null; takeBack(target, cls === 'undo'); if (re) re(); } };          // (Undo / Restart drop the steps after the target: fork.js `takeBack`)
     bar.append(b);
   }
@@ -531,8 +534,9 @@ function actionBadge(st) {
   const card = (st.players[holder] && st.players[holder].action_cards[ca.slot - 1]) || {};      // (the log-built state only knows the slot of the card)
   const type = ca.type || card.type, level = ca.level || card.level;
   const b = el('span', 'acbadge');                                 // (not a button: the action icon and the strength icon of the log, as on BGA)
-  const o = (FORK && S.replay.steps[S.step].options) || {};          // (live / fork: what is left to spend in a Sponsors or Build action, in place of the card's strength)
-  const left = o.sponsors && typeof o.sponsors.left === 'number' ? o.sponsors.left : o.build && typeof o.build.remaining === 'number' ? o.build.remaining : ca.strength;
+  const o = (FORK && S.replay.steps[S.step].options) || {};          // (live / fork: what is left to spend in a Build action, in place of the card's strength)
+  const left = o.sponsors && typeof o.sponsors.strength === 'number' ? o.sponsors.strength          // (Sponsors: the card's strength, never the engine's budget `left`, which is strength + 1 on side II; owner 2026-12-11)
+    : o.build && typeof o.build.remaining === 'number' ? o.build.remaining : ca.strength;
   if (!type) return document.createTextNode('');                  // (a build from a bonus / effect has no action card: no empty chip)
   b.append(pic(ACTION_ICON[type], 36), amountIcon('STRENGTH', left) || el('b', '', left));
   return b;
@@ -633,23 +637,60 @@ function associationBar(bar, o) {
     bar.append(b);
   }
 }
-// the Sponsors action: play a sponsor (click it in the hand; the cards that cannot be played are greyed out) or break for money
+// the Sponsors action (owner 2026-12-11, every mode): first the choice "must break or play sponsors" with two buttons, Play a sponsor (always shown; the not-doable
+// style `.off` without a sponsor that can be played) and Break for <money> (the mug of the break counter, as a vector: the picture is 96 x 108 px). Play a sponsor opens
+// the pick (`S.sponsorPick` = the step): only then are the sponsors of the hand / display lit and clickable (`sponsorGated`), with Cancel back to the choice. A card
+// clicked in the pick is confirmed as before (fork.js). After a sponsor was played (level II: another one) the cards are clickable at once, as before.
+export const sponsorChoice = (o) => !!(o && o.sponsors && o.sponsors.can_break && !o.sponsors.played);
+export const sponsorGated = () => {
+  if (!FORK || !S.replay) return false;
+  const cur = S.replay.steps[S.step];
+  return !!cur && sponsorChoice(cur.options) && S.sponsorPick !== S.step;
+};
+const MUG_PATH = 'M15.1 107.7C15.0 107.5 14.8 107.0 14.5 106.7C13.7 105.8 11.0 101.6 10.0 99.6C9.8 99.1 9.3 98.3 9.0 97.7C8.0 96.2 6.0 92.1 5.5 90.6C4.2 86.9 3.2 82.7 2.4 77.8C2.3 77.4 2.2 76.4 2.1 75.6C2.1 74.7 1.9 73.6 1.9 72.9C1.8 72.3 1.7 71.1 1.6 70.3C1.5 69.5 1.4 68.3 1.4 67.7C1.1 65.0 1.0 56.0 1.0 43.8C1.1 34.2 1.1 31.0 1.2 30.7C1.6 29.9 -1.2 30.0 38.8 30.0C77.4 30.0 76.0 30.0 76.3 30.5C76.4 30.6 76.5 31.2 76.5 31.9C76.6 33.0 76.6 33.1 76.9 33.3C77.3 33.6 77.4 33.6 78.5 33.6C80.1 33.6 82.9 33.8 84.0 34.1C85.0 34.3 86.9 34.9 87.7 35.3C88.7 35.8 90.6 37.3 91.3 38.0C92.4 39.2 93.4 40.7 93.9 42.1C94.6 43.8 94.6 43.8 94.8 45.4C95.1 47.5 95.1 63.8 94.8 65.8C94.7 66.5 94.6 67.5 94.5 68.1C94.4 69.3 93.3 73.4 92.8 74.8C91.9 77.1 90.3 79.6 88.9 81.1C88.0 82.1 86.5 83.4 85.1 84.3C83.0 85.6 78.6 87.0 76.2 87.0C75.1 87.0 74.5 87.4 74.3 88.4C74.1 89.4 72.7 92.6 71.1 95.8C69.4 99.1 68.5 100.7 67.2 102.6C66.8 103.1 66.2 104.0 65.8 104.6C65.4 105.2 64.8 106.1 64.4 106.5C64.0 107.0 63.6 107.5 63.6 107.7L63.5 108.0L39.3 108.0L15.2 108.0L15.1 107.7ZM78.0 76.9C80.5 76.1 82.0 74.7 83.3 71.9C84.1 70.3 84.5 68.9 85.0 65.8C85.3 63.7 85.3 63.3 85.3 58.2C85.3 51.9 85.2 46.7 85.0 46.2C84.8 45.5 84.5 45.0 84.0 44.6C83.0 43.7 80.9 43.2 78.7 43.3C77.3 43.3 76.9 43.5 76.6 44.0C76.6 44.1 76.5 48.1 76.4 55.1C76.4 65.7 76.3 69.6 76.0 74.0C75.9 76.0 75.9 76.3 76.1 76.6C76.3 76.9 76.6 77.1 77.0 77.1C77.0 77.1 77.5 77.0 78.0 76.9Z';
+let mugIds = 0;
+function breakMug() {                                                             // the break counter's mug (r3c14: its steam as the picture, the cup as a vector so it stays sharp), 32 px high like the counter's
+  const NS = 'http://www.w3.org/2000/svg', id = 'spmugclip' + (++mugIds);
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('class', 'spmug'); s.setAttribute('viewBox', '0 0 96 108'); s.setAttribute('aria-hidden', 'true');
+  const cp = document.createElementNS(NS, 'clipPath'); cp.id = id;
+  const r = document.createElementNS(NS, 'rect'); r.setAttribute('width', '96'); r.setAttribute('height', '29.5'); cp.append(r);
+  const im = document.createElementNS(NS, 'image'); im.setAttribute('href', '/icons/r3c14.webp'); im.setAttribute('width', '96'); im.setAttribute('height', '108'); im.setAttribute('clip-path', 'url(#' + id + ')');
+  const cup = document.createElementNS(NS, 'path'); cup.setAttribute('fill', '#211e21'); cup.setAttribute('d', MUG_PATH);
+  s.append(cp, im, cup);
+  return s;
+}
 function sponsorsBar(bar, o) {
   const sp = o.sponsors;
   const k = o.kinds || {}, canPlay = !!((sp.hand || []).length || (sp.display || []).length), where = canPlay ? (sp.level >= 2 ? 'hand or display' : 'hand') : '';          // (where by the card's side, as for animals: I the hand, II the hand or the display; owner 2026-12-10)
   const side = { 1: 'Trade', 3: 'Sunbathing', 4: 'Marketing' }[sp.variant] || 'Sponsors';
-  const play = sp.level >= 2 ? 'play sponsor cards from ' + where : 'play one sponsor card from ' + where;
-  const text = where && sp.can_break ? ' must ' + play + ' or break for money'                           // (what is offered: a sponsor that can be played, the break, the side action, ending the action)
-    : where ? (k.finish_sponsors ? ' may play another sponsor card' : ' must ' + play)
-    : sp.can_break ? ' cannot play a sponsor card: must break for money'
-    : k.sponsor_side ? ' may use the side action (' + side + ')'
-    : ' must end the Sponsors action';
-  bar.append(el('b', '', text));
-  if (sp.can_break) {
-    const b = el('span', 'abtn deckbtn');
-    b.append(el('b', '', 'Break ' + sp.strength + ', Gain ' + sp.gain));
-    bindActs(b, forkActs((a) => a.kind === 'sponsor_break'));
-    bar.append(b);
+  if (S.sponsorPick !== null && S.sponsorPick !== S.step) S.sponsorPick = null;          // (the pick belongs to the step it was opened on)
+  if (sponsorChoice(o)) {
+    if (FORK && canPlay && S.sponsorPick === S.step) {                          // the pick is open: the sponsors are clicked in the hand / display; Undo goes back to the choice
+      bar.append(el('b', '', ' must play a sponsor from ' + where));
+      for (const a of forkActs((x) => ['sponsor_break', 'sponsor_side', 'finish_sponsors'].includes(x.kind))) S.forkClaimed.add(a);          // (only the pick: the break and the side action wait behind Cancel)
+      return;                                                                  // (no Cancel: Undo closes the pick, `turnButtons`; owner 2026-12-11)
+    }
+    bar.append(el('b', '', ' must break or play sponsors'));
+    const play = el('span', 'abtn deckbtn spbtn keepcase');
+    const ic = el('img', 'spic'); ic.src = '/icons/r7c6.webp'; ic.alt = ''; ic.draggable = false;
+    play.append(ic, el('b', '', 'Play a sponsor'));
+    if (!canPlay) play.classList.add('off');
+    else if (FORK) {
+      for (const a of forkActs((x) => x.kind === 'play_sponsor')) S.forkClaimed.add(a);
+      play.classList.add('choosable');
+      play.onclick = () => { if (S.forkBusy) return; S.sponsorPick = S.step; S.forkDockStep = -1; render(); };
+    }
+    bar.append(play);
+    const brk = el('span', 'abtn deckbtn spbtn');
+    brk.append(breakMug(), el('b', '', 'Break for'), amountIcon('money', sp.gain) || el('b', '', String(sp.gain)));
+    bindActs(brk, forkActs((a) => a.kind === 'sponsor_break'));
+    bar.append(brk);
+  } else {
+    const text = where ? (k.finish_sponsors ? ' may play another sponsor card' : ' must play ' + (sp.level >= 2 ? 'sponsor cards' : 'one sponsor card') + ' from ' + where)          // (what is offered: a sponsor that can be played, the side action, ending the action)
+      : k.sponsor_side ? ' may use the side action (' + side + ')'
+      : ' must end the Sponsors action';
+    bar.append(el('b', '', text));
   }
   for (const kind of Object.keys(o.kinds)) {
     if (kind === 'play_sponsor' || kind === 'sponsor_break') continue;
@@ -687,10 +728,44 @@ function takeBar(bar, o, seat) {
   const t = o.take;
   let text;
   if (t.remaining !== undefined) {                      // the Cards action: draw (and discard) or snap
-    const n = t.remaining, s = n === 1 ? ' card' : ' cards';
-    const from = [t.deck ? 'deck' : '', t.range.length ? 'display in reputation range' : ''].filter(Boolean).join(' or ');          // (where a card can be taken now: the deck may be empty)
-    text = ' must ' + (t.all_at_once && n > 1 && t.deck ? 'draw ' + n + (t.taken ? ' more' : '') + s + ' from the deck' : 'take ' + n + (t.taken ? ' more' : '') + s + (from ? ' from ' + from : '')) + (t.discard ? ' (and discard ' + t.discard + ')' : '')
-      + ((t.snap || []).length && !t.taken ? ' or snap ' + t.snaps_left + ' card(s)' : '');
+    if (S.snapPick !== null && S.snapPick !== undefined && S.snapPick !== S.step) S.snapPick = null;          // (the pick belongs to the step it was opened on)
+    const snapActs = forkActs((a) => a.kind === 'take_cards' && a.args.mode === 'snap');
+    if (FORK && snapPickOpen() && snapActs.length) {                       // the pick is open: a card of the display is snapped; Undo goes back to the buttons
+      bar.append(el('b', '', ' must snap 1 card from the display'));
+      for (const a of forkActs((x) => x.kind === 'take_cards' && x.args.mode !== 'snap')) S.forkClaimed.add(a);
+      return;
+    }
+    const got = t.taken || 0;
+    bar.append(el('b', '', ' must draw cards (' + got + '/' + (got + t.remaining) + ')'));          // (owner 2026-12-11: the cards drawn so far of those that can be drawn; the buttons say the rest)
+    const pic = (src, cls) => { const i = el('img', 'spic' + (cls ? ' ' + cls : '')); i.src = src; i.alt = ''; i.draggable = false; return i; };
+    const drawIc = () => pic(iconUrl(ICON_IDS['bonus:take-in-range-or-deck']));
+    if (t.snapping && snapActs.length) {
+      const b = el('span', 'abtn deckbtn spbtn keepcase');
+      b.append(pic(iconUrl(ICON_IDS['bonus:Snapping'])), el('b', '', 'Snap'));
+      if (FORK) {
+        for (const a of snapActs) S.forkClaimed.add(a);
+        b.classList.add('choosable');
+        b.onclick = () => { if (S.forkBusy) return; S.snapPick = S.step; S.forkDockStep = -1; render(); };
+      }
+      bar.append(b);
+    }
+    const deckActs = t.deck ? forkActs((a) => a.kind === 'take_cards' && a.args.mode === 'deck') : [];
+    if (deckActs.length) {
+      const counts = deckActs.map((a) => a.args.count || 1), mx = Math.max(...counts);
+      for (const a of deckActs) S.forkClaimed.add(a);
+      if (counts.includes(1) && mx > 1) {
+        const b1 = el('span', 'abtn deckbtn spbtn keepcase');
+        b1.append(drawIc(), el('b', '', 'Draw 1 from deck'));
+        bindActs(b1, [deckActs[counts.indexOf(1)]]);
+        bar.append(b1);
+      }
+      const all = deckActs[counts.indexOf(mx)];
+      const b2 = el('span', 'abtn deckbtn spbtn keepcase');
+      b2.append(mx > 1 ? pic('/icons_hd/take-all-fan.webp?v=' + HD_VERSION, 'spfan') : drawIc(), el('b', '', mx > 1 ? 'Draw all from deck' : 'Draw 1 from deck'));
+      bindActs(b2, [all]);
+      bar.append(b2);
+    }
+    return;
   }
   else {
     const src = t.srcLabel || (t.source ? (SOURCE_TEXT[t.source] || (/^[ASPF]\d{3}$/.test(t.source) ? cardName(t.source) : t.source)) : '');          // (`srcLabel`: the income bar's name of the source)
@@ -823,7 +898,10 @@ const actsOn = (e) => forkActs((a) => (a.kind === 'choose_effect' && a.args.inde
 // A sponsor's building with no legal place (Expert on the Americas' kiosk on a full map, owner 2026-12-11) is the exception: its grey button stays in the bar, greyed out and
 // unclickable, so the player sees why nothing happens, and it can only be passed (the Pass of `optionalOnly`); it is never passed by itself.
 export const blockedBuild = (e) => FORK && !!e && e.kind === 'build' && !e.reef && /^S\d{3}$/.test(String(e.source || '')) && !actsOn(e) && forkActs((a) => a.kind === 'skip_effect' && a.args.index === e.index).length > 0;
-export const deadEffect = (e) => FORK && !!e && !blockedBuild(e) && !actsOn(e) && forkActs((a) => a.kind === 'skip_effect' && a.args.index === e.index).length > 0;
+// The same for Conference on Australia's enlarge (owner 2026-12-11): with no standard enclosure to enlarge its card button stays in the bar, faded and unclickable (`.off`, the not-doable
+// style of the action cards); Pass is the way on.
+export const blockedEnlarge = (e) => FORK && !!e && e.kind === 'enlarge' && e.source === 'S269' && !actsOn(e) && forkActs((a) => a.kind === 'skip_effect' && a.args.index === e.index).length > 0;
+export const deadEffect = (e) => FORK && !!e && !blockedBuild(e) && !blockedEnlarge(e) && !actsOn(e) && forkActs((a) => a.kind === 'skip_effect' && a.args.index === e.index).length > 0;
 // The effects that wait for the player and can all be passed (owner 2026-12-10): when every effect left is optional, ONE Pass passes all of them (`passAllOptional`), one Undo
 // takes them all back. While a mandatory effect waits there is no Pass. Effects that can do nothing are not counted (passed by themselves).
 export function optionalOnly(o) {
@@ -908,9 +986,14 @@ const openTake = (o) => (S.takeOpen === null || S.takeOpen === undefined ? null 
 // the break's income takes and a bonus's own snap view (`snapViewActive`) have their own bars.
 const cardSnaps = (o) => (FORK && o && o.prompt === 'effects' && !incomeBarOn(o) ? (o.effects || []).filter((e) => e.kind === 'take' && e.snap && /^[AS]\d/.test(String(e.source || ''))) : []);
 export const cardSnapOpen = (o) => { const e = o ? openTake(o) : null; return !!e && cardSnaps(o).includes(e); };
+// The Cards action (owner 2026-12-11, every mode): buttons Snap / Draw 1 / Draw all (from deck); a card of the display is snapped only after Snap opened the pick (`S.snapPick` = the step),
+// until then a click on a card takes it from the display range.
+export const cardsAction = (o) => !!(FORK && o && o.take && o.take.remaining !== undefined && !incomeBarOn(o));
+export const snapPickOpen = () => !!S.replay && S.snapPick !== null && S.snapPick !== undefined && S.snapPick === S.step;
 export function takeAllowed(a) {
   if (!a || a.kind !== 'take_cards') return true;
   const o = (S.replay && S.replay.steps[S.step] || {}).options;
+  if (cardsAction(o)) return a.args.mode === 'deck' ? true : snapPickOpen() ? a.args.mode === 'snap' : a.args.mode !== 'snap';
   if (!incomeBarOn(o)) { if (a.args.mode !== 'snap' || !cardSnaps(o).length) return true; const e = openTake(o); return !!e && cardSnaps(o).includes(e); }          // (an animal's Snapping: only once its button was clicked)
   const e = openTake(o);
   return !!e && (e.snap ? a.args.mode === 'snap' : a.args.mode !== 'snap');
@@ -1155,6 +1238,7 @@ function incomeBar(bar, st, o, seat) {
 }
 // The bonus pentagon alone as a button picture (the worker / upgrade choice of 2 conservation and the Upgrade effect, BGA's look: no text; owner 2026-12-09, mock option A)
 function effectButton(e) {
+  if (blockedEnlarge(e)) { const ob = el('span', 'abtn deckbtn incbtn off'); ob.append(el('b', '', cardName(e.source))); return ob; }          // (Conference on Australia with nothing to enlarge: faded, unclickable)
   if (deadEffect(e)) return null;          // (Sunbathing / Pouch / Glide with an empty hand: nothing to choose, no button)
   if (isAutoBonus(e, (S.replay.steps[S.step] || {}).options)) return null;          // (resolved by itself: no button)
   if (e.kind === 'gain' && AUTOMATIC_GAINS.has(e.res) && !(FORK && forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index).length)) return null;       // (a money / X token gain that happens by itself has no button; one the player has to collect does)
