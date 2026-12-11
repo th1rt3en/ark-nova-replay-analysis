@@ -16,7 +16,7 @@ def _deploy():
 
 def test_production_shows_only_the_replay_and_the_import_page(tmp_path):
     d = _deploy()
-    assert d.ONLY_REPLAY and not d.FORK_PUBLIC and d.PUBLIC_PAGES == {"observation-tower.html", "replay.html", "import.html", "stats.html", "online.html"}      # (fork off: owner 2026-12-07)      # (the statistics page needs the admin secret)
+    assert d.ONLY_REPLAY and d.FORK_PUBLIC and d.PUBLIC_PAGES == {"observation-tower.html", "replay.html", "import.html", "stats.html", "online.html", "fork.html"}      # (fork on again: owner 2026-12-11)      # (the statistics page needs the admin secret)
     site = tmp_path / "site"
     for name in [p.relative_to(ROOT / "web").as_posix() for p in (ROOT / "web").rglob("*.html")]:
         (site / name).parent.mkdir(parents=True, exist_ok=True)
@@ -32,7 +32,7 @@ def test_production_shows_only_the_replay_and_the_import_page(tmp_path):
         else:
             assert text == hidden, name
     replay = (site / "observation-tower.html").read_text(encoding="utf-8")             # (the viewer; replay.html is its old address, a redirect page)
-    assert d.FORK_OFF_STYLE in replay and '<button id="fork" tabindex="-1" aria-disabled="true"' in replay and "display: none" not in replay      # Fork off on production (owner, 2026-12-07): the button keeps its place, paled out and unclickable (owner, 2026-12-11)
-    assert (site / "fork.html").read_text(encoding="utf-8") == hidden                   # and the fork page is the hidden page
+    assert d.FORK_OFF_STYLE not in replay and 'aria-disabled="true"' not in replay       # Fork on in production (owner, 2026-12-11): the button works
+    assert (site / "fork.html").read_text(encoding="utf-8") != hidden                   # and the fork page is served
     assert "location.replace('/observation-tower'" in (site / "replay.html").read_text(encoding="utf-8")
     assert (site / "index.html").read_text(encoding="utf-8") == hidden
