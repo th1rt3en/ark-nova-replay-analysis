@@ -2132,6 +2132,11 @@ def _run_differential(parsed: ParsedLog, replay: Replay, seat_of: dict[str, int]
                         if g_ is not None:                       # a gain with no decision that the log shows no event for: BGA has paid it (865779207 turn 62), the state comparison checks the amount
                             state = ap(state, g_)
                             continue
+                        s_ = next((Action(e_.get("player", state.prompt.player), "skip_effect", {"index": i_}) for i_, e_ in enumerate(state.prompt.args["pending"])
+                                   if not e_.get("optional") and Action(e_.get("player", state.prompt.player), "skip_effect", {"index": i_}) in legal_actions(state)), None)
+                        if s_ is not None:                       # a mandatory effect the engine lets pass because it cannot be done (Waza Small Animal Program's snap with no small animal
+                            state = ap(state, s_)                #  in the display: 747711665 turn 30): nothing happens, so the log shows nothing
+                            continue
                         rep.illegal.append(f"turn {k}: a mandatory effect is still pending: {state.prompt.args['pending']}")
                         raise _Stop
                     state = ap(state, skip)
@@ -2178,6 +2183,11 @@ def _run_differential(parsed: ParsedLog, replay: Replay, seat_of: dict[str, int]
                                    if e_["kind"] == "gain" and Action(e_.get("player", state.prompt.player), "choose_effect", {"index": i_, "apply": "gain", "res": e_["res"]}) in legal_actions(state)), None)
                         if g_ is not None:                       # a gain with no decision that the log shows no event for: BGA has paid it (865779207 turn 62), the state comparison checks the amount
                             state = ap(state, g_)
+                            continue
+                        s_ = next((Action(e_.get("player", state.prompt.player), "skip_effect", {"index": i_}) for i_, e_ in enumerate(state.prompt.args["pending"])
+                                   if not e_.get("optional") and Action(e_.get("player", state.prompt.player), "skip_effect", {"index": i_}) in legal_actions(state)), None)
+                        if s_ is not None:                       # a mandatory effect the engine lets pass because it cannot be done (Waza Small Animal Program's snap with no small animal
+                            state = ap(state, s_)                #  in the display: 747711665 turn 30): nothing happens, so the log shows nothing
                             continue
                         rep.illegal.append(f"turn {k}: a mandatory effect is still pending: {state.prompt.args['pending']}")
                         raise _Stop
