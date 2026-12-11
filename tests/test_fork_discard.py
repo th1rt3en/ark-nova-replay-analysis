@@ -106,4 +106,5 @@ def test_a_fork_of_a_replay_has_the_order_and_scavenging_follows_it():
     assert "discard_order" not in a["state"]                                               # (the view of the step does not show it)
     top = st.discard_order[:2]
     effects = animal_abilities.activate(st, 0, "A401", "Scavenging", 2)
-    assert effects[0]["cards"] == top
+    assert "cards" not in effects[0]                                                      # (a fork draws them with the effect's reveal move, engine/effects.py `SHOWN_FIRST`)
+    assert animal_abilities.take_discard(st, 2) == top

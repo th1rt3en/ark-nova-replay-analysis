@@ -1,4 +1,5 @@
 """Live play: the turn waits for a confirm and can be taken back (engine/turns.py)."""
+import copy
 import random
 
 from ark_nova.engine.actions import Action
@@ -341,7 +342,7 @@ def test_the_turns_player_never_takes_back_the_other_players_choice_or_a_peek_at
                 break
             if a.kind in REWIND:
                 seen["rewind"] += 1
-                other = st.players[1 - st.active_player]
+                other = st.players[1 - st.checkpoint.get("seat", st.active_player)]          # (the player who takes back is the checkpoint's: in a break the one whose income it is)
                 assert sorted(nxt.players[other.seat].endgame_hand) == sorted(other.endgame_hand) and sorted(nxt.players[other.seat].hand) == sorted(other.hand)
             st = nxt
             cp = st.checkpoint
@@ -351,7 +352,9 @@ def test_the_turns_player_never_takes_back_the_other_players_choice_or_a_peek_at
             assert all(int(x["player"]) == owner for x in cp["actions"]), cp["actions"]                    # nothing of the other seat can be taken back
             if cp["actions"]:
                 born = turns._new_effects(GameState.from_dict(cp["state"]), st)
-                assert not [e for e in born if e.get("kind") in turns.SHOWING_EFFECTS], born              # an open Adapt / search: its opening is not behind the take-back point
+                before_cp = [e for e in (GameState.from_dict(cp["state"]).prompt.args.get("pending") or []) if e.get("revealed")] if GameState.from_dict(cp["state"]).prompt is not None and GameState.from_dict(cp["state"]).prompt.kind == "effects" else []
+                shown_now = [e for e in ((st.prompt.args.get("pending") or []) if st.prompt is not None and st.prompt.kind == "effects" else []) if e.get("kind") in turns.SHOWING_EFFECTS and e.get("revealed")]
+                assert len(shown_now) <= len([e for e in before_cp if e.get("kind") in turns.SHOWING_EFFECTS]), shown_now          # an Adapt / search whose cards are shown: the reveal is not behind the take-back point
                 assert not [e for e in born if e.get("player") is not None and e.get("player") != owner], born
             pend = (st.prompt.args.get("pending") or []) if st.prompt is not None and st.prompt.kind == "effects" else []
             seen["other"] += any(e.get("player") not in (None, st.active_player) for e in pend)
@@ -421,3 +424,136 @@ def test_a_players_break_income_can_be_taken_back_but_not_a_draw():
             except NotImplementedError:
                 break
     assert seen["income"] > 3 and seen["undone"] > 0, seen
+
+
+
+def _effect_state(pending, confirm=True, seed=3):
+    from ark_nova.engine import game
+    from ark_nova.engine.state import Prompt
+    s = game.new_game({"confirm_turns": confirm}, ["a", "b"], seed)
+    s.phase = Phase.TURN
+    s.prompt = Prompt(kind="effects", player=0, args={"pending": pending, "resume": {"kind": "end", "seat": 0}})
+    return s
+
+
+def _reveal(s):
+    """The only legal move of an effect that shows its cards first: the reveal; it cannot be taken back. Returns the state after it."""
+    from ark_nova.engine import turns
+    acts = [a for a in legal_actions(s) if a.kind == "choose_effect"]
+    assert acts == [Action(0, "choose_effect", {"index": 0, "reveal": True})], acts          # (no card is named before the reveal)
+    after = apply(s, acts[0])
+    assert after.prompt.args["pending"][0].get("revealed")
+    return acts[0], after
+
+
+def test_adapt_horse_whisperer_scavenging_show_their_cards_with_a_move_of_their_own_and_the_choice_can_be_taken_back():
+    """Owner (7 December 2026): playing the animal (or the bonus) that brings Adapt, Resistance, Horse Whisperer or Scavenging can be taken back; the move that shows
+    the cards cannot (as Perception / Hunter / Scuba Dive); the choice among them can. Games played in the page only: a replay keeps BGA's order (no reveal move)."""
+    from ark_nova.engine import effects, turns
+    for confirm in (True, False):
+        if not confirm:
+            s = _effect_state([{"kind": "adapt", "source": "map12", "player": 0, "optional": False, "draw": 2, "n": 2}], confirm)
+            assert not any(a.args.get("reveal") for a in legal_actions(s))                     # (a replay: no reveal move, the discard at once)
+            continue
+        s = _effect_state([{"kind": "adapt", "source": "map12", "player": 0, "optional": False, "draw": 2, "n": 2}], confirm)
+        rv, after = _reveal(s)
+        assert turns.irreversible(s, rv, after)
+        acts = [a for a in legal_actions(after) if a.kind == "choose_effect" and a.args.get("discard")]
+        assert acts and turns.irreversible(after, acts[0], apply(after, acts[0])) == ""            # the discard
+        res = _effect_state([{"kind": "adapt", "source": "A000", "player": 0, "optional": False, "draw": 2, "n": 1, "keep_hand": True}], confirm)
+        rv, after = _reveal(res)
+        acts = [a for a in legal_actions(after) if a.kind == "choose_effect" and a.args.get("discard")]
+        assert acts and turns.irreversible(after, acts[0], apply(after, acts[0])) == ""            # Resistance
+        sc = _effect_state([{"kind": "scavenge", "source": "A000", "x": 2, "optional": False}], confirm)
+        sc.main_discard = list(sc.main_deck[:5]); del sc.main_deck[:5]
+        rv, after = _reveal(sc)
+        assert len(after.prompt.args["pending"][0]["cards"]) == 2 and len(after.main_discard) == 3 and turns.irreversible(sc, rv, after)
+        keep = [a for a in legal_actions(after) if a.kind == "choose_effect"]
+        assert keep and turns.irreversible(after, keep[0], apply(after, keep[0])) == ""          # Scavenging: the keep
+        hw = _effect_state([{"kind": "search_discard", "source": "S000", "optional": False}], confirm)
+        hw.main_discard = [c for c in hw.main_deck if effects._is_pet(c)][:2]
+        rv, after = _reveal(hw)
+        assert turns.irreversible(hw, rv, after)
+        take = [a for a in legal_actions(after) if a.kind == "choose_effect"]
+        assert take and turns.irreversible(after, take[0], apply(after, take[0])) == ""        # Horse Whisperer: the take
+        none = _effect_state([{"kind": "search_discard", "source": "S000", "optional": False}], confirm)
+        none.main_discard = [c for c in none.main_deck if not effects._is_pet(c)][:3]
+        assert [a.kind for a in legal_actions(none) if a.kind in ("choose_effect", "skip_effect")] == ["choose_effect"]          # (no pet: the skip only after the reveal, it would tell)
+        # the effect appearing (the animal played) does not end the undo
+        base = _effect_state([{"kind": "gain", "res": "money", "n": 1, "optional": False, "source": "A000"}], confirm)
+        for kind in ("adapt", "scavenge", "search_discard", "assertion"):
+            opened = copy.deepcopy(base)
+            opened.prompt.args["pending"].append({"kind": kind, "source": "A000", "player": 0, "optional": False})
+            assert turns.irreversible(base, Action(0, "choose_effect", {"index": 0}), opened) == "", kind
+
+
+def test_assertion_shows_its_projects_with_a_move_of_its_own_which_ends_the_undo_only_when_the_opponent_holds_a_base_project():
+    from ark_nova.engine import turns
+    s = _effect_state([{"kind": "assertion", "source": "A000", "optional": False}])
+    held = s.base_projects_unused.pop(0); s.players[1].hand.append(held)
+    rv, after = _reveal(s)
+    assert "Assertion" in turns.irreversible(s, rv, after)
+    take = [a for a in legal_actions(after) if a.kind == "choose_effect"]
+    assert take and turns.irreversible(after, take[0], apply(after, take[0])) == ""
+    s2 = _effect_state([{"kind": "assertion", "source": "A000", "optional": False}])
+    rv, after = _reveal(s2)
+    assert turns.irreversible(s2, rv, after) == ""                                     # (the opponent holds no base project: nothing to give away)
+
+
+def test_a_notepad_token_can_be_used_while_the_turn_waits_for_its_confirm():
+    """BGA lets a token be used up to the Confirm (937181556 turn 215): the effect comes back to the Confirm and the turn has not passed (a fork's Confirm gate, 9 December 2026)."""
+    from ark_nova.engine.state import Token
+    rng = random.Random(3)
+    st = _game()
+    for _ in range(900):
+        r = _step(st, rng)
+        if r is None:
+            break
+        st = r[1]
+        if st.prompt is not None and st.prompt.kind == "confirm_turn":
+            break
+    assert st.prompt.kind == "confirm_turn"
+    seat, turn = st.prompt.player, st.turn
+    p = st.players[seat]
+    assert not [a for a in legal_actions(st) if a.kind == "use_token"]
+    w = next(t for t in p.tokens if t.type == "worker" and t.location.startswith("supply_"))
+    w.location = "association_1"
+    p.tokens.append(Token(id=99999, type="bonus-extra-shift", location="notepad"))
+    use = [a for a in legal_actions(st) if a.kind == "use_token" and a.player == seat]
+    assert [a.args for a in use] == [{"token": "bonus-extra-shift"}]
+    assert not [a for a in legal_actions(st) if a.kind == "use_token" and a.player != seat]            # (the other player has no token at all, and never at someone else's Confirm)
+    st = apply(st, use[0])
+    for _ in range(6):                                                                  # (the worker comes back: one choice, then the Confirm is there again)
+        if st.prompt.kind == "confirm_turn":
+            break
+        st = apply(st, [a for a in legal_actions(st) if a.player == seat and a.kind not in REWIND][0])
+    assert st.prompt.kind == "confirm_turn" and st.prompt.player == seat and st.turn == turn and st.active_player == seat
+    assert next(t for t in st.players[seat].tokens if t.id == w.id).location != "association_1" and not any(t.type == "bonus-extra-shift" for t in st.players[seat].tokens)
+    assert apply(st, next(a for a in legal_actions(st) if a.kind == "confirm_turn")).turn == turn + 1
+
+
+def test_in_a_fork_or_the_sandbox_the_other_seats_decision_does_not_end_the_undo():
+    """Forks and the sandbox (`GameConfig.one_player`, owner 2026-12-09): one person plays both seats, so the move that opens the other seat's scoring card discard and the
+    other seat's own discard are no irreversible moves (no warning, Undo / Restart stay); live play keeps them irreversible (the test above)."""
+    from ark_nova.engine import turns
+    seen = {"other_in_cp": 0, "opened": 0}
+    for seed in (5, 8, 11, 13):                                                  # (random games: the seeds only need to reach both cases; more seeds since the play changed, 2026-12-10)
+        rng = random.Random(seed)
+        st = _game(seed=seed, mw=True)
+        st.config.one_player = True
+        for _ in range(2500):
+            if st.phase is Phase.OVER:
+                break
+            step = _step(st, rng, avoid=REWIND + ("concede",))
+            if step is None:
+                break
+            a, nxt = step
+            reason = turns.irreversible(st, a, nxt)
+            assert reason not in ("it is the other player's choice", "the other player has to decide now"), reason
+            if st.checkpoint is not None and any(e.get("player") not in (None, st.checkpoint.get("seat")) for e in turns._new_effects(st, nxt)):
+                seen["opened"] += 1
+            st = nxt
+            cp = st.checkpoint
+            if cp is not None and st.phase in turns.PLAYING and any(int(x["player"]) != cp.get("seat", st.active_player) for x in cp["actions"]):
+                seen["other_in_cp"] += 1
+    assert seen["opened"] > 0 and seen["other_in_cp"] > 0, seen

@@ -10,7 +10,7 @@ If another effect of the same action puts one of those icons into the zoo again 
 Ray, Sea Animal + Asia, both new; its reef ability gives 1 conservation -> the 5 conservation reward -> a Sea Animal university), BGA takes that gain off the
 pending Explorer payment because it thinks the icon was already in the zoo. Not fixed by BGA (reported by the owner, 2026-11-17).
 
-- Engine: `effects.fire_icon_counter` pays every new icon (the rule) and records it in `state.explorer_paid`.
+- Engine: `effects.fire_icon_counter` pays every new icon (the rule) and records it in `state.explorer_paid` (replays; in a game played in the page the payment is a pending effect, appeal and money in one button, taken with a click: `tests/test_explorer_effect.py`).
 - Replay: `differential._explorer_quirk` compares the payment with the Explorer gains of the log; when the log shows fewer and the missing icons were gained again
   in the action, the difference is taken off the compared state and off the steps of the replay from the moment the icon is gained again.
 

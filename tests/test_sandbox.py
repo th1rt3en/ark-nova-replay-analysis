@@ -77,7 +77,7 @@ def test_the_bot_only_passes(client):
         r = client.post("/api/sandbox/apply", json={"state": step["engine_state"], "meta": step["sandbox"], "action": act})
         assert r.status_code == 200, r.text
         steps = r.json()["steps"]
-        assert steps[0]["label"].startswith("You")
+        assert steps[0]["label"] == "" if act["kind"] == "confirm_turn" else steps[0]["label"].startswith("You")          # (confirming the turn is silent: no line, owner 2026-12-09)
         seen += sum(1 for s in steps[1:] if s["label"].startswith("Bot"))
         step = steps[-1]
         assert all(a["player"] == 0 for a in step["actions"])

@@ -19,6 +19,12 @@ from ark_nova.parser.setup import SetupInfo, extract_setup
 FIRST_BUILD_KINDS = {"victory": "size-1"}
 
 
+def _start_buildings(map_id: str) -> list:
+    """The buildings a map starts with, as (type, x, y, rotation) (engine/game.py `_initial_buildings`)."""
+    from ark_nova.engine.game import _initial_buildings
+    return [(b.type, b.x, b.y, b.rotation) for b in _initial_buildings(map_id, 0)]
+
+
 def infer_maps(parsed: ParsedLog, seats: list[str]) -> list[Optional[str]]:
     """The map of each player (BigQuery has it in production). Fingerprint: BGA's list of size-1 placements before a player's
     first building equals the border cells of exactly one map (or the centre cells of map 13). '1' when it cannot be told."""
@@ -52,7 +58,7 @@ def infer_maps(parsed: ParsedLog, seats: list[str]) -> list[Optional[str]]:
                 continue
             lvl = chk["build"]["lvl"] or 1
             mine = placed.get(pid) or []
-            match = [c for c in candidates if all(sorted(valid_placements(board(c), mine, t, lvl)) == v for t, v in opts.items())]
+            match = [c for c in candidates if all(sorted(valid_placements(board(c), _start_buildings(c) + mine, t, lvl)) == v for t, v in opts.items())]          # (with the map's own start buildings: map 13's 2-space enclosure on the centre, map A's; BGA never lists a space next to nothing)
             if len(match) == 1:
                 maps[pid] = match[0]
     return [maps.get(pid) for pid in seats]
@@ -278,9 +284,9 @@ def game_from_log(parsed: ParsedLog, maps: Optional[list[str]] = None, base_proj
     fixes = _label_fixes().get(str(parsed.table_id))
     if fixes and maps is not None:                                        # tables where BGA's index names the wrong map (data_manual/map_label_fixes.json)
         maps = [fixes.get(pid, m) for pid, m in zip(setup.seats, maps)]
-    if maps is not None and "0" in maps:                                  # BGA's index labels the T1 layout "Map 0" in some tables: where the log's own first-building list fingerprints T1 for that player, the log wins
+    if maps is not None and ("0" in maps or "1" in maps):                 # BGA's index labels the T1 layout "Map 0" in some tables, and map 13 (Drawing Board) "Map 1" (941429583, 945658811, 954026935): where the log's own first-building list fingerprints T1 / 13 for that player, the log wins
         seen_ = infer_maps(parsed, setup.seats)
-        maps = ["T1" if m == "0" and s_ == "T1" else m for m, s_ in zip(maps, seen_)]
+        maps = [s_ if (m, s_) in (("0", "T1"), ("1", "13")) else m for m, s_ in zip(maps, seen_)]
     exits = extract_exits(parsed)
     main, endgame = known_order(exits, "main", from_seq), known_order(exits, "endgame", from_seq)
     if marine_worlds is None:       # Marine Worlds cards in the log, or BGA offering aquariums (a Marine Worlds building) to build

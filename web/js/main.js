@@ -4,13 +4,13 @@ import { stageBreaks } from './break-stages.js';
 import { FORK, MINIGAME, PLAY, S, SANDBOX, params, table } from './state.js';
 import { $, el, seatColor } from './util.js';
 import { setupNoTips } from './notips.js';
-import { askSpectated, needsChoice, orientParam, povDialogOpen, povParam, povState, refreshLabels, seatOrder } from './pov.js';
+import { askSpectated, needsChoice, orientParam, povDialogOpen, povParam, povState, refreshLabels, seatOrder, silentStep } from './pov.js';
 import { fetchFullReplay, fetchReplay, nextForkSeed } from './load.js';
 import { applyIconNames } from './icons.js';
 import { renderShared } from './shared.js';
 import { actionBar, refreshBar } from './action-bar.js';
 import { sidePanel } from './side-panel.js';
-import { cycleDockTab, renderDock, syncMapFold, toggleDock } from './dock.js';
+import { cycleDockTab, renderDock, toggleDock } from './dock.js';
 import { beforeRender, afterRender } from './card-motion.js';
 import { fitPlayed, renderCards, renderZoo, tabbedLayout } from './zoo.js';
 import { labelNode, warmLabelIcons } from './log-labels.js';
@@ -24,7 +24,7 @@ import { applyTimeline, settingsOpen, setupSettings, toggleMute, toggleSettings 
 import './mutepop.js';                                                       // (the panel that shows what the M key did)
 import { setupShortcuts, shortcutsOpen } from './shortcuts.js';
 import { initSandbox, renderSandboxTools } from './sandbox.js';
-import { forkBar, initFork, initForkReplay, renderForkMoves } from './fork.js';
+import { forkBar, initFork, startAutoPlace, initForkReplay, renderForkMoves } from './fork.js';
 import { forkLink, moveAddress } from './forksave.js';
 import { initPlay } from './play.js';
 import './thin-numbers.js';
@@ -112,6 +112,7 @@ export function render() {
   try { return renderBoards(tmp); } finally { S.replay.maps = real; }
 }
 function renderBoards(picking) {
+  if (FORK) startAutoPlace();                                                // (a clicked building bonus: its placement before the boards and the bar are drawn, fork.js)
   if (S.preview && S.preview.step !== S.step) S.preview = null;           // (the building preview belongs to the step it was started on)
   const scrollY = window.scrollY, scrollX = window.scrollX;       // rebuilding the boards must not move the page
   const paneTop = $('paneControl')?.scrollTop;                     // (log below the info boxes: while the info boxes are drawn again the pane is shorter for a moment and the browser cuts its scroll; put back before the log follows)
@@ -152,7 +153,6 @@ function renderBoards(picking) {
       if (seat >= 0 && (!PLAY || seat === S.play.seat) && (S.dockSel.seat !== seat || S.dockSel.kind !== 'hand' || S.dockHidden)) { S.dockSel = { seat, kind: 'hand' }; S.dockHidden = false; renderDock(st); }
     }
     forkBar(); renderForkMoves();
-    if (syncMapFold()) renderDock(st);                                  // (a move on the zoo map folds the hand away and opens it again after, dock.js)
     if (SANDBOX) renderSandboxTools(st);
   }
   if (!same) { S.prevZones = S.curZones; S.curZones = {}; S.prevZoneData = S.curZoneData; S.curZoneData = {}; }
@@ -163,7 +163,8 @@ function renderBoards(picking) {
   if (fb) fb.disabled = FORK ? SANDBOX : !s.fork || S.results;          // (a fork: the button opens the fork's pop-up, fork.js `openForkDialog`; the sandbox: off for now)
   const list = $('moves');
   list.querySelector('.on')?.classList.remove('on');
-  const li = list.children[S.step];
+  let on = S.step; while (on > 0 && silentStep(S.replay.steps[on])) on--;          // (a step without text has no line: the line before it is the one on show, pov.js `silentStep`)
+  const li = list.children[on];
   li.classList.add('on');
   // spoiler protection: the log lists the moves up to the furthest one shown so far (going back keeps what was already revealed)
   S.seenStep = S.seenFor === S.replay ? Math.max(S.seenStep, S.step) : S.step; S.seenFor = S.replay;

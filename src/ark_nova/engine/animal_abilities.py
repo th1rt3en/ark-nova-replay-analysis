@@ -2,7 +2,8 @@
 ones with a decision are effect kinds of the prompt `effects` (`KINDS`, resolved with `choose_effect`).
 
 Direct gains: Pack (1 appeal per predator icon), Petting Zoo Animal (3 per pet icon), Iconic Animal (1 per icon of a kind in all zoos, max 8),
-Sprint X (draw X), Jumping X (break token X spaces, X money), Inventive (X tokens), Full-throated (hire a worker), Helpful (nothing).
+Sprint X (draw X), Jumping X (break token X spaces, X money), Inventive (X tokens), Full-throated (hire a worker: a `gain_worker` effect when the game is played
+in the page, `confirm_turns`), Helpful (nothing).
 Decisions: Posturing (free kiosks / pavilions), Peacocking (free large bird aviary), Pouch, Digging, Scavenging, Glide, Shark Attack,
 Symbiosis, Cut Down, Trade, Extra Shift, Assertion / Dominance / Resistance / Adapt (endgame and base project cards), Scuba Dive,
 Monkey Gang, the magnets, Determination and Action: X (a second action after this one), Camouflage, Flock Animal (see animals_action).
@@ -16,6 +17,16 @@ from ark_nova.engine.actions import Action
 from ark_nova.engine.icons import card_icons, icon_counts
 from ark_nova.engine.rng import Rng
 from ark_nova.engine.cards import take_discard
+from ark_nova.engine.state import played
+
+
+def _scavenge(state, key: str, value: int) -> dict:
+    """A Scavenging effect. In a game played in the page the cards are drawn from the discard pile by a move of its own (effects.py `reveal_shown`), so playing the
+    animal can be taken back; a replay draws them at once, as BGA's log does."""
+    if played(state.config):
+        return {"kind": "scavenge", "source": key, "x": value, "optional": not state.main_discard}
+    drawn = take_discard(state, min(value, len(state.main_discard)))      # (shuffled first, as the rules say; a fork takes the top of its fixed order, engine/cards.py)
+    return {"kind": "scavenge", "source": key, "cards": drawn, "optional": not drawn}
 
 KINDS = ("digging", "scavenge", "glide", "glide_gain", "shark", "symbiosis", "cut_down", "trade", "extra_shift", "assertion", "dominance", "magnet", "pilfer", "venom", "constrict", "gain", "ability", "hypnosis", "mark", "marketing", "pay_appeal", "jumping")
 SIMPLE = {"Pack", "Petting Zoo Animal", "Iconic Animal", "Sprint", "Jumping", "Inventive", "Inventive: Bear", "Inventive: Primary", "Full-throated",
@@ -106,15 +117,18 @@ def effects_for(state, seat: int, key: str, name: str, value) -> list:
     elif name == "Take Card in Range":
         return [{"kind": "take", "source": key, "range_only": True, "optional": False}]
     elif name == "Petting Zoo Animal":
+        if state.config.confirm_turns:                              # live / fork / sandbox: a button of its own, named after the animal (owner 2026-12-10); replays pay at once
+            return [{"kind": "gain", "source": key, "res": "appeal", "n": 3 * icons["Pet"], "optional": False}] if icons["Pet"] else []
         g._gain(state, seat, appeal=3 * icons["Pet"])
     elif name == "Iconic Animal":
         both = icon_counts(state, 0) + icon_counts(state, 1)
         icon = next(i for i in icons if i.lower() == str(value).lower()) if any(i.lower() == str(value).lower() for i in icons) else str(value).capitalize()
         return [{"kind": "gain", "source": key, "res": "appeal", "n": min(8, both[icon]), "iconic": icon, "optional": False}]          # (counted when the effect is resolved: a sponsor played before it in the same action counts, 746858756 turn 58)
-    elif name in DEFERRED:                                        # drawing from the deck is irreversible: the player activates it when Venom is paid
-        return [{"kind": "ability", "name": name, "value": value, "source": key, "optional": True}]
-    elif name == "Venom":
-        return [{"kind": "venom", "source": key, "n": int(value or 1), "optional": True}]
+    elif name in DEFERRED and not (name == "Scavenging" and played(state.config)):          # drawing from the deck is irreversible: the player activates it when Venom is paid
+                                                                                            # (a game played in the page: Scavenging's own reveal move is that click already, so no "ability" step before it: owner 2026-12-10)
+        return [{"kind": "ability", "name": name, "value": value, "source": key, "optional": not played(state.config)}]          # (Sprint / Monkey Gang must be done in a game played in the page: owner 2026-12-10)
+    elif name == "Venom":                                          # an attack: the opponent in range gets it, the player cannot hold it back in a game played in the page (owner 2026-12-10)
+        return [{"kind": "venom", "source": key, "n": int(value or 1), "optional": not played(state.config)}]          # (replays: the harness leaves it when BGA logs nothing for it)
     elif name == "Hypnosis":
         return [{"kind": "hypnosis", "source": key, "optional": True}]
     elif name == "Mark":                                           # at the end of the action
@@ -124,8 +138,8 @@ def effects_for(state, seat: int, key: str, name: str, value) -> list:
     elif name.startswith("Multiplier: "):                          # a Multiplier token on the player's own action card of that kind
         kind = _MULTIPLIER_CARD[name[12:]]
         add_multiplier(state, p, next(c for c in p.action_cards if c.type == kind))
-    elif name == "Constriction":
-        return [{"kind": "constrict", "source": key, "optional": True}]
+    elif name == "Constriction":                                   # an attack: never optional in a game played in the page (owner 2026-12-10)
+        return [{"kind": "constrict", "source": key, "optional": not played(state.config)}]
     elif name == "Sprint":
         _draw(state, seat, int(value))
     elif name == "Jumping":                                       # an effect of its own (the player resolves it): the break token moves X spaces and X money
@@ -141,7 +155,11 @@ def effects_for(state, seat: int, key: str, name: str, value) -> list:
         n = 3 if n >= 5 else 2 if n >= 3 else 1 if n >= 1 else 0
         return [{"kind": "gain", "source": key, "res": "xtoken", "n": n, "optional": False}] if n else []
     elif name == "Full-throated":
-        bonuses.hire_worker(state, seat)
+        if state.config.confirm_turns:                              # fork / sandbox / live: a button of its own, the player hires when they like (a worker can pay a map reward:
+            if bonuses.worker_tokens(p, "supply_"):                 # conservation, map T1's reputation, map 14's person sponsor); none left: nothing to do (owner 2026-12-10)
+                return [{"kind": "gain_worker", "source": key, "optional": False}]
+        else:                                                       # replays: hired as the animal is played, as BGA's log shows
+            bonuses.hire_worker(state, seat)
     elif name == "Posturing":
         return _build(key, ("kiosk", "pavilion"), int(value))
     elif name == "Peacocking":
@@ -151,8 +169,7 @@ def effects_for(state, seat: int, key: str, name: str, value) -> list:
     elif name == "Digging":
         return [{"kind": "digging", "source": key, "n": int(value), "optional": True}]
     elif name == "Scavenging":
-        drawn = take_discard(state, min(int(value), len(state.main_discard)))      # (shuffled first, as the rules say; a fork takes the top of its fixed order, engine/cards.py)
-        return [{"kind": "scavenge", "source": key, "cards": drawn, "optional": not drawn}]
+        return [_scavenge(state, key, int(value))]
     elif name == "Glide":
         return [{"kind": "glide", "source": key, "max": int(value), "optional": True}]
     elif name == "Shark Attack":
@@ -214,8 +231,7 @@ def activate(state, seat: int, key: str, name: str, value) -> list:
     elif name == "Monkey Gang":
         _monkey_gang(state, seat)
     else:
-        drawn = take_discard(state, min(int(value), len(state.main_discard)))      # (shuffled first, as the rules say; a fork takes the top of its fixed order, engine/cards.py)
-        return [{"kind": "scavenge", "source": key, "cards": drawn, "optional": not drawn}]
+        return [_scavenge(state, key, int(value))]
     return []
 
 
@@ -447,6 +463,8 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         if e.get("per"):
             e["n"] = e["per"]["mult"] * (icon_counts(state, action.player)[e["per"]["icon"]] // e["per"]["every"])
         g._gain(state, action.player, **{{"appeal": "appeal", "money": "money", "reputation": "reputation", "conservation": "conservation", "xtoken": "x_tokens"}[e["res"]]: e["n"]})
+        if e.get("also"):                                             # a second gain of the same effect (the Explorer: appeal and money)
+            g._gain(state, action.player, **e["also"])
         if e.get("source") == "map1" and e["res"] == "appeal":          # maps 1 / 1a: the Observation Tower's appeal
             gamestats.map_count(state, action.player, "tower_appeal", e["n"])
     elif k == "ability":

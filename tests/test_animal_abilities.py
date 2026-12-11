@@ -631,3 +631,263 @@ def test_association_without_a_free_worker_needs_the_extra_shift_token_when_acti
     assert {a.kind for a in legal_actions(st) if a.player == p.seat} == {"choose_effect"}          # the worker comes back: no skipping
     st = apply(st, [a for a in legal_actions(st) if a.player == p.seat][0])
     assert any(a.kind == "association_task" for a in legal_actions(st))
+
+
+def test_snapping_is_never_optional():
+    """Snapping is never "may" (owner 2026-12-10), whatever gives it: an animal's Snapping 1 / 2, a project's or the notepad's Snapping bonus, the bonus with the bigger hand,
+    Waza Small Animal Program. No skip while a card of the display can be snapped (even an effect marked optional), one only when nothing can be snapped."""
+    from ark_nova.engine.state import Prompt
+    s = _animals_state(level=2, slot=5)
+    s.current_action = {"seat": 0}
+    assert all(e["optional"] is False for e in aa.ability_effects(s, "A477") + aa.ability_effects(s, "A469") if e["kind"] == "take")
+    skips = lambda st: [a for a in legal_actions(st) if a.kind == "skip_effect"]
+    snaps = [{"kind": "take", "player": 0, "source": "A477", "snap": True, "optional": False},
+             {"kind": "take", "player": 0, "source": "A469", "snap": True, "optional": False, "pair": True},
+             {"kind": "take", "player": 0, "source": "bonus", "snap": True, "optional": False, "map_space": True},
+             {"kind": "take", "player": 0, "source": "bonus", "snap": True, "optional": True}]          # (an old state: the flag does not make it optional)
+    for snap in snaps:
+        s.display = ["A401", "A402", None, None, None, None]
+        s.prompt = Prompt(kind="effects", player=0, args={"pending": [dict(snap)]})
+        assert skips(s) == [], snap
+        assert {a.args["card"] for a in legal_actions(s) if a.kind == "take_cards"} == {"A401", "A402"}
+        s.display = [None] * 6
+        s.prompt = Prompt(kind="effects", player=0, args={"pending": [dict(snap)]})
+        if snap.get("pair"):                                                       # (the second snap of Snapping 2: the display is refilled first, still no skip)
+            assert skips(s) == [] and any(a.args.get("refill") for a in legal_actions(s)), snap
+        else:
+            assert len(skips(s)) == 1, snap                                          # (nothing to snap: the effect is passed)
+
+
+def test_a_magnet_is_never_optional_in_a_game_played_in_the_page():
+    """Sponsor Magnet, Sea Animal Magnet and map 12's Animal Magnet must be used (owner 2026-12-10). A replay may leave map 12's Animal Magnet unused (BGA logs nothing when no
+    animal is taken, 801879816 turn 67)."""
+    import dataclasses
+    from ark_nova.engine.state import Prompt
+    s = _animals_state(level=2, slot=5)
+    skips = lambda st: [a for a in legal_actions(st) if a.kind == "skip_effect"]
+    for name, optional in (("Sponsor Magnet", False), ("Sea Animal Magnet", False), ("Animal Magnet", True)):
+        e = {"kind": "magnet", "player": 0, "source": "bonus", "name": name, "optional": optional}
+        s.config = dataclasses.replace(s.config, confirm_turns=True)
+        s.prompt = Prompt(kind="effects", player=0, args={"pending": [dict(e)]})
+        assert skips(s) == [], name
+        s.config = dataclasses.replace(s.config, confirm_turns=False)
+        s.prompt = Prompt(kind="effects", player=0, args={"pending": [dict(e)]})
+        assert len(skips(s)) == (1 if optional else 0), name
+
+
+def test_the_placement_bonus_card_take_cannot_be_passed_in_a_game_played_in_the_page():
+    """The zoo map's "take a card from the deck or the reputation range" placement bonus: BGA offers no Pass (owner 2026-12-10). A replay may still pass it (946201490 turn 30)."""
+    import dataclasses
+    from ark_nova.engine import game
+    from ark_nova.engine.state import Prompt
+    s = _animals_state(level=2, slot=5)
+    s.display = ["A401", "A402", None, None, None, None]
+    for played_here, skips in ((True, 0), (False, 1)):
+        s.config = dataclasses.replace(s.config, confirm_turns=played_here)
+        s.prompt = Prompt(kind="effects", player=0, args={"pending": []})
+        game.apply_placement_bonus(s, 0, {"type": "take-in-range-or-deck", "value": 1})
+        assert [e["optional"] for e in s.prompt.args["pending"]] == [not played_here]
+        assert len([a for a in legal_actions(s) if a.kind == "skip_effect"]) == skips
+
+
+def test_the_second_animal_step_waits_for_pass_in_a_game_played_in_the_page():
+    """Animals II with room for two animals and no second animal that can be played: BGA shows "may play one card ... (2/2)" with only Pass (owner 2026-12-10),
+    so a game played in the page keeps the step open with `finish_animals`; a replay ends the action by itself as before."""
+    import dataclasses
+    from tests.test_engine_turn import _settle
+    for played_here in (True, False):
+        s = _animals_state(level=2, slot=5)
+        s.config = dataclasses.replace(s.config, confirm_turns=played_here)
+        s.display = [None] * 6                                                         # (nothing to play from the display either)
+        s = apply(s, Action(0, "choose_action_card", {"type": "animals", "spend": 0}))
+        s = apply(s, next(a for a in legal_actions(s) if a.kind == "play_animal"))
+        s = _settle(s)
+        if played_here:
+            assert s.prompt.kind == "animals_play"
+            assert {a.kind for a in legal_actions(s) if a.player == 0 and a.kind not in ("use_token", "harbor_sell", "unstore", "t1_discard")} == {"finish_animals"}
+        else:
+            assert s.prompt is None or s.prompt.kind != "animals_play"
+
+
+def test_attacks_and_draws_are_never_optional():
+    """Venom and Constriction are attacks: the opponent in range gets them, the player cannot hold them back; Sprint and Monkey Gang must be done in a game played in the page
+    (owner 2026-12-10). Replays keep them passable (the replay harness leaves an effect that BGA logs nothing for)."""
+    import dataclasses
+    s = _animals_state(level=2, slot=5)
+    s.current_action = {"seat": 0, "type": "animals"}
+    for played_here in (True, False):
+        s.config = dataclasses.replace(s.config, confirm_turns=played_here)
+        for key, name, value in (("A401", "Sprint", 3), ("A558", "Monkey Gang", None), ("A449", "Venom", 1), ("A474", "Constriction", None)):
+            assert [e["optional"] for e in ab.effects_for(s, 0, key, name, value)] == [not played_here], (name, played_here)
+
+
+def test_petting_zoo_animal_is_a_button_named_after_the_animal_in_a_game_played_in_the_page():
+    """Petting Zoo Animal: in the page the appeal is an effect of its own whose source is the animal (the button reads "[6 appeal] Horse"); replays pay it at once (owner 2026-12-10)."""
+    import dataclasses
+    s = _animals_state(level=2, slot=5)
+    s.current_action = {"seat": 0, "type": "animals"}
+    p = s.players[0]
+    p.animals = ["A521", "A520"]                                                         # Horse and Sheep: 2 Petting Zoo icons
+    s.config = dataclasses.replace(s.config, confirm_turns=True)
+    assert ab.effects_for(s, 0, "A521", "Petting Zoo Animal", None) == [{"kind": "gain", "source": "A521", "res": "appeal", "n": 6, "optional": False}]
+    s.config = dataclasses.replace(s.config, confirm_turns=False)
+    before = p.appeal
+    assert ab.effects_for(s, 0, "A521", "Petting Zoo Animal", None) == [] and p.appeal == before + 6
+
+
+def test_hypnosis_once_used_must_take_an_action_in_a_game_played_in_the_page():
+    """Hypnosis may be passed (its effect is optional), but once it is used an action of the opponent's slot 1-3 (or its X-back) must be taken (owner 2026-12-10);
+    replays keep "skip_extra"."""
+    import dataclasses
+    from ark_nova.engine.state import Prompt
+    s = _animals_state(level=2, slot=5)
+    for played_here in (True, False):
+        s.config = dataclasses.replace(s.config, confirm_turns=played_here)
+        s.prompt = Prompt(kind="choose_action_card", player=0, args={"hypnosis": True, "optional": True})
+        kinds = {a.kind for a in legal_actions(s)}
+        assert "choose_action_card" in kinds
+        assert ("skip_extra" in kinds) is (not played_here), played_here
+
+
+def test_determination_must_take_the_second_action_in_a_game_played_in_the_page():
+    """Determination: the second action (or an X-back) must be taken in the page (owner 2026-12-10); replays keep "skip_extra"; Action: X stays optional."""
+    import dataclasses
+    from ark_nova.engine.state import Prompt
+    s = _animals_state(level=2, slot=5)
+    others = [c.type for c in s.players[0].action_cards if c.type != "animals"]
+    for played_here in (True, False):
+        s.config = dataclasses.replace(s.config, confirm_turns=played_here)
+        s.prompt = Prompt(kind="choose_action_card", player=0, args={"only": others})
+        assert ("skip_extra" in {a.kind for a in legal_actions(s)}) is (not played_here), played_here
+        s.prompt = Prompt(kind="choose_action_card", player=0, args={"only": others[:1], "optional": True})
+        assert "skip_extra" in {a.kind for a in legal_actions(s)}
+
+
+def test_mark_animals_reputation_is_a_button_in_a_game_played_in_the_page():
+    """Mark Animals II: an animal with the player's own mark played from the display gives 1 reputation; in the page it is a button "[1 reputation] Mark Animals" (owner 2026-12-10)."""
+    import dataclasses
+    from ark_nova.engine import marks
+    s = _start(_zoo("A401"))
+    s.config = dataclasses.replace(s.config, confirm_turns=True)
+    s.prompt.args["variant"], s.prompt.args["level"] = 4, 2
+    p = s.players[0]
+    p.hand = []
+    s.display = ["A401", "A402", "A403", "A404", "A405", "A406"]
+    marks.place(s, 0, "A401")
+    rep = p.reputation
+    s2 = apply(s, Action(0, "play_animal", {"card": "A401", "from_display": True, "x": 1, "y": 0}))
+    pend = s2.prompt.args["pending"]
+    assert {"kind": "gain", "source": "animals4", "res": "reputation", "n": 1, "label": "Mark Animals", "optional": False, "player": 0} in pend or any(
+        e.get("label") == "Mark Animals" and e["res"] == "reputation" for e in pend)
+    assert s2.players[0].reputation == rep
+
+
+def _must_play_state(money, slot=5):
+    """Level II Animals card on `slot`, Cards upgraded (no cap at 9), reputation 9, empty hand; the only animal (Lama, 10 money) lies in folder 5, which opens at reputation 10."""
+    import dataclasses
+    from tests.test_engine_turn import _animals_state as _st
+    s = _st(level=2, slot=slot)
+    s.config = dataclasses.replace(s.config, confirm_turns=True)
+    p = s.players[0]
+    for c in p.action_cards:
+        if c.type == "cards":
+            c.level = 2
+    p.reputation, p.hand, p.money = 9, [], money
+    s.display = ["S220", "S209", "S231", "S206", "A439", "S274"]
+    return s
+
+
+def test_the_animals_action_must_play_an_animal():
+    """Owner 2026-12-10 (BGA's rule): the Animals action can only be used when an animal can be played. Level II at strength 5 is always allowed (the reputation comes
+    first); after it, while no animal can be played, every move that cannot be taken back is refused ("Action stopped"), and the action cannot be ended before an animal."""
+    from ark_nova.engine.game import animals_stopped
+    s = _must_play_state(10)                                                     # the Lama costs 15 from folder 5 but 10 from the hand
+    assert any(a.kind == "choose_action_card" and a.args["type"] == "animals" for a in legal_actions(s))
+    s2 = apply(s, Action(0, "choose_action_card", {"type": "animals", "spend": 0}))
+    acts = legal_actions(s2)
+    assert not any(a.kind == "take_cards" and a.args.get("mode") == "deck" for a in acts)
+    assert any(a.kind == "take_cards" and a.args.get("mode") == "deck" for a in animals_stopped(s2))
+    lama = next(a for a in acts if a.kind == "take_cards" and a.args.get("card") == "A439")          # (taking the Lama can be taken back, and makes it playable)
+    s3 = apply(s2, lama)
+    assert {a.kind for a in legal_actions(s3)} >= {"play_animal"} and not animals_stopped(s3)
+    other = next(a for a in acts if a.kind == "take_cards" and a.args.get("card") == "S220")          # (another card: allowed, but then nothing can be played and the action cannot end)
+    s4 = apply(s2, other)
+    assert not any(a.kind in ("play_animal", "finish_animals") for a in legal_actions(s4))
+
+
+def test_the_animals_action_below_strength_5_needs_a_playable_animal_now():
+    s = _must_play_state(100, slot=4)                                            # strength 4: no reputation, folder 5 stays closed
+    assert not any(a.kind == "choose_action_card" and a.args["type"] == "animals" for a in legal_actions(s))
+    s.display = ["A439", "S209", "S231", "S206", "S220", "S274"]
+    assert any(a.kind == "choose_action_card" and a.args["type"] == "animals" for a in legal_actions(s))
+
+
+def test_the_continent_notepad_bonus_and_map_a_worker_in_a_game_played_in_the_page():
+    """Owner 2026-12-10: the continent cube of the notepad (map 9) must be used, map A's Worker hex is a button "Worker"; replays keep the old behaviour."""
+    import dataclasses
+    from ark_nova.engine import bonuses, game
+    from ark_nova.engine.state import Prompt
+    for played_here in (True, False):
+        s = _animals_state(level=2, slot=5)
+        s.config = dataclasses.replace(s.config, confirm_turns=played_here)
+        s.players[0].map_id = "9"
+        s.prompt = Prompt(kind="effects", player=0, args={"pending": []})
+        bonuses.apply_bonus(s, 0, {"continent": 1})
+        pend = s.prompt.args["pending"]
+        if pend:
+            assert pend[-1]["optional"] is (not played_here)
+            assert (len([a for a in legal_actions(s) if a.kind == "skip_effect"]) == 0) is played_here
+        s.prompt = Prompt(kind="effects", player=0, args={"pending": []})
+        s.players[0].map_id = "A"
+        workers = len(bonuses.worker_tokens(s.players[0], "supply_"))
+        game.apply_placement_bonus(s, 0, {"type": "Worker", "value": 1})
+        if played_here:
+            assert [e["kind"] for e in s.prompt.args["pending"]] == ["gain_worker"] and len(bonuses.worker_tokens(s.players[0], "supply_")) == workers
+        else:
+            assert len(bonuses.worker_tokens(s.players[0], "supply_")) == workers - 1
+
+
+def test_reputation_track_gains_are_buttons_in_a_game_played_in_the_page():
+    """Owner 2026-12-10: the reputation track's conservation (11, 14), X token (12, 15) and the appeal beyond 15 are buttons "[icon] Reputation" in the page; replays pay at once."""
+    import dataclasses
+    from ark_nova.engine import game
+    from ark_nova.engine.state import Prompt
+    for played_here in (True, False):
+        s = _animals_state(level=2, slot=5)
+        s.config = dataclasses.replace(s.config, confirm_turns=played_here)
+        p = s.players[0]
+        for c in p.action_cards:
+            if c.type == "cards":
+                c.level = 2
+        p.reputation, p.conservation, p.x_tokens, p.appeal = 10, 10, 0, 20
+        s.prompt = Prompt(kind="effects", player=0, args={"pending": []})
+        game._gain(s, 0, reputation=7)                                           # 11 .. 15 and 2 points beyond
+        pend = [e for e in s.prompt.args["pending"] if e.get("label") == "Reputation"]
+        if played_here:
+            assert sorted((e["res"], e["n"]) for e in pend) == [("appeal", 2), ("conservation", 1), ("conservation", 1), ("xtoken", 1), ("xtoken", 1)]
+            assert (p.conservation, p.x_tokens, p.appeal) == (10, 0, 20)
+        else:
+            assert pend == [] and (p.conservation, p.x_tokens, p.appeal) == (12, 2, 22)
+
+
+def test_partner_zoo_and_university_space_bonuses_are_buttons_in_a_game_played_in_the_page():
+    """Owner 2026-12-10: the 3rd partner zoo's worker and the conservation of the 4th partner zoo / 3rd university are buttons with the space as source; replays pay at once."""
+    import dataclasses
+    from ark_nova.engine import association, bonuses
+    from ark_nova.engine.state import Prompt
+    for played_here in (True, False):
+        s = _animals_state(level=2, slot=5)
+        s.config = dataclasses.replace(s.config, confirm_turns=played_here)
+        p = s.players[0]
+        p.map_id, p.conservation = "1", 10
+        s.prompt = Prompt(kind="effects", player=0, args={"pending": []})
+        workers, cons = len(bonuses.worker_tokens(p, "supply_")), p.conservation
+        association.space_bonuses(s, p, "partner", 3)
+        association.space_bonuses(s, p, "partner", 4)
+        association.space_bonuses(s, p, "university", 3)
+        labels = sorted(e.get("label") for e in s.prompt.args["pending"] if e.get("source") == "association")
+        if played_here:
+            assert labels == ["3rd Partner zoo", "3rd University", "4th Partner zoo"]
+            assert len(bonuses.worker_tokens(p, "supply_")) == workers and p.conservation == cons
+        else:
+            assert labels == [] and len(bonuses.worker_tokens(p, "supply_")) == workers - 1 and p.conservation > cons

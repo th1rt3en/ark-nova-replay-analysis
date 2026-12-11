@@ -20,7 +20,7 @@ export function stopPass() {
 // the lines of the steps from..to (the steps a move just added), shown one after the other while the page stays on step `to`
 export function passSteps(from, to) {
   stopPass();
-  if (S.animations === 'none') return;
+  if (S.animations === 'none') { const b = document.getElementById('passline'); if (b) b.replaceChildren(); return; }          // (no stale line while a move plays by itself: action-bar.js `autoplay`)
   const lines = [];
   for (let i = Math.max(0, from); i <= to; i++) {
     const t = stepText(i);

@@ -76,6 +76,7 @@ def render_log(template: str, args: Any, depth: int = 0) -> str:
         return ""
 
     text = re.sub(r"\s+", " ", _PLACEHOLDER.sub(sub, template or "")).strip()
+    text = re.sub(r" :(?= |$)", ":", text)                 # (no space before a colon, owner 2026-12-09: BGA writes "X supports a conservation project on the left slot : Herbivores", "End of game : X wins!")
     return _break_words(_BREAK_SENTENCE.sub("", text))
 
 
@@ -1114,15 +1115,17 @@ def _fold_unchanged(steps: list, keep: list) -> list:
 def _break_markers(parsed: ParsedLog, seat_of: dict[str, int]) -> list[dict]:
     """Graph markers from accepted notifications, independent of display wording.
 
-    `seat` identifies the player awarded the structured triggering-break bonus,
-    solely for the marker colour. The Break itself is a neutral game phase.
+    `seat` identifies the player who triggered the break (the `advanceBreak` that reaches the
+    last space), solely for the marker colour. The Break itself is a neutral game phase.
     Missing completion stays null; no terminal event manufactures a finish.
     """
     markers, opened, trigger = [], None, None
     for move in parsed.moves:
         for event in move.events:
             args = event.args if isinstance(event.args, dict) else {}
-            if event.type == "getBonuses" and args.get("source") == "triggering break":
+            if event.type == "advanceBreak" and args.get("maxBreak") is not None and args.get("break") is not None \
+                    and int(args["break"]) >= int(args["maxBreak"]):
+                # the player who moves the token to the last space triggers the break
                 trigger = seat_of.get(str(args.get("player_id")))
             elif event.type == "startBreak":
                 context = parsed.normal_turns.context(event.order)
@@ -1337,7 +1340,7 @@ def build_replay_view(raw_log: dict, record: TableRecord, with_states: bool = Fa
                 if before is not None:
                     views[i], source[i] = state_view(before), "engine"
             views[-1], source[-1] = state_view(me.end), "engine"
-            objs[-1] = me.end if me.fork is None else me.fork                 # (the map T1 discard's own move: a fork starts at the start of the turn)
+            objs[-1] = me.end
             for i, (_, start) in enumerate(g[1:]):
                 if len(g) == len(views) and source[i] == "engine":
                     objs[i] = me.state_before(start)
@@ -1357,7 +1360,7 @@ def build_replay_view(raw_log: dict, record: TableRecord, with_states: bool = Fa
         if me.end is not None:                                              # what the engine lets the player do next, at each engine step
             for i, src in enumerate(source):
                 if src == "engine":
-                    options[i] = _without_unstore(step_options((me.end if me.fork is None else me.fork) if i == len(views) - 1 else me.state_before(g[i + 1][1])))
+                    options[i] = _without_unstore(step_options(me.end if i == len(views) - 1 else me.state_before(g[i + 1][1])))
         for i, o in enumerate(options):
             v = views[i]
             if o is not None and o.get("effects") and i in engine_vals:

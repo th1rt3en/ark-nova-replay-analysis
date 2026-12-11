@@ -103,6 +103,6 @@ def playable(state: GameState, seat: int, action_level: int, left: int, money: i
         reach = state.display[:cards_action.reputation_range(p.reputation)]
         for folder, k in enumerate(reach, start=1):
             if k and k.startswith("S") and cards[k]["card_type"] == "sponsor" and level_for(state, seat, k) <= left and folder <= money \
-                    and requirements_met(state, seat, k, action_level) and effects.can_play(state, seat, k):
+                    and requirements_met(state, seat, k, action_level) and effects.can_play(state, seat, k, from_display=True):
                 out.append((k, True))
     return out

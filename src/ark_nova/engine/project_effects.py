@@ -4,7 +4,7 @@ The player picks a project, a slot and a notepad bonus (`association.choose_slot
 own, resolved in any order: conservation points (always), reputation (some slots), the chosen notepad bonus (`project_bonus`), the effect of
 the project type (`release`: release an animal with the project's icon; management plans: Hunter / Posturing / Sunbathing / Digging / Clever,
 a Tutor, a Reef activation) and, when the card was just added to the projects, its place bonus. A card added from the hand or the display also
-gives 1 reputation (done at once, "adding a new conservation project").
+gives 1 reputation ("adding a new conservation project"), an effect of its own like the others (`place_effects`).
 """
 from ark_nova import data
 from ark_nova.engine import animal_abilities, bonuses, gamestats

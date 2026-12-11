@@ -15,6 +15,7 @@ from ark_nova.engine.actions import Action
 from ark_nova.engine.board import board_of
 from ark_nova.engine.cards import ensure_main_deck, peek_main_deck
 from ark_nova.engine.icons import card_icons, icon_counts, requirement
+from ark_nova.engine.state import played
 
 
 class IllegalEffect(Exception):
@@ -66,13 +67,19 @@ def build_options(state, seat: int, t: str, rules: dict) -> list:
     return build_action.valid_placements(board_of(p), _buildings(p), t, level, rules)
 
 
-def can_play(state, seat: int, card_key: str) -> bool:
-    """A sponsor that places a building can only be played when the building fits."""
+def can_play(state, seat: int, card_key: str, from_display: bool = False) -> bool:
+    """A sponsor that places a building can only be played when the building fits (a game played in the page: together with the sponsor buildings already
+    pending, or for Okapi Stable after its own Marketing, engine/order.py)."""
     if card_key in prog.UNIQUE_BUILD:
         t, rules = build_rules(card_key, state.config.marine_worlds)
         if t in ("pavilion", "kiosk") or card_key == "S272":      # (Landscape Gardener played with no room for its pavilion: logs 851985853 turn 58; Expansion Area with no room for its size-3: 662887436 turn 74)
             return True
-        return not build_action.knows_shape(t) or bool(build_options(state, seat, t, rules))
+        if not build_action.knows_shape(t):
+            return True
+        if played(state.config):
+            from ark_nova.engine import order
+            return order.can_place_sponsor(state, seat, card_key, t, rules, from_display)
+        return bool(build_options(state, seat, t, rules))
     return True
 
 
@@ -99,20 +106,29 @@ def on_play(state, seat: int, card_key: str) -> list:
     total = icon_counts(state, seat)
     if card_key in prog.GAIN_PER_ICON:
         res, icon, mult, *div = prog.GAIN_PER_ICON[card_key]
-        g._gain(state, seat, **{"x_tokens" if res == "xtoken" else res: mult * (total[icon] // (div[0] if div else 1))})
+        n_ = mult * (total[icon] // (div[0] if div else 1))
+        if played(state.config) and res in ("appeal", "reputation", "conservation"):
+            if n_:
+                pending.append({"kind": "gain", "source": card_key, "res": res, "n": n_, "optional": False})          # (a game played in the page: a button, in any order with the card's other effects)
+        else:
+            g._gain(state, seat, **{"x_tokens" if res == "xtoken" else res: n_})
     pending += special_on_play(state, seat, card_key, total)
     if card_key in prog.UNIQUE_BUILD:
         t, rules = build_rules(card_key, state.config.marine_worlds)
         if not build_action.knows_shape(t):
             raise NotImplementedError(f"the shape of the {t} building is unknown (see data/unique_shapes.json)")
-        pending.append({"kind": "build", "source": card_key, "type": t, "rules": rules, "optional": card_key in prog.OPTIONAL_BUILD or card_key in prog.PER_PAVILION_APPEAL or (t in ("pavilion", "kiosk") and not build_options(state, seat, t, rules)),
+        pending.append({"kind": "build", "source": card_key, "type": t, "rules": rules, "optional": card_key in prog.OPTIONAL_BUILD or card_key in prog.PER_PAVILION_APPEAL or (t in ("pavilion", "kiosk", "size-3") and not build_options(state, seat, t, rules)),          # (no room for the building of a card that can be played without it: passed)
                         "double": card_key in prog.DOUBLE_PLACEMENT_BONUS})
     if card_key in prog.PER_PAVILION_APPEAL:          # Landscape Gardener: the free pavilion (optional) and the appeal for the pavilions (mandatory) are two effects in any order
         pending.append({"kind": "gain", "source": card_key, "res": "appeal", "n": 0, "per_pavilion": True, "optional": False})
     if card_key in prog.TAKE_ONE_CARD:
         pending.append({"kind": "take", "source": card_key, "optional": False})
     if card_key in prog.HIRE_WORKER:
-        bonuses.hire_worker(state, seat)
+        if played(state.config):                       # a game played in the page: a button of its own, like Full-throated (owner 2026-12-10)
+            if bonuses.worker_tokens(state.players[seat], "supply_"):
+                pending.append({"kind": "gain_worker", "source": card_key, "optional": False})
+        else:
+            bonuses.hire_worker(state, seat)
     if card_key in prog.DONATION:
         pending.append({"kind": "donation", "source": card_key, "optional": True})
     if card_key in prog.SEARCH_DISCARD_PET and (any(_is_pet(k) for k in state.main_discard) or state.config.confirm_turns):         # (a live game tells the player when there was no animal to take)
@@ -154,7 +170,7 @@ def fire_icon_counter(state, seat: int, own: Counter, card_key: str = None) -> l
                 for _ in range(own[icon]):
                     if eff[0] == "gain" and eff[1].get("reputation") and len(eff[1]) == 1:        # a reputation gain of a trigger is an effect of its own (an upgrade of the Cards action may lift the cap of 9 first: 726284828 turn 59)
                         pending.append({"kind": "gain", "source": s, "res": "reputation", "n": eff[1]["reputation"], "optional": False, "player": owner})
-                    elif eff[0] == "gain" and not prog.trigger_is_automatic(s, owner, seat):          # an effect of its own: the owner resolves it when they like (before or after a Pilfering, a Constriction ...)
+                    elif eff[0] == "gain" and not prog.trigger_is_automatic(s, owner, seat) and not (s == "S248" and played(state.config)):          # (Rhesus Monkey Park's X token: silent in the page, owner 2026-12-10)          # an effect of its own: the owner resolves it when they like (before or after a Pilfering, a Constriction ...)
                         for res_, n_ in eff[1].items():
                             pending.append({"kind": "gain", "source": s, "res": res_, "n": n_, "optional": False, "player": owner})
                     elif eff[0] == "gain":
@@ -197,12 +213,15 @@ def fire_icon_counter(state, seat: int, own: Counter, card_key: str = None) -> l
         new = [i for i in prog.EXPLORER_ICONS if own[i] and not before[i]]
         if card_key in EXPLORER_BUG:                       # the Sea Turtle Tank pays for one new icon only (656606572 turn 27: Reptile and Sea Animal both new, one payment; 789679971 turn 26: Sea Animal alone, one payment)
             new = new[:1]
-        g._gain(state, seat, appeal=len(new), money=2 * len(new))
-        if new:                                            # (kept for the replay harness: BGA quirk, see docs/bga_quirks.md)
+        if new and played(state.config):                   # a game played in the page: the Explorer's payment is an effect of its own (appeal and money in one button, as on BGA), taken with a click like every appeal gain
+            pending.append({"kind": "gain", "source": "S262", "res": "appeal", "n": len(new), "also": {"money": 2 * len(new)}, "optional": False, "player": seat})
+        else:
+            g._gain(state, seat, appeal=len(new), money=2 * len(new))
+        if new and not played(state.config):               # (kept for the replay harness: BGA quirk, see docs/bga_quirks.md)
             if not hasattr(state, "explorer_paid"):
                 state.explorer_paid = []
             state.explorer_paid.append({"seat": seat, "turn": state.turn, "icons": list(new)})
-        if new and state.current_action is not None:
+        if new and not played(state.config) and state.current_action is not None:
             state.current_action["late_appeal"] = state.current_action.get("late_appeal", 0) + len(new)      # (BGA logs the Explorer's gains after a Pilfering of the same animal: it does not count there, 739415597 turn 76)
     if state.players[seat].map_id == "BDW1":                  # Management Zoo: the second icon of a species pays a bonus
         from ark_nova.engine import map_rules
@@ -224,6 +243,13 @@ def extra_can_go_first(pending: list) -> bool:
                                  for e in pending)
 
 
+SHOWN_FIRST = ("adapt", "search_discard", "scavenge", "assertion")      # effects whose cards are hidden until a move of their own shows them (a game played in the page): that move cannot be taken back, the choice after it can
+
+
+def _waits_for_reveal(state, e: dict) -> bool:
+    return e["kind"] in SHOWN_FIRST and played(state.config) and not e.get("revealed")
+
+
 def legal(state, p0) -> list:
     a = state.prompt.args
     out = []
@@ -233,6 +259,11 @@ def legal(state, p0) -> list:
     for i, e in enumerate(a["pending"]):
         k = e["kind"]
         p = state.players[e.get("player", p0.seat)]
+        if _waits_for_reveal(state, e):                         # Adapt / Resistance, Horse Whisperer, Scavenging, Assertion: first the cards are shown (draw-like, cannot be taken back)
+            out.append(Action(p.seat, "choose_effect", {"index": i, "reveal": True}))
+            if e.get("optional"):
+                out.append(Action(p.seat, "skip_effect", {"index": i}))
+            continue
         if k in bonuses.KINDS:
             out += bonuses.legal(state, e, i, p.seat)
             continue
@@ -250,7 +281,7 @@ def legal(state, p0) -> list:
         if k in animal_abilities.KINDS:
             mine = animal_abilities.legal(state, e, i, p.seat)
             out += mine
-            if e.get("optional") or not mine:
+            if (e.get("optional") and not (k == "magnet" and played(state.config))) or not mine:          # (a Magnet, Sponsor / Sea Animal / Animal, is never optional in a game played in the page: owner 2026-12-10)
                 out.append(Action(p.seat, "skip_effect", {"index": i}))
             continue
         if k == "build":
@@ -258,16 +289,20 @@ def legal(state, p0) -> list:
             for t in e.get("types", [e["type"]]):
                 for x, y, r in build_options(state, p.seat, t, e["rules"]):
                     out.append(Action(p.seat, "place_building", {"type": t, "x": x, "y": y, "rotation": r, **({"move": True} if e["rules"].get("reposition") else {})}))      # (BDW2's crane: `move` tells the move of an enclosure from a new building)
-            if not any(a.kind == "place_building" and a.player == p.seat for a in out[start:]):
-                out.append(Action(p.seat, "skip_effect", {"index": i}))      # (found by self-play: no placement for a non-optional building left the player with no move)
+            if not any(a.kind == "place_building" and a.player == p.seat for a in out[start:]) \
+                    and not (played(state.config) and not e.get("optional") and str(e.get("source", "")).startswith("S") and not e["rules"].get("reposition") and not e.get("placeback")):
+                out.append(Action(p.seat, "skip_effect", {"index": i}))      # (found by self-play: no placement for a non-optional building left the player with no move; a game played in the page
+                                                                             #  never skips a sponsor's building: it cannot be played without one, engine/order.py)
         elif k == "take":
             if e.get("snap"):                              # Snapping: any card of the display (Waza Small Animal Program: a small animal)
+                start = len(out)
                 out += [Action(p.seat, "take_cards", {"mode": "snap", "card": c}) for c in dict.fromkeys(state.display)
                         if c and (not e.get("small") or _small_animal(c))]
                 if None in state.display and _second_snap(state, e):        # Snapping 2: the player may refill the display before the second snap (and at no other time)
                     out.append(Action(p.seat, "choose_effect", {"index": i, "refill": True}))
-                if e.get("optional"):                      # (found by self-play: with no small animal in the display and no gap to refill the player had no move at all)
-                    out.append(Action(p.seat, "skip_effect", {"index": i}))
+                if len(out) == start:                      # Snapping is never optional, whatever gives it (an animal's Snapping 1 / 2, a project's or the notepad's bonus, the bonus with the
+                    out.append(Action(p.seat, "skip_effect", {"index": i}))          # bigger hand, Waza Small Animal Program; owner 2026-12-10): passed only when nothing can be snapped (no card, or
+                                                                                     # no small animal for Waza, and no gap to refill; found by self-play: the player had no move at all)
                 continue
             if (state.main_deck or state.main_discard) and not venom.blocked(state, p.seat):      # (an empty draw pile is reshuffled from the discard pile)
                 out.append(Action(p.seat, "take_cards", {"mode": "deck", "count": 1}))
@@ -280,8 +315,8 @@ def legal(state, p0) -> list:
         elif k == "reveal" and venom.blocked(state, p.seat):
             out.append(Action(p.seat, "skip_effect", {"index": i}))            # drawing cards is not allowed before Venom is paid
             continue
-        elif k == "reveal" and state.config.confirm_turns and not e.get("revealed"):
-            out.append(Action(p.seat, "choose_effect", {"index": i, "reveal": True}))       # (live play: the cards are revealed first, which cannot be taken back; the choice among them can)
+        elif k == "reveal" and (state.config.confirm_turns or state.config.reveal_first) and not e.get("revealed"):
+            out.append(Action(p.seat, "choose_effect", {"index": i, "reveal": True}))       # (live play, forks, the sandbox: the cards are revealed first, which cannot be taken back; the choice among them can)
             if e.get("optional"):
                 out.append(Action(p.seat, "skip_effect", {"index": i}))
             continue
@@ -347,10 +382,10 @@ def _reveal_ok(e, card: str) -> bool:
 
 
 def _find(state, kind: str, match=None) -> int:
-    for i, e in enumerate(state.prompt.args["pending"]):
-        if e["kind"] == kind and (match is None or match(e)):
-            return i
-    raise IllegalEffect(f"no matching pending {kind} effect")
+    hits = [i for i, e in enumerate(state.prompt.args["pending"]) if e["kind"] == kind and (match is None or match(e))]
+    if not hits:
+        raise IllegalEffect(f"no matching pending {kind} effect")
+    return next((i for i in hits if state.prompt.args["pending"][i].get("focus")), hits[0])          # (a building's placement bonuses come first: `focus`)
 
 
 def _done(state, i: int) -> None:
@@ -385,7 +420,7 @@ def resolve_build(state, action: Action) -> None:
             i = _find(state, "build", lambda e: bool(e.get("placeback")) and fits(e))
     except IllegalEffect:                           # the most specific effect first (a kiosk-only trigger before Posturing's kiosk or pavilion)
         i = min((j for j, e in enumerate(state.prompt.args["pending"]) if e["kind"] == "build" and fits(e)),
-                key=lambda j: len(state.prompt.args["pending"][j].get("types", [1])), default=None)
+                key=lambda j: (not state.prompt.args["pending"][j].get("focus"), len(state.prompt.args["pending"][j].get("types", [1]))), default=None)          # (a placement bonus's building first: `focus`)
         if i is None:
             raise IllegalEffect("no matching pending build effect")
     e = state.prompt.args["pending"][i]
@@ -474,6 +509,17 @@ def resolve_choice(state, action: Action) -> None:
     k = e["kind"]
     if e.get("player", state.prompt.player) != action.player:
         raise IllegalEffect("this effect belongs to the other player")
+    if k in SHOWN_FIRST and played(state.config):
+        if action.args.get("reveal"):
+            if e.get("revealed"):
+                raise IllegalEffect("the cards of this effect are already shown")
+            if k == "scavenge" and "cards" not in e:
+                e["cards"] = animal_abilities.take_discard(state, min(int(e.get("x", 0)), len(state.main_discard)))
+                e["optional"] = not e["cards"]
+            e["revealed"] = True
+            return
+        if not e.get("revealed"):
+            raise IllegalEffect("the cards of this effect are shown first")
     if action.args.get("refill"):                       # only between the snaps of Snapping 2 (owner 2026-11-19: the display is never refilled on demand otherwise; gaps stay until the end of the turn)
         if not (k == "take" and e.get("snap") and None in state.display and _second_snap(state, e)):
             raise IllegalEffect("the display can only be refilled between two snaps")
@@ -574,7 +620,8 @@ def skip(state, action: Action) -> None:
     if not 0 <= i < len(state.prompt.args["pending"]):
         raise IllegalEffect("no such pending effect")
     e = state.prompt.args["pending"][i]
-    if not e.get("optional") and e["kind"] not in bonuses.KINDS and not _nothing_to_do(state, e, i):
+    always = (e["kind"] == "take" and e.get("snap")) or (e["kind"] == "magnet" and played(state.config))          # (Snapping, and a Magnet in a game played in the page, are never optional: `legal`)
+    if (always or not e.get("optional")) and e["kind"] not in bonuses.KINDS and not _nothing_to_do(state, e, i):
         raise IllegalEffect("this effect is mandatory")
     e["skipped"] = True
     if e["kind"] == "rep_bonus":                        # at 15 reputation: the point is not wasted but pays 1 appeal when the bonus is declined
@@ -593,6 +640,10 @@ def _nothing_to_do(state, e: dict, i: int) -> bool:
         return not any(_is_pet(k) for k in state.main_discard)
     if e["kind"] in project_effects.KINDS:
         return not project_effects.legal(state, e, i, state.prompt.player)
+    if e["kind"] == "take" and e.get("snap"):            # nothing to snap (and no refill before Snapping 2's second snap)
+        p = state.players[e.get("player", state.prompt.player)]
+        return not any((a.kind == "take_cards" and a.args.get("mode") == "snap") or (a.kind == "choose_effect" and a.args.get("index") == i and a.args.get("refill"))
+                       for a in legal(state, p) if a.player == p.seat)
     return e["kind"] in animal_abilities.KINDS and not animal_abilities.legal(state, e, i, state.prompt.player)
 
 

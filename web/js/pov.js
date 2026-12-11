@@ -54,6 +54,9 @@ const statueName = (t) => (typeof t === 'string' ? t.replace(/\b(Victory Column|
 const mergeOn = (s) => !!s.merge && !seesAll() && S.pov !== null && S.pov !== s.merge.seat;
 export const mergedAway = (s) => mergeOn(s) && !s.merge.last;
 export const mergedFrom = (s) => (mergeOn(s) && s.merge.last ? Number(s.merge.from) : null);
+// A step with no text of its own (a skipped effect, an income of 0, a bonus that only opens its effect: live/bgalog.py `L.quiet`): an engine step of a fork / the sandbox / a live game, kept for
+// Undo and as a position, but no line in the Log, no number of its own (it shares the number of the step before, like a later line of a move) and skipped by ‹ ›; replay/fork.py `move_addresses` counts it the same way.
+export const silentStep = (s) => !!s && (s.move_id === null || s.move_id === undefined) && !String(s.label || '').trim();
 export const labelOf = (s) => statueName((S.pov !== null && s.label_pov && s.label_pov[S.pov]) || s.label);
 export function refreshLabels() {                                  // the move list again, e.g. after the name of a card changed (setting "Statue card")
   document.querySelectorAll('#moves li').forEach((li) => { const s = li._step; if (!s) return; const num = li.firstChild, badge = li.lastChild; li.replaceChildren(num, stepLabelNode(labelOf(s) || '…', s), badge); });

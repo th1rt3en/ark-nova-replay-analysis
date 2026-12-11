@@ -66,37 +66,45 @@ def special_on_play(state, seat: int, key: str, total: Counter) -> list:
     g = _g()
     opp = 1 - seat
     pending: list = []
+    from ark_nova.engine.state import played
+    def pay(res, n):                             # appeal / conservation of a sponsor's own effect: a button in a game played in the page (owner 2026-12-10), at once in replays
+        if not n:
+            return
+        if played(state.config):
+            pending.append({"kind": "gain", "source": key, "res": res, "n": n, "optional": False})
+        else:
+            g._gain(state, seat, **{res: n})
     if key == "S207":
         pairs = distinct_pairs(total)
-        g._gain(state, seat, conservation=pairs)
-        g._gain(state, opp, money=2 * pairs)
+        pay("conservation", pairs)
+        g._gain(state, opp, money=2 * pairs)          # (the other player's money: silent)
     elif key == "S222":
         n = min(3, total["Science"])
-        g._gain(state, seat, conservation=n)
+        pay("conservation", n)
         g._gain(state, opp, money=2 * n)
     elif key == "S262":
         g._gain(state, seat, money=2 * sum(1 for i in prog.EXPLORER_ICONS if total[i]))
     elif key in ("S229", "S230"):                # Expert in Small / Large Animals: appeal for each small animal / 2 for each large animal
         c = Counter(size_class(data.cards_by_key()[a]) for a in list(state.players[seat].animals) + list(state.players[seat].rescued))      # (the rescued animals count: 839041784 turn 82)
-        g._gain(state, seat, appeal=c["small"] if key == "S229" else 2 * c["large"])
+        pay("appeal", c["small"] if key == "S229" else 2 * c["large"])
     elif key == "S203":                          # Veterinarian: 0 / 2 / 5 / 10 money for 0 / 1 / 2 / 3 universities
         g._gain(state, seat, money=(0, 2, 5, 10)[min(3, sum(t.location.startswith("university_") for t in state.players[seat].tokens))])
     elif key == "S206":                          # Medical Breakthrough: 2 appeal per supported project
         p_ = state.players[seat]          # (a support on a project that was discarded since still counts)
-        g._gain(state, seat, appeal=2 * (sum(1 for t in p_.tokens if t.type == "token" and re.match(r"P\d+_", t.location)) + p_.flags.get("supports_gone", 0)))
+        pay("appeal", 2 * (sum(1 for t in p_.tokens if t.type == "token" and re.match(r"P\d+_", t.location)) + p_.flags.get("supports_gone", 0)))
     elif key == "S219":                          # Diversity Researcher: 2 money per rock / water icon
         g._gain(state, seat, money=2 * (total["Rock"] + total["Water"]))
     elif key == "S258":
-        g._gain(state, seat, appeal=_adjacent_free(state, seat, lambda bd, c: bd.terrain[c] == "water"))
+        pay("appeal", _adjacent_free(state, seat, lambda bd, c: bd.terrain[c] == "water"))
     elif key == "S259":
-        g._gain(state, seat, appeal=_adjacent_free(state, seat, lambda bd, c: bd.terrain[c] == "rock"))
+        pay("appeal", _adjacent_free(state, seat, lambda bd, c: bd.terrain[c] == "rock"))
     elif key == "S260":
-        g._gain(state, seat, appeal=_adjacent_free(state, seat, lambda bd, c: bd.terrain[c] == "plain" and c in bd.border))
+        pay("appeal", _adjacent_free(state, seat, lambda bd, c: bd.terrain[c] == "plain" and c in bd.border))
     elif key == "S264":
-        g._gain(state, seat, appeal=_adjacent_free(state, seat, lambda bd, c: c in bd.bonuses))
+        pay("appeal", _adjacent_free(state, seat, lambda bd, c: c in bd.bonuses))
     elif key == "S267":                          # Farm Cat: 1 / 3 / 5 appeal for 1 / 4 / 7 kiosks and pavilions
         n = sum(1 for b in state.players[seat].buildings if b.type in ("kiosk", "pavilion"))
-        g._gain(state, seat, appeal=5 if n >= 7 else 3 if n >= 4 else 1 if n >= 1 else 0)
+        pay("appeal", 5 if n >= 7 else 3 if n >= 4 else 1 if n >= 1 else 0)
     elif key == "S268":                          # Conference on Europe: 2 / 5 / 10 money for 1 / 3 / 5 Europe icons
         n = total["Europe"]
         g._gain(state, seat, money=10 if n >= 5 else 5 if n >= 3 else 2 if n >= 1 else 0)

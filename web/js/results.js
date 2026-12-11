@@ -322,7 +322,7 @@ function keyEvents() {
       const seat = seatOf(m[1]);
       if (seat >= 0) ev.push({ seat, round, lane: 1, kind: 'worker' }, { seat, round, lane: 2, kind: 'hire' });
     }
-    for (const m of label.matchAll(/(?:^|· )([^·\n]+?) supports a conservation project on the \w+ slot : ([^·\n]+)/gm)) {
+    for (const m of label.matchAll(/(?:^|· )([^·\n]+?) supports a conservation project on the \w+ slot: ([^·\n]+)/gm)) {
       const seat = seatOf(m[1]);
       if (seat >= 0) ev.push({ seat, round, lane: 2, kind: 'project', name: m[2].trim() });
     }

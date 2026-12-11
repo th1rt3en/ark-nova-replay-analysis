@@ -86,6 +86,12 @@ def _gain_words(delta: dict) -> list:
     return words
 
 
+def _worker_line(L, who: str, source: str) -> None:
+    """A new worker, always in the same words with where it came from (owner 2026-12-09): "X gains a new Association worker (reputation bonus)"; the sources: reputation
+    bonus, conservation bonus, Full-throated, project bonus, placement bonus, 3rd partner zoo, Hire Association."""
+    L.add(f"{who} gains a new Association worker ({source})", None, f"You gain a new Association worker ({source})")
+
+
 def _hired(old: GameState, new: GameState, seat: int) -> bool:
     """A worker was hired in this step (one fewer in the supply)."""
     from ark_nova.engine import bonuses
@@ -195,17 +201,34 @@ def _enclosure_at(old: GameState, new: GameState, seat: int, x, y) -> str:
     return "an enclosure"
 
 
+def _in_break(st: GameState) -> bool:
+    """The break has begun: its phase, or the engine's break action (the break runs as the current action "break" while the phase stays the turn's)."""
+    return st.phase is Phase.BREAK or (st.current_action or {}).get("type") == "break"
+
+
+def _cleanup_pending(st: GameState) -> bool:
+    """The break has begun but its clean-up (tokens, association board, display) has not run yet: the hand-limit discards are open (engine/breaks.py `start`, resume step "board")."""
+    pr = st.prompt
+    resume = ((pr.args or {}).get("resume") or {}) if pr is not None and pr.kind == "effects" else {}
+    return resume.get("kind") == "break" and resume.get("step") == "board"
+
+
 def _break_lines(old: GameState, new: GameState, L: Lines) -> None:
-    """What BGA announces around a break: it starts when the break phase begins and ends (with the clean-up) when the round counter moves on."""
-    if old.phase is not Phase.BREAK and new.phase is Phase.BREAK:
+    """What BGA announces around a break, in BGA's order: "Starting a new break" when it begins; the clean-up (tokens, partner zoos and universities, the first two
+    cards of the display and the refill) when the engine runs it, i.e. after the hand-limit discards and before the incomes (engine/breaks.py `run`, step "board");
+    "End of the break" when the round counter moves on. (Before 2026-12-09 the clean-up lines came at the end of the break, after the incomes: owner.)"""
+    if not _in_break(old) and _in_break(new):
         L.add("Starting a new break")
-    if new.round > old.round:
+    if (not _in_break(old) or _cleanup_pending(old)) and not _cleanup_pending(new) and (_in_break(new) or new.round > old.round):
+        L.add("All tokens are removed from player cards")
+        L.add("Replenishing partner zoos and universities")
         first_two = [c for c in old.display[:2] if c]
         if first_two:
             L.add(f"Removing first two cards from the display: {names_of(first_two)}")
-        L.add("All tokens are removed from player cards")
-        L.add("Replenishing partner zoos and universities")
-        _display_refill(old, new, L)
+        _display_refill(old, new, L, start=[c for c in old.display[2:] if c])
+    if new.round > old.round:
+        if old.display != new.display and not any("display" in (item[2] or "") for item in L.items):          # (the gaps of cards snapped as income are refilled before the end)
+            _display_refill(old, new, L)
         L.add("End of the break")
 
 
@@ -227,11 +250,18 @@ def rows(old: GameState, act: Action, new: GameState, names: list) -> list | Non
 
 def _build(old: GameState, act: Action, new: GameState, names: list):
     """The `Lines` of the step, or (a step the sentences cannot describe) the engine's sentence for every viewer as `texts` returns it."""
+    if act.kind == "use_token":                                              # a notepad token (Marketing, Extra Shift): no line of its own, the effect it opens says what happens (owner 2026-12-08; an empty text = a silent step, pov.js `silentStep`)
+        return {"full": "", **{r: "" for r in ROLES}}
     seat, who = act.player, names[act.player] if 0 <= act.player < len(names) else f"Player {act.player + 1}"
     L = Lines(seat, who)
     L.names = names
     try:
         _fill(old, act, new, names, L, who)
+        if _hired(old, new, act.player) and not any("Association worker" in (item[2] or "") for item in L.items):          # a worker no sentence named (a sponsor that hires one, Talented Communicator...): its source is the card / effect
+            src = _source(old, act) if act.kind == "choose_effect" else card(act.args["card"]) if isinstance(act.args.get("card"), str) else None
+            if src:
+                _worker_line(L, who, src)
+                L.items.insert(1 if len(L.items) > 1 else 0, L.items.pop())          # (right after the step's own line: before "places action card ... (finishing action)")
         for ag in getattr(new, "auto_gains", ()):                           # a sponsor that pays at once when an icon enters a zoo (the Money sponsors): a line of its own
             v, owner = ag["gain"], ag["seat"]
             words = _gain_words({"money": v.get("money", 0), "appeal": v.get("appeal", 0), "reputation": v.get("reputation", 0), "conservation": v.get("conservation", 0), "x_tokens": v.get("xtoken", 0)})
@@ -263,9 +293,37 @@ def _build(old: GameState, act: Action, new: GameState, names: list):
     moved = new.break_position - old.break_position
     if moved > 0 and not any("advances the break" in item[2] for item in L.items):          # any effect that moves the break token says so (an action card, a sponsor, a sponsor's effect)
         L.add(f"{who} advances the break by {moved}, now ({new.break_position}/9)")
+    _end_lines(old, new, L, names)
     if not L.items and not L.quiet:
         L.fallback(old, act, new)
     return L
+
+
+END_OF_GAME = "End of game"
+
+
+def _nothing_changed(old: GameState, new: GameState) -> bool:
+    """The step changed nothing a viewer can see (only the prompt / the pending effects): no line of its own."""
+    return old.players == new.players and old.display == new.display and old.main_deck == new.main_deck and old.break_position == new.break_position
+
+
+def _end_lines(old: GameState, new: GameState, L: "Lines", names: list) -> None:
+    """The end of the game in BGA's words: the trigger, then at the end the gains of the final scoring and every player's score (like the replay's last step)."""
+    from ark_nova.engine import tracks
+    nm = lambda i: names[i] if 0 <= i < len(names) else f"Player {i + 1}"
+    t = new.end_triggered_by
+    if t is not None and old.end_triggered_by is None:
+        if t in (new.final_turns or []):
+            L.add(f"End of game triggered during a break: everyone will get a last turn to play, including {nm(t)}")
+        else:
+            L.add(f"End of game triggered: everyone except {nm(t)} will get a last turn to play")
+    if new.phase is Phase.OVER and old.phase is not Phase.OVER and new.result is not None and not new.result.conceded:
+        L.add(END_OF_GAME)                                                  # (BGA's line; replay/fork.py `add_sub_steps` keeps it and the scoring after it as the text of the last step)
+        for seat, source, res, n in getattr(new, "final_gains", ()):
+            L.add(f"{nm(seat)} gains {n} {res} ({card(source)})")
+        for i, p in enumerate(new.players):
+            score = tracks.score(p.appeal, p.conservation)
+            L.add(f"{nm(i)} has {p.appeal}<APPEAL> and scores {score - p.appeal} for having {p.conservation}<CONSERVATION>. {nm(i)} scores {score}.")
 
 
 def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, who: str) -> None:
@@ -284,7 +342,8 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         L.add(f"{who} conceded the game")
         return
     if k in ("undo_last", "restart_turn", "confirm_turn"):
-        L.add({"undo_last": f"{who} took back the last step", "restart_turn": f"{who} restarted the turn", "confirm_turn": f"{who} confirmed the turn"}[k])
+        if k != "confirm_turn":                                              # (confirming the turn has no line of its own: owner 2026-12-09; the lines of the break / refill it starts stay, with none the step is silent, pov.js `silentStep`)
+            L.add({"undo_last": f"{who} took back the last step", "restart_turn": f"{who} restarted the turn"}[k])
         _break_lines(old, new, L)
         return
     if k == "choose_map":
@@ -342,6 +401,16 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         if got:
             L.add(f"{who} gains {' and '.join(got)} ({ACTION_NAMES.get(c.type, c.type)}{LEVEL.get(c.level, '')})", None, f"You gain {' and '.join(got)} ({ACTION_NAMES.get(c.type, c.type)}{LEVEL.get(c.level, '')})")
         return
+    if k == "t1_discard":                                   # map T1: BGA's words ("You discard Migration Recording for Map T1 effect"); the card stays hidden from the other viewers
+        L.secret(f"{who} discards {card(a.get('card'))} for Map T1 effect", f"{who} discards a card for Map T1 effect", f"You discard {card(a.get('card'))} for Map T1 effect")
+        return
+    if k == "unstore":                                      # map 11 (Caves), BGA's words ("You take X back into your hand (Map 11 Effect)"); the stored cards stay hidden from the other viewers
+        keys = a.get("cards") or [a.get("card")]
+        names_ = ", ".join(card(c) for c in keys)
+        n = len(keys)
+        L.secret(f"{who} takes {names_} back into their hand (Map 11 Effect)", f"{who} takes {n} stored card{'s' if n > 1 else ''} back into their hand (Map 11 Effect)",
+                 f"You take {names_} back into your hand (Map 11 Effect)")
+        return
     if k == "harbor_sell":                                  # Commercial Harbor (maps 4 / 4a), BGA's words ("You sell Shoebill cards for 3"); the card stays hidden from the other viewers, as in the replay
         L.secret(f"{who} sells {card(a.get('card'))} cards for 3 money", f"{who} sells 1 card for 3 money")
         return
@@ -384,6 +453,8 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         got = _gain_words({kk: delta[kk] + (spent if kk == 'money' else 0) for kk in delta})
         if got:
             L.add(f"{who} gains {' and '.join(got)} ({card(c)})")
+        if _hired(old, new, seat) and any(str((ab.get("keyword") or {}).get("name", "")).lower() == "full-throated" for ab in (data.cards_by_key().get(c) or {}).get("abilities") or []):
+            _worker_line(L, who, "Full-throated")                              # (the ability hires the worker as the animal is played)
         _display_refill(old, new, L)
     elif k == "play_sponsor":
         c = a.get("card", "?")
@@ -423,12 +494,15 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
     elif k == "choose_slot":                                                 # the project and its slot are one line, sent when the slot is chosen
         pr = ((old.prompt.args.get("project") if old.prompt is not None else None) or {})
         key = pr.get("key")
-        L.add(f"{who} supports a conservation project : {card(key)}" if key else f"{who} supports a conservation project")
+        L.add(f"{who} supports a conservation project: {card(key)}" if key else f"{who} supports a conservation project")
     elif k == "choose_bonus":                                                # the notepad bonus a supported project unlocks (was the engine's "choose bonus: bonus 4")
         from ark_nova.engine import association
         b = dict(association.notepad_bonuses(old, old.players[seat])).get(a.get("bonus")) or {}
-        what = _bonus_words(b) if b else f"bonus {a.get('bonus')}"
-        L.add(f"{who} unlocks the {what} bonus", None, f"You unlock the {what} bonus")
+        if b and b.get("type") in association.PAID_AT_ONCE and _gain_words(delta):          # paid with the choice (association._finish_project), named as the break's income names the bonus spaces (owner 2026-12-09: BGA's "map bonus space" is not wanted)
+            L.add(f"{who} gains {' and '.join(_gain_words(delta))} (Bonus)", None, f"You gain {' and '.join(_gain_words(delta))} (Bonus)")
+        else:
+            what = _bonus_words(b) if b else f"bonus {a.get('bonus')}"
+            L.add(f"{who} unlocks the {what} bonus", None, f"You unlock the {what} bonus")
     elif k == "skip_effect":
         e = _effect(old, act)
         if e.get("kind") == "search_discard" and not e.get("optional"):          # Horse Whisperer with no Petting Zoo animal in the discard pile
@@ -471,7 +545,7 @@ def _association(old: GameState, act: Action, new: GameState, L: Lines, who: str
         L.add(f"{who} takes a new partner zoo" + (f" ({a['continent']})" if a.get("continent") else ""))
         if hired() > 0:                                                  # the 3rd partner zoo brings a worker
             k_ = sum(1 for t in new.players[act.player].tokens if t.location.startswith("partner_"))
-            L.add(f"{who} get a worker ({ordinal.get(k_, str(k_) + 'th')} Partner Zoo)", None, f"You get a worker ({ordinal.get(k_, str(k_) + 'th')} Partner Zoo)")
+            _worker_line(L, who, f"{ordinal.get(k_, str(k_) + 'th')} partner zoo")
     elif task == "university":
         seat = act.player
         before = Counter(t.type for t in old.players[seat].tokens if t.location.startswith("university_"))
@@ -480,14 +554,14 @@ def _association(old: GameState, act: Action, new: GameState, L: Lines, who: str
         if got:
             L.add(f"{who} gains {' and '.join(got)} (from university)")
     elif task == "hire":
-        L.add(f"{who} gains a new Association worker")
+        _worker_line(L, who, "Hire Association")
     elif task == "conservation":
         if a.get("project"):
             L.quiet = True                                                   # (the line comes with the slot: `choose_slot`)
         else:
             L.add(f"{who} supports a conservation project")
     elif task == "reputation":
-        L.add(f"{who} gains {' and '.join(got) or '2 reputation'} (association)")
+        L.add(f"{who} gains {' and '.join(got) or '2 reputation'}")
     else:
         L.fallback(old, act, new)
 
@@ -502,7 +576,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
     sfx = f" ({src})" if src else ""
     seat = act.player
     if kind == "pay_appeal":
-        L.add(f"{who} spend 2 money to gain 1 appeal", None, "You spend 2 money to gain 1 appeal")
+        L.add(f"{who} spends 2 money to gain 1 appeal", None, "You spend 2 money to gain 1 appeal")
     elif kind == "waza" and a.get("waza"):
         size = "small" if a["waza"] == "small" else "large"
         L.add(f"{who} focuses on {size} animals and can no longer play the other type", None, f"You focus on {size} animals and can no longer play the other type")
@@ -552,8 +626,15 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
             L.add(f"{who} gains {' and '.join(got)}{sfx}")
         else:
             L.fallback(old, act, new)
+    elif a.get("apply") == "income_sponsor":                              # a sponsor's break income: BGA names the card ("X gains 3 money (Federal Grants)"), whatever it pays
+        spk = a.get("source") or e.get("source")
+        got = _gain_words(delta)
+        if got:
+            L.add(f"{who} gains {' and '.join(got)} ({card(spk) if spk else 'sponsor income'})")
+        else:
+            L.quiet = True
     elif a.get("apply", "").startswith("income_") or kind == "income":
-        name = {"income_kiosk": "kiosk income", "income_appeal": "appeal income", "income_all": "all the money income"}.get(a.get("apply", ""), "map income")
+        name = {"income_kiosk": "kiosk income", "income_appeal": "appeal income"}.get(a.get("apply", ""), "map income")
         if delta["money"] > 0:
             L.add(f"{who} gains {delta['money']} money ({name})")
         else:
@@ -591,10 +672,10 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         c = next((c for c in new.players[seat].action_cards if c.type == a["upgrade"]), None)
         L.add(f"{who} upgrades {ACTION_NAMES.get(a['upgrade'], a['upgrade'])}{LEVEL.get(c.level, 'II') if c else 'II'}")
     elif kind == "threshold2" and a.get("hire"):
-        L.add(f"{who} gains a new Association worker (reputation track bonus)")
+        _worker_line(L, who, "conservation bonus")                     # (the choice of the 2 conservation space; before 2026-12-09 it was worded as the reputation track's)
     elif kind == "slot1":
         L.add(f"{who} places action card {ACTION_NAMES.get(a.get('type'), a.get('type'))} at position 1 (Clever)")
-    elif kind == "wave" or (kind == "pbonus" and (e.get("bonus") or {}).get("type") == "wave"):
+    elif kind == "wave" or (kind == "pbonus" and (e.get("bonus") or {}).get("type") == "wave" and not _nothing_changed(old, new)):          # (a fork: the Wave of a list of bonuses only becomes its own effect, which logs it: no line here)
         shown = [c for c in old.display if c]
         L.add(f"{who} placement bonus: wave" if kind == "pbonus" else f"{who} wave")
         if shown:
@@ -605,27 +686,59 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         opts = list((old.conservation_options or {}).get(str(e.get("t"))) or [])
         j = int(a["option"])
         bonus = {"money": 5} if j == len(opts) else (opts[j] if 0 <= j < len(opts) else {})
-        label = ", ".join(placement_bonus_name({"type": t_, "value": v_}).replace("Placement bonus: ", "") for t_, v_ in bonus.items()) or "bonus"
-        L.add(f"{who} chooses the {label} bonus of conservation space {e.get('t')}", None, f"You choose the {label} bonus of conservation space {e.get('t')}")
+        def _bonus_word(t_, v_):
+            # the viewer draws "5 money" as the money icon and <BONUS:type_value> as the bonus's pentagon (web/js/log-labels.js); a type with odd characters keeps its words
+            if t_ == "money":
+                return f"{v_} money"
+            if re.fullmatch(r"[A-Za-z0-9-]+", str(t_)):
+                return f"<BONUS:{t_}_{v_ if isinstance(v_, int) else 0}>"
+            return placement_bonus_name({"type": t_, "value": v_}).replace("Placement bonus: ", "")
+        label = ", ".join(_bonus_word(t_, v_) for t_, v_ in bonus.items()) or "bonus"
+        at = f" at {e.get('t')} conservation" if e.get("t") else ""          # ("8 conservation": the viewer shows the amount as the conservation points icon, like "5 money")
+        L.add(f"{who} chooses {label} as a bonus{at}", None, f"You choose {label} as a bonus{at}")
         if _gain_words(delta):
             L.add(f"{who} gains {' and '.join(_gain_words(delta))} (conservation bonus)")
     elif kind == "project_bonus" and _hired(old, new, seat):
         # the bonus is a worker (owner 2026-12-01: "You gains 2 conservation (project bonus)" was the map's last worker space): the worker, then what its space pays
         from ark_nova.engine import bonuses
-        L.add(f"{who} gets a worker (project bonus)", None, "You get a worker (project bonus)")
+        _worker_line(L, who, "project bonus")
         if _gain_words(delta):
             left = len(bonuses.worker_tokens(new.players[seat], "supply_"))
             space = "last worker" if left == 0 else "worker space"
             L.add(f"{who} gains {' and '.join(_gain_words(delta))} ({space})", None, f"You gains {' and '.join(_gain_words(delta))} ({space})")
+    elif kind == "take_tile" and (a.get("partner") or a.get("university")):  # a partner zoo / university taken as a bonus (a placement bonus of the map, a conservation reward): the association task's words
+        if a.get("partner"):
+            L.add(f"{who} takes a new partner zoo ({a['partner']})")
+        else:
+            L.add(f"{who} takes <UNI:{a['university']}>")
+        if _hired(old, new, seat):                                          # (the 3rd partner zoo brings a worker)
+            k_ = sum(1 for t in new.players[seat].tokens if t.location.startswith("partner_"))
+            nth = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}.get(k_, f"{k_}th")
+            _worker_line(L, who, f"{nth} partner zoo")
+        if _gain_words(delta):
+            L.add(f"{who} gains {' and '.join(_gain_words(delta))} (association)")
+    elif kind == "pbonus" and _hired(old, new, seat):                         # a placement bonus that is a worker
+        _worker_line(L, who, "placement bonus")
+        if _gain_words(delta):
+            L.add(f"{who} gains {' and '.join(_gain_words(delta))} (placement bonus)")
     elif kind in ("pbonus", "project_bonus", "take_tile", "rep_bonus") and _gain_words(delta):
         label = {"pbonus": "placement bonus", "project_bonus": "project bonus", "take_tile": "association", "rep_bonus": "reputation bonus"}[kind]
         L.add(f"{who} gains {' and '.join(_gain_words(delta))} ({label})")
+    elif kind in ("pbonus", "project_bonus") and _nothing_changed(old, new):          # (a project's bonus too: "project bonus: upgrade / 1 snap / size-2 enclosure" only turned it into its own effect, owner 2026-12-06)
+        L.quiet = True                                                      # (a placement bonus that only turns into its own effect (Store, Clever, Digging ...) changes nothing: the effect says it all)
     elif kind == "endgame_discard":
         c = a.get("card")
         L.secret(f"{who} discards {card(c) if c else 'a scoring card'} (scoring card)", f"{who} discards 1 scoring card(s)", f"You discard {card(c) if c else 'a scoring card'} (scoring card)")
     elif kind == "pouch":
         c = a.get("card")
         L.secret(f"{who} discards {card(c) if c else 'a card'} for the Pouch ability", f"{who} discards 1 card for the Pouch ability", f"You discard {card(c) if c else 'a card'} for the Pouch ability")
+    elif kind in ("adapt", "scavenge", "search_discard", "assertion") and a.get("reveal"):          # (a game played in the page: the move that shows the cards, engine/effects.py `SHOWN_FIRST`; the choice gets its own lines)
+        name = {"adapt": "Resistance" if e.get("keep_hand") else "Adapt", "scavenge": "Scavenging", "search_discard": "Horse Whisperer", "assertion": "Assertion"}[kind]
+        got = list((ne.get("cards") or [])) if kind == "scavenge" and (ne := _pending_effect(new, a.get("index"))) else []
+        if got:
+            L.secret(f"{who} draws {names_of(got)} from the discard pile for the {name} ability", f"{who} draws {len(got)} card(s) from the discard pile for the {name} ability", f"You draw {names_of(got)} from the discard pile for the {name} ability")
+        else:
+            L.add(f"{who} uses the {name} ability")
     elif kind == "adapt":
         drawn = list((Counter(new.players[seat].endgame_hand) - Counter(old.players[seat].endgame_hand)).elements())
         gone = list(a.get("discard") or [])
@@ -682,7 +795,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         listed = names_of(got) if got else "no card"
         L.add(f"{who} draw {listed} with {nm} effect", None, f"You draw {listed} with {nm} effect")
     elif kind == "gain_worker":
-        L.add(f"{who} get a worker ({e.get('source') or 'reputation track'})".replace("(reputation track)", "(8 reputation)"), None, f"You get a worker (8 reputation)")
+        _worker_line(L, who, "Full-throated" if str(e.get("source", "")).startswith("A") else "reputation bonus")
     elif kind == "boost" and a.get("slot") is not None:
         name = ACTION_NAMES.get(e.get("type"), str(e.get("type")))
         L.add(f"{who} put the {name} action at {int(a['slot'])} (Boost effect)", None, f"You put the {name} action at {int(a['slot'])} (Boost effect)")
@@ -745,3 +858,9 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
     else:
         L.fallback(old, act, new)
         _display_refill(old, new, L)
+
+
+def _pending_effect(state, i):
+    pr = state.prompt
+    pending = (pr.args.get("pending") or []) if pr is not None else []
+    return pending[i] if isinstance(i, int) and 0 <= i < len(pending) else None

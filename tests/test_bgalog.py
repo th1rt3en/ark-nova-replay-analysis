@@ -72,7 +72,9 @@ def test_a_played_sponsor_logs_every_gain_it_brings_even_when_money_is_gained():
             paid = old.display.index(a.args["card"]) + 1 if a.args.get("from_display") else 0
             gained = new.players[seat].money - old.players[seat].money + paid
             if gained > 0:
-                assert f"gains {gained} money" in t["full"] or f"{gained} money" in t["full"], (seed, t["full"])
+                import re
+                lines = sum(int(n) for n in re.findall(r"gains (\d+) money", t["full"]))          # (a gain may come in several lines: two Science Library triggers, 2 + 2)
+                assert f"gains {gained} money" in t["full"] or f"{gained} money" in t["full"] or lines == gained, (seed, t["full"])
                 checked += 1
     assert checked, "no sponsor with a money gain was played in the sample games"
 
@@ -152,3 +154,19 @@ def test_a_multiplier_card_goes_to_slot_1_only_after_the_last_repetition_or_the_
     assert again.players[seat].action_cards[0].type == "sponsors"
     passed, text3 = go(st, lambda a: a.kind == "skip_extra")
     assert placed in text3 and passed.players[seat].action_cards[0].type == "sponsors"
+
+
+def test_a_sponsor_s_break_income_names_the_sponsor_not_the_map():
+    """BGA: "X gains 3 money (Federal Grants)"; the line said "(map income)" for every income but kiosk and appeal (Fork UI audit, map 1)."""
+    checked = 0
+    for seed in range(1, 60):
+        for old, a, new, t in _game(seed, 900):
+            if a.kind != "choose_effect" or a.args.get("apply") != "income_sponsor":
+                continue
+            name = bgalog.card(a.args["source"])
+            if " gains " in t["full"]:                                         # (a sponsor that pays nothing has no line; the break's own lines may share the step)
+                assert f"({name})" in t["full"] and "map income" not in t["full"], (seed, t["full"])
+                checked += 1
+        if checked >= 3:
+            break
+    assert checked, "no sponsor income was collected in the sample games"

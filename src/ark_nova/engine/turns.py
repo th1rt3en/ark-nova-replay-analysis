@@ -19,7 +19,8 @@ from ark_nova.engine.actions import Action
 from ark_nova.engine.state import GameState, Phase
 
 PLAYING = (Phase.TURN, Phase.FINAL_TURNS)
-SECRET_EFFECTS = ("pilfer", "tutor", "search_discard", "adapt", "wave", "waza", "scavenge", "ability_draw")      # effects whose choice shows hidden information
+SECRET_EFFECTS = ("pilfer", "tutor", "wave", "waza", "ability_draw")      # effects whose choice shows hidden information
+SHOWN_CHOICES = ("adapt", "search_discard", "scavenge", "assertion")      # effects whose cards are known as soon as they are open (the opening ends the undo): the choice among them teaches nothing and can be taken back
 FREE_KINDS = ("undo_last", "restart_turn")
 
 
@@ -33,7 +34,12 @@ def irreversible(before: GameState, action: Action, after: GameState) -> str:
             return "cards are revealed from the deck"                                  # (Hunter / Perception / Scuba Dive: the player learns the cards)
         if e.get("kind") == "reveal" and e.get("revealed") and before.rng == after.rng:
             return ""                                                                  # (the choice among the revealed cards: nothing new is learned, it can be taken back)
-    if before.rng != after.rng or len(before.main_deck) != len(after.main_deck) or len(before.endgame_deck) != len(after.endgame_deck):
+        if e.get("kind") in SHOWN_CHOICES and action.args.get("reveal"):               # Adapt / Resistance, Horse Whisperer, Scavenging, Assertion: the move that shows the cards (effects.py `SHOWN_FIRST`)
+            if e.get("kind") == "assertion":
+                return "it shows which base project the opponent took with Assertion" if _opponent_holds_base_project(before, action.player) else ""
+            return "cards of a hidden pile are shown"
+    shown = action.kind == "choose_effect" and before.rng == after.rng and _pending_kind(before, action) in SHOWN_CHOICES          # (Adapt / Resistance take their scoring cards off the deck with the discard, but they were listed since the opening)
+    if not shown and (before.rng != after.rng or len(before.main_deck) != len(after.main_deck) or len(before.endgame_deck) != len(after.endgame_deck)):
         return "cards are drawn from a deck"
     if action.kind in ("choose_effect", "skip_effect") and before.prompt is not None:
         pending = before.prompt.args.get("pending") or []
@@ -43,22 +49,29 @@ def irreversible(before: GameState, action: Action, after: GameState) -> str:
             return ""                                                                  # (Horse Whisperer with no Petting Zoo animal in the discard pile: nothing is learned)
         if any(w in kind for w in SECRET_EFFECTS):
             return "a hidden choice is made (" + kind.replace("_", " ") + ")"
-        if kind in ("assertion", "dominance") and action.kind == "choose_effect" and _opponent_holds_base_project(before, action.player):
-            return "it shows which base project the opponent took with Assertion or Dominance"
+        if kind == "dominance" and action.kind == "choose_effect" and _opponent_holds_base_project(before, action.player):
+            return "it shows which base project the opponent took with Dominance"          # (Dominance tells only when it is applied whether the Primates project is still there)
+    born = _new_effects(before, after)                                             # (an Adapt / Horse Whisperer / Scavenging / Assertion that opens shows nothing yet: its own reveal move ends the undo, above)
     if before.checkpoint is None:
         return ""                                                                    # (no turn to take back: the setup, a break discard)
+    if before.config.one_player:
+        return ""                                                                    # (a fork / the sandbox: the same person decides for both seats, the other seat's decision can be taken back with the turn; owner 2026-12-09)
     owner = before.checkpoint.get("seat", before.active_player)                    # (the player whose moves can be taken back: the turn's, or in a break the one whose income it is)
     if action.player != owner:
         return "it is the other player's choice"                                     # (the scoring card discard, a Pilfering: the player whose turn it is never takes it back)
-    born = _new_effects(before, after)
     if any(e.get("player") is not None and e.get("player") != owner for e in born):
         return "the other player has to decide now"                                  # (the scoring card discard of both players, a Pilfering: a choice that is not the turn's player's to undo)
-    if any(e.get("kind") in SHOWING_EFFECTS for e in born):
-        return "it shows cards of a hidden pile"                                     # (Adapt lists the scoring cards it draws, Horse Whisperer the animals in the discard pile)
     return ""
 
 
-SHOWING_EFFECTS = ("adapt", "search_discard")      # effects whose choices name cards of a deck / the discard pile as soon as they are open (their opening ends the undo)
+SHOWING_EFFECTS = ("adapt", "search_discard", "scavenge")      # effects whose cards are named once they are revealed (their reveal move ends the undo)
+
+
+def _pending_kind(state: GameState, action: Action) -> str:
+    pr = state.prompt
+    pending = (pr.args.get("pending") or []) if pr is not None else []
+    i = action.args.get("index", -1)
+    return str(pending[i].get("kind", "")) if isinstance(i, int) and 0 <= i < len(pending) else ""
 
 
 def _new_effects(before: GameState, after: GameState) -> list:

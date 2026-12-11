@@ -626,6 +626,7 @@ def turn_actions(events: list[Event], seat: int, seat_of: dict[str, int], move_o
                 continue
         if t == "pDiscardCards" and "Map T1 effect" in e.log and (not chose or any(x.type == "chooseActionCard" for x in events[events.index(e) + 1:])):      # (before a Multiplier repetition too)
             t1_card = _key(a["cards"][0]["id"])
+            add(Action(seat, "t1_discard", {"card": t1_card}), e)          # (a move of its own, as BGA logs it: the +1 waits for the card choice)
             continue
         if t == "chooseActionCard":
             chose = True
@@ -647,7 +648,6 @@ def turn_actions(events: list[Event], seat: int, seat_of: dict[str, int], move_o
                 spend = paid + t1_in
             unpaid = max(0, spend - paid - t1_in)      # strength the log shows without X tokens: map 12 (AI) conceals low strengths, the harness checks it
             add(Action(seat, "choose_action_card", {"type": chosen, "spend": spend - unpaid - t1_in, **({"unpaid": unpaid} if unpaid else {}),
-                                                    **({"t1": t1_card} if t1_card else {}),
                                                     **({"hypnosis": True} if hypnotised else {})}), e)
             paid_total += spend - unpaid - t1_in
             t1_card = None                                 # (the discard counts for this action only: a Multiplier repetition pays its own strength)

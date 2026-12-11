@@ -65,7 +65,7 @@ def build_record(table_id, start: GameState, actions: list, players: list, origi
     state, eff, steps, kept = start, [], [], []
     for n, item in enumerate(actions, 1):
         act = Action(int(item["player"]), str(item["kind"]), dict(item.get("args") or {}))
-        if _canon(act) not in {_canon(a) for a in legal_actions(state)}:
+        if not forking.is_legal(state, act):
             raise ForkExportError(f"move {n} is not legal in its position")
         try:
             with recorder.recording() as rec:                             # (a board per log line, kept as `subs`: `sub_patches`)

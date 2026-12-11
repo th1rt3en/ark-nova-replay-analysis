@@ -1,6 +1,6 @@
 // [module] The step sound (setting "Animation sounds", Sound tab, off by default), every mode (replay, fork, sandbox, live game), the way BGA plays a short sound for every move. Same rule as the animal
 // sounds (animal-sounds.js `stepSounds`): one step forward (Next, the arrow key, autoplay), never a jump. What it plays depends on what the step did to the cards (`stepKind`, from the states
-// before and after): a card played (an animal into a zoo, a sponsor into play) = web/sounds/play-card.mp3; a step without played or drawn cards = step.mp3 (a swoosh); every card drawn (a hand
+// before and after): a card played (an animal into a zoo, a sponsor into play, a conservation project onto the association board) = web/sounds/play-card.mp3; a step without played or drawn cards = step.mp3 (a swoosh); every card drawn (a hand
 // got bigger: deck, display, snap, the starting hand of 8 + 2 endgame cards) = draw-card.mp3, one hit per card, struck exactly when that card's flight starts: card-motion.js marks the flights
 // (`noteCard`) and hands each one to `cardTick` once it runs. Cards that do not fly (animations off, a hidden hand, a search) get their hits on a plain beat. The very first deal of a game (with
 // or without an action card draft before it) is introduced by a pause once the step is shown (`PRE_SHUFFLE_MS`), two shuffles (`playShuffle`), then a pause (`DEAL_PAUSE_MS`), and only then do the cards fly (`openingLead`:
@@ -73,6 +73,7 @@ export function stepKind(before, after) {
     out = Math.max(out, Math.max(0, len(q.hand) - len(p.hand)) + Math.max(0, len(q.endgame_hand) - len(p.endgame_hand)));
     if (len(q.hand) === 0 && len(p.hand) >= 8) { dealt = true; if (a.every((o) => len(o.hand) === 0)) first = true; }   // (a starting hand; the first one: nobody holds a card yet)
   });
+  if (!played && len((after && after.projects_in_play) || []) > len((before && before.projects_in_play) || []) && b.some((p, i) => len(p.hand) < len((a[i] || {}).hand))) played = true;          // (a conservation project played from the hand onto the association board: the same sound as any played card)
   if (JSON.stringify((before && before.display) || []) !== JSON.stringify((after && after.display) || [])) moved = true;
   return { kind: first ? 'shuffle' : dealt ? 'deal' : played ? 'play' : n ? 'draw' : moved ? 'cards' : 'step', n, out };
 }

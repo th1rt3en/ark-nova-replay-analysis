@@ -1,3 +1,1023 @@
+## Production: the Fork button stays in the control panel, paled out, while the fork is off — 11 December 2026
+
+Owner: the production replay's control panel must look like the local one; only the Fork button is switched off, and Thong turns it on by setting `FORK_PUBLIC`.
+
+- `scripts/deploy_pages.py`: with `FORK_PUBLIC = False` the production copy of `observation-tower.html` (and `replay.html`) no longer hides the Fork button (`display: none` moved the other control buttons); the button gets `tabindex="-1" aria-disabled="true"` and the page gets `FORK_OFF_STYLE` (`#fork, .forkbtn { opacity: .45; pointer-events: none; }`, the look of a disabled Fork button): it keeps its place, cannot be hovered, clicked or reached with Tab. `fork.html` stays the hidden page. `FORK_PUBLIC = True` puts the fork page back in `PUBLIC_PAGES` and leaves the button as in develop (Cloud Run's `DISABLED_FEATURES` must drop `fork` too, or the fork's routes stay closed).
+- `tests/test_deploy_pages.py` checks the paled-out button; `CLAUDE.md` updated.
+
+## A sponsor's building with no legal place stays in the bar, greyed out, and is passed with Pass — 11 December 2026
+
+Owner: Expert on the Americas' kiosk (and every sponsor's building: Expert on Europe / Asia, Franchise Business, Expansion Area, Waza Large Animal Program ...) when no place is legal. Fork, sandbox and live play.
+
+- The engine already offers only the effect's skip then (the building is optional, or made optional when there is no room: `engine/effects.py`), so the game never gets stuck.
+- `web/js/action-bar.js`: `blockedBuild(e)` (a `build` effect of a sponsor, source `S###`, not a Reef Dweller's, with no `place_building` move and a skip). Such an effect is not a `deadEffect` any more: it is not passed by itself and it counts for `optionalOnly`, so the bar's one grey Pass passes it (with the other optional effects); while a mandatory effect waits there is no Pass, as for every optional effect.
+- `web/js/fork.js`: for each `blockedBuild` effect the bar shows the sponsor's grey building button (the piece's sprite and the sponsor's name, the same markup as the clickable one: `forkmove placeone abtn incbtn`), disabled, so the player sees why it cannot be placed. Not while a piece is being placed, in the break's income bar or while a snap view is open.
+- Every other effect that can do nothing (Sunbathing with an empty hand, a Trade that cannot be afforded, ...) is unchanged: no button, passed by itself.
+
+## Trade buttons read [A] -> [B]; the building menu has no number of spots — 11 December 2026
+
+Owner. Fork, sandbox and live play.
+
+- `web/js/fork.js`: every trade button (the Sponsors variant 1 side action and the Trade animal ability) is the paid icon, an arrow and the gained icon, no words (was "Trade A for B"); the button keeps "Trade A for B" as its `aria-label`. The arrow is `tradeArrow()` (`TRADE_ARROW`, an SVG: a line with a solid head in `currentColor`, option D of the owner's mock).
+- `web/css/parkposter.css` `.movepill .forkmove .tradearrow`: .72em high, its middle on the middle of the two icons and 10 px of space on each side (measured on the ink of 3x screenshots: equal within 0.3 px, the middles within 0.2 px).
+- `web/js/fork.js` `renderPlacementControls`: the piece menu of "Place a building" shows the piece only ("size 1", "kiosk"), not how many places it has ("- 7 spots"); the count is not kept any more. Finding the places is the player's job; the legal hexes are not marked on the map on purpose (owner).
+
+## The partner zoo / university space bonuses are buttons with the space as source — 10 December 2026
+
+Owner review of the projects and the association board (effect catalogue). Fork, sandbox and live play; replays pay at once.
+
+- `engine/association.py` `space_bonuses` / `_space_pay`: the 3rd partner zoo's worker is a `gain_worker` button "3rd Partner zoo"; the conservation of the 4th partner zoo / 3rd university is a gain button "[n conservation] 4th Partner zoo" / "3rd University" (source `association`, `label`); map 11's conservation for the third set and the points / worker of a custom or BDW map's space too ("{k}th Partner zoo" / "University"). The upgrade was already a button.
+- `web/js/action-bar.js`: the `gain_worker` button shows its `label` when it has one, and a labelled worker is never taken by itself.
+- `engine/project_effects.py`: docstring corrected; the 1 reputation of a new project was already an effect of its own (a button with the project's name), like the reputation of a slot.
+- Tests: `test_partner_zoo_and_university_space_bonuses_are_buttons_in_a_game_played_in_the_page`; `tests/test_turns.py` `test_in_a_fork_or_the_sandbox_the_other_seats_decision_does_not_end_the_undo` plays 4 seeds instead of 2 (random games: the seeds 5 / 8 no longer reached the "other seat in the checkpoint" case after the change of play). 300 passed, 58 skipped (incl. partner zoo bonuses, custom maps); differential on the 43 sample logs unchanged. Not clicked through in the browser.
+
+## The reputation track's conservation, X tokens and the appeal beyond 15 are buttons "Reputation" — 10 December 2026
+
+Owner review of the tracks (effect catalogue). Fork, sandbox and live play; replays pay at once as before.
+
+- `engine/game.py` `_gain` (reputation): in a game played in the page the track's conservation (11, 14), X token (12, 15) and the appeal for points beyond 15 are pending gains with `source: "reputation track"`, `label: "Reputation"` (the grey button "[icon] Reputation"); before, they were paid at once.
+- Test `test_reputation_track_gains_are_buttons_in_a_game_played_in_the_page`; `tests/test_bgalog.py` sponsor-income test checks only steps with a gain line (a sponsor that pays nothing has none; the random game shifted). 202 passed, 58 skipped; differential on the 43 sample logs unchanged. Not clicked through in the browser.
+- Catalogue only: the partner zoo / university bonus is already mandatory in the engine (skipped only when no tile is left); the size-2 enclosure is the notepad's bonus space (paid at income too), optional.
+
+## Map 9's continent cube (notepad bonus) is mandatory; map A's Worker hex is a button — 10 December 2026
+
+Owner review of the placement bonuses (effect catalogue). Fork, sandbox and live play; replays unchanged.
+
+- `engine/bonuses.py`: the continent cube of the notepad (map 9's project bonus) is `optional: not played(config)` and its `legal` offers the skip only when it is optional or nothing can be removed (was always). Map 9's own "an animal in a continent area may remove its cube" stays optional.
+- `engine/game.py` `apply_placement_bonus`: map A's Worker hex is a `gain_worker` effect (source `map`) in a game played in the page, the grey "Worker" button; with no worker left nothing happens. `web/js/action-bar.js` `isAutoBonus`: a Worker placement bonus is no longer resolved by itself, and a `gain_worker` from the map never is.
+- Test `test_the_continent_notepad_bonus_and_map_a_worker_in_a_game_played_in_the_page`. 201 passed, 58 skipped; differential on the 43 sample logs unchanged. Not clicked through in the browser (no sample case).
+
+## The Animals action must play an animal ("Action stopped") — 10 December 2026
+
+Owner (BGA's rule, the BGA developer's way of checking it): the Animals action may only be used when an animal can be played; it is checked after the reputation of level II at strength 5, not before. Fork, sandbox and live play (`played(config)`); replays unchanged.
+
+- Choosing the card (`engine/game.py` `_has_moves_inner`): level II at strength 5 or more (X tokens included) can always be chosen (the reputation comes first); otherwise only when an animal can be played now (`engine/animals_action.py` `can_play_any`: the action's `legal` on a copy of the state, with Ignore Animals' single-animal choice too). The same for a second action (Determination, Action: Animals) and for the opponent's Animals card through Hypnosis (no longer always allowed: the Hypnosis choices go through `_with_moves`).
+- Inside the action, before the first animal and while no animal can be played (`can_play_any` false), every move that cannot be taken back (`turns.irreversible`: a card drawn from the deck, cards revealed ...) is refused: `game.animals_stopped(state)` lists them, `legal_actions` leaves them out. Moves that can be taken back stay (taking a card of the range: it may make an animal playable, else the player takes it back). Example (test): level II strength 5, reputation 9 -> 10, 10 money, the only animal a Lama in folder 5 (15 from the display, 10 from the hand): the action can be chosen, taking the Lama works, drawing from the deck is refused.
+- No ending before the first animal: `animals_action.legal` and `_prompt_actions` no longer add `finish_animals` before an animal in a game played in the page; a player who cannot play anything has Undo / Restart, as on BGA.
+- `replay/fork.py` `encode_actions` appends the refused moves with `blocked: true` (fork, sandbox and live use it), so their buttons stay; `web/js/fork.js` `playFork` shows "Action stopped" for them instead of playing (the frame of the "Impossible to undo" warning, the mode's header colour, text "You cannot take this irreversible action because you cannot play any animal.", one Confirm; Enter / Esc / a click outside close it).
+- Tests: `test_the_animals_action_must_play_an_animal`, `test_the_animals_action_below_strength_5_needs_a_playable_animal_now` (tests/test_animal_abilities.py). 203 passed, 58 skipped (engine, fork, sandbox, live, log, harbor, substeps, version tests); differential on the 43 sample logs unchanged. Browser: the Lama position injected into a fork page: bar "must take 1 card from display in reputation range (reputation track) | Draw 1 Card from the Deck"; clicking the deck button shows "Action stopped", nothing is drawn.
+
+## Mark Animals II's reputation is a button; the second snap of Snap Cards is passed with the grey Pass — 10 December 2026
+
+Owner review of the action cards (effect catalogue).
+
+- `engine/animals_action.py`: Mark Animals, level II: an animal with the player's own mark played from the display gives 1 reputation; in a game played in the page it is a pending gain with `label: "Mark Animals"` among the animal's gains (the button reads "[1 reputation] Mark Animals"); replays pay it at once. Test `test_mark_animals_reputation_is_a_button_in_a_game_played_in_the_page`.
+- `web/js/fork.js`: `skip_snap` (declining the second snap of Snap Cards, level II, strength 5) is drawn as the grey Pass, like `skip_extra` (was the engine's raw "Skip snap" among the other moves).
+- Checks: 190 passed, 58 skipped (engine, fork, sandbox, live, log tests); differential on the 43 sample logs unchanged. Not clicked through in the browser (no sample case).
+
+## Sponsors: appeal / conservation of their own effects are buttons; Talented Communicator's worker a button; Rhesus Monkey Park's X token silent; Franchise / Expansion Area buildings mandatory; Breeding tokens chosen by themselves — 10 December 2026
+
+Owner review of the sponsors (effect catalogue). Fork, sandbox and live play; replays pay as before.
+
+- `engine/sponsor_extras.py` `special_on_play`: `pay(res, n)`: in a game played in the page the appeal / conservation of a sponsor's own effect is a pending gain (a grey button with the sponsor's name): Medical Breakthrough (appeal per supported project), Basic Research and Release of Patents (conservation; the other player's 2 money each stays silent), Expert in Small / Large Animals, Native Seabirds / Lizards / Farm Animals, Free-Range New World Monkeys, Farm Cat. Money (Veterinarian, Diversity Researcher, Explorer, Waza Small Animal Program, Conference on Europe, Federal Grants' 3 on play) stays silent.
+- `engine/effects.py`: Talented Communicator hires with a `gain_worker` button (like Full-throated) when a worker is left; Rhesus Monkey Park's X token is paid at once (no button). Inventive keeps its button (a Trade of the same Reef activation may spend a token first at 5 X tokens). Explorer keeps its one button "appeal | money".
+- `engine/card_programs.py` `OPTIONAL_BUILD` is only Waza Large Animal Program now: Franchise Business's kiosk and Expansion Area's size-3 are mandatory (owner, to be confirmed); with no room for them the building is optional (`effects.on_play`, as for a kiosk / pavilion), so the card never blocks the game.
+- `web/js/fork.js` slot choice of a project: a slot that can be reached with the notepad's icon token or a Breeding Cooperation / Breeding Program token is played with the fewest tokens, a Breeding token before the icon token (which keeps its warning); no menu any more.
+- Tests: `tests/test_sponsor_review.py` (Basic Research, Talented Communicator, Rhesus Monkey Park). Run with the engine, fork, sandbox, live and log tests: 188 passed (the new test fixed after), 58 skipped. Differential on the 43 sample logs: unchanged.
+
+## Optional effects: one Pass once only optional effects are left; an effect that can do nothing passes by itself; attacks and draws are mandatory — 10 December 2026
+
+Owner review of the animal abilities (catalogue of every effect, 10 December). Fork, sandbox and live play; replays unchanged.
+
+- Pass rule (`web/js/action-bar.js` `optionalOnly`, `passAllOptional`; `web/js/fork.js` forkBar): when every effect left in the effects bar is optional (each has a `skip_effect`), ONE grey Pass is shown; it passes all of them one after the other as one run (`allGroup`: one Undo takes them all back). While a mandatory effect waits there is no Pass. The Pass of an opened view or menu (Sunbathing's view, a menu, the building being placed) stays and passes that effect only. The old generic Pass of an optional effect that could not be used now is gone. Because the Pass is a second button, a lone optional effect is no longer clicked by itself (`soleTarget`): Discount Animals' 2:1, a Trade with one direction, Marketing (animal, Okapi Stable, bonus), Marine Research Expedition, Hunter Animals' Hunter can now be declined.
+- An effect that can do nothing (`deadEffect`, now general): only its skip is legal (no `choose_effect` for it; a building with no `place_building` of its type; a take with no `take_cards`). No button and no Pass; once only such effects are left it is passed by itself (`deadSkip` / `tickAuto`), as Sunbathing with an empty hand already was.
+- Declining a second action (`skip_extra`: Action: X, Determination, the Multiplier after an X-back) is the grey Pass (was the engine's raw "Skip extra" among the other moves).
+- Engine (`engine/animal_abilities.py`): Venom and Constriction are attacks and never optional, Sprint and Monkey Gang must be done: `optional: not played(config)` (replays keep them passable: the differential leaves an effect BGA logs nothing for). Petting Zoo Animal is an appeal effect of its own in a game played in the page (`confirm_turns`), source = the animal, so the button reads "[6 appeal] Horse" (Pack keeps "Pack"); replays pay at once.
+- Engine (`engine/game.py`): Hypnosis stays optional, but once used, an action of the opponent's slot 1-3 or its X-back must be taken: no `skip_extra` in a game played in the page (Undo goes back to the Hypnosis button).
+- Tests: `tests/test_animal_abilities.py` (`test_attacks_and_draws_are_never_optional`, `test_petting_zoo_animal_is_a_button_named_after_the_animal_in_a_game_played_in_the_page`, `test_hypnosis_once_used_must_take_an_action_in_a_game_played_in_the_page`). Run: animal abilities, turns, sandbox, fork, live service, engine turn, fork confirm, live, problem fixes, bgalog: 185 passed, 58 skipped. Differential on the 43 sample logs: unchanged (22 problems, 2573 turns). Browser (853899676 seed 473-000): after the snap "2:1 | Sea Turtle Tank | Expert on Asia | Pass", Pass passes all three, one Undo brings them back.
+- Determination (owner, same day): the second action must be taken in a game played in the page: `engine/game.py` offers no `skip_extra` for a second action that is not optional when an action or an X-back is possible (replays keep it; Action: X stays optional). Test `test_determination_must_take_the_second_action_in_a_game_played_in_the_page`; 65 + 112 tests passed, differential unchanged.
+
+## Dead code removed: the replay's "must confirm or restart your turn" bar — 10 December 2026
+
+`web/js/action-bar.js` `actionBar` had a branch for the replay (not fork / sandbox / live) drawing "X must confirm or restart your turn" with greyed Confirm / Undo / Restart on the step that ends a turn. It never ran: frames.js makes the 'gate' frame only in live play (`PLAY && turnEnds(i)`). Removed with the `bar.dataset.gate` flag it set (and its reset and the check in the break mug, `!bar.dataset.gate`); comments of `actionBar` and frames.js describe the 'gate' frame as it is (live play only, the step's bar). Nothing changes on screen.
+
+## The replay's discard prompt: "1 card" / "2 cards", not "card(s)" — 10 December 2026
+
+Owner: "must discard 1 card" or "must discard X cards" (X >= 2). `web/js/action-bar.js` (the `o.discard` branch of the bar, break hand limit and endgame card discards): the noun gets an "s" only when the count is not 1 ("1 endgame card", "2 endgame cards").
+
+## A sponsor's break income names the sponsor in the log, not "map income" — 10 December 2026
+
+Fork UI audit (map 1): a sponsor's income in a break was logged "X gains 3 money (map income)". `src/ark_nova/live/bgalog.py` named every income except kiosk and appeal "map income", and logged only money.
+
+- `live/bgalog.py` `_effect_line`: a `choose_effect` with `apply: "income_sponsor"` writes BGA's line `X gains <all gains> (<card name>)` (BGA's template `${player_name} gains ${bonuses_desc} (${card_name})`, checked in log_examples: "gains 3 money (Federal Grants)", "gains 1 xtoken (Technology Institute)"); nothing paid = no line. Fork, sandbox and live play use this writer; the replay keeps BGA's own text.
+- `tests/test_bgalog.py`: `test_a_sponsor_s_break_income_names_the_sponsor_not_the_map` (random games, e.g. "Alice gains 3 money (Sponsorship: Vultures)").
+
+## An animal's Snapping and Sprint of 1 are named without the 1 — 10 December 2026
+
+Owner: the Veiled Chameleon's button says "Snapping", not "Snapping 1" (the same for Sprint); Hunter, Perception, Scuba Dive and Scavenging keep their number.
+
+- `web/js/action-bar.js` `plainName`: `Snapping 1` / `Sprint 1` -> `Snapping` / `Sprint` on the buttons (the animal's Snapping button of `genericBar` and the generic effect button). `Snapping 2` stays. The names in the engine, the log and the narration are unchanged.
+
+## A sponsor's trigger is a grey button with the effect's icon and the sponsor's name — 10 December 2026
+
+Owner: every sponsor trigger that affects other cards shows the sponsor that causes it (not the ability), grey, with an icon where there is one.
+
+- `web/js/action-bar.js` `effectButton`: for an effect whose `source` is a sponsor (`S\d{3}`) and that is not a gain, the button's children are replaced by `sponsorIcon(e)` + `cardName(e.source)` (`SPONSOR_ICON`: Sunbathing `r7c12`, Pouch `r7c11`, Clever `r6c6`, Mark `r3c3`, Marketing `r7c6`; a reveal takes Hunter / Perception / Scuba Dive from `ANIMAL_REVEAL_ICON`; the Marine Research Expedition: `r4c3` (Scuba Dive 3) and `r4c14` (the person sponsor card, "send a person away")). All are `incbtn` (grey). Gains (Spokesperson, Science Museum, Rhesus Monkey Park, Meerkat Den, Polar Bear Exhibit, Explorer) keep the amount icon + the sponsor's name (already the `gain` branch). Conference on Australia's Enlarge has no icon (name only).
+- `web/js/fork.js` `renderPlacementControls`: the single-piece button of a sponsor's building (Expert on Asia / the Americas / Europe: pavilion, kiosk, size-1) is grey (`abtn incbtn`) with the piece's sprite and the sponsor's name instead of "Place a Pavilion".
+- `deadEffect` also covers a sponsor's Marketing (Okapi Stable) with no sponsor to play: no button, passed by itself like Sunbathing with an empty hand.
+
+## The end of a level II action is a Pass; the second animal's step always waits for it — 10 December 2026
+
+Owner (BGA screenshot: "You may play one card from hand or within reputation range (2/2)" with only Pass): no "Finish X" buttons anywhere in the gameplay modes, and the step of the next animal is shown even when none can be played.
+
+- `web/js/fork.js`: `FINISH_KINDS` (`finish_animals`, `finish_build`, `finish_sponsors`, `finish_association`): the move is claimed and drawn as the grey Pass (`btn(a, 'Pass')`, after the generic Passes, before Undo / Restart). Before, it fell into the leftover moves and showed the engine's text ("Finish Animals", "Finish Sponsors", ...).
+- `engine/animals_action.py` `after_step`: in a game played in the page (`played(config)`), after an animal, when the action has room for another one (not `single`, not `capped`, fewer than `max_animals`) but none can be played, the step stays open with only `finish_animals` ("may play an animal ... (2/2)" + Pass). Replays end the action by themselves as before. Test `tests/test_animal_abilities.py::test_the_second_animal_step_waits_for_pass_in_a_game_played_in_the_page`.
+- `engine/effects.py` `skip`: a snap, and a Magnet in a game played in the page, can be skipped only when nothing can be done (`_nothing_to_do` knows the snap: no card to snap, no refill), matching `legal` (self-play in `tests/test_turns.py` sent the skip that `legal` offered for a snap with an empty display and `skip` refused it).
+
+## The placement bonus card take cannot be passed — 10 December 2026
+
+Owner (BGA screenshot, table 960926490: "You must take 1 card from display in reputation range (placement bonus)" with only "Draw one card from deck", no Pass): the zoo map's take-in-range-or-deck placement bonus had a Pass in the gameplay modes.
+
+- `engine/game.py` `apply_placement_bonus`: the `take` effect of `take-in-range-or-deck` is `optional: not played(config)`: no `skip_effect` in fork / sandbox / live play. A replay still passes it, because one sample log has no card after the bonus (946201490 turn 30, a turn that already mismatches on placements; making it mandatory there drops the turn from the differential). Differential on all 43 sample logs: the same results. Test `tests/test_animal_abilities.py::test_the_placement_bonus_card_take_cannot_be_passed_in_a_game_played_in_the_page`.
+- Every other card take was already mandatory (reputation track, project / notepad bonus incl. the conservation bonus's 3 cards, Science Lab, sponsors that give a card, a card instead of a donation, Reef Dweller "Take Card in Range").
+
+## Snapping and the Magnets are never optional; Sunbathing / Pouch / Glide with an empty hand pass by themselves — 10 December 2026
+
+Owner: Snapping must never be passable, whatever gives it, and the Magnets must be used; an effect that takes hand cards with an empty hand has no Pass; a sponsor's building among other effects says "must choose an effect".
+
+- `engine/effects.py` `legal`: a snap (`take` with `snap`) gets a `skip_effect` only when nothing can be snapped (no card of the display, no small animal for Waza, and no refill of Snapping 2's second snap), the effect's `optional` flag is not read. This covers an animal's Snapping 1 / 2, the project's and the notepad's Snapping bonus (5 / 8 conservation, the maximum reputation's bonus with the bigger hand: `bonuses.py`, already `optional: False`), the break's Snapping income, BDW1's species bonus and Waza Small Animal Program (`animals_action.py`, now `optional: False` too). A `magnet` effect (Sponsor Magnet, Sea Animal Magnet: `optional: False` already; map 12's Animal Magnet) has no skip in a game played in the page (`played(config)`); `bonuses.py` makes the Animal Magnet `optional: not played(config)`, since a replay must still pass it (BGA logs nothing when no animal is taken, 801879816 turn 67, `tests/test_replay_effect_order.py`). Differential check on the 43 sample logs (Snapping animals, Waza, Muskox, Zooplankton): the same results before and after; no sample log has map 12's Animal Magnet. Tests `tests/test_animal_abilities.py::test_snapping_is_never_optional`, `::test_a_magnet_is_never_optional_in_a_game_played_in_the_page`.
+- `web/js/action-bar.js`: `deadEffect(e)` = a `sell` / `pouch` / `glide` effect with no `choose_effect` (empty hand) but a skip. `effectButton` gives it no button; `deadSkip(o)` is its skip when every remaining decision of the prompt is such a skip (free actions and the turn's buttons aside), and `tickAuto` plays it by itself (one Undo with the step before, like `tickSole`; `S.autoOne` stops a repeat), triggered from `genericBar` and the end of `incomeBar` (map 7's Pouch income). While other effects wait it stays hidden (a snap may still bring a card; then its button appears).
+- `web/js/fork.js`: the skips of such effects are claimed, so no generic Pass stands for them.
+- `web/js/action-bar.js` `genericBar`: `effectsOnly` is also true when building pieces are pending beside other effects, so the bar says "must choose an effect" with the effect buttons and the building's control, not "may place a building" (a building alone keeps its sentence).
+
+## An animal's Snapping is a button and must be taken; no stray Pass in the effects bar — 10 December 2026
+
+Owner (Veiled Chameleon + Sea Turtle Tank + a pavilion sponsor): the effects bar had a Pass although nothing could be passed there, clicking Sunbathing showed two Passes, and Snapping had no button (the display cards were clicked directly). Causes: the engine made an animal's Snapping optional, so its `skip_effect` had no control of its own and `fork.js` added it as the generic Pass (`loose`), in the chooser and again beside Sunbathing's own Pass.
+
+- `engine/animals_action.py`: the snaps of an animal's Snapping 1 / 2 are `optional: False` (see the next entry for every other snap). Differential check on the 35 sample logs with a Snapping animal: the same results before and after.
+- `replay/options.py` `effect_name`: a snap effect is named like its card's ability, "Snapping 1" / "Snapping 2" ("Snapping" for a sponsor's).
+- `web/js/action-bar.js`: `cardSnaps(o)` = the snaps of an animal / sponsor among the pending effects of a gameplay mode (not the Cards action, the break's income, a bonus's own snap view). `genericBar` (the `o.take` branch) shows them as one grey button each ("[Snapping icon] Snapping 1", one button for the two snaps of Snapping 2) among the other effect buttons, prompt "must choose an effect". Clicking sets `S.takeOpen`; the bar becomes BGA's "Snapping: X must snap one card" (`snapPrompt`) with Cancel (back to the effects), "Refill the display" between the two snaps of Snapping 2, Pass only when nothing can be snapped; the other effects wait. `takeAllowed`: the display can be clicked for such a snap only once it is open. `cardSnapOpen(o)` is exported.
+- `web/js/fork.js`: a display card selected in that view gets `snapBar` (Confirm / Cancel), as for the bonus's snap view; the sponsor's building controls ("Place a Pavilion") are not drawn while it is open; the Sunbathing / Glide and Shark Attack choices set `S.forkSolo`, so no generic Pass of another effect is added beside their own Pass.
+
+## Sponsor effects are grey; a sponsor's Sunbathing shows its number — 10 December 2026
+
+Owner: the effect buttons of a sponsor look like an animal's (grey, `incbtn`), and the Sea Turtle Tank's effect reads "Sunbathing 2", not "Sunbathing".
+
+- `web/js/action-bar.js`: `isSponsorEffect(e)` (the effect's `source` is a sponsor key, `S<number>`); `effectButton` gives such a button the grey `incbtn` class like `isAnimalEffect` and the placement bonuses.
+- `src/ark_nova/replay/options.py` `effect_name`: for a `sell` effect without an ability on its card (a sponsor: the data has no `Sunbathing` ability for S250) the number is the effect's `max`, so "Sunbathing 2"; `max` 1 stays "Sunbathing". Animals and projects are unchanged (the card's ability name / `max`).
+
+## Choosing the enclosure for an animal works like BGA — 10 December 2026
+
+Owner (mock option A approved): the enclosures a selected animal can go to have a black border and no tint; nothing is preselected and there is no Confirm until one is clicked; the clicked one turns blue and Confirm appears (it plays the animal). Cancel unselects the animal, Undo / Restart as before.
+
+- `web/js/fork.js`: the random preselection of the smallest enclosure (`S.animalEnc` set when the animal was picked) is gone; the Confirm button is only added once an enclosure is clicked (was: a disabled Confirm).
+- `web/js/board.js`: the animal's enclosure paths have the class `animalpick` besides `encpick`.
+- `web/css/replay.css`: `.encpick.animalpick` = no fill, black stroke 9 (about 5 px on screen), round caps / joins; `.on` = BGA blue `#004CFF`. The other enclosure choices (Cut Down, Enlarge, Reposition, Move in, Release) keep the plain `.encpick` look.
+
+## A card picked to be played has the orange frame and the star seal — 10 December 2026
+
+Owner: an animal (Animals action), a sponsor (Sponsors action) or a conservation project (Association action) picked in the hand or the display showed the green check of a plain selection; it now has the orange frame and the orange seal with the cream star (the star of the draft's kept card and of the reveal lightbox).
+
+- `web/js/fork.js` (`forkBar`): body class `playpick` while a `play_animal`, `play_sponsor` or `association_task` with a `project` is offered (not with `sunpick` / `takepick`, which keep their own seals).
+- `web/css/parkposter.css`: `.playpick` joins the Sunbathing pick's rules (orange outline, no green tint, the seal on the top-right corner); its seal shows the draft's star.
+
+## Animals / Sponsors prompt: where the card is played from, and "(1/2)" — 10 December 2026
+
+Owner (BGA's "You must play one card from hand (1/2)", our wording "play an animal" kept): the prompt says where by the side of the action card, not by what could be played (side I: "from hand", side II: "from hand or display"), and an Animals action that plays two animals counts them.
+
+- `src/ark_nova/replay/options.py` (`step_options`): an `animals_play` prompt carries `animals: {level, n, max}` (`level` = `animals_action.live_level`, an upgrade during the action counts; `n` = the animal now, `max` = `max_animals`, 1 after Ignore Animals' single choice).
+- `web/js/action-bar.js` `promptSentence`: "must play an animal from hand (1/2)", "may play an animal from hand or display (2/2)"; the count only when `max` is 2 (none for the Waza Small Animal Program's extra animal, `n` > `max`).
+- `sponsorsBar`: "from hand" / "from hand or display" by `sp.level` (was: by the sponsors that could be played now); "cannot play a sponsor card: must break for money" still comes when nothing can be played. No count for sponsors.
+
+## Action card names in step texts have the space: "Animals II" — 10 December 2026
+
+Owner: "Willjo22 gains 1 (AnimalsII)" read as one word in the move bar and the Log, in every mode including replays. The text comes from the source name of the gain (BGA's own icon names `AnimalsII`, `CardsI`, ...).
+
+- `web/js/log-labels.js` (`amountMarkup`, the one place every step text of the bar and of the Log goes through, `labelNode`): `ACARD_SIDE_RE` writes the five action card names with their side as "Animals II" / "Cards I" / "Sponsors II" / "Build II" / "Association II". Not touched: "action card SponsorsII" and "upgrades BuildII", which `actionMarkup` turns into the action card icon (they keep their unspaced spelling as input, the Python lines of `live/bgalog.py` too).
+
+## An animal's Scavenging is one button with its number — 10 December 2026
+
+Owner: clicking "Scavenging 3" only turned it into a second button "Scavenging" (no number); that one then drew. Cause: Scavenging was a deferred ability (`DEFERRED` in `engine/animal_abilities.py`, an `ability` effect whose click runs `activate`), and in a game played in the page `_scavenge` makes the draw a reveal move of its own again: two clicks for one draw.
+
+- Engine (`effects_for`): in a played game (`state.played`: fork, sandbox, live) Scavenging returns the `scavenge` effect at once; its button is the reveal move. Replays keep the deferred `ability` effect (BGA's log). Sprint and Monkey Gang stay deferred (their click draws at once: one click); Hunter / Perception / Scuba Dive are `reveal` effects (one click, the reveal move).
+- Bar (`web/js/action-bar.js`): the scavenge buttons that open the lightbox read `scavName(e)` ("Scavenging 3", the effect's name), not the bare word.
+- Tests: `tests/test_scavenging_one_click.py`.
+
+## Pay 2 money : 1 appeal button: the icons alone, a tight colon — 10 December 2026
+
+- `web/js/action-bar.js` (`pay_appeal`): the button is "[2 money icon] : [1 appeal icon]", no "Pay"; class `payappeal`.
+- `web/css/parkposter.css`: `.abtn.deckbtn.payappeal` has a 3 px gap (was the 8 px of the grey buttons) and its colon is lifted 1 px (`translate: 0 -1px`) so the dots sit on the middle line of the icons (measured: they were 1 px low).
+
+## Animal ability buttons have the ability's icon in front — 10 December 2026
+
+Owner: the grey button of an animal's ability (`isAnimalEffect`) shows the plain icon of the ability (28 px, no badge) in front of its name, as in the approved mock (option A).
+
+- `web/js/action-bar.js`: `animalIcon(e)` (tables `ANIMAL_ICON` by effect kind, `ANIMAL_ABILITY_ICON` for the deferred `ability` effects by name, `ANIMAL_REVEAL_ICON` for the `reveal` effects by name) returns the picture; `effectButton` puts it in front of the name (generic buttons, the Adapt / Resistance / Scavenging buttons that open a lightbox, which are grey now too, the animal's Clever and Pouch, which had only the icon / the icon behind the word).
+- Icons: Adapt `r10c15`, Clever, Mark, Pouch, Shark Attack, Scavenging, Perception from the HD set (ids `r6c6`, `r3c3`, `r7c11`, `r5c1`, `r4c10`, `r7c10`), Constriction `r2c9`, Pilfering `r2c11`, Hypnosis `r2c10`, Venom `r2c12`, Determination `r6c7`, Cut Down `r4c1`, Extra Shift `r4c6`, Hunter `r7c7`, Scuba Dive `r4c3`, Sprint `r6c11` (card draw), Monkey Gang `r2c6`, Sunbathing `r7c12`; Full-throated keeps the worker icon; Inventive's gain already shows the X token.
+- No icon (not asked for): Digging, Glide, Symbiosis, Trade, Jumping, the magnets, Marketing, Assertion, Dominance. No button: Multiplier, Peacocking, Posturing, Petting Zoo, Helpful, Camouflage, Flock Animal, Determination (a second action).
+
+## Full-throated: the worker is a button the player clicks when they like — 10 December 2026
+
+Owner: an animal ability is a decision of the player, and the worker of Full-throated (A411 Grizzly Bear, A416 Eurasian Brown Bear, A421 New Zealand Fur Seal) can pay a map reward (the last worker's conservation, map T1's reputation, map 14's person sponsor, map 11's upgrade, a custom / BDW map's worker space), so the player chooses when to hire it. Owner's decisions on the other abilities that act at once: Petting Zoo Animal, Determination, Multiplier and the passive ones (Helpful, Camouflage, Flock Animal) stay without a button.
+
+- Engine (`engine/animal_abilities.py`, `effects_for`): with `confirm_turns` (fork, sandbox, live play) Full-throated returns `{"kind": "gain_worker", "source": <animal key>}`, the effect of the reputation-8 worker (legal move, resolution with `bonuses.hire_worker`, Undo: all as before); no effect when no worker is left in the supply. Replays (`confirm_turns` off) hire at once as BGA's log shows, so replays and the differential test are unchanged.
+- Bar (`web/js/action-bar.js`): the `gain_worker` button reads "Full-throated" (worker icon, grey) when its source is an animal (`isAnimalEffect`), "Worker" for the reputation worker; `isAutoBonus` never resolves an animal's worker by itself (the `S.autoChain` after an automatic placement bonus is only for the reputation worker).
+- Log (`live/bgalog.py`): "X gains a new Association worker (Full-throated)" when the effect comes from an animal (was "(reputation bonus)" for every `gain_worker`).
+- Tests: `tests/test_full_throated.py`.
+
+## Animal abilities have the grey effect button — 10 December 2026
+
+Owner: every effect that comes from an animal card's ability (Scavenging 3 of the Cinereous Vulture, Venom, Pouch, Sprint, ...) is drawn with the grey look of the placement bonuses (`incbtn`), not the blue one. `isAnimalEffect(e)` in `web/js/action-bar.js` (`e.source` is an animal key, `A` + number) next to `isPlacementEffect`, used where the effect button gets its class (`genericBar`). Sponsor, project and map effects are unchanged.
+
+## Association reputation task: no "(association)" in the step text — 10 December 2026
+
+Owner: the line of the reputation task of the Association action reads "X gains 2 reputation" (`src/ark_nova/live/bgalog.py`, task `reputation`; was "... (association)"). Applies to the steps of fork, sandbox and live play. The gain of a partner zoo / university taken as a bonus keeps its own words.
+
+## Partner zoo tiles have the same outline width as the university tiles — 10 December 2026
+
+Owner: the partner zoo tiles looked thinner outlined than the universities, on the association board and on the player strip. Global change, every mode (replay, fork, sandbox, live play): both come from the same sprites.
+
+- Cause: the sprites (`web/icons/r1c2..r1c6.webp`, the continent tiles; `icons.js` `Africa: 'r1c2'` ... `Europe: 'r1c6'`) and the university sprites (`r7c14`, `r7c15`, `r8c1..r8c8`) have the same ~4.2 px dark outline, but `association.js` draws the partner zoos at 218/190 = 1.15x on the board (1.41x on the strip) and the universities at 230/137 = 1.68x (2.08x on the strip), so a university outline looks ~7 px thick, a partner zoo's ~4.8 px.
+- Fix: the five partner zoo sprites have a 6.2 px outline now (painted inward, so the silhouette and every coordinate in `association.js` stay as they are). `scripts/thicken_partner_outline.py` does it; `scripts/build_icons.py` calls it at the end (a rebuild of the sheet cuts the plain sprites again, so keep that call; do not run the script twice on the same file). The university sprites are untouched.
+- The partner zoo buttons of the association bar (`tilePic` in `web/js/action-bar.js`) keep the plain sprite: `web/icons/r1c2..r1c6_plain.webp` (written by the same script before it thickens, 4.2 px outline), because at 44 px with the button's drop shadow (`.abtn img`) the thick outline looked far heavier than the university buttons' (owner 2026-12-10). Every other place (board, strip, `assocbar.js`, `assoc-motion.js`) uses the thick `r1cN`.
+- `iconUrl` in `web/js/icons.js` asks for `/icons/<id>.webp?v=art20261210` (was `art20261112`) so browsers load the new sprites.
+
+## Association: Undo goes back to the list the tile / project was taken from; Cancel in the effect of a species university — 10 December 2026
+
+Owner: Undo goes one step back, not to the start of the Association action (the task list); after a species university is chosen ("X must choose an effect", e.g. Find a Predator) a Cancel goes one step back to the species choice.
+
+- `S.assocLast = {at, mode, species}` (state.js; `S.assocPending` carries it from the sending of the move to its step): `assocViewOf(action)` (action-bar.js) is set for an `association_task` of the university, the partner zoo or a conservation project (`ASSOC_LISTS`): `mode` = the task (= the list `S.assocMode` that was open), `species` = the species choice that was open for a university (null: none). `playFork` / `playLive` set it as pending, `commitSteps` (fork.js, fork + sandbox) and `pushLive` (play.js, live) turn it into `assocLast` with `at` = the last step of the move (any other move, or none pending, sets it to null). `assocBack()` = `assocLast` while `at === S.step`.
+- Undo (`turnButtons` for fork, `playTurnButtons` for live / sandbox): `reopenAfterUndo()` is taken before the Undo and called after it when the step changed: `assocMode = mode`, `assocSpecies = null` = the list of universities / of partner zoos / of projects ("must choose a project to support"). The later steps of a project (its slot, its bonus) are decisions of the engine's prompt: Undo from them goes back one move to the slot choice / the bonus choice by itself (it is drawn from the prompt). This replaces owner 2026-12-09 "Undo goes back to the tasks" for projects.
+- Cancel (`genericBar`, effect list, `forkmove passbtn skipcancel`): only when the university came from the species choice (`species` set) and a step can be taken back (`canStepBack`: the fork's `turnTargets` / the engine's `undo_last`); it is `stepCancel(...)` (the last move is taken back like Undo) and reopens the species choice. Gone as soon as another move (a free action) is played inside the effect: the last move is then not the university.
+
+## A free action returns to the decision it was played from; several stored cards come back in one move — 10 December 2026
+
+Owner: after an "any time during your turn" move the player is back at the decision they were in (the species choice of a university, an opened effect, ...), not at the start of the action.
+
+- `web/js/park.js` (new): the free actions (`unstore`, `harbor_sell`, `use_token`, `t1_discard`, `pay_venom`) are moves, and every new step clears the viewer's open views (`playback.js` `go`). `parkChoice(action)` (called first in `fork.js` `playFork` and `play.js` `playLive`) saves the open views when a free action is sent, with the decision's key (`decisionKey`: prompt, seat, open effects (index, kind, source), association project, from the step's `options`); `restoreParked()` (called by `go` right after the clear) gives them back on the first step with actions and the same key: at once after Unstore / the harbor sale / T1 / Venom, after the token's own decisions for a token (Marketing: the sponsor and its effects, Extra Shift: the worker; checked with the engine that the original prompt comes back unchanged). Dropped when the viewer goes to the parked step or earlier (Undo, Restart, looking back), when the active player changes, after any other move (except `choose_effect` / `skip_effect` / `take_cards` / `place_building` / `play_sponsor` inside a token's effects). Given back: the decision modes (`PARK_KEYS`); not given back: the free actions' own views, `placement`, `forkMenu` (old move objects), `forkSpend` (its own `keepSpend` carry), `animalEnc` / `snapCard` and the card selections (kept by their place in the hand, which a free action changes). Every view checks its moves when drawn, so a view given back never offers an illegal move.
+- `CHOICE_KEYS` moved from `play.js` to `park.js` (live play's "keep the choice when the other player moved" uses it as before).
+- Map 11 Unstore of several cards is one move: the unstore view's Confirm sends `{kind: 'unstore', args: {cards: [...]}}` for two or more cards (one card: the legal single move). Engine `game.py` `unstore` takes `card` or `cards`; `legal_actions` still offers one move per card, and `replay/fork.py is_legal` (now used by `fork.play`, `fork_export`, both checks of `live/service.py`) accepts the list when every card alone is legal and the storage holds those copies. Log line (`live/bgalog.py`, BGA's words): "X takes A, B back into their hand (Map 11 Effect)", "You take ... back into your hand (Map 11 Effect)", the opponent / spectators "X takes 2 stored cards back into their hand (Map 11 Effect)" (was the engine's fallback "X unstore: card ..."). Tests `tests/test_unstore_several.py`.
+
+## The species choice of a blank university: "must choose a university", no Undo / Restart — 10 December 2026
+
+Owner: up to six species buttons (and longer names later) need the whole bar. The view after clicking the blank university (`web/js/action-bar.js` `speciesChoice()`, `S.assocSpecies`) says "[player] must choose a university" (the words of the choice between the kinds of university) and shows the species buttons and Cancel only: `forkBar` (`web/js/fork.js`) draws no Undo / Restart / Confirm while `speciesChoiceOpen()` (exported from `action-bar.js`; all three modes: fork, sandbox, live). The only view without them; Cancel returns to the kinds of university, the Undo of the step stays reachable from there. The right-hand free buttons (the Commercial Harbor sale, Unstore, the T1 discard) are not part of the turn buttons and stay: checked with the engine that on map 11 an Association action offers `unstore` at the `association_tasks` prompt while a card is stored (the button is active then, paled out when the storage is empty); an unstore is a move of its own, so the step changes and the view returns to the task list (`playback.js` resets `assocMode` / `assocSpecies` on every new step, as for every other view).
+
+## The tile buttons of the association (partner zoo / university) keep the tiles' proportions — 10 December 2026
+
+Owner: in "must choose a university" the species university looked bigger than the others. Cause: every tile picture was drawn 44 px high, but the species university sprite (`fac-generic`, and all `fac-science-<species>`) is 121 x 86 and the other three universities are 137 x 104, so the smaller one was scaled up. `tilePic(key)` in `web/js/action-bar.js` draws a university tile at the same scale as the others (height = 44 x the sprite's height / 104, from `S.iconSizes`; the box stays 44 px high so the buttons keep one height); a partner zoo stays 44 px. Used by the tile buttons of the association (`associationBar` and the `take_tile` effect button). The species chooser (`fac-science-<species>`, all one size) is unchanged.
+
+## A decision that resolving an effect leads to is a view of its own — 10 December 2026
+
+Owner: Herbivores' 2 conservation reached the 2 conservation space while a map 11 project upgrade was open; the worker / upgrade choice was drawn into the general effect list, three look-alike pentagons ("must choose an effect"). Rule (all gameplay modes): a decision that comes from resolving an effect is decided first, in a view with only its own buttons; the other open effects wait and come back after it.
+- Engine (`engine/game.py apply`, `engine/order.py`): the `focus` that a building's placement bonuses had (owner 2026-12-07) now also goes to every effect that joins the open effects prompt while one of its effects is resolved (`order.RESOLVES`: choose_effect, skip_effect, take_cards, place_building). Covers the 2 / 5 / 8 conservation spaces, the 10 conservation endgame discard, the reputation track bonuses, the upgrade of map 11's third worker / map T1, the association set bonuses, and anything these lead to in turn. Not a card's own effects (`source` a card key, `order.CARD_KEY`: a sponsor played by a Marketing joins the open effects, so Okapi Stable and the marketed building stay in any order), and only while the same prompt goes on (a prompt opened after the last effect, a break's incomes, starts without focus). `focus_filter` and the `_decides` safety net are unchanged; replays never come here.
+- Move bar (`web/js/action-bar.js`): the break's income list (`incomeBar`) shows only the focused effect too (it did not look at `focus`); the 2 conservation prompt ("must choose to gain a worker or an upgrade") counts the buttons shown, not all open effects.
+- Tests: `tests/test_effect_order.py` (the case above; a gain that reaches no space gives no focus). `tests/test_fork.py` / `tests/test_sandbox.py` expected a line for `confirm_turn`, silent since 2026-12-09: updated.
+
+## The upgrade view of a bonus has Cancel when other bonuses are open — 9 December 2026
+
+Owner (map 11 project / placement bonus): "must choose an action card to upgrade" (`web/js/fork.js`, `S.thresholdMode` stage `upgrade`) showed Cancel only for the 2 conservation bonus (`hire.length`). It shows it whenever another decision (`choose_effect` / `skip_effect` of another index) is open too, and returns to the bonus list. An upgrade that is the player's only decision still opens at once without Cancel (nothing to go back to, like every view opened that way).
+
+## Every way out of a choice in the move bar is the one grey "Cancel" — 9 December 2026
+
+Owner: the buttons that close a choice of the gameplay modes (fork / sandbox / live) said "Back" in the blue button style; there is one Cancel look (`.forkmove.passbtn.skipcancel`, `parkposter.css`: BGA's light grey) and now they all use it: the 2 conservation bonus's upgrade step, the university species and the partner zoo / university choice, Trade, Snapshot's sponsor discard / snap, the Sunbathing discard views, the Multiplier and Clever (slot 1) action card choices (`web/js/fork.js`, `web/js/action-bar.js`; the `.autoback` behaviour is unchanged). The stage buttons of the Move in / Release / Symbiosis / map 9 continent choices ("Back" to the previous stage) are removed: those views already have the choice's own Cancel (`bpickBar`), two Cancels beside each other would only confuse. No blue "Back" is left in the move bar; the account dialog's and the sandbox lobby's are not gameplay and stay.
+
+Owner: the buttons that close a choice of the gameplay modes (fork / sandbox / live) say "Cancel": the 2 conservation bonus's upgrade step, the university species and the partner zoo / university choice, Trade, Snapshot's sponsor discard / snap (and the Sunbathing discard views), Multiplier and Clever (slot 1) action card choices, the Move in / Release / Symbiosis stages and map 9's continent choice (`web/js/fork.js`, `web/js/action-bar.js`; the classes `forkmove` / `autoback` and the behaviour are unchanged). No "Back" button is left in the move bar; the account dialog's and the sandbox lobby's are not gameplay and stay.
+
+Owner: the second step of the 2 conservation bonus ("must choose an action card to upgrade", `S.thresholdMode.stage == 'upgrade'`, `web/js/fork.js forkBar`) closes the choice and returns to the worker / upgrade buttons; its button says "Cancel" now (was "Back").
+
+## No space before a colon in the gameplay log — 9 December 2026
+
+Owner: "X supports a conservation project : Herbivores" had a space before the colon (`live/bgalog.py`, the only generated text with one: searched `src/` and `web/js/`); it is "supports a conservation project: Herbivores" now. The replay's text of BGA's own lines goes the same way: `replay/view.py render_log` (every replay text passes through it) turns " :" into ":" ("supports a conservation project on the left slot : X", "End of game : X wins!"; `web/js/results.js` reads "slot: " now).
+
+## The placement bonus upgrade button is grey and says "Upgrade" — 9 December 2026
+
+Owner (map 11): the button of the upgrade placement bonus (`pbonus` / `project_bonus` with `bonus.type == 'upgrade-card'`, `web/js/action-bar.js effectButton`, `pbName` branch) was blue and said "Upgrade an Action Card". It is now an `incbtn` (grey, like the worker button) with the pentagon and "Upgrade". Other placement bonus buttons are unchanged.
+
+## The lone worker effect button is grey and says "Worker" — 9 December 2026
+
+Owner: the button of the worker effect (reputation 8, `gain_worker`, `web/js/action-bar.js effectButton`) was blue and said "Gain a Worker". It is now an `incbtn` like the other effect buttons (grey, `parkposter.css` `.abtn.incbtn`): the worker icon (`bonus:Worker`) first, then "Worker". The 2 conservation choice keeps its two pentagon buttons.
+
+## Log in Scroll mode: nothing shows in the corners of the stuck search bar — 9 December 2026
+
+Owner (every page with the sidebar): with the log below the boxes (setting Log = Scroll mode) and scrolled so that only the log shows, the two rounded top corners of the search bar showed the log lines behind them: the bar sticks to the top of the pane (`.logsearch`, `position: sticky`) and the list scrolls under it, also under its cut-off corners (a rounded box shows whatever is behind its corners; the page background is the animated park sky, so nothing can be painted there instead). Fix: the pane itself (`#paneControl`, the scroll box) is masked in the two corner squares (`parkposter.css`, `#paneControl.logstuck`): the outside of a quarter circle a hair inside the bar's 20 px radius (hidden from 19-19.6 px: the half-covered pixels of the bar's anti-aliased edge never let a line through), at the log box's left / right edge on the pane's top, squares 2 px larger than the corner (no seam), cut out of the whole pane with `mask-composite: exclude`. A mask of the scroll box stays put while its content scrolls, so nothing lags. `sidebar.js stickCorners()` (on every scroll at once and from `slide`): the class is on as soon as the control panel (the pane's first box, whose own rounded corners sit at the top while it shows) has left the top, not only once the bar sticks (a class set from the scroll event can come a frame after the browser drew the scroll: the first scroll showed the corners for a moment); --mcl / --mcw = the log box's place across the pane, measured from the rectangles (offsetLeft rounds: with the page zoomed the cut sat beside the bar and a few pixels showed). Info box content passing the pane's top while the mask is on is cut the same way (a rounded window edge). Tabbed mode is unchanged. Checked in a browser run at 1707 x 940, 1.5x (the page zoomed): every stuck frame 16 ms after each wheel step from the top, corners at 8x: the page background only.
+
+## A new worker always names its true source in gameplay (fork / sandbox / live) — 9 December 2026
+
+Owner: the worker chosen with the 2 conservation points bonus was logged as "(reputation track bonus)"; the other worker lines were worded each their own way ("X get a worker (8 reputation)", "X gets a worker (project bonus)", "X get a worker (3rd Partner Zoo)", the Hire Association task without a source, Full-throated / a placement bonus / a sponsor with no worker line at all). `live/bgalog.py _worker_line(L, who, source)` writes every one the same way, "X gains a new Association worker (<source>)" / "You gain a new Association worker (<source>)" (move bar, log, record): reputation bonus (`gain_worker`), conservation bonus (`threshold2` hire), Full-throated (`play_animal` of an animal with that ability: the worker is hired as it is played), project bonus, placement bonus (new `pbonus` branch), 1st-4th partner zoo (the association task and a partner zoo taken as a bonus), Hire Association (the Marine Worlds task); any other hire is named after its card / effect (`_build` fallback, put right after the step's own line: Talented Communicator). New too: a partner zoo / university taken as a bonus (`take_tile`) is worded like the association task ("X takes a new partner zoo (Africa)", "X takes <UNI:...>"), it was the engine's "X take tile". The replay of a BGA log keeps BGA's text. Checked by playing every source with the engine and `bgalog.texts`; tests/test_bgalog.py and tests/test_live_service.py pass.
+
+## Passing an effect is always "Pass", never the engine's "Skip: X" — 9 December 2026
+
+Owner (all gameplay modes: fork, sandbox, live play): the fork's list of the moves no control stands for (`fork.js forkBar`, `rest`) drew an unclaimed `skip_effect` with the engine's sentence ("Skip: Build", "Skip: Sunbathing 2", replay/fork.py `describe_action`): a label nobody designed. Now `rest` never holds a `skip_effect`; the skips no control claimed (an effect without a legal choice now, a building effect while its piece is being placed) get one generic **Pass** per player (`passes`; with two players acting at once the name is put in front), which passes the building being placed first, else the first such effect (the next follows as a step of its own). The hand-written "Skip" buttons say Pass too, drawn as BGA's light grey Pass (`passbtn`): the committed effect menu (`S.forkMenu`), the effect groups (Mark / Pouch / Store already said Pass, every other one now too), the Slot 1 choice (`S.slot1Mode`), the bonus pickers (`bpickBar`; Move-in keeps "Done"). Kept on purpose (owner): "Skip the reposition" (BDW2 crane), "Done" (move-in), the reveal lightbox's "Skip <effect name>", the end show's Skip. Removed: `buildSkips` / `shownBuildSkip`, the dead `skip_effect: 'Skip the effect'` of `KIND_LABEL` in action-bar.js (its grey span was drawn by `genericBar` and removed again by `forkBar`; `genericBar` now never draws it). Checked in a browser run with built states: an effect without a legal choice -> "Sunbathing 2 | Pass"; a sponsor's kiosk while it is being placed -> "Pass".
+
+## A clicked building bonus: no flash of the general prompt before its view — 9 December 2026
+
+Owner: after the size-2 project bonus was clicked, "X may place a building", the project chip and "Skip: Build" showed for a frame before the free building's view: `renderPlacementControls` started the placement (`S.autoPlace` -> `S.placement` locked) only while the bar was already being drawn and redrew everything a tick later (`setTimeout(render)`). Now `fork.js startAutoPlace()` starts it before anything of the step is drawn: called first by `main.js renderBoards` (fork, sandbox, live play) and at the top of `forkBar` (a bar redrawn alone); it waits for the step that has the `place_building` moves (the click's own render sees none and does nothing), picks the piece of the bonus's type (or the only one offered) and clears `S.autoPlace`. Removed from `renderPlacementControls`: both `S.autoPlace` branches (narrowing the pieces, starting the placement) and the delayed `render()`. Checked in a browser run: every DOM change and every animation frame of the bar after the render shows only "<name> may build a size-2 enclosure for free | Pass | Undo | Restart".
+
+## Free building view: it was keyed to the wrong prompt — 9 December 2026
+
+The two entries below did not show for a project's size-2 enclosure: the bonus's building is an optional `build` effect of an `effects` prompt (its skip is a `skip_effect`), not a `build_place` prompt with `finish_build`, and the view was only drawn for `build_place`. `fork.js forkBar` now draws the free building's view for every locked placement (`S.placement.locked`, outside the break's income bar); Pass = `finish_build` or the `skip_effect` of the `build` effect; every effect action is claimed (the view stands alone). Checked in a browser run with a built state (effects prompt, one `build` effect size-2, two `place_building` actions): "<name> may build a size-2 enclosure for free", Pass, Undo, Restart; with a spot chosen Confirm appears between Pass and Undo.
+
+## Placing a building: a generic Confirm, shown only on a legal spot — 9 December 2026
+
+Owner: "Place the Size-2 Enclosure" / "Move the ... (crane)" (the pale button while choosing where and how, then the active one) is gone. The bar shows nothing for the piece while it is still being positioned; once it stands on a legal spot (`legalPlacement`) a generic **Confirm** appears (`fork.js placeConfirm`, class `forkconfirm` like the other confirms; the zoo map redraws the bar on every click / turn, `renderZoos` -> `refreshBar`), in the free building's view (see the entry below) and in the general placement controls (with "Choose another piece" beside it when several pieces were offered; an empty row is not drawn). The map's ✓ stays. Removed: the `Place the .../Move the ...` button text and the `.placehead` rule of `css/replay.css`. The single-piece button before the placement starts ("Place a Kiosk" / "Place a Size-2 Enclosure", `pieceName`) stays.
+
+## A free building from a bonus: its own view, BGA's wording — 9 December 2026
+
+Owner (BGA: "You may build a building for free (map bonus space)" with Pass / Undo last step / Restart turn): after a bonus that gives a building was clicked (`S.autoPlace`, the placement starts locked: a project's "Standard enclosure (size-2)", a kiosk...), the bar showed the general prompt "X may place a building", the project's chip, the confirm button, "Skip: Build". Now `fork.js forkBar` (where `renderPlacementControls` was called) replaces it with one line: "<name> may build a size-2 enclosure for free" (name = "You" in live play and the sandbox, `snapWho`; "must" when nothing can be skipped), the **Pass** button (the engine's `finish_build`) and the step's Undo / Restart (`S.forkSolo`, set after the reset at the end of the claims). No pictured building, no turn arrows (the zoo map's ✓ / ↶ / ↷ / ✕ do that). Only a locked placement (`S.placement.locked`, prompt `build_place`) gets the view; a sponsor's own building still has its "Place a Kiosk" button, and the ✕ on the map falls back to it.
+- Not clicked through in a browser by the agent that wrote it.
+
+## Placing a building: no "size 2" line above the button, the piece is named in the button — 9 December 2026
+
+Owner: while a building is placed in a gameplay mode (fork, sandbox, live play; every piece: enclosures, kiosks, pavilions, sponsor buildings), `fork.js renderPlacementControls` put a `div.placehead` with the piece's name ("size 2") above the row with "Place the Building", inside the block `.placectl`: the text sat over the button and the move bar grew to two lines. The head is gone; the confirm button names the piece: "Place the Size-2 Enclosure", "Place the Kiosk", "Move the ... (crane)", "(additional)" for an extra piece (title-cased by `capitaliseButtons`). `.placehead` in `css/replay.css` is unused now. A building from a clicked bonus (`S.autoPlace`, one piece) starts its placement in the same pass of `renderPlacementControls` (before, that pass still drew the single-piece button "Place a Size 2" and the placement came a frame later: it flashed). The single-piece button (a sponsor's own building, nothing clicked before) uses the same `pieceName` ("Place a Size-2 Enclosure", "Place a Kiosk").
+
+## The break's clean-up lines come where the engine does the clean-up (before the incomes) — 9 December 2026
+
+Owner: in a fork / sandbox / live break, "Removing first two cards from the display: ...", "All tokens are removed from player cards" and "Replenishing partner zoos and universities" came at the end of the break, after the incomes, while the engine (engine/breaks.py `run`, step "board") does them right after the hand-limit discards, and the display refill line already showed there. Only the log text was late; the state was right. `live/bgalog.py _break_lines` now writes them with the step that runs the clean-up (the last hand-limit discard, or the step that starts the break when nobody discards; `_cleanup_pending` = the break's discard prompt with resume step "board"), in BGA's order (checked in log_examples): tokens, partner zoos and universities, the first two cards, the refill (`_display_refill` from the cards left in folders 3-6); "End of the break" stays at the round change (with a refill line before it when the last income left gaps). BGA's "All workers go back to each player's reserve" is still not written.
+
+## "X confirmed the turn" is no step and no log line any more — 9 December 2026
+
+Owner: confirming the turn (fork, sandbox, live play) showed as a numbered step ("147 Propaganda Panda confirmed the turn") in the move list and the log. It has no line of its own now: `live/bgalog.py` `_fill` adds no sentence for `confirm_turn` (undo / restart keep theirs) and `replay/fork.py narrate` returns "" for it. The lines of what the confirm starts (break, display refill) stay; a confirm with none is a silent step (empty label, no `move_id`: `pov.js silentStep`, hidden in the list and the log, ‹ › pass over it, same as `use_token`).
+- Not run: the pytest suite (the agent could not run it); run `tests/test_bgalog.py`, `tests/test_turns.py` and the server restart (Python change).
+
+## The worker / upgrade choice and the Upgrade effect: grey buttons with the plain icon and one word — 10 December 2026
+
+Owner: 2 conservation (effect `threshold2`: gain a worker or an upgrade) first showed one "Upgrade or worker" button and, after a click, dark-blue buttons with text; an `upgrade` effect (e.g. beside other effects) was a grey button with the word "Upgrade". 9 December it was the bonus pentagon alone (mock option A); 10 December, for consistency with the other effect buttons (Herbivores ...): the plain icon, `ICON_IDS['bonus:Worker']` / `['bonus:upgrade-card']` (28 px), and one word, in a grey `incbtn`; no pentagon anywhere (`pentagonIcon`, its `.penticon` rule and the `bonusTile` import of `action-bar.js` are removed).
+- `web/js/action-bar.js` `effectButton`: `threshold2` returns a `span.tilebtns` (`display: contents`) with two such buttons, "Worker" (plays the hire at once) and "Upgrade" (plays it when only one card can be upgraded, else opens the action card buttons, `S.thresholdMode = {index, stage: 'upgrade'}`); a lone `upgrade` effect is the same "Upgrade" button (opens the card buttons). Prompt: with `threshold2` as the only decision shown the bar says "must choose to gain a worker or an upgrade" (`genericBar`), else the usual "must choose an effect".
+- `web/js/fork.js forkBar`: the stage 'choose' of `S.thresholdMode` and its dark-blue `withIcon` buttons are gone (nothing opens them any more); only the action card choice remains ("must choose an action card to upgrade"); its Cancel (shown when another decision is open or a worker was the alternative) closes `S.thresholdMode`.
+- Not clicked through in a browser by the agent that wrote it.
+
+## Choosing an action card to upgrade: BGA's light-blue action card buttons — 9 December 2026
+
+Owner (mock option A, "BGA compact"): the choice of the action card to upgrade (the 2 conservation threshold / an upgrade bonus, `web/js/fork.js`, `S.thresholdMode.stage === 'upgrade'`) was a row of dark-blue decision buttons with the card icon in a frame. It now uses the buttons of the "choose an action card" bar (`.abtn.acbtn.choosable`, the light blue `--act1`): the action icon only, no strength; the card's tokens (Venom, Constriction, Multiplier: `.actoken`) and, in Marine Worlds, its variant badge (`.variant`) stay as on that bar. Greyed out (`.off`) while a move is on its way. No CSS change.
+- No lone "Upgrade" button: an `upgrade` effect that is the player's only decision (every `choose_effect` / `skip_effect` of the step is its) opens its action card buttons at once (`fork.js forkBar` sets `S.thresholdMode = {index, stage: 'upgrade'}` when none is set). Before, the view opened only through the lone-button rule (`tickSole`), which does not fire after Undo (`S.autoHold`), so Undo after the upgrade showed a grey "Upgrade" button. An upgrade with one card left shows that card's button (`stage === 'upgrade' && (ups.length > 1 || !hire.length)`), not the worker / upgrade choice. When other effects are pending beside it the "Upgrade" effect button still shows (the player chooses the order).
+
+## The Snapping bonus: its own view, BGA's wording, Snapping's icon on the seal — 9 December 2026
+
+Owner: a project's Snapping bonus (and the map's Snapping in the break) should read like BGA's. Before, clicking the project's Snapping button made the button vanish (the engine turns it into a pending snap, which has no button), the bar kept "must choose an effect" with the other effects, and a selected card gave "must confirm: Snap X from the display".
+- Wording: "Snapping: You must snap one card" (`snapPrompt`, `snapWho` in `web/js/action-bar.js`): "You" in live play (`seatName`) and in the sandbox, the player's name in a fork; no "(1 remaining)" and no source. The same line stays while a display card is selected, Confirm / Cancel are added in front of Undo / Restart (`snapBar` in `fork.js forkBar`); the step text "X snaps Y from the display" and the animation are unchanged.
+- The project's Snapping bonus: `snapViewActive(o)` (action-bar.js) opens the view when the click set `S.autoOpen` with type Snapping and the pending snap (`o.take.is_snap`) is there; it sets `S.autoBack = {step, from, snap: true}` (no `group`) and gives the click's own steps one `allGroup`. Undo: one step back each time: after the snap Undo returns to the snap view (the snap is NOT joined to the click, markAutoRun only joins when `autoBack.group` is set), in the snap view Undo returns to the bonus list. Selecting a card is no step: Cancel unselects it (a step change also clears `cardMarks`, playback.js). The view shows only the line, the cards of the display and Undo / Restart (no Cancel before a card is selected: Undo does the same); the other pending effects (e.g. the project's conservation gain, whose generic button read "Gain 4 Conservation (Birds)", the engine's action text) are claimed so they get no button; they resolve after the snap. `genericBar` returns after the line when the view is active. The line is ONE element (`b.snapline` with the name inside), else the bar's gap split "Snapping:" from the name.
+- The break's Snapping (`incomeBar`, `eff.snap`) uses the same line; its Confirm / Cancel were already there.
+- The seal of a display card that can only be snapped has Snapping's icon (`/icons/r6c10.webp`, sheet id `bonus:Snapping`) instead of the draw icon: body class `snappick` (`fork.js forkBar`, set when every take of the selected card has mode `snap`), rule at the end of `web/css/parkposter.css`. The Cards action's snap and Sponsors variant 4 keep their own bars (only the seal icon follows `snappick`).
+- Not clicked through in a browser by the agent that wrote it.
+
+## Association task buttons: equal width by CSS, not by measuring — 9 December 2026
+
+Owner: the project button of the "must perform an association task" bar was narrower than the others (and the four were sometimes stretched after a load). The fork bar measured the four buttons once in JS and set `min-width` from the widest; that ran too early / in a transient layout, so the widths could be wrong.
+- `web/js/action-bar.js` association bar: in a fork the four task buttons are children of one `span.assoctasks` (appended to the bar after the loop); the measuring code (`decode()` + `requestAnimationFrame` + `style.minWidth`) is gone.
+- `web/css/parkposter.css` (end): `.movepill .assoctasks` is `display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .7rem` (the bar's own gap), so every column is as wide as the widest button; no JS involved. Only the four icon tasks (reputation, partner zoo, university, project: `ICON_TASKS`) go into the grid; a text task (Hire a Worker) is appended to the bar after it, else its text width set the width of all of them.
+
+## Forks and the sandbox: the other seat's decision no longer ends the undo — 9 December 2026
+
+Owner: reaching 10 conservation opens the scoring card discard for both players; in live play that move asks "cannot be undone" (the opponent has to decide), but in a fork or the sandbox one person plays both seats, so there it must neither warn nor grey Undo / Restart. Before, a fork's first (partial) turn did not warn (no checkpoint) but every later turn, and the sandbox, did.
+- `GameConfig.one_player` (new, default False; `src/ark_nova/engine/state.py`): set by `replay/fork.py reorder_decks` and `replay/sandbox.py new_game`; live play leaves it off.
+- `src/ark_nova/engine/turns.py irreversible`: with `one_player` the two "other seat" reasons are gone ("the other player has to decide now": a move that opens a decision of the other seat, e.g. the scoring card discard or a Pilfering; "it is the other player's choice": the other seat's own move, e.g. its discard). So the fork page shows no warning (`fork.js playFork`, `first.irreversible`), Undo / Restart stay, and the engine's checkpoint keeps both seats' moves (sandbox `undo_last` / `restart_turn` reach back over them). Cards drawn, revealed or a hidden choice (Pilfering's own pick, `SECRET_EFFECTS`) still end the undo everywhere.
+- Test: `tests/test_turns.py` `test_in_a_fork_or_the_sandbox_the_other_seats_decision_does_not_end_the_undo`.
+- A fork / sandbox game saved before this change has no `one_player` and keeps the old behaviour until it is started again.
+
+## A project's size-2 and Snapping bonus: grey buttons, "Standard enclosure (size-2)" — 9 December 2026
+
+Owner: the effect buttons of a supported project's notepad bonus size-2 / Snapping were blue; they get the white / grey look of the placement bonuses, and the size-2 one says "Standard enclosure (size-2)" (the bar has room here, unlike the break's income buttons, which show only the icon).
+- `web/js/action-bar.js` `effectButton`: a `project_bonus` effect with bonus type `size-2` or `Snapping` gets `incbtn` (as `isPlacementEffect` gives the placement bonuses); the size-2 one is labelled "Standard enclosure (size-2)" (other sources of a size-2 bonus keep `placementBonusName`, "Place a size 2 enclosure") and has the class `keepcase`, which `capitaliseButtons` skips (`button:not(.turnbtn, .slotbtn, .keepcase), .abtn:not(.keepcase)`), so the text stays as written. Snapping keeps its name. The project's other notepad bonuses (worker, upgrade, university, ...) are unchanged.
+
+## A project's money / X token / conservation bonus is paid when it is chosen — 9 December 2026
+
+Owner: freeing the 5 / 12 money or the 3 X tokens of the notepad showed "X unlocks the 5 bonus" and then a "Gain 5" button; on BGA the bonus is simply paid ("X gains 5 (map bonus space)"). We want it paid at once, with the source named like the break's income names the bonus spaces: "Bonus".
+- Engine (`src/ark_nova/engine/association.py` `_finish_project`, `PAID_AT_ONCE` = money, xtoken, conservation, appeal): such a bonus is applied by `bonuses.apply_bonus(..., map_space=True)` in the `choose_bonus` step itself; no `project_bonus` effect is made for it. Every other bonus (worker, upgrade, size-2 enclosure, Snapping, partner zoo, university, reputation, ...) is the `project_bonus` effect as before. BGA's log also pays it first, before the project's own conservation. Rules version: unreleased 0.3.0-dev, so no new release entry; replays and forks use the same rule.
+- Log / step text (`src/ark_nova/live/bgalog.py`, `choose_bonus`): "X gains 5 money (Bonus)" / "You gain 3 xtoken (Bonus)" (the viewer draws the amounts as icons) in place of "X unlocks the 5 money bonus"; the other bonuses keep the "unlocks" line.
+- The cube of the project still flies from the freed space with this step (frames.js `cubeHeld`).
+- Test: `tests/test_engine_turn.py` (`test_conservation_project_support_reaches_conservation_two_and_offers_the_upgrade`: the 5 money of map 1 is paid with the choice, only the conservation is pending).
+
+## The cube of a supported project waits for the bonus choice — 9 December 2026
+
+Owner: after the slot choice the cube already sat on the project; it should only go there once the bonus is chosen, and glide there as in the replay.
+- The engine still puts the token on the slot with `choose_slot` and then asks for the bonus (prompt `association_tasks`, `args.project = {key, step: 'bonus', slot}`). `web/js/frames.js` `frameState` (the state every board is drawn from) now passes through `cubeHeld`: while that prompt is open the shown state has the player's token at `<key>_..._<slot>` removed (a copy, cached per state in a WeakMap, without `__id` so `povState` caches it apart). The cube stays on its bonus space until the bonus is chosen.
+- The step after the bonus choice has the token and the `bonus_used` bit: `card-motion.js` compares it with the drawn (held) state, so `assoc-motion-plan.js` `newCubes` finds a new project cube with its bonus and `assoc-motion.js` flies it from the freed bonus space to the slot, the same flight as in a replay (only with animations on). Undo back to the bonus choice takes the cube off the slot again.
+- Live games: `src/ark_nova/live/projection.py` keeps `prompt.args.project = {key, step, slot}` for this prompt only (public: the card lies on the board), so every viewer, the opponent and spectators too, sees the same.
+
+## The action card upgrade in its pentagon: centred by its mass — 9 December 2026
+
+Owner: the upgrade icon sat left of centre in its pentagon and its card's upper left corner grazed the edge.
+- `web/js/bonusart.js` `nudged` (every HD pentagon with the upgrade: the conservation track, the reputation track, the association board's upgrade bonuses, the random bonuses; `drawHdBonus` / `hdPentagonSvg` / `bonusTile`): the picture is moved 4.3 units right (was 1.8; units of the 80 high pentagon), size (GROW 1.2) and 1 down unchanged. Why: the picture's ink box is centred, its mass (card heavy on the left, the arrow a thin line on the right) lies 6.7% of its width left of that; 3.5 puts the mass on the centre line (owner chose this "mass-centred" option in a mock), 0.8 more evens the gaps of the card's top corners to the two upper edges (4.2 / 5.1 units, were 2.7 / 6.6) without crowding the arrow against the lower right edge (6.1).
+- The other upgrade pentagons take the same picture and place from it, nothing of their own: `bonusart.js` `upgradeAttrs(cx, cy, k)` = the `<image>` of the HD upgrade at its `nudged` place, scaled by `k` around the pentagon's centre (cx, cy). Used by `association.js` `slotGlyph` (a bonus space with the upgrade in the bonus panel, and so also the move bar's bonus buttons and the drawer's bar; pentagon 71 high on (110, y - 0.5)) and by map 11's locked middle worker (its thin pentagon, `workerPent`, 35 high on (cx, 73)). They drew the sheet icon `r10c5` centred as a square before.
+
+## Bonus of a supported project: "Which token do you want to free from your board?" — 9 December 2026
+
+Owner: the choice of the notepad bonus after a project's slot (fork, sandbox, live play) like BGA, keeping Undo / Restart; clicking the space on the board stays, without any mark; a click frees the bonus at once (no Confirm).
+- `web/js/fork.js` (the `choose_bonus` block of `forkBar`): text "Which token do you want to free from your board?" (no player name); a white button (`abtn deckbtn choosable incbtn bonusbtn`, the income look) per space that can be freed, in board order, with the space's own picture (`slotGlyph` of association.js in a 34 px svg, viewBox `72 62 76 76`; the numbers and money tiles use the panel's styles: `.bonusbtn` is added to the `.slot-number` / `.slot-label` / `.money-border` rules of replay.css; the move bar's Roboto font and its 700 / 18 px button text rule (parkposter.css) leave `.bonusbtn svg *` alone, so the pictures are exactly the panel's). A click plays the `choose_bonus` move at once (`playFork`), its effects follow. Then Cancel (`stepCancel`: the slot choice is taken back, back to "Which slot of ...?"), then Undo / Restart as before. The old "<player> must choose a bonus to unlock", the selection (`S.forkBonus`, removed from state.js / playback.js / play.js `CHOICE_KEYS`) and its Confirm are gone.
+- `web/js/action-bar.js`: `stepCancel(reopen)` = take back the last move like Undo (local fork `takeBack`, live play / sandbox `undoLast` + wait for the push), then `reopen()`; `projectCancel` uses it.
+- Board: a click on a space that can be freed plays it too: the rows of the bonus panel (`association.js`, `.bonuspick`: the whole row, cube and bonus, x 16..160) and the spaces of the drawer's bar (`assocbar.js`, `.abg.abpick`), both `playFork` (imported from fork.js). No mark (only the hand cursor; the yellow dashed outline, the tint, the selected states and the un-dimming are removed); the cube image has `pointer-events: none` so a click on the cube reaches the row.
+
+## Support a project: "Which slot of <project>?", Cancel, slots clickable on the strip — 9 December 2026
+
+Owner: the slot choice of a conservation project (fork, sandbox, live play) in BGA's words, with a Cancel, and the slots can be clicked on the project's card (ours is already on the association board).
+- `src/ark_nova/replay/options.py` `step_options`: in the slot step (`prompt.args.project.step == "slot"`) the options carry `association.project` = the project's key.
+- `web/js/fork.js` (the `choose_slot` block of `forkBar`): the text is "Which slot of <project name>?" (no player name; "Which slot?" without the key), the buttons are "First slot / Second slot / Third slot" (`SLOT_NAMES` of `projects.js`), then Cancel (`forkmove passbtn skipcancel`, the normal Cancel look); the question falls back to the project of the step's own move (`cur.action.args.project`) for a fork saved before the server sent it; the three buttons (`slotbtn`) are exempt from the bar's title case (`capitaliseButtons`): "First slot", then Undo / Restart as before. The old "<player> must choose a slot" and "Slot 1 / 2 / 3" are gone. A slot with several ways to pay still opens the `S.forkMenu` row.
+- Cancel = `projectCancel` (`action-bar.js`): the move that chose the project is taken back like Undo (local fork: `takeBack(turnTargets(...).undo)`; live play / sandbox: `undoLast` and the wait for the pushed step) and `S.assocMode = 'conservation'` opens the project list again. Undo goes back one step further in effect: to the choice of the task (reputation / partner zoo / university / project).
+- Clickable slots: `S.slotPick` = {key, slots, pick} (state.js, set by the slot block, cleared at every step change in `playback.js` and when the slot choice is over); `projects.js` `slotTargets` puts an invisible box `.slotpick` over each free slot of that project's strip (`.projstrip[data-key]`): from halfway to the previous slot symbol to halfway to the next (cube spots of `project_strips/cubes.json`; the first reaches as far left as half a gap before its symbol, the last ends at most at the strip's end), so the boxes meet and never overlap and the shorter third slot has a shorter box; full height of the strip. No visual mark (only the hand cursor), no tooltip. A click = the slot's button.
+- `src/ark_nova/replay/fork.py` `describe_action`: `choose_slot` reads "First slot" ... (`SLOT_NAMES`), e.g. in the menu of a slot with several ways to pay.
+
+## Association task buttons: all four as wide as the widest — 9 December 2026
+
+Owner: the four options of an association task (reputation 2, partner zoo, university, conservation project; fork, sandbox, live play) have the same width.
+- `web/js/action-bar.js` `associationBar`: the task buttons are collected (`taskBtns`); in `FORK`, once their icons are decoded (and one frame later), every button gets `style.minWidth` = the widest one's width (`getBoundingClientRect` divided by `S.scale` when the page is zoomed). Nothing is hard-coded, so a changed icon keeps working; the content stays centred (the buttons are inline-flex centred, padding 9.6 px as before).
+- `web/css/parkposter.css`: the conservation icon's nudge `.assocproj { translate }` is -1 px (was -2 px): it sits 1 px left of the button's centre.
+- The replay's own bar (not `FORK`) is unchanged.
+
+## Support a conservation project: "Cancel" instead of "Back" — 9 December 2026
+
+- `web/js/action-bar.js` `associationBar`, the project choice ("X must choose a project to support", fork, sandbox, live play): the button that goes back to the task choice is "Cancel" with the classes of every other Cancel of the move bar (`forkmove passbtn skipcancel`: BGA's light grey with blue text, 30 px), no longer a blue "Back". Same action as before (`S.assocMode = null`). The two other "Back" buttons of `associationBar` (the species of a blank university, the partner zoo / university choice) are unchanged.
+
+## Association task buttons: icons only — 9 December 2026
+
+Owner: the options of an association task show only icons, like the partner zoo and university buttons already did.
+- `web/js/action-bar.js` association branch of `genericBar` (the loop over `o.association.tasks`, fork / sandbox / live play, `FORK`): the reputation task is `amountIcon('reputation', 2)` (the reputation icon with its 2 inside, same icon as the income and gain buttons) instead of "Take 2" + icon; the conservation task is the `place-cube` icon (`pic('place-cube', 34)`, sheet cell `r7c4`, 100 x 116 px: the white cube going into the project card, the icon of the card header of Migration Recording / Veterinarian; named in `web/icons/names.json`, no HD version needed at 34 px) instead of "Support a Conservation Project". Both keep class `abtn deckbtn`; the conservation button still opens the project choice (`S.assocMode = 'conservation'`). The partner zoo / university buttons are unchanged (their icon tiles, 34 px). No `title` or tooltip (the `alt` of the conservation icon names it).
+- The replay's own bar (not `FORK`) keeps "Take 2" + icon and the words, as before for the partner zoo / university.
+- Follow-up (same day): the reputation button is as high as the others (the amount icon is 34 px like the tile icons: `.assocrep .labelamount { --ah: 34px }`, button 40.8 px) and its black icon gets a 0.6 px white rim + faint glow from one SVG filter (`feMorphology` dilate 0.6 + blurred alpha, a data-URI `filter: url(...)` on `.labelicon`; stacked `drop-shadow`s gave an uneven rim). The project icon (`.assocproj`) is shifted `translate: -2px 0` so the card is centred. Classes `assocrep` / `assocproj` are set in `associationBar`; CSS at the end of `parkposter.css`. Checked on mocks in the fork page (screenshots), not on the live site.
+
+## Gains in the income look; the Explorer's payment is an effect with a click — 9 December 2026
+
+Owner: every appeal / conservation / reputation gain is taken with a click (unless it is the only button left), and the buttons look like the break's income buttons.
+- `web/js/action-bar.js` `effectButton`, branch `kind === 'gain'`: class `incbtn` (light grey, blue text, `parkposter.css`), the counter's icon with the amount and then the name of the source (`.abtn.deckbtn.incbtn > amount icon + b`): no "Gain", no brackets ("2 Penguin Pool", an ability's label as before: "3 pack"). `.gainsrc` is gone. A gain with `also` (the Explorer) is one button, appeal | money: class `incpair`, the pipe is a `b` between the two icons.
+- `web/css/parkposter.css` (before `.incbtn:hover`): two rules for `.incpair`: the pipe 1.2 px up with margins `0 -1.5px 0 -.5px` (the same space either side, measured on screenshots), and the appeal digit centred like the money digit (`text-box: trim-both cap alphabetic`, where supported) so both digits have the same height and middle.
+- Engine (`engine/effects.py` `fire_icon_counter`, `engine/animal_abilities.py` `apply`): in a game played in the page (`played(config)`: fork, sandbox, live play) the Explorer's payment is the pending effect `{kind: gain, source: S262, res: appeal, n, also: {money: 2n}, optional: False, player}` and is paid when it is clicked (`apply: gain` also gives `also`); a replay of a BGA log pays at once as before (`explorer_paid`, `late_appeal`, `differential._explorer_quirk` unchanged). Test `tests/test_explorer_effect.py`.
+- `replay/fork.py` `describe_action`: "Gain 1 appeal and 2 money (Explorer)" (the text of the action, the log of live games).
+- Checked: the real code path in the browser (a fork page with the effects injected: Penguin Pool, Spokesperson, Science Museum, Explorer look as in the approved mock). Not played through in the browser: a real Explorer payment (no sample log with one in the test container); `tests/test_explorer_effect.py` covers the engine.
+- Server-side change: restart the Python server.
+
+## Forks run with the engine's turn Confirm (`confirm_turns`), like live play and the sandbox — 9 December 2026
+
+Before, a fork played without `confirm_turns`: the page drew its own "X must confirm or restart your turn" gate on the step where the turn number changed, and had workarounds for what the engine did meanwhile (the other player's tokens and Harbor sale still offered, a break started by the last move). All of that is gone; the engine decides.
+- `replay/fork.py` `reorder_decks`: `config.confirm_turns = True` on the fork's copy (replays and the differential tests still run without it; `bga_break_tokens` is switched off there as before). The turn waits at the prompt `confirm_turn` (same player), the break starts only after it, and the legal actions of every prompt are the engine's (strict actions, the live-play ability buttons). A fork saved before this change is dropped on reload (its `engine_state` no longer matches).
+- Engine (`engine/bonuses.py` `_token_window`, engine still 0.3.0-dev, not released): at the prompt `confirm_turn` the notepad tokens (Marketing, Extra Shift) and map 11's Unstore are usable as on BGA; the token opens its own window and returns to `confirm_turn` afterwards (`_resume_after_effects`, kind `restore`). Tests: `tests/test_turns.py` (token at the confirm), `tests/test_fork_confirm.py`, `tests/test_fork_substeps.py`, `tests/test_harbor_turn.py`.
+- Page: Undo / Restart stay in the page (`fork.js` `takeBack`, `forkTurnButtons`; `action-bar.js` `turnButtons(bar, turn, active, confirm)`), Confirm plays the engine's `confirm_turn` (`playFork`, no "Impossible to undo" question for it). Removed: `gateEnd`, `confirmedEnd`, `emptyGate`, `S.forkGate`, `S.forkConfirmed`, the `:conf` entry of `forksave.js`, the Harbor and token seat filters of `forkBar`. `turnEnds(i)` is true on the `confirm_turn` step; that step belongs to the turn it ends and is the start of the next one for Restart.
+- What changed for the user: a Confirm is always shown (also when nothing can be taken back; Undo / Restart are greyed then); a fork has one "confirmed the turn" step per turn; the first, partly played turn of a fork has no engine checkpoint (the page's Undo covers it); the break starts after Confirm.
+- Older entries below that mention the page's Confirm gate describe code that no longer exists.
+- Server-side change: restart the Python server.
+
+## Break markers: colour from the player who reaches the last space — 8 December 2026
+
+- `src/ark_nova/replay/view.py` `_break_markers`: the seat of a break marker (the colour of the coffee-cup marker in the graphs, `results.js race()`) now comes only from the `advanceBreak` event whose `break` reaches `maxBreak` (its `player_id`); the `getBonuses` event with `source == "triggering break"` is no longer read. BGA logs that bonus only when the player gets the X token; a player already at 5 X tokens gets none, so the marker had `seat: null` and was drawn without a player colour (table 960209396, 4th break, Xorazi at 5 X tokens). Checked on the 40 sample logs: both events name the same player in all 198 breaks, so no other marker changes.
+- Server-side change: restart the Python server and reload the replay (the replay cache's ETag carries a hash of the code).
+
+## Map 4 / 4a sale and map T1 discard: a regular Confirm — 8 December 2026
+- `fork.js`: the Confirm of the Commercial Harbor sale (`harborBar`, was "Confirm Sell") and of map T1's discard (`t1Bar`) are `forkmove forkconfirm` with the text "Confirm" (Confirm's blue, 30 px, like every other Confirm of the bar); `parkposter.css`: the yellow `.sellconfirm` rules (BGA's #D7AB29) and its exception in the Confirm-blue rule are removed. (Sunbathing never used it.)
+- Backup: `_backup_before_sellconfirm_regular_2026-12-08`.
+
+## Decision buttons of the move bar: Confirm's blue — 8 December 2026
+- `parkposter.css` (end of file): every effect / choice / prompt button of the move bar (`.abtn` that is not an action card, `.forkmove`) has Confirm's blue `#4a76b8`, hover `#5a86c8` with no brightness filter (as `.forkconfirm`); the light blue `--act1` stays only on the action cards (`.acbtn`). Kept as they were: the upgraded action card (`.lvl2`), the X token counter (`.xgroup`), "card : X" (`.gainx`, #1568ad), the grey ones (`.xbtn`, `.gen`, `.passbtn`, `.incbtn`) and Confirm Sell (`.sellconfirm`). Fork, sandbox and live play use the same bar.
+- Backup: `_backup_before_confirm_blue_buttons_2026-12-08`.
+
+## The conservation bonus effect button: "[5 / 8 CP icon] Bonus" — 8 December 2026
+- `action-bar.js` (the effect buttons of the bar, before the Multiplier branch): the `threshold_bonus` effect of the 5 / 8 space is drawn as the conservation points icon of its space (`amountIcon('conservation', e.t)`) and "Bonus" instead of the word "Conservation bonus" (`EFFECT_TEXT`); any other `t` keeps the old text.
+- Backup: `_backup_before_cp_bonus_button_2026-12-08`.
+
+## Pentagon numbers in the move bar as on the conservation track; the log's multiplier centred — 8 December 2026
+- The 3 of the "3 cards" pentagon (and every number on a pentagon tile, `.ctcomposed`, in the move bar) was drawn in Roboto, and inside the bar's buttons also at 18px / 700: `body.viewer .movepill :not(.mh, .mh *)` forces Roboto `!important` and the button rule (`... :not(.labelamount, .labelamount *, .xgroup b)`) forces 18px / 700 `!important`. `parkposter.css`: `.ctcomposed *` is excluded from the button rule, and `.movepill .ctcomposed .bonus-number` gets Park Num `!important`; the text now computes exactly as on the conservation track (Park Num 29px 400 in the tile's units, black, no stroke). The black stroke added before (`.labelbonus .bonus-number.dk`) is removed.
+- The multiplier icon of the log (`img.labelmult`, 1.45em) sat 3 px low: `:not(.labelamount) > .labelicon` centres an icon with `--lh` (half its height, default .9em for 1.8em icons); `labelmult` now sets `--lh: .725em`. Measured: its middle within 0.01 px of the conservation icon's on the same line. The `.movepill img.labelmult` rule is removed (the bar's own 36 px icon rule was the one in effect, already centred).
+- Backup: `_backup_before_pentagon_font_mult_centre_2026-12-08`.
+
+## Bonus step text: smaller multiplier in the log, bolder number on the pentagons — 8 December 2026
+- `log-labels.js` `bonusLabel`: the multiplier icon gets the class `labelmult`; `parkposter.css`: 1.45em in the log (it was `img.labeluni`'s 1.9em, too big), 1.9em in the move bar. The amount of the pentagon of "3 cards" (and the other dark numbers on the pentagons of a step text: `.labelbonus .bonus-number.dk`) gets a 2.4 px black stroke (svg units): Park Num looked thin at the 12 px these numbers have in a line of text.
+- Where the two entries below say the pentagon is also drawn in the log, they are superseded: since the owner's change of mind (2026-12-08) `bonusLabel` (`log-labels.js`) writes words in the log and the pentagon only in the move bar (`.bonuspair`, `.bonuspent`, `.bonuswords`, parkposter.css); the partner zoo / university / multiplier / X tokens / reputation / money are plain icons in both. Still to do: the exact partner zoo / university tile of the step (`universityTaken`, like the Association action) instead of the generic icon.
+- Backup: `_backup_before_multiplier_size_2026-12-08`.
+
+## The bonus pentagon in the step text: smaller in the log — 8 December 2026
+- `log-labels.js` (`<BONUS:...>`): the pentagon's size is the CSS variable `--bh` (classes `labelbonus`, `labelbonusimg` for the whole-tile pictures). `parkposter.css`: in the log 1.7em (svg; a pentagon of 1.45em, about the height of the amount icons; was 1.9em), in the move bar (`.movepill`) 1.9em / 1.6em as before.
+- Backup: `_backup_before_bonus_icon_log_size_2026-12-08`.
+
+## Step text of the conservation bonus choice: the bonus as its icon — 8 December 2026
+- The chosen bonus is always an icon: `live/bgalog.py` (`threshold_bonus`) writes the 5 money as "5 money" (the viewer's money icon) and every other bonus as the token `<BONUS:type_value>` (e.g. `<BONUS:bonus-ignore-conditions_0>`); a type with characters outside letters, digits and `-` keeps its words. `log-labels.js` `labelIcon` draws `<BONUS:...>` with `bonusTile(type, value)` (the pentagon with the picture, the same tiles as the buttons of the choice), 1.9em high for the svg tiles (their transparent margin leaves a pentagon of 1.6em), 1.6em for the whole-tile pictures; a tile that cannot be drawn becomes the bonus's words (`placementBonusName`). So the line reads: Propaganda Panda chooses [ignore conditions pentagon] as a bonus at [8 CP icon]. `log-labels.js` now imports `bonusTile` (shared.js) and `placementBonusName` (a cycle with shared.js, used only at call time).
+- The raw text of the line (the record) holds the token; only the viewer's `labelNode` turns it into the picture.
+- Backup: `_backup_before_bonus_icon_step_text_2026-12-08`.
+
+## Step text of the conservation bonus choice: "chooses (bonus) as a bonus at (8 CP icon)" — 8 December 2026
+- `live/bgalog.py` (`threshold_bonus`): "X chooses the 5 money bonus of conservation space 8" is now "X chooses 5 money as a bonus at 8 conservation" (own line: "You choose ... as a bonus at 8 conservation"); the viewer turns "5 money" and "8 conservation" into their icons, so it reads: Propaganda Panda chooses [5 money icon] as a bonus at [8 CP icon]. Every bonus of the space is named the same way (the 5 / 8 CP icon, then whatever `placement_bonus_name` says for the bonus). The line of the gain that follows is unchanged.
+- Backup: `_backup_before_bonus_step_text_2026-12-08`.
+
+## Conservation bonus choice: bigger pentagons, "at (8 CP)" — 8 December 2026
+- `fork.js` (`threshold_bonus`): the pentagon tiles are svgs whose viewBox (88 x 94) leaves a transparent margin round the 80 pentagon, so 32 px high showed a pentagon of only 27 px while the money icon showed 32. The tiles are now 38 px high (a visible pentagon of 32 px, as high as the money icon).
+- The prompt reads "must choose a conservation bonus at [8 CP icon]" ("at" added).
+- Backup: `_backup_before_bonus_pentagon_at_2026-12-08`.
+
+## Conservation bonus choice: the pictures fill their buttons — 8 December 2026
+- The 26 px pentagon pictures looked lost in the 36 px buttons: now 32 px (`fork.js` `threshold_bonus`), the 5 money icon 32 px with digit 21.2 px, outline 2.5 px, rim 2.2 px (the same proportions as at 26 / 40), button padding .5rem (`parkposter.css`, `.bonuschoice`, `.bigmoney`). The button stays 36 px high. Not rendered here: look at it in a fork.
+- Backup: `_backup_before_bonus_buttons_fill_2026-12-08`.
+
+## Conservation bonus choice (5 / 8 points): buttons as high as the other buttons, Confirm's blue — 8 December 2026
+- The buttons were about 53 px high (46 px pentagon pictures, 40 px money icon, `.forkchoice` padding); the effect / choice buttons of the bar are 36 px (`parkposter.css`: `.abtn` / `.forkmove` min-height 36, their icons 24-26 px). `fork.js` (`threshold_bonus`) marks the buttons `bonuschoice` and sets the pentagon pictures to 26 px (was 46); `parkposter.css`: `.forkmove.bonuschoice` is 36 px high with Confirm's blue `#4a76b8` (hover `#5a86c8`, as `.forkconfirm`) in place of `--act1`; the 5 money icon (`.bigmoney`) is 26 px (was 40) with the digit 17.2 px, outline 2 px, white rim 1.8 px (the same 7 % as before).
+- Not rendered / measured here (no browser in the device shell): look at it in a fork.
+- Backup: `_backup_before_bonus_buttons_small_2026-12-08`.
+
+## Conservation bonus choice: the 5 / 8 CP icon instead of "(space 8)" — 8 December 2026
+- `fork.js` (`threshold_bonus` branch of the choice bar): the prompt reads "X must choose a conservation bonus" followed by the conservation points icon with the number (`amountIcon('conservation', eff.t)`, the same icon as in the log and the bars) in place of "(space 8)" / "(space 5)". The bar builds the prompt as `promptB` (a `<b>` that takes the optional `promptIcon` after the text). Fork, sandbox and live play share this bar.
+- Backup: `_backup_before_cp_icon_prompt_2026-12-08`.
+
+## Money: thicker rim on the move bar button, the single digit centred on the map's placement bonus — 8 December 2026
+- `parkposter.css`: the 5 money button of the conservation bonus choice (`.bigmoney`) gets a white rim of 2.8 px (border-radius 26 %), as thick relatively as the purple project bonus's (`.money-border`, 3.5 on a 49.5 tile); before it had the 1.5 px of the log icon. The log and the other bar icons are unchanged.
+- `icons.js` `moneyOne(value, cx, cy, fs, sw)`: the single-digit twin of `moneyTwo` (full size, no tightening), centring the digit on the tile by its ink in both directions; `board.js` uses it for the money placement bonus of the map (it was set on a fixed baseline at `cy + 14`, which put the digit about 2 units above the tile's middle at `cy + 3`). Other money tiles with a single digit (the area tag of `board.js`, `association.js`, `shared.js`) still use their own baselines.
+- Backup: `_backup_before_money_rim_centre_2026-12-08`.
+
+## The money icon: no gap inside its white rim, the number centred, and the big 5 money button — 8 December 2026
+- `web/icons_hd/money.webp` (and its original `assets_src/icons_hd_lossless/money.webp`): the picture had a transparent margin of about 3 % on every side, so the white rim of `.labelmoney` (replay.css, a border round the whole picture) stood off the dark square and a 1 px line of the background showed between them everywhere the icon is used (log, move bar). Both files are cut to the square (1254 -> 1182 px, crop 37..1219); the web file is WebP quality 95 / alpha 100 / method 6 like `scripts/compress_hd_icons.py` (only this file was written, the script was not run). The map's money tiles (`moneyTile`: clip + 3.5 white stroke) look the same. `HD_VERSION` in `icons.js` -> `hd20261208a` so browsers load the new file.
+- The number in the money icon was up to 1.3 px too high in the move bar (Chrome rounds the font's ascent / descent to whole pixels, which `centreInk`'s canvas measurement cannot see). `parkposter.css`: under `@supports (text-box: trim-both cap alphabetic)` the money number's box is trimmed to the digits (`text-box: trim-both cap alphabetic`, the same as the action card numbers, `.abtn.acbtn b`) and the vertical `--ny` shift is dropped (`translate: var(--nx, 0) 0`). Measured: within 0.3 px of the middle in the log, the move bar and the big button (5, 1, 12). Other icons (appeal, conservation, X token) are unchanged.
+- The conservation bonus choice (5 / 8 points): the money option is the money icon alone (`bigmoney`, 40 px high, digit 26.5 px with a 3.1 px outline), so its button is as big as the pentagon buttons. (A 46 px square would fill the button to its frame.)
+- Backup: `_backup_before_money_icon_tight_2026-12-08`.
+
+## Conservation bonus choice (5 / 8 points): the 5 money is the regular money icon — 8 December 2026
+- `fork.js` (`threshold_bonus` choice buttons): the money option was drawn with `bonusTile('money', 5)` (the track's rounded money square with the number inside a pentagon, which looked wrong as a button). It is now `amountIcon('money', value)`, the money icon every other bar uses (Archaeologist, map bonuses, Trade). The other bonuses of the choice stay pentagon tiles; the tiles on the conservation track itself are unchanged.
+- Backup: `_backup_before_threshold_money_icon_2026-12-08`.
+
+## Bonus icon token: pop-up before it is spent — 8 December 2026
+- Server: `replay/fork.py icon_token_info(before, action, after)` flags a `choose_slot` that carries `icon: True` (the only move that spends the bonus-icon token, `association.choose_slot`) with `{name, icon}`: the project at the level it is supported at ("Birds 4", "Species 3", "Habitat 5", "Sea Animals 4": the short name + the icons that slot asks for, `PROJECT_SHORT`) and what the token counts as ("Bird"; "" for Species / Habitat, then the text is "It counts as 1 icon."). `fork.play` puts it on the step as `icon_token` (fork + sandbox), `LiveService` preview returns it. With 4 birds the level-4 slot has no `icon`, so only the level-5 choice asks.
+- Page (`fork.js`): the pop-up code of the Ignore 3 warning is now one function `confirmTokenSpend` (title "Spend [token picture] on <name>?", text, Spend / Cancel, `.irrback` frame, colour by mode); `confirmIgnoreToken` (up to +30% wider, then "this animal") and the new `confirmIconToken` (the box just grows with the title, no fallback name; text "It counts as 1 Bird icon.") use it; `confirmTokens(step)` asks both in turn and is called by `playFork` and `play.js playLive` before the irreversible warning. Picture `web/icons_hd/tile-bonus-icon.webp`.
+- Tests: `tests/test_ignore3_token.py` (last test); checked on the sample log 853899676 (Propaganda Panda, Birds 4 with 3 birds, step 177). Backup `_backup_before_icon_token_popup_2026-12-08`.
+
+## "spends 2 money to gain 1 appeal" (Appeal action card) — 8 December 2026
+- `live/bgalog.py` (`pay_appeal`): the line for the other viewers read "X spend 2 money to gain 1 appeal"; it is now "X spends ..." (the owner's own line stays "You spend ..."). The log, the move bar and the record all take the text from this line, so fork, sandbox, live play and recorded games are fixed together. `replay/fork.py` (the board-matching regex for the line) accepts both "spend" and "spends". The replay of a BGA log has no such line (checked on 853899676: no step label with "spend").
+- Backup: `_backup_before_spends_wording_2026-12-08`.
+
+## Used cubes on sponsor cards: no dashed ring any more — 8 December 2026
+- Okapi Stable / Breeding Program / Breeding Cooperation (`zoo.js withCubes`): a used cube is no longer drawn as a dashed ring (`.cube.used` and both of its CSS rules removed). It is now an invisible cube (`img.cube.gone`, `visibility: hidden` in `parkposter.css`) so the cubes left keep their places in the centred row. Nothing of it is visible.
+- Backup: `_backup_before_no_used_cube_rings_2026-12-08`.
+
+## The right dock's free-action buttons are paled out when not doable — 8 December 2026
+
+- Owner: a button of a free action stays while the player has it, paled out (the same button, `disabled`: `.forkmove:disabled { opacity: .4 }`, exactly like a paled Confirm) when it cannot be used at that moment. Mock: artifact "Mock: notepad token buttons, paled out when not doable".
+- Engine (viewer only, no rule): `engine/game.py` `free_buttons(state, seat)` -> `[{kind, token?, on}]`, shown on the player's own turn (not in a break / break or final window) or whenever usable: `token` for every notepad token owned (Marketing, Extra Shift; `on` = `token_actions` offers it), `unstore` on map 11 (`on` = something stored and `unstore_window`; a Pilfering of the other player still shows it, as `on`), `t1` on map T1 while the action card is chosen, unlocked and not used this turn (`on` = a hand card; after the card is chosen or once used: gone), `harbor` while the Commercial Harbor is connected and not used this turn (`harbor_ready(..., hand=False)`; `on` = a hand card). `replay/options.py` `step_options` puts it in `options.free` (fork, sandbox, live via `projection.decision`, replays).
+- `web/js/fork.js`: the token buttons come from `options.free` (a usable one plays as before, the others are disabled buttons with the same icon; old servers without `free`: the usable ones only); `sellButton` / `unstoreButton(bar, seat, off)` draw the paled version when `free` lists them not `on`; map T1's "discard : +1" is now `t1Button(bar, off)` in fork.js, a blue dock button (`forkmove sellbtn t1btn`, the trash can, a colon, the strength box +1), the rightmost like the other map buttons; removed from `action-bar.js` (the action card bar).
+- Checked in a test copy with a fresh server: 833146203 #153.3 (Marketing paled, Unstore blue), #11.1 (Unstore paled: empty store), 904989085 #249.1 (Extra Shift paled), #42 (Harbor sale blue), T1 injected into a step (blue / paled, a click on the blue one opens "Map T1 effect: Choose a card to discard"; Python: gone once used, `on` false with an empty hand). No log of a T1 game at hand, no position with a connected harbor and an empty hand. Needs a restart of the Python server.
+
+## Ignore 3 token: pop-up before it is spent, and the cap of 3 conditions — 8 December 2026
+- Engine (`engine/animals_action.py`): `TOKEN_IGNORES = 3`; `conditions_met` accepts the token only when the credits (Ignore Animals, Research Institute, WAZA, Camouflage) leave at most 3 conditions uncovered; `token_need(state, seat, key, level)` = conditions only the token covers (0 = not spent). No animal has more than 3 yet, so nothing changes in play today.
+- Server: `replay/fork.py ignore_token_info(before, action, after)` returns `{card, ignored}` when a `play_animal` consumes the token; `fork.play` (fork + sandbox) puts it on the step as `ignore_token`, `LiveService` preview returns it next to `irreversible`.
+- Page: `fork.js confirmIgnoreToken(info)` (same `.irrback` frame/fonts/colours by mode as `warnIrreversible`): title "Spend [token picture] on <animal>?", text "It ignores N unmet condition(s).", buttons Spend / Cancel. Width 520 px; a long name widens it up to +30% (title width + 24 px padding each side + 5 px frame, padding never reduced); beyond that the name becomes "this animal". `playFork` and `play.js playLive` ask before the irreversible warning; Cancel plays nothing. CSS `.irrtitle` / `.irrtoken` in `parkposter.css`.
+- Tests: `tests/test_ignore3_token.py`. Backup: `_backup_before_ignore3_popup_2026-12-08`.
+
+## Marketing: the button just says Confirm — 8 December 2026
+
+- `web/js/fork.js` (Marketing bar): "Confirm: market <sponsor>" is now "Confirm" (the selected sponsor is already marked in the hand). Not touched: the flock animal's "Confirm: <text>" (fork.js ~872).
+
+## No Pass in the Marketing choice, no Skip in the Extra Shift choice — 8 December 2026
+
+- Owner: a click by mistake must not give the effect up. `web/js/fork.js`: the Marketing bar (`S.marketMode`) no longer draws Pass (its `skip_effect` is still claimed, so it does not show among the leftover moves); `bpickBar` draws no Skip for `extra_shift`. Opened by a token, the way out is Undo; opened from an effect button, Cancel goes back to the effect list, where the effect can still be passed.
+- Checked in the browser pane: 937181556 #213 (Marketing: Confirm / Undo / Restart) and 760993552 #225 (Extra Shift: Project / Undo / Restart).
+
+## A used notepad token has no step text and no log line — 8 December 2026
+
+- Owner: the token's own step ("X used the Marketing token") is redundant, the choice it opens says what happens. `live/bgalog.py` `_build` returns empty texts for `use_token` (fork / sandbox / live labels, every viewer; `rows` gives None, so no sub-steps), `replay/fork.py` `narrate` returns "" for it (the fallback). An empty label is a silent step (`pov.js` `silentStep`): no line in the log, no move number, ‹ › pass over it; the bar of the step is the token's choice (previous entry).
+- Supersedes the "used the Marketing token" wording of this morning's token-name entry (`describe_action`'s "Use the Marketing token" stays: the text of the fallback button). Needs a restart of the Python server.
+
+## Fork: a used notepad token opens its choice at once, with Undo / Restart and no Cancel — 8 December 2026
+
+- Owner report (937181556): after the Marketing token the sponsor choice had Confirm / Pass / Cancel, no Undo / Restart, and Cancel led to "may resolve an effect: Marketing", a step that should never be seen. Extra Shift had the same: its zone choice needed the effect button and its Cancel went to the same list.
+- `web/js/fork.js` `forkBar`: `tokenMove` = the step was made by `use_token` (`cur.action`; sandbox / live steps carry no move, so the token button also leaves `S.tokenUsed = {step, token}`). On such a step the effect whose `source` is the token opens by itself: Marketing -> `S.marketMode`, a map pick (Extra Shift) -> `S.bpick`; also after F5 and after an Undo back to it. `S.choiceAuto` = that step.
+- On that step the Marketing bar shows Cancel only while a sponsor is selected (it unselects) and gets the step's Undo / Restart (`stepTurnButtons`: the page's in a fork, the engine's in sandbox / live); `bpickBar` drops its Cancel (forkBar's end adds Undo / Restart). Opened from an effect button (not a token) both keep their Cancel back to the effects.
+- The raw "use token: token bonus-sponsor-gray" in the step text / log comes from the Python server (`fork.narrate`), fixed earlier today: the server must be restarted to pick it up.
+- Checked in the browser pane: 937181556 #212.1 Marketing (choice at once, Confirm / Pass / Undo / Restart; a sponsor selected adds Cancel, which unselects; Undo goes back before the token; F5 keeps the choice open) and 760993552 #224.3 Extra Shift (zone choice at once, Project / Skip / Undo / Restart; Project plays it). Sandbox / live not clicked through.
+
+## Fork: the notepad token buttons are icon-only and sit in a right dock — 8 December 2026
+
+- `web/js/fork.js`: `rightDock(pill)` / `sizeDock(bar, pill)` — one `.rightdock` in the move pill (absolute, right 22 px, flex, gap 8 px) holds the buttons that are always there: first the notepad tokens (Marketing, Extra Shift), then the map's own button (Commercial Harbor's sale on maps 4 / 4a, Unstore on map 11), which therefore stays the rightmost. `--sellw` is the dock's width + 16 px, so the step text stays centred in the room left of it (as before for the single sell / unstore button; `action-bar.js` removes `.rightdock` with the old `.sellbtn`s when the bar is rebuilt; `parkposter.css` hides it with them in `barpass` / `autoplay`).
+- Token buttons: no text, only the tile icon (30 px, `aria-label` / `title` = the name), class `forkmove sellbtn tokenbtn`, Confirm's blue (`#4a76b8`) like the sell / unstore buttons. Order = the order of the tokens in the player box, left to right: `BONUS_TOKEN_TYPES` (`assoc-motion-plan.js`) is now the one list, used by `side-panel.js` (`BONUS_TOKENS`) and by the buttons, so a new token type only needs adding there.
+- Checked in the browser pane (937181556 #212.1: one icon-only Marketing button at the right end, text centred). Not checked on a map 4 / 11 game with a token (no such position at hand).
+
+## Notepad tokens are named in the button text and the log — 8 December 2026
+
+- `replay/fork.py`: `TOKEN_NAMES` / `token_name` (`bonus-sponsor-gray` = Marketing, `bonus-extra-shift` = Extra Shift, `bonus-icon` = Icon, `bonus-ignore-conditions` = Ignore conditions; an unknown key is made readable, never shown raw). `describe_action` words `use_token` as "Use the Marketing token" (the button text of the generic fallback, `encode_actions`), `narrate` as "X used the Marketing token" (fork log; the live log falls back to it). Before: "Use token: token bonus-sponsor-gray".
+- The token buttons of the bar (`web/js/fork.js`, "Marketing" / "Extra Shift" with the tile icon) are unchanged. Checked by calling `describe_action` directly; pytest is not installed in the device shell, run `tests/test_fork*.py` and `tests/test_bgalog.py` on your side.
+
+## Fork: the notepad tokens get their own buttons, only for the player whose decision it is — 8 December 2026
+
+- Bug (owner, table 937181556 #215): portgard's bar had a raw "Use Token: Token Bonus-sponsor-gray" button that was feili0574's token; a click played it for feili. Cause: forks run without `confirm_turns`, so the engine keeps the tokens of the player whose turn just ended usable until the next player acts (`bonuses._token_window`, `turn_window`, BGA's logs), while the page has its own Confirm gate; `use_token` had no control in the bar and fell into the generic leftover buttons, which name no seat. Sandbox and live play run with `confirm_turns`, the window closes at Confirm: not affected.
+- Workaround (`web/js/fork.js` `forkBar`): every `use_token` move is claimed; the tokens of the player whose decision it is (`options.seat`, else the active player) get one button each, the tile icon and its name ("Marketing" `r6c5`, "Extra Shift" `r5c15`, class `tokenbtn`). The other player's tokens are not shown, so a fork no longer offers the previous player a token in the Confirm gate (BGA does).
+- Superseded by "Forks run with the engine's turn Confirm" (top of this file): the tokens of the other player no longer reach the next bar at all.
+- Checked in the browser: #215 shows no token button for portgard; feili's own turn (#212.1) shows "Marketing", and a click opens the Marketing effect.
+
+## Commercial Harbor sale and the income Restart no longer flash while their move is pending — 8 December 2026
+
+Same cause as the Pass of the size-2 enclosure: a button reset its own view before the move was played, so the page showed the view behind it until the step arrived (the steps clear these views: `playback.js` `go`, `commitSteps`, in live play `restoreChoice` only keeps them when the position offers the same moves on the same hand).
+
+- `web/js/fork.js` `harborBar`: Confirm Sell no longer sets `S.harborMode = null`. Before, the bar showed the action card choice again, with the sun seal still on the sold card (`harborpick` was still on), for as long as the move took. Reproduced in a sandbox game on map 4 with a delayed server answer, then checked again: the sale prompt (Confirm Sell greyed out) stays until the step arrives.
+- `web/js/action-bar.js` `incomeTurnButtons`: the Restart of live play / the sandbox (the engine's `restart_turn`) no longer sets `S.takeOpen = null`; the open take stays until the step arrives. Checked in the sandbox with a delayed answer (an open Snapping take, Restart): the take prompt stays; before, the income list showed meanwhile.
+- Not changed: the fork's own Restart (`takeBack`, played in the browser, nothing pending) and Cancel / Undo of the views (local).
+
+## Pass on the size-2 enclosure no longer flashes the income list — 8 December 2026
+
+`web/js/action-bar.js` `incomeBar` (the free enclosure being placed, "may place a size-2 enclosure"): Pass cleared `S.placement` before the move was played, so the bar showed the income list again ("must choose an effect" with the size-2 button) until the step arrived. Pass now only plays the skip; `S.placement` is cleared when the step arrives (`commitSteps` in `fork.js`, `playback.js`), so the placing prompt stays, with Pass greyed out, meanwhile. Checked with a delayed server answer on table 930781276 (break at #167): the list no longer shows while the move is pending.
+
+## Take from the break: no green check after Confirm; the deck button reads "Draw from deck" — 8 December 2026
+
+- `web/js/action-bar.js` `incomeBar` (the break's take): Confirm no longer clears the selected display card before the move is played. That redrew the bar without the seal class (`takepick`) while the card still showed its mark, so a green check appeared until the step arrived. The selection now stays, with Confirm greyed out, and `cardMarks` is cleared with the step like every selection (`playback.js`). Checked with a delayed server answer: the seal stays, `takepick` stays on, no green check.
+- The deck button of an opened take says "Draw from deck" (was "Draw"). The placement bonus button of a building (`PLACEMENT_BONUS_NAME['take-in-range-or-deck']`) stays "Draw": it offers the deck or the display, so "from deck" would be wrong; the key-event text of the results (`results.js`) uses the same name.
+
+## A display card is taken with Confirm: click selects it, Confirm takes it — 8 December 2026
+
+Owner 2026-12-08, BGA's flow, for every take from the display in the fork, the sandbox and live play (they share the code): the Cards action, a placement bonus, the reputation track's bonus and the break's takes (Science Lab, Snapping, the map's take, map T1).
+
+- The break's takes (`web/js/shared.js`, `web/js/fork.js` `forkBar`, `web/js/action-bar.js` `incomeBar`): a click on a display card no longer takes it at once. It selects the card (`cardMarks`, `display#i`, like the other display picks); the take's bar keeps its text and shows Confirm (`forkmove forkconfirm`, the standard blue) and Cancel (unselects only) instead of the Draw button and Pass; Undo / Restart stay. Confirm plays the `take_cards` move and the bar goes back to the income list, whose Undo takes the card back. Removed: `takeIncome` (shared.js), the auto play in `forkBar`, the Confirm / Undo screen after a take (`takeDoneNow`, `S.takeDone`, `S.reopenTake`, `takeKey`).
+- The takes during a turn already worked this way (`forkBar` `chosen`: "must confirm: Take X in reputation range", Confirm / Cancel, the Draw button hidden); unchanged.
+- The selected display card shows the orange seal and frame with the draw icon (`/icons_hd/take-in-range-or-deck.webp`) instead of the green check: body class `takepick` (set in `forkBar` when a selected display card has a `take_cards` move), added to the seal rules of `parkposter.css` (not to the rule that hides the hand tray's fold button: the card is on the display).
+
+Checked in the browser: fork of 956931920 (reputation bonus #186, Cards action #176, placement bonus #44, break Snapping #377), fork of 852671092 (break take of map 9, #198, with Undo after the take), a sandbox game (Cards action snap) and a live game of `live_demo` (placement bonus): select, Cancel, select, Confirm; the card reaches the hand only on Confirm; no page error.
+
+## The deck button of an opened take reads "Draw" — 8 December 2026
+
+`web/js/action-bar.js` `incomeBar` (a take opened with its button, e.g. "must take 1 card from deck or display (Map T1 bonus)"): the deck button said "from deck", now "Draw" like the placement bonus button (`PLACEMENT_BONUS_NAME['take-in-range-or-deck']`); icon and aria-label ("Draw 1 card from the deck") unchanged.
+
+## Income prompts name "(Map T1 bonus)" — 8 December 2026
+
+`web/js/action-bar.js` `stepSource` (new, wraps `incomeSource`): the text of an income step ("X must take 1 card from deck or display (...)", "X takes <card> (...)") names a map's own income as "Map T1 bonus" / "Map 5 bonus" instead of "Map T1"; the income buttons keep "Map T1" (`mapLabel`). The deck button of the opened take stays "from deck" (BGA's view).
+
+## The income button of map T1 reads "Map T1" — 8 December 2026
+
+`web/js/action-bar.js` `mapLabel`: the break's income button for a map's own income was labelled "T1" on map T1 and "Map N" on every other map; it is now "Map T1" like the others. Nothing else uses the label.
+
+## Review fixes: a move played by itself that fails or is declined no longer joins the next move's Undo; safety nets of the effect order — 8 December 2026
+
+Review of the changes of 6-8 December (fork, sandbox, live play). Four fixes; the rules do not change.
+
+- Undo after a move played by itself (`web/js/action-bar.js` `tickSole` / `markAutoRun`, `web/js/fork.js` `playFork`, `web/js/play.js` `playLive`): `tickSole` marked the step and set `S.soleRun` as soon as the click had started the request, before the server had answered. When that move then asked "Impossible to undo" and the player chose Cancel (or Escape), or the move failed, both marks stayed: the player's next move by hand had the same step count, so `markAutoRun` joined it to the run, and one Undo took back that move AND the move before it (live play / sandbox: `undo_last` twice). Reproduced in the fork of 956931920 at #168 (Adapt shown, discard, the lone 5 appeal made to fail): after the Gain by hand, Undo went back to before the discard. Now `tickSole` only notes `S.soleRun = {len, group, from}`; `markAutoRun` marks the step it was played on (with its own lines) and the new steps when the move is committed; a declined warning or a failed move drops `S.soleRun` (and `S.keepSpend`, the X tokens map T1's Confirm carries over). Checked again: the failing case leaves no run, the normal case (the discard and the appeal played by itself) is still one Undo back to the shown Adapt.
+- `engine/order.py` `ids`: the effects pending before a move were remembered by `id()` only; an effect resolved during the move could be freed and a new effect get its address, so it would not get `focus`. Now the set holds the effects themselves (`_Seen`), so no address is reused. (Never seen in about 8,400 random fork moves; a safeguard.)
+- `engine/order.py` `all_fit`: past `MAX_TRIES` the joint check answers "no room", which removes a legal move (a sponsor, a placement). The search now starts with the building that has the fewest places and answers at once when one has none at all, so the bound is reached far later. Same answers as before on random fork playouts of 956931920, 833146203, 791369985 (35 positions with sponsor buildings pending).
+- `engine/game.py` `legal_actions`: a safety net for the two order rules (`focus_filter`, `guard`) in a game played in the page. They only order and restrict the effect moves; if together they ever left the player of an effects prompt with no move but the free ones, the moves come back unfiltered, and if there is still nothing (a sponsor's building without a place, which `effects.legal` never skips in such a game), its skip is offered instead of a frozen game. Replays are unchanged. Simulated with the place check made to fail on purpose: before, a random fork playout froze (956931920 at step 393); now none does. The Okapi Stable rule (only its Marketing, no skip) is kept: `tests/test_effect_order.py` passes.
+
+Tests: the whole suite as before (the 4 failures and 1 error of a copy without `pages/`, `web/wall_maps/`, `scripts/cardgen/site/` and the Google Cloud libraries are the same with and without these fixes).
+
+## Discarded cards look the same everywhere — 8 December 2026
+
+Fork, sandbox, live play. A card selected to be discarded keeps the grey mask with the trash can in the middle (`body.discarding`), and map T1's +1 discard (`body.t1pick`) now uses the very same look instead of its own (grey card + the button's dashed-card icon). The can is new: light grey (#DDE0E2) with slits cut out, about 15% taller than before and larger (42% of the card width), no cream. CSS only (`parkposter.css`).
+
+## Map T1: the +1 discard is a step of the game — 8 December 2026
+
+Fork, sandbox, live play. The "Discard a card: +1 strength" button (trash can with its dashed card, colon, strength box with +1, `t1Button` in `action-bar.js`, `web/icons_hd/discard.svg`) sits after the X-back, only in the step that chooses the action card. It follows BGA's flow:
+
+- A click opens a view (`t1Bar` in `fork.js`, modelled on `harborBar`; `S.t1Mode`): "Map T1 effect: Choose a card to discard to gain +1", Undo, Restart. The hand opens, the cards that can be discarded stay lit.
+- A click on a hand card marks it (body class `t1pick`, `dock.js` `handDim`; parkposter.css: the card greyed out with the trash can on it) and the bar gets Confirm, Cancel (takes the card selection back), Undo (back to the step before the +1 button), Restart.
+- Confirm plays the engine's `t1_discard` (the pick view stays, Confirm greyed out, until the new step arrives; no flash of the old action card view), a step of its own ("You discard X for Map T1 effect", in the log and with the card's move to the discard pile). Then the normal action card step again: the +1 button is gone (the engine no longer offers it), every strength is +1 (the loop over the previous steps counts the discard step), X tokens add on top in either order, Undo / Restart work as in any turn.
+- X tokens already selected for the action's strength stay selected after the discard (`S.keepSpend`, set by Confirm, restored on the step change in `playback.js`): 2 X + the discard = +3.
+- No more buttons for every permutation of action card x X tokens x hand card (`fork.js` claims `choose_action_card` and `t1_discard`).
+
+Engine / backend (for review): `t1_discard` is a free action beside the `choose_action_card` prompt (`engine/game.py`: `legal_actions`, `apply`, `_FREE_ACTIONS`); it discards the card, sets `flags["t1_used"]` and `flags["t1_bonus"]`; the next `choose_action_card` takes the bonus (+1 strength), `_finish_turn_now` clears it. The `t1` argument of `choose_action_card` and its permutations are removed, and with them the replay hacks (`t1_starts`, `TurnResult.start`, `t1_discard_state`, `MoveEngine.fork`, the `me.fork` uses in `replay/view.py`): `replay/actions.py` emits `t1_discard` as its own action, `live/bgalog.py` words it like BGA, `replay/options.py` lists it among the FREE kinds. Tests: `tests/test_t1_discard_action.py` (every T1 discard of table 930781276 is replayed by the engine, no permutations), `tests/test_t1_discard_step.py`. Backend: restart the local server.
+
+## The All income button no longer flashes the break bar between the incomes — 7 December 2026
+
+Owner: "All" takes the incomes one after the other, but between two of them the greyed break bar (income buttons, Undo, Restart)
+showed up again before the next income was played. Now only the lines of the incomes show ("gains 22 (appeal income)", "gains 2
+(map income)" ...) and the break's bar comes back once, when all are taken. All modes (fork, sandbox, live play),
+`web/js/action-bar.js` `takeAllMoney`: from the first income on the body class `autoplay` (the one of the moves played by itself)
+stays on, `holdAuto` keeps `release()` from clearing it at each step's bar; the `finally` clears both and draws the bar.
+Checked at table 956931920, break of move 106 (fork `seed=106-006`): frame by frame the bar sequence is bar, line, line, bar.
+
+## An animal is played straight from the storage of map 11 — 7 December 2026
+
+Owner: a playable animal under the notepad (map 11, Caves) is clicked in the storage tab and played like one of the hand: the
+enclosures light up, Confirm plays it, no Unstore first. Fork, sandbox and live play (the replay has no moves). The engine already
+offered these moves (`animals_action.py`: `play_animal {stored: true}`, the normal price); only the page ignored them.
+- `web/js/action-bar.js` `animalSelection()`: the marks of the storage tab (`<seat>:stored#i`) count (outside the Unstore view),
+  with the `stored` moves of the card; a card of the hand keeps its moves without `stored`.
+- `web/js/fork.js` `forkBar`: a stored card selected outside the Unstore view gets its `stored` moves (`chosen`); the Cancel of the
+  enclosure choice also clears a storage mark.
+- `web/js/cards.js`: a new pick replaces a storage mark as it replaces a hand / display mark (not in the Unstore view, where several
+  are picked).
+- `forkCardChoosable`: the `unstore` moves make a stored card clickable only in the Unstore view (before, a stored sponsor could be
+  selected outside it and nothing followed).
+Sponsors and other stored cards still need Unstore: the engine offers no other play from the storage. Checked with an animal put
+into the storage at table 956931920 #167: click in the storage, the enclosures, Confirm, the animal is played and leaves the storage;
+the Unstore view still picks several cards.
+
+## A move played by itself never shows its button — 7 December 2026
+
+Owner: after the Adapt of the Tambaqui the bar showed "must choose an effect / Gain 5 (Tambaqui)" for a moment before the gain was
+played by itself; a move that resolves by itself must not show its button and prompt at all. General rule (fork, sandbox, live
+play), `web/js/action-bar.js`:
+- The decision is taken when the bar is drawn, before the page is painted: `soleTarget(btnOf)` (the lone forced effect, the old
+  checks of `tickSole` without the busy states; looked at with the bar shown, the classes `barpass` / `autoplay` are lifted for the
+  measure) runs in a microtask after `forkBar`; a placement bonus without a choice (`isAutoBonus`) decides at once.
+- Body class `autoplay` (`autoplayOn` / `autoplayOff`, `release`): the prompt, its buttons and the free actions beside the bar
+  (`.sellbtn`) are hidden, the last pass line stays (`web/css/parkposter.css`, the same rules as `barpass`). `firing` = the step whose
+  automatic move is on its way: the class stays while it is played and goes at the next step's bar, when nothing is played (the move
+  asked first and the player said no, a choice opened, an error).
+- `web/js/bar-pass.js`: with Animations = None the pass line is emptied, so no old line shows while a move plays by itself.
+Checked at table 956931920 #167 (Tambaqui, Adapt, discard), frame by frame: no painted frame with the Gain button, with and without
+animations; one Undo still takes the discard and the gain back together.
+
+## The full screen button leaves a full screen started with F11 — 7 December 2026
+
+Owner: after F11 the full screen button did nothing. A page cannot leave the browser's own F11 full screen, so the page now takes
+the F11 key (`web/js/fullscreen.js`, all pages with the button: replay, fork, sandbox, live play) and goes full screen with the
+Fullscreen API, the same as the button; the button (and Esc, F11) leave it. Ctrl / Alt / Shift + F11 are left to the browser. A
+browser that was ALREADY in its own F11 full screen when the page loaded keeps it: the key is left alone then (it is the only way
+out) and the button cannot leave it. Side effect: the browser shows its short "Press Esc to exit full screen" notice.
+
+## The hand no longer folds by itself for moves on the zoo map — 7 December 2026
+
+Owner: selecting an animal to play folded the hand, which was confusing; the viewer decides (fold button, H key, or a short
+scroll). Removed for good in all modes (fork, sandbox, live play): `dock.js` `syncMapFold` / `mapClickPending` / `MAP_FOLD_KINDS` /
+`byHand`, its calls in `renderDock`, `action-bar.js` `refreshBar` and `main.js` `render`, and `S.mapFold` in `state.js`.
+`saveDock` now always saves `S.dockHidden`. This undoes the entries "The hand folds away while a move is made on the zoo map"
+and "Hand folds for Enlarge and Move in" (1 December). The places that open the hand for a hand pick (fork.js) stay.
+
+## A lone forced effect is played by itself beside the Unstore / Harbor buttons — 7 December 2026
+
+Owner: fork of table 956931920 at #167, Tambaqui, Adapt: the 5 appeal stayed as a button. Cause: xvaladis plays map 11 (Caves)
+with stored cards, so the Unstore button sits beside the move bar, and the "one decision left" rule (`tickSole`,
+`web/js/action-bar.js`) counted it as a second decision. The free actions beside the bar (`.sellbtn`: map 11's Unstore, the
+Commercial Harbor's sale) no longer count: they stay open after the move (the engine's `unstore_window` lasts the whole turn and
+the moment after it). Reproduced without `pov` in the fork address (with `pov=1` the button is not drawn). The stale step
+number fix of the entry below is a second, separate cause (after Undo).
+
+## The lone Gain after an Adapt is played again after an Undo — 7 December 2026
+
+Owner: after the Adapt of the Tambaqui the 5 appeal stayed as a button. `S.autoOne` (the step whose lone decision was clicked by
+itself) and `S.autoHold` (the step that waits for its own click) are step NUMBERS and were never cleared: after an Undo and a
+repeat of the same moves the new position had the number of the old one and was blocked. `markAutoRun` (called after every
+committed move, fork and live play) now clears both. Reproduced at table 956931920 #168: Adapt, discard, Undo, Adapt, discard.
+
+## No tooltips in lightboxes, and none added unasked — 7 December 2026
+
+Owner: hovering a card in the Adapt lightbox showed "- click to discard". All lightboxes (`.draftbox`: draft, Adapt, Resistance,
+Horse Whisperer, Scavenging, Assertion, Perception, Hunter, Scuba Dive, endgame discard; replay, fork, sandbox, live play) now
+have no tooltip at all, on cards, tiles or buttons.
+- `web/js/reveal.js`: the `title` hints of the cards ("- click to discard / take / keep", "- kept (Resistance ...)", "Click to
+  highlight this card") and of the discard pile tile and the empty Petting Zoo badge are no longer set.
+- `web/js/notips.js`: `SILENT` is now `.movepill, .draftbox`, so a title added to anything in a lightbox later is removed.
+- House rule (owner): no tooltip (`title`, `data-tip`, hover cards) is added unless explicitly requested; see CLAUDE.md.
+The big card preview on hover (`bindPreview`) is not a tooltip and stays.
+
+## Map 13 games are replayed on map 13 (BGA's index says "Map 1") — 7 December 2026
+
+Owner, the failing `test_problem_fixes[941429583]`: the engine played that game on map 1, so every building of turn 1 on was "not in legal_actions". Two causes, both in `replay/config.py` (for Thong):
+- BGA's index (BigQuery, so also production and `data_manual/sample_maps.json`) labels map 13 (Drawing Board) "Map 1": all three map 13 games of `log_examples/` (941429583, 945658811, 954026935). As for T1's "Map 0" label, the log now wins: `game_from_log` replaces an index "1" by "13" where the log's first-building list fingerprints map 13.
+- That fingerprint (`infer_maps`) never found map 13: map 13 starts with a 2-space enclosure on the two centre spaces (BGA's building ids 1 and 2 in the log; the engine already places it, `game._initial_buildings`), so BGA's first size-1 list is the 4 spaces next to it, while the fingerprint compared with an empty board (6 spaces: the two centre ones too). It now counts the map's start buildings (`_start_buildings`, also map A's).
+Checked: the inferred maps of all 41 sample logs against `sample_maps.json`: the same except the three map 13 games (and 6a / 6a-legacy, which is `map_quirks`). Without `sample_maps.json` (the Desktop copy has none) the test failed for the second cause, with it for the first. Test `tests/test_map_label_zero.py` (new: "Map 1" + a map 13 log plays map 13); `test_infer_maps`, `test_infer_maps_unique_first`, `test_map_label_zero`, `test_problem_fixes` (now all), `test_fork_history_stats`, `test_bga_quirks`, `test_setup_replay` pass.
+
+## Adapt, Resistance, Horse Whisperer, Scavenging, Assertion: the cards are shown by a move of their own — 7 December 2026
+
+Owner: the "Impossible to undo" pop-up came when the Tambaqui was placed, not when its Adapt was used: the engine listed the scoring cards to draw as soon as the effect appeared, so the move that brought it (the animal) ended the undo. Now these effects work like Perception / Hunter / Scuba Dive, in games played in the page (fork, sandbox, live play; `state.played`); replays keep BGA's order (no extra move, the differential test unchanged).
+- Engine, for Thong: `engine/effects.py` `SHOWN_FIRST` (adapt, search_discard, scavenge, assertion): while such an effect is not `revealed`, its only legal move is `choose_effect {index, reveal: True}` (plus the skip of an optional one); the reveal sets `revealed` (Scavenging draws its cards from the discard pile then: `animal_abilities._scavenge` no longer draws when the animal is played in the page, the effect carries `x`); a choice before the reveal is refused. Horse Whisperer's "no Petting Zoo animal" skip only comes after the reveal (it would tell).
+- `engine/turns.py`: the reveal move of these effects cannot be taken back ("cards of a hidden pile are shown"; Assertion only when the opponent holds a base project); the effect appearing no longer ends the undo (the born-effect checks of this morning are gone); the choice after the reveal can be taken back (unchanged).
+- `replay/options.py`: no card of these effects (Adapt's points, Scavenging's cards) before the reveal; `revealed` and `keep_hand` are in the effect entries now. `live/bgalog.py`: a line for the reveal ("X uses the Adapt ability", Scavenging: "X draws ... from the discard pile").
+- Page: the bar has a button per such effect ("Adapt" / "Resistance" / "Horse Whisperer" / "Scavenging" / "Assertion") that plays the reveal (with the pop-up); the lightbox opens right after it, even with other effects waiting (`reveal.js` `lbShown`; Assertion's Cancel closes it: `S.lbClosed`); the "one decision left" rule waits while such a lightbox is open, and never presses a reveal button (Assertion added to `DRAW_KINDS`).
+Checked on the Tambaqui (956931920, fork at #168): Gain + Adapt; Adapt asks, then the lightbox; the discard, the appeal by itself, the turn end; Undo back to the shown Adapt, a second Undo stays there. Tests: `tests/test_turns.py` (rewritten: the reveal is the only move first, ends the undo, the choice after it does not; Assertion with / without a base project held), `tests/test_fork_discard.py` (Scavenging draws with the reveal); `test_turns`, `test_sandbox`, `test_live_service`, `test_fork`, `test_fork_discard`, `test_animal_abilities`, `test_bgalog`, `test_engine_version`, `test_map10_rescue` pass. `test_problem_fixes[941429583]` fails with and without this change (place_building of map 13 not legal from turn 1: a problem of its own).
+
+## Fork: a lightbox waits for its button when it is not the only decision; a move played for the player is undone with the choice before it — 7 December 2026
+
+Owner, after the Tambaqui (table 956931920, fork at #168): "Gain 5 appeal" and "Adapt" are waiting, but the Adapt lightbox opened by itself over the appeal, and after the discard the one appeal button was played by the "one decision left" rule, so Undo stopped on a lone Gain button. Fork, live play and sandbox (the same bar).
+- Adapt, Resistance, Horse Whisperer and Scavenging (a drawn pile): the lightbox only opens by itself when its effect is the only one waiting; otherwise the bar has a button for it ("Adapt", "Resistance", "Horse Whisperer", "Scavenging") that opens it, like Assertion's (`reveal.js` `lbHeld`, `S.assertOpen`; `action-bar.js` `effectButton`). After the other effect is played it is the only one and opens itself. Not changed: the endgame discard (both players discard at once; its bar and lightbox stay as they were) and the reveal effects (Perception, Hunter, Scuba Dive: the reveal is a move of its own).
+- The move `tickSole` plays for the player joins the step it follows in one run (`allGroup`, `S.soleRun`, `markAutoRun`): one Undo takes both back, in the fork (`takeBack`) and in live play / the sandbox (`allRunSize` undoes one move each). Not at the fork point.
+Checked on that table: Gain + Adapt buttons, no lightbox; the Adapt button opens it; the discard plays the appeal by itself; one Undo is back on both buttons; the appeal first opens the Adapt lightbox by itself.
+
+## Move bar: the source in brackets sits as close as every other part of a button — 7 December 2026
+
+Owner: in "Gain 5 (Tambaqui)" the space between the amount and the bracket looked too large. Measured on 260 different situations of the sample games (every kind of button of the bar): the parts of a button are 7-8 px apart everywhere (the word to its icon, the icon to its word) except the source in brackets, which was 13 px away because `.abtn i.gainsrc` added a 6 px margin to the flex gap. The margin is 0 now (`parkposter.css`): 7 px, like the rest. Applies to every "Gain ... (source)" button (animals, sponsors, projects) in every mode. No other kind of button had a larger gap.
+
+## Lightboxes: Confirm / Discard without the count — 7 December 2026
+
+Owner: "Discard (1/1)", "Confirm (0/2)" and the like: the count is not needed. The buttons say only "Discard" (Adapt / Resistance, the endgame discard: `reveal.js`), "Confirm" (Perception / Hunter / Scuba Dive / Scavenging / Assertion: `reveal.js`; the action card draft: `action-bar.js`; the sandbox's base project picker: `sandbox.js`) and still "Keep nothing" when nothing can be kept. They stay disabled until the selection is complete. Every mode. Not changed: the move bar's prompt for the hand discards ("... to discard (1/3)", fork.js) and the enlarged enclosure's shape (1/2).
+
+## Undo: the choice among cards already shown can be taken back (Adapt, Resistance, Scavenging, Horse Whisperer, Assertion) — 7 December 2026
+
+Owner: the discard of Adapt asked "Impossible to undo", although nothing is learned by it: the cards are on show since the effect opened, and an Undo gives back exactly the same position. Engine (`engine/turns.py` `irreversible`, for Thong): what cannot be taken back is the moment the cards become known, not the choice among them.
+- `SHOWN_CHOICES` (adapt, search_discard, scavenge, assertion): a `choose_effect` on such an open effect is not "cards are drawn from a deck" when the rng did not change (Adapt / Resistance take the scoring cards off the deck only with the discard, but they were listed since the opening). `adapt`, `search_discard` and `scavenge` left `SECRET_EFFECTS` (pilfer, tutor, wave, waza, ability_draw stay: their choice draws or changes something).
+- The opening ends the undo instead: `scavenge` joined `SHOWING_EFFECTS` (a fork takes the top of its fixed discard order without a shuffle, so nothing else made it irreversible), and an Assertion that opens while the opponent holds a base project ("it shows which base project the opponent took", before only its choice). Dominance keeps the reason on its choice (only applying it tells whether the Primates project is still there).
+- These two checks of the effects a move opens now run before the "no checkpoint" return, so they also hold in a fork (no `confirm_turns`): before, a fork could open Adapt / Horse Whisperer, look at the cards and take the opening back.
+- Perception / Hunter / Scuba Dive unchanged (the reveal is irreversible, the keep already was not).
+Fork, live play and sandbox. Tests `tests/test_turns.py` (two new: the choices give "", the openings do not, with and without confirm_turns; Assertion with and without a base project in the opponent's hand); `test_turns`, `test_sandbox`, `test_live_service`, `test_fork_discard`, `test_animal_abilities` pass. ENGINE_VERSION is 0.3.0-dev.
+
+## Lightboxes: "Hide / Show Selection", the icon shows what the button does — 7 December 2026
+
+Owner: the button that hides a lightbox said "Hide Cards" (and "Hide endgame selection" for the replay's Resistance), which is confusing because the cards of the hand stay on screen. It now says "Hide Selection" / "Show Selection" in every effect lightbox (`reveal.js` `hideButton`); the action card draft keeps "Hide Draft" / "Show Draft". Both states used to have the open eye: "Hide" now has the crossed eye, "Show" (while hidden) the open eye (`parkposter.css`, `.drafthide[aria-pressed="false"]::before`; the draft's button too). Checked in the fork on Adapt, Resistance and the endgame discard.
+
+## Lightboxes: "Hide cards" really hides the panel — 7 December 2026
+
+Owner: in the fork's Adapt lightbox "Hide cards" only removed the dim, the cards stayed. `parkposter.css` hid `.draftbox.lbhide .draftwrap`, but the lightboxes without the Back / Next wrapper (Adapt, Resistance in the fork, the endgame discard, Perception / Hunter / Scuba Dive, Assertion, Horse Whisperer: `reveal.js` `open(pop)`) hold the panel as their own child. New rule `.draftbox.lbhide > :not(.drafthide) { display: none }` for every lightbox (the action card draft keeps working through its wrapper). Checked in the fork for Adapt, Resistance and the endgame discard: hidden, and back on "Show".
+
+## Fork: opens on the position of its address, a lone forced effect there waits for its click — 7 December 2026
+
+Owner: forking the replay at #168 of table 956931920 opened on #169. After "xvaladis plays Tambaqui" the only thing left is the one mandatory effect "gain 5 appeal", and the "one decision left" rule (action-bar.js `tickSole`) played it by itself, so the fork skipped the position it was made from. `load.js` now sets `S.autoHold = S.forkAt` when a fork (not the sandbox or live play, which have no fork point) is built, so the first step shows its button; every later forced effect still plays by itself. Checked on that table: seed 168 opens on #168 with the Gain button, one click goes to #169, F5 keeps it; seed 167 unchanged.
+
+## Move bar: Adapt, Resistance and the endgame discard are no row of identical buttons — 7 December 2026
+
+Owner, audit finding "Identical buttons next to each other" (fork, sandbox and live play share the bar). Adapt and Resistance (the same engine effect, one move per pair of cards) and the endgame discard (one move per scoring card) put one button per move into the bar's "moves no control stands for", all with the same name. Their cards are chosen in the lightbox, so `forkBar` (`web/js/fork.js`) now claims those moves (`S.forkClaimed`): a `choose_effect` with a `discard` list, or with an endgame card (F###) as `card`. The endgame discard of the other seat (both seats discard at once, while this seat still has a snap or build to make) is not in `options.effects` of the acting seat, so only its moves say what it is: `effKinds` gets `endgame_discard` from them, and `endgameDiscardFork` (`web/js/reveal.js`) opens the lightbox from the moves too (before, those buttons were the only way to choose). The bar shows "X must choose an endgame card to discard" and one Confirm. Left as they are, on request: map T1's discard for +1 strength and the two Pilfering buttons (audit finding rewritten). Checked in 16 situations of the sample games (no repeated button, lightbox open).
+
+## Move bar: the action badge also for Build and Animals — 7 December 2026
+
+Owner, audit finding "The action badge is missing for Animals and Build". The prompts of the Build action ("must place a building") and of the Animals action ("must play an animal") now start with the action card icon and its strength, as Cards, Sponsors and Association already did (`action-bar.js` `genericBar`: `actionBadge(st)` for `build_place` and `animals_play`). All modes of the fork page (fork, sandbox, live play); the replay already had it for Build. Checked in the fork: Build shows 3 / 4, Animals shows 5.
+
+## "Impossible to undo" pop-up restyled (fork, sandbox, live play) — 7 December 2026
+
+Owner, mock "Irreversible Move Dialog" (option A, wording 1). `warnIrreversible` (`web/js/fork.js`, used by the fork and by live play) now draws the Fork pop-up's frame: ink border 5 px, 26 px corners, a header "Impossible to undo" in Bowlby One and the line "This move can't be taken back. Are you sure?" in Nunito Sans 700 (the other pop-ups' font, not Roboto). Confirm and Cancel are the move bar's buttons (Roboto Bold 18 px, blue Confirm, grey Cancel with blue text). The header takes the mode's colour: fork indigo #3A4A94, live play orange #E9662A (`PLAY`), sandbox yellow #E0A02A (`SANDBOX`), the start page's colours, with a matching light body (`irr-fork` / `irr-live` / `irr-sandbox` on `.irrback`, CSS at the end of `parkposter.css`). The text is generic: the reason the server sends is not shown (the callers still pass it). The pop-up still opens before every move that cannot be taken back (as on BGA); Escape and a click outside cancel. The finding "Every draw from the deck opens the dialog" is off `Fork UI Audit.html` (12 left).
+
+## Audit: "A single mandatory effect still asks to choose" is solved — 7 December 2026
+
+Owner, review. "One decision left: its button clicks itself" (6 December) covers it: a single mandatory effect with nothing else to click (an animal's "Gain 3") is clicked by itself. Checked in the browser (table 833146203, an animal's appeal gain as the only effect, injected): the button shows for a moment, the gain is taken, the turn's Confirm follows; after Undo the button stays and waits (as intended). No code change. `Fork UI Audit.html`: the finding removed (13 left).
+
+## Placement bonuses: the general prompt again ("must choose an effect" / "may resolve an effect") — 7 December 2026
+
+Owner: no prompt of its own for a list of placement bonuses. `web/js/action-bar.js` `genericBar`: the branch that said "must choose a placement bonus" / "may resolve a placement bonus" (6 December) is gone; such a list now says "must choose an effect", or "may resolve an effect" when every one may be skipped, like any other list of effects. The bonuses keep BGA's grey buttons (`isPlacementEffect`). Checked: Store + Draw (table 833146203, injected) reads "must choose an effect".
+- `Fork UI Audit.html`: "The turn confirm appears before a break, and the break is not announced" removed (fixed in the entry below; the Confirm before the break is the normal end of the turn). 14 findings left.
+
+## Break: "Starting a new break" in the Log, the hand-limit prompt names the break; "may resolve an effect" — 7 December 2026
+
+Owner, review of the audit finding "The turn confirm appears before a break, and the break is not announced" (fork / sandbox / live play). Played on table 714192218, fork at move 39 (Sponsors: Break 4 fills the break track): the turn's Confirm comes first, as at the end of every turn; then the bar asked "citytimes must choose up to 2 cards (0/2)" and the Log had no line for the break.
+
+- `live/bgalog.py` `_break_lines`: "Starting a new break" (BGA's line) when the break begins. It never came: the engine runs the break as the current action "break" while the phase stays the turn's, and the line waited for `Phase.BREAK` (`_in_break` checks both).
+- `web/js/fork.js`: the hand-limit discard of the other player at a break reads "must choose cards to discard during the break (0/2)" again: the effect is looked up in the step's engine state when it is not among the options of the seat the step is shown for (it fell to the general "must choose up to 2 cards").
+- Already gone (4 December): Undo / Restart in the bar during the break.
+- `web/js/action-bar.js`: a list of placement bonuses that may all be skipped says "may resolve an effect" (was "may resolve a placement bonus"); "must choose a placement bonus" stays.
+- Checked in the browser (the same fork), pytest bgalog, fork substeps, live service, record replay, live, fork, sandbox. Restart the local server (Python changed).
+
+## Break income: the engine's "take all money income" move removed — 7 December 2026
+
+Owner (the leftover of the review above). The page's "[money] All" takes the money incomes one after the other and one Undo takes them back, so the engine's single move for them (Thong, 10 November, 48824eb, live play and the sandbox) was no longer used.
+
+- `engine/bonuses.py`: `choose_effect {apply: income_all}` is no longer offered and no longer applied; `INCOME_KINDS`, `income_money`, `money_incomes` (only used by it) removed.
+- `replay/options.py`: no `income_all` on the first money income. `live/bgalog.py`: its wording removed.
+- `web/js/action-bar.js`: the filters that only hid that move (`incomeAct`, `incomeBar`, `effectButton`) are simpler.
+- `Fork UI Audit.html`: the finding "Break income: both players' choices are mixed in one bar, one click per income line" removed (15 findings left).
+- Checked: pytest live service, live, sandbox, bgalog, turns, fork, effect order, engine version, T1 discard step (88 passed); in the browser a break with appeal, kiosk and a free size-2 enclosure: All takes both incomes, the enclosure stays. Restart the local server (Python changed). For Thong: engine change in his break code.
+
+## Break income: the old "Take all money income" button removed (unreachable) — 7 December 2026
+
+Owner, review of the audit finding "Break income: both players' choices are mixed in one bar, one click per income line". Checked on a random fork playout (379 break steps): the incomes of the two players never share a prompt any more (the engine runs them one player after the other; only the break's hand-limit discards are both players' at once, as intended), and the money incomes, those worth 0 included, are one click ("[money] All", the income bar). No duplicate Skip buttons in the income bar.
+
+- `web/js/action-bar.js` `genericBar`: the "Take all money income:" button (the engine's `apply: income_all`, from before the income bar of 5 December) could no longer be reached: every break income in the fork, the sandbox and live play goes through `incomeBar`. Removed.
+- Left for Thong (engine, his feature of 10 November, 48824eb): the engine still offers `choose_effect {apply: income_all}` in live play and the sandbox (`bonuses.py`, `options.py` `income_all`, `bgalog.py` wording). The page does not use it any more (its All button plays the single incomes one after the other, one Undo takes them back); `incomeAct` / `effectButton` / `incomeBar` only filter it out.
+
+## The order of a card's effects: sponsor gains as buttons, placement bonuses with their building, no sponsor building without a place (Okapi Stable) — 7 December 2026
+
+Owner, rules, fork / sandbox / live play (`state.played`: `confirm_turns` or `reveal_first`); replays follow BGA's log and are unchanged (BGA problem list 140 = 140).
+
+- Engine `engine/order.py` (new) and `state.played(config)`.
+- A sponsor's printed reputation, appeal and conservation (played, marketed, from the display) and the appeal / reputation / conservation it gains per icon are `gain` effects with a button, in any order with the card's other effects (`game.printed_gain_effects`, `_play_sponsor`, `play_sponsor_outside_action`, `effects.on_play`). Money and X tokens are paid at once. Before: paid when the card was played (Zoo School's 1 reputation and 1 conservation, Adventure Playground's 4 appeal).
+- A building's placement bonuses are resolved with it: what `_put_building` makes (placement bonuses, map 8's H, the Archaeologist, map 13's area) gets `focus`, and so does what they lead to (`_apply`); while a player has `focus` effects only those can be resolved (`order.focus_filter`; `effects._find` and `resolve_build` take the `focus` effect first). The page shows only their buttons meanwhile (`options` passes `focus`, `action-bar.js`). Before: another effect (Zoo School's card) could come in between.
+- A sponsor building can only be played if its building has a place (`effects.can_play` -> `order.can_place_sponsor`: together with the sponsor buildings already pending), and no move is offered that would leave a pending sponsor building without a place for good (`order.guard`: a placement, a Marketing, a skipped Marketing). A pending sponsor building is never skipped any more (the self-play fallback stays for replays). Okapi Stable is the one card that may be played without a place right now: its own Marketing (its herbivore icon) may play a sponsor first that makes room (Diversity Researcher); then that Marketing is the only move. Before: any sponsor needed a place at once, Okapi Stable too, and a building left without a place by the player's own order could simply be skipped.
+- `web/js/action-bar.js`: a card take with other effects beside it says "must choose an effect" (its own long sentence comes with its choice).
+- Tests `tests/test_effect_order.py` (Zoo School's gains as effects, Okapi Stable + Adventure Playground in any order, Okapi Stable without a place: only with Diversity Researcher and then only that Marketing, a kiosk bonus cannot take the only place of a pending sponsor building, placement bonuses first, replays unchanged); `test_turns.py` (the rewind check uses the checkpoint's player: in a break the one whose income it is) and `test_bgalog.py` (a money gain in several lines) adjusted. Checked: 264 tests of the played modes, a random fork playout of 1,566 moves (no move refused, none stuck, at most 0.07 s per move), Zoo School in the browser.
+- Known: with several effects pending (Zoo School: card, 2 gains, the building) the move bar wraps to a second row.
+- Restart the local server (Python changed). For Thong: engine change (order.py, game.py, effects.py, sponsors_action.py, state.py, options.py).
+
+## One decision left: never for a move that draws, reveals or takes cards or changes the display — 7 December 2026
+
+Owner, UX, fork / sandbox / live play (a safety net on top of "One decision left: its button clicks itself"). The button of such an effect always waits for the player's click, even when it is the only decision; its warning (a move that cannot be taken back) therefore only comes after that click.
+
+- `web/js/action-bar.js` `drawsOrShows`: effect kinds reveal (Hunter, Perception, Scuba Dive), wave, shark, take, scavenge, adapt, search_discard / search_sponsor / search_category, tutor, ability_draw, ability, digging, magnet, expedition, waza, pilfer; and a placement / project bonus of type Draw (take-in-range-or-deck), Wave, Shark Attack, Scavenging, Adapt, Digging, Snapping. `tickSole` skips them.
+- Checked: Hunter 3 as the only button: it stays, no warning, no cards; Store alone still opens by itself.
+
+## Fork: a Hunter / Perception / Scuba Dive reveals its cards with a move of its own, after the warning — 7 December 2026
+
+Owner, fork (live play and the sandbox already worked this way). Playing Spotted Hyena Compound showed the hunted cards at once: in a fork the step's options carried the top cards of the deck for every reveal effect (`options._revealed_cards`), so the lightbox opened before any move, and the warning that the move cannot be taken back only came with the card kept. Every reveal effect of a fork was affected: Hunter (animals, sponsors such as Spotted Hyena Compound, map 13, projects), Perception, Scuba Dive.
+
+- Engine: `GameConfig.reveal_first` (new, default off): the reveal effect offers `choose_effect {reveal: true}` first, the keep after it, as with `confirm_turns` (`effects.py`); `options._revealed_cards` shows no cards until the effect is revealed. `replay/fork.py reorder_decks` turns it on for every fork (the sandbox has `confirm_turns`). Replays are unchanged (off). `turns.irreversible` already names the reveal move ("cards are revealed from the deck"), so the fork asks before the cards are shown.
+- `web/js/action-bar.js`: the step after the reveal shows "must choose N card(s) to keep" and no extra buttons (the keep is chosen in the lightbox); the step-text test now also matches "draws ... for hunter effect".
+- With "one decision left" the Hunter button clicks itself when it is the only button (Spotted Hyena Compound: the building is placed as part of playing the card), so the warning comes right after the card is played, before any card is shown.
+- Checked: a Hunter 3 position (table 833146203, injected): button, warning, then the three cards; a random fork playout (1,008 moves, 5 reveals, all flagged); pytest fork, fork substeps, fork export, fork discard, sandbox, turns, bgalog. Restart the local server (Python changed).
+- For Thong: an exported fork made before this change replays its moves with the state it stored (`reveal_first` off), so it is not affected.
+
+## One decision left: its button clicks itself — 6 December 2026
+
+Owner, UX, fork / sandbox / live play. When the effects bar of the newest step has exactly one button to click (Undo / Restart do not count; a Pass, a second effect, the Harbor's sell or the Unstore button do), it is clicked by itself: a choice opens (Store, Digging, Clever, Upgrade ...) or its one move is played (a reputation / appeal / conservation gain, a Wave ...; a move that cannot be taken back still shows its warning). Placement bonuses that resolve by themselves (money, X-tokens) go first, so 5 money + Store: the money, then the Store choice opens. Reputation + Store, or a Zoo School's reputation and conservation with a Store: several buttons, nothing happens by itself.
+
+- `web/js/action-bar.js`: `scheduleSole` / `tickSole` (end of `genericBar`, effects bars only, not in a break): counts the clickable buttons of the move pill after it is drawn; one effect button -> its `onclick`. Once per step (`S.autoOne`, new in `state.js`): a choice closed again with Cancel / Back shows the button. After Undo / Take back (`S.autoHold`) and a declined warning nothing fires again.
+- Checked (table 833146203 fork at 38, and positions injected there; 798345117 fork at 70.1): Store alone -> the Store choice opens; Store + Draw -> both buttons stay; 5 money + Store -> money, then the Store choice; reputation + Store -> both buttons stay; X-token + reputation -> X-token, then the reputation by itself, then the turn's Confirm; Undo there -> the reputation's button stays.
+
+## Reputation, appeal and conservation always have a button — 6 December 2026
+
+Owner, UX, fork / sandbox / live play: reputation, appeal and conservation never resolve by themselves, from any source; the player takes them with their button. Money and X-tokens of a placement bonus, and a hired worker, still resolve by themselves ("Placement bonuses without a choice resolve by themselves").
+
+- `web/js/action-bar.js` `isAutoBonus`: a placement bonus resolves by itself only for money / X-tokens (and Gain a worker, not on map 11); `AUTO_RES` (reputation, appeal) is gone. The gains of animals, sponsors and projects (`gain` effects with another source) already had their button: unchanged.
+- Not changed (engine, BGA's order): the Polar Bear Exhibit's 2 appeal for the opponent's bear icons is paid at once in the opponent's turn (`card_programs.AUTOMATIC_TRIGGERS`, `S251`); the printed appeal of an animal is part of playing it.
+- Checked: table 798345117, fork at 70.1 (size-5 enclosure on X-token + reputation): the X-token resolves by itself, reputation keeps its button.
+
+## No in-between step when a bonus only opens its own choice (project bonuses, a Wave from a bonus list) — 6 December 2026
+
+Owner, UX, fork / sandbox / live play. Clicking Store among several placement bonuses showed "X placement bonus: store" before the Store choice: that line comes from the older `bgalog.py` (a local server that was not restarted after "Steps without text have no Log line" still writes it). Checked every placement bonus type from a list: all of them are now steps without a line, except the Wave in a fork (below). Found the same in-between step for a project's bonus.
+
+- `live/bgalog.py`: a project's bonus that only turns into its own effect (Upgrade, 1 snap, size-2 enclosure: "X project bonus: upgrade") has no line, like the placement bonus (`_nothing_changed`). The Wave chosen from a list of placement bonuses in a fork / the sandbox only becomes its Wave effect: no line (it used to say "placement bonus: wave" and that a card was removed, before the Wave had happened); live play resolves it in one step as before.
+- `web/js/action-bar.js`: a project's bonus among other effects opens its choice at once, like a placement bonus (`autoOpenBonus`; `BONUS_EFFECT` Snapping -> take). One click instead of two.
+- Checked: Store from "Store | Draw" (table 833146203, position injected): the bar goes straight to "may choose a card from their hand to store"; the project bonus Upgrade (853899676 fork at 100, after 275 moves): one click to the upgrade choice (before: two). Every placement bonus type from a list checked in the engine. pytest bgalog, fork substeps, live, record replay.
+- Restart the local server (Python changed).
+
+## Cancel after a card is selected only unselects it — 6 December 2026
+
+Owner, UX, fork / sandbox / live play: every Cancel shown while cards are selected now only clears the selection; the choice stays open. With nothing selected, Cancel does what it did before (closes the choice).
+
+- `fork.js`: `cardPicked()` (a hand / display / stored card is marked). The Cancel of Sunbathing / Glide / Shark Attack (`CARD_PICKS`), of Pouch / Store / Pilfering's card and of Marketing's sponsor pick keep `S.pickOpen` / `S.bpick` / `S.marketMode` while a card is selected; they only clear the marks. (The plain card selection's Cancel `cancelSel`, Commercial Harbor's and Unstore's already did that.)
+- `action-bar.js`: the Cancel of a view a placement bonus opened by itself (`autoCancel`, which takes the bonus back) no longer catches the click while a card is selected: that Cancel only unselects.
+- `reveal.js`: Assertion's offer: with a project selected Cancel unselects it; with nothing selected it closes the offer as before.
+- Checked: table 833146203, fork at move 38, Store: pick Publications, Cancel -> the Store choice stays (Pass, Undo, Restart), no card marked; a new pick works.
+
+## Every Confirm of the move bar looks like the turn's Confirm — 6 December 2026
+
+Owner, UI, fork / sandbox / live play. The Confirm of a card pick (`forkmove forkconfirm`: Store, Pouch, Digging, Sunbathing, Mark, the Marketing / snap picks ...) had the light blue (`--act1`) and the 36 px of the action and effect buttons; the turn's Confirm (`turnbtn confirm`) is #4a76b8 and 30 px like Pass, Cancel, Undo and Restart.
+
+- `parkposter.css` (end): `.movepill .forkmove.forkconfirm` gets #4a76b8 (hover #5a86c8), 30 px, `align-self: center`, the turn buttons' padding. Only inside the move bar: the reveal lightbox's buttons keep their look.
+- Checked: table 833146203, fork at move 38, Store with a card picked: Confirm, Cancel, Pass, Undo, Restart all 30 px; Confirm the same blue as the turn's Confirm.
+
+## Store (map 11): the card is picked from the hand, Store's seal; no Confirm / Cancel before a pick — 6 December 2026
+
+Owner, UX, fork / sandbox / live play (mock "Store Card Pick", approved). A hand card could not be selected for Store: since "no free highlight of cards" (4 December) a card is clickable only when a legal move names it, and `action-bar.js` `forkCardChoosable` did not read Store's argument (`args.store`).
+
+- `action-bar.js` `forkCardChoosable`: `store` added to the argument names that name a card.
+- `fork.js` `forkBar`: body class `storepick` while the open card pick (`S.pickOpen`) is a `store` effect; the picked card gets Sunbathing's orange frame and seal, with the Store icon (`/icons_hd/store.webp`) in the seal (`parkposter.css`, next to `unstorepick`).
+- Before a card is picked the Store bar has no Confirm and no Cancel (Undo takes the Store button back): only Pass, Undo, Restart. After a pick: Confirm, Cancel, Pass, Undo, Restart as before (owner: to be looked at next).
+- Checked: table 833146203, fork at move 38 (Store on a size-5 enclosure): the four hand cards can be picked, the seal shows, Confirm appears with the pick.
+
+## Synced with GitHub develop up to a976cf6 — 6 December 2026
+
+Owner: an up-to-date copy of the repository. The frontend PR (79ffb63) is merged into `develop` and `main`; Thong's five commits after it are now in the local copy too: 58bd9eb (Hunter / Scuba Dive keep line, `test_fork_history_stats` skips without its log), eaf03ed (fork export: a limit per player per day `FORK_EXPORT_DAILY_LIMIT`, `DISABLED_FEATURES` fork_export), b725dad (GCS listing with `GCS_USER_PROJECT`), f67a81b (a failed export gives its daily count back), a976cf6 (BigQuery / Artifact Registry cost: raw-table check, index copy with `file_name`, smaller Docker image).
+
+- 26 files taken from `develop` (CLAUDE.md, Dockerfile, `scripts/dev_server.py`, `scripts/setup_table_index.py`, `api/main.py`, `config.py`, `replay/view.py`, `storage/cache.py`, `contributions.py`, `forks.py`, `gcs.py`, `index.py` and 14 tests); none of them was changed locally since the PR.
+- `tests/test_fork.py` was changed on both sides: merged (develop's `find(..., fallback=True)` plus the local silent-step case of `move_addresses`).
+- The local work since the PR (placement bonuses, steps without a line, end-of-game lines, Map 11 unstore: `engine/game.py`, `live/bgalog.py`, `replay/fork.py` and the web files) is kept as it was.
+- Backup: `_backup_before_sync_a976cf6_2026-12-06/`.
+
+## Steps without text have no Log line; lines for the end of the game — 6 December 2026
+
+Owner, UX, fork / sandbox / live play (audit "Log lines": 81 of 1,777 steps showed a row with only "…", and nothing marked the end of the game).
+
+- Steps without text: a skipped effect, an income of 0, the first click of supporting a project, Hypnosis, picking up buildings, and now a placement bonus that only opens its own effect (Store, Extra Shift, Clever, Digging ...; `bgalog.py` `_nothing_changed` sets `L.quiet`; before, the step read "X placement bonus: store"). Such a step stays (Undo, the position), but `web/js/pov.js` `silentStep(s)` (no `move_id`, empty `label`) makes it a step without a line: `playback.js` hides its row in the Log, gives it no number of its own (it shares the number of the step before, like a later line of a move: `#35.1`), and ‹ › pass over it (`skipFrame`; the last step stays reachable). `main.js` marks the line before it as the one on show. The server numbers the same way: `replay/fork.py` `move_addresses` (fork addresses / fork of a fork); `tests/test_fork.py` has a case.
+- End of the game (`bgalog.py` `_end_lines`, BGA's words, as the replay's last move): "End of game triggered: everyone except X will get a last turn to play" (or the variant for a trigger in a break) on the step that triggers it; on the step that ends the game "End of game", then a line per final-scoring gain ("X gains 3 conservation (Aquatic Park)") and "X has 71<APPEAL> and scores 39 for having 21<CONSERVATION>. X scores 110." per player. Not after a concession (its own line stays). The engine keeps the final-scoring log for the step: `game.py` `_score_game` sets `state.final_gains` (transient like `auto_gains`, not saved, no rule change).
+- `replay/fork.py` `add_sub_steps`: the lines before "End of game" get boards of their own; "End of game" and the scoring after it stay the text of the last step (the finished game), so the final scoring show still starts from the board before it (`endshow.js` `engineBlock`). `endshow.js` `finalBlock` (a replay's last BGA move) now needs a `move_id`, so a fork's end step with the same lines is not taken for a replay's block.
+- Checked: fork 956931920 #35 (Store: no row, `#35.1`, ‹ › skip it), a fork from #405 played to the end (trigger line, final row, final show), pytest fork / bgalog / endgame / live / record, node live tests.
+- Not done (owner: later): the raw wordings of the audit ("use token: token bonus-extra-shift", "project bonus: upgrade", " : " in "supports a conservation project", the X token trade) and a sponsor's income named "map income".
+
+## Placement bonuses without a choice resolve by themselves — 6 December 2026
+
+Owner, UX, fork / sandbox / live play (every mode that plays). A placement bonus with nothing to choose has no button any more: Gain money / X-tokens / reputation / appeal (as one of several bonuses, `pbonus`, or as the effect `gain` with source `bonus`) and Gain a worker (`Worker`, not map 11's Extra Shift). Several of them resolve one after the other, order does not matter; every one is still a step of its own and is shown line by line by the bar's pass (`bar-pass.js`). The Wave keeps its button (it changes the display, so the player decides when), and so does every bonus with a choice.
+
+- `web/js/action-bar.js`: `isAutoBonus(e, o)` decides (not in a break, not on `S.autoHold`); `effectButton` returns null for such an effect; `genericBar` calls `scheduleAuto()`, `tickAuto()` waits until the bar is idle (`S.forkBusy`, `passBusy()`, a placement) and plays the effect's `choose_effect` action with `playFork`; the next one follows when the new step is drawn. In live play the worker that follows a reputation bonus (`gain_worker`, its own effect when `confirm_turns` is on) is played too while `S.autoChain` is set (only right after an automatic bonus, never for a worker the reputation track gave in another way).
+- Irreversible moves: every automatic move goes through `playFork` like a click, so the warning of a move that cannot be taken back appears as for any move. Map 14: a reputation bonus that takes a player to 8 hires a worker that brings a person sponsor from the deck; the engine flags it (`turns.irreversible`: "cards are drawn from a deck"): in fork mode the reputation step itself, in live play / sandbox the `gain_worker` step (checked with a script on a map 14 state). If the player says no, `S.autoHold = step` and the bonus gets its button again; nothing is played for them.
+- Undo / Take back: `fork.js takeBack` and `action-bar.js undoLast` set `S.autoHold` to the step they land on, so a bonus that was taken back is not played again by itself (its button is shown).
+- `web/js/state.js`: `autoHold`, `autoChain`.
+- Tested: table 798345117 fork at 70.1 (a size-5 enclosure covering X-token + reputation): both bonuses resolve by themselves one after the other to "must confirm or restart your turn"; Undo takes the last one back and shows its button, which stays.
+
+## A placement bonus opens its own choice at once — 6 December 2026
+
+Owner, UX, fork / sandbox / live play. A building on several placement bonuses lists them (`pbonus` buttons). Clicking one used to only turn it into its own effect (Store -> a `store` effect ...), and the bar showed the same buttons again: a second click on the same bonus was needed. Now the click opens the bonus's view at once.
+
+- `web/js/action-bar.js`: the `pbonus` button sets `S.autoOpen = {from, type, map}` (not for the size-N buildings, which have `S.autoPlace`, and not for Marketing, `marketingPair`; Kiosk also sets `S.autoPlace = 'kiosk'`). `autoOpenBonus` (end of `genericBar`): on the step the click made (only `sub` / `log_only` steps in between, the last step) it finds the effect the bonus became (`BONUS_EFFECT`: Clever -> slot1, store, Digging -> digging, Draw -> take, Mark, Multiplier, Extra Shift (also `Worker` on map 11), Partner zoo / University -> take_tile, adapt, Scavenging -> scavenge, Shark Attack -> shark, wave, reputation -> gain, upgrade) and calls its button's `onclick`: the view opens (pick, bpick, slot1Mode ...), or the one move is played (Wave, Gain reputation).
+- Cancel in that view (every `.skipcancel` of the bar, and the Back of the Multiplier / Clever views, now `.autoback`) goes back to the list of bonuses: a capture listener calls `autoCancel()`, which takes the click back (`takeBack(from)` in a fork, the engine's `undo_last` in live play / the sandbox). `S.autoBack = {step, from, group}`.
+- Undo: the click and the choice made in the view are one decision. They share an `allGroup` run (the mechanism of the break's "All" income): `autoOpenBonus` marks the click's steps, `markAutoRun(first)` (called by `fork.js commitSteps` and `play.js` after the new steps are pushed) marks the move played in the view. `allRunSize` no longer counts `log_only` steps (live play) as moves.
+- `web/js/state.js`: `autoOpen`, `autoBack`.
+- Tested: table 956931920 seed 35-001 (map 11): Store opens the hand pick; Extra Shift the zone choice; Cancel returns to "Extra Shift | Store"; Pass then Undo returns to the bonus list in one click.
+
+## Placement bonus buttons: BGA grey look, new wordings, icons, "must choose a placement bonus" — 6 December 2026
+
+Owner, UI, all modes. The earlier entry "Placement bonus buttons in BGA's grey look" is extended.
+
+- `web/js/action-bar.js`: `isPlacementEffect(e)` (with `PB_SOURCES`) decides which effect buttons are placement bonuses: `pbonus`, source `bonus`, the maps' own Mark / Digging / Scavenging / Pouch (`map`, `map10`, `map13`), Wave / Shark Attack (`map14`), Adapt (`map12`), Store / Extra Shift (`map11`), Assertion (`BDW1`) and Multiplier / Partner zoo and University tile / Upgrade / Continent. They get `incbtn` (BGA's light grey, blue text). When every button of the bar is one of them the text is "must choose a placement bonus" (or "may resolve a placement bonus" when all can be passed), else "must choose an effect" as before (the income bar is unchanged).
+- Icons: `bonusPic(type, value)`: Adapt = the Adapt 1 artwork without its "1x 1x" (an `<svg>` showing `icons_hd/adapt-1.webp` from y 322), Scavenging = the plain card icon, Wave = a rounded square cropped on the curl of `icons_hd/wave.webp` with the blue frame (`WAVE_LOOK`: 'crop'; 'round' and 'fit' stay in the code, not used). Used by the `pbonus` button and by the effects Wave (map 14), Adapt (map 12), Scavenging (map T1).
+- Words: `bonus-names.js` Draw (was Take a card), Gain a worker (was Hire a worker), Kiosk (was Free kiosk), Multiplier (was Multiplier token x2), Digging / Scavenging with the number only when it is above 1 ("Scavenging 3"); `EFFECT_TEXT` Digging (was Dig), Upgrade (was Upgrade an action card); a `take_tile` effect reads "Partner zoo" / "University" by `e.tile`.
+- Mock: the catalogue of every placement bonus button, artifact "Placement bonus buttons in the step bar".
+
+## Placement bonus buttons in BGA's grey look — 5 December 2026
+
+Owner, UI, all modes. `web/js/action-bar.js` `effectButton`: an effect that comes from a placement bonus (`e.kind === 'pbonus'` or `e.source === 'bonus'`: Extra Shift, Store a card, Take a card, Gain ..., the building's several bonuses) gets the class `incbtn`, the same BGA look as the income, Cancel and Pass buttons (light grey `#f2f2f2`, blue text, rules in `parkposter.css` `.abtn.incbtn`), instead of the blue effect button. Only the look changed, not the text or the icon.
+
+## Sell and unstore buttons hidden on the "End of the break" line — 5 December 2026
+
+Owner, bug, all modes. `web/css/parkposter.css` (end of file): `body.viewer.barpass .movepill > .sellbtn { display: none !important; }`. Cause: `bar-pass.js` shows each line of a move ("End of the break", "gains 4 money", ...) in `#passline` and hides the prompt bar under it with the body class `barpass`, but the Commercial Harbor sell button (map 4) and the unstore button (map 11) are absolutely positioned children of `.movepill` (`.sellbtn`), not of the hidden bar, so they stayed visible on every line. Now hidden for the whole pass; they come back with the prompt. All modes (fork, sandbox, live).
+
+
+## Break: Undo takes back a whole "All" money income — 5 December 2026
+
+Owner, bug, all modes. One click on "[money] All" (`action-bar.js` `takeAllMoney`) plays the money incomes as separate steps / engine moves, so Undo took back only the last one. The steps of one click are now marked `step.allGroup` (a random id per run; client side only, it is lost on a reload of the page). Fork: `fork.js` `takeBack(target, undo)` moves the target of an Undo to the step before the run when the current step ends a run (`action-bar.js` `allRunTarget` / `allRunStart`), so every Undo button does it (the income bar's and the generic one of the Confirm / break-end view). Live play and sandbox (the engine's `undo_last` takes back one move): `action-bar.js` `undoLast(a)` plays `undo_last` once per move of the run, one after the other (the bar stays busy: `S.incomeAllRun`), used by the income bar and by `play.js` `playTurnButtons`. One income taken from the arrow's list and Undo: one step, as before; an income taken first and then "All": the first Undo takes back the run only. Tested in the fork (table 956931920 `seed=107-001`: All -> Undo back to the position before; one income, All, Undo, Undo). Live play / sandbox not run (several moves in a row through `playFork`).
+
+## Map 11 Unstore: the button opens the right player's store — 5 December 2026
+
+Owner, bug: table 956931920 `seed=188.2-002&pov=1#189.1`, the unstore button opened xvaladis's store from vinny_boy's view. Cause: the engine offers `unstore` to BOTH seats at once there (xvaladis's turn begins: `choose_action_card`; vinny_boy is still in the moment after his own turn, `turn_window`, BGA's rule, `bonuses._token_window`), and `fork.js` `forkBar` took the seat of the first `unstore` action (`unstoreActs[0].player`, always seat 0). Fix: `unstoreSeatOf(acts, st)` picks the seat and `unstoreActs` keeps only its actions. Live play (`PLAY`): the seat whose actions arrived (the projection sends a seat only its own). A fork / sandbox seen from one seat (`S.pov` set): that seat only, else no button (the other seat's stored cards are hidden in that view). Seeing all: the seat whose prompt it is, else the active player, else the seat that can unstore (a Pilfering asks the other player). An open unstore view of another seat closes. Live play cannot reach the opponent's store: `live/projection.py` sends only the seat's own legal actions and the opponent's stored cards as `?`, and `live/service.py` refuses a move whose player is not the token's seat; in live play the after-turn window is off anyway (`confirm_turns`).
+
+## Hand tray: card count chips 5 px higher — 5 December 2026
+
+Owner, all modes with the floating tray. The chips (`.traybtns`, `top: -46px` of the tray) hang from the tray frame's top, so the top of the frame was moved up: `.trayhead` 8 -> 13 px, and the frame heights follow (`.handtray.unf .trayframe` 16 -> 21 px + the cards, `.handtray.fol .trayframe` 14 -> 19 px + the row), so the cards stay where they were and the chips overlap them 5 px less; the dark background is 5 px taller. Only CSS (`parkposter.css` lines ~401-405); no script reads these heights.
+
+## Move bar: 14 px between the step text and the first button — 5 December 2026
+
+Owner, all modes (replay, fork, sandbox, live play), every prompt of the bar. The bar's flex gap is `.7rem` = 11.2 px (`replay.css` `.actionbar`, 2nd value); at the end of `parkposter.css` the first button (`button, .abtn, .forkmove, .turnbtn, .xgroup, .forkmore, .incsplit`) that directly follows a text item (any direct child of `.actionbar` that is not a button, the strength icon `.acbadge`, an `img`, the player's name `.who` or the break mug) gets `margin-left: 2.8px`, so the gap is 14 px. Buttons after buttons keep 11.2 px. Measured on the start of a turn, the Commercial Harbor sale (with a card picked) and the Unstore view (with a card picked): 13.98 px.
+
+## Map 11 Unstore: one icon button, an unstore view, several cards — 5 December 2026
+
+Owner, fork / sandbox / live play (`FORK`). The per-card "Unstore: Card X" buttons are gone. `fork.js` `forkBar` claims every `unstore` action (`S.forkClaimed`) and shows ONE button at the right end of the move bar (`unstoreButton`, classes `forkmove sellbtn unstorebtn`, the sell button's place / 36 px height, `aria-label` "Unstore a card", no text, no tooltip) while the player has an `unstore` action, i.e. stored cards (none: no button). The icon is `web/icons_hd/unstore.webp` (id `unstore` in `HD_ICON`; the store icon with the arrow mirrored, lying fully on the white notepad; lossless original in `assets_src/icons_hd_lossless/unstore.webp`). A click sets `S.unstoreMode = seat` (new, reset like `harborMode` in `playback.js` `go` and in `play.js` `CHOICE_KEYS`), opens the stored tab of the dock and `unstoreBar` replaces the bar: "X must choose stored cards to put back into the hand", any number of cards can be picked (zone `<seat>:stored`, no limit: `markLimit` / `forkSingleSelect` do not know the mode), then Confirm (the real `turnbtn confirm`) and Cancel (clears the picks) appear; Undo (closes the view) and Restart are always there. Confirm plays one `unstore` engine action per picked card, one after the other (`playFork`), the engine is unchanged. The view closes by itself when no `unstore` action is left.
+
+Picked stored cards use Sunbathing's seal and orange frame with the unstore icon in it: `dock.js` `handDim` sets body class `unstorepick`, `parkposter.css` adds it to the `harborpick` / `sunpick` selectors and overrides the seal's background. The seal lies UNDER the tab discs of the tray (owner 2026-12-05: as Sunbathing's does; no z-index tricks, the discs stay where they are); `unstore.webp` has the arrow centred horizontally within the white notepad.
+
+Colour: `.forkmove.sellbtn` (the Commercial Harbor's Sunbathing button on map 4 and the new unstore button) now has Confirm's blue `#4a76b8` (`!important`, hover `#5a86c8`), the height is unchanged (36 px). Test: table 956931920 `seed=37-001` (vinny_boy, 1 stored card), table 941298700 `seed=80-001` (map 4).
+
+## Fork: stepping back walks through the break — 5 December 2026
+
+Owner, fork and sandbox (not the replay or live play). `action-bar.js` `blockKey`, used by `openTurnStart`: the steps of the open turn before the newest one are not shown, and ‹ from the newest step jumps to the step before that turn (`playback.js` `openClamp`). The engine's break steps already carry the next player's turn number and active player, so they counted as part of the next player's open turn and ‹ jumped from "End of the break" over the whole break. The key now includes the round, which goes up only when the break ends: the break is a finished block of its own and every step of it can be stepped through, as in the replay. Checked on a fork of 954951143 at move 60 played through the break: ‹ from the end of the break visits all 12 break steps (before: straight to the step before the break).
+
+## Game stats / Final board: icon, text and arrow centred — 5 December 2026
+
+Owner, every mode. Measured by their ink at 4x on 954951143 (button 52 px, centre 26): the Game stats bar chart sat 1.75 px low (drawn low in its box), the text 0.75 px high (Game stats) and 1.5 px high (Final board: Park Head sits high in its line, and b / d / l reach higher with nothing below the line); the arrows and the hexagon were centred. End of `parkposter.css`: `.rsflap span` `translateY(.75px)`, `.rsflap.rsback span` `translateY(1.5px)`, the first svg of Game stats `translateY(-1.75px)`. Measured again afterwards: every element's ink centre at 26 (the arrows and the hexagon 25.9).
+
+## Game stats / Final board back in Park Head — 5 December 2026
+
+Owner, every mode (a finished game shows the switch). The two buttons of the finished-game bar (`.rsflap`, `results.js` `resultsSwitch`) had been drawn in Roboto Bold since the move bar went to Roboto on 1 December (`body.viewer .movepill *` with `!important`, and the 700 / 18 px rule for every bar button). New rule at the end of `parkposter.css` (`body.viewer .movepill .rsflap, … .rsflap *`, `!important`): Park Head 400, 18 px, as the buttons were before. Nothing else in the bar changes.
+
+## Shift / Ctrl + → past the last turn or round start the final scoring show — 5 December 2026
+
+Owner. `playback.js` `finalShowJump` (called by `goTurnBy` and `goRoundBy` where they used to go straight to the end): with Animations "All" the jump goes to the frame before the final scoring and plays the show, as › does; Shift / Ctrl + → again skips it at once (`endshow.js` `onKey`, next to → twice), which then lands on the last step and opens the results. With animations off (or reduced motion) nothing changed: `wantFinalShow()` is false and the jump goes to the end as before, the show is never played. Not in live play (`PLAY`) or the mini games.
+
+## Step sound: playing a conservation project — 5 December 2026
+
+Owner. `web/js/step-sound.js` `stepKind`: a step that puts a card into `projects_in_play` while a player's hand gets smaller (a project played from the hand onto the association board) counts as `play` like an animal or a sponsor, so it gets play-card.mp3 (before: the swoosh only). Going back one step gives the matching draw hit as for any played card. Check: 954951143 step 88 (JMatt_ plays Sea Animal Management Plan).
+
+## Final scoring show: the last card lies in the fan, not above it — 5 December 2026
+
+Owner (954951143, JMatt_: 4 sponsors + 1 endgame card). `web/js/endshow.js` `playFinalShow`: the cards of a fan alternate between two heights (`PY` and `PY + 14`); that was counted from the first card (`pile % 2`), so with an odd number of cards the last one, always the endgame card, got the high place and stood out above the fan. The zigzag is now counted from the last card (`(total - 1 - pile) % 2`): the last card always lies at `PY + 14`, in the fan. An even number of cards looks as before; an odd number is mirrored. Check with 3, 5 and 7 cards (954951143: JMatt_ has 7, dreamzxr 3).
+
 ## Hand tray: no squashed cards after the final scoring show — 5 December 2026
 
 Owner (replay 956931920). The final scoring show opens the results screen, which hides the boards; the tray was drawn then and measured the hidden boards (`trayBox` gave its minimum, 300 px), so the cards overlapped when "Final board" brought the boards back. The End button never opened the results screen first, so it showed no fault. `dock.js`: `trayBox` returns null while the boards have no width (`placeTray` then keeps the last width) and a ResizeObserver on `.shared` places the tray again when the boards change size.

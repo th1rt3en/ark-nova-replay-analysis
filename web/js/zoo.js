@@ -14,7 +14,7 @@ import { assocBar } from './assocbar.js';
 import { decorateBpick } from './action-bar.js';
 
 
-// The cubes that lie on a sponsor card: Okapi Stable 3, Breeding Program 2, Breeding Cooperation 2 (a cube that was used is an empty ring), and Waza Special Assignment's one cube on the
+// The cubes that lie on a sponsor card: Okapi Stable 3, Breeding Program 2, Breeding Cooperation 2 (a cube that was used leaves an empty gap, nothing drawn: owner 2026-12-08), and Waza Special Assignment's one cube on the
 // kind that was chosen (small / large animals). They are drawn over the top of the card, which stays visible when the cards overlap in a pile.
 const CUBE_SLOTS = { S253: 3, S215: 2, S218: 2 };
 export function withCubes(row, p, seat) {
@@ -24,7 +24,7 @@ export function withCubes(row, p, seat) {
     if (CUBE_SLOTS[key]) {
       const left = p.tokens.filter((t) => t.type === 'token' && t.location.startsWith(key + '_')).length;
       for (let i = 0; i < CUBE_SLOTS[key]; i++) {
-        if (i < left) { const c = el('img', 'cube'); c.src = pieceUrl('cubes', colour); c.alt = ''; chip.append(c); } else chip.append(el('i', 'cube used'));
+        const c = el('img', i < left ? 'cube' : 'cube gone'); c.src = pieceUrl('cubes', colour); c.alt = ''; chip.append(c);          // (a used cube: an invisible cube, so the cubes left keep their places)
       }
     } else if (key === 'S227' && p.flags.waza) {                      // Waza: a red X over the bonus of the kind that was not chosen (left: 2 appeal per small animal, right: 4 per large one)
       const small = p.flags.waza === 1, ns = 'http://www.w3.org/2000/svg', x = document.createElementNS(ns, 'svg');

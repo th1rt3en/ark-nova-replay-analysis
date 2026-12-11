@@ -62,7 +62,7 @@ def new_game(marine_worlds: bool, maps: list, controller: int, seed: int | None 
     if marine_worlds:
         initial["99"] = BONUS_POOL[4:5]
     config = GameConfig(marine_worlds=marine_worlds, player_ids=["1", "2"], maps=[str(m) for m in maps], base_projects=base[:3],
-                        conservation_bonuses=copy.deepcopy(initial), draft_action_cards=False, bdw_maps=bdw_maps, map_options=options, confirm_turns=True, player_names=["You" if controller == 0 else "Bot", "You" if controller == 1 else "Bot"])
+                        conservation_bonuses=copy.deepcopy(initial), draft_action_cards=False, bdw_maps=bdw_maps, map_options=options, confirm_turns=True, one_player=True, player_names=["You" if controller == 0 else "Bot", "You" if controller == 1 else "Bot"])
     state = start_game(config, SeedSpec(tail_seed=seed if seed is not None else random.SystemRandom().randrange(1, 2 ** 31)))
     meta = {"controller": controller, "bot": 1 - controller, "initial": initial,
             "unset": {"projects": [True] * 3, "b5": [True] * 2, "b8": [True] * 2, **({"b99": [True]} if marine_worlds else {})}}

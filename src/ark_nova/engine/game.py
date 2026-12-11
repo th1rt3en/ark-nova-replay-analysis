@@ -12,14 +12,14 @@ from itertools import combinations
 
 from ark_nova import data
 from ark_nova.data import map_quirks
-from ark_nova.engine import ark360, gamestats, turns, draft, map_select, map_rules, breaks, endgame, icons, marks, sponsor_variants, venom, animals_action, association, bonuses, build_action, card_programs, cards_action, effects, sponsors_action, tracks, recorder
+from ark_nova.engine import ark360, gamestats, turns, draft, map_select, map_rules, breaks, endgame, icons, marks, sponsor_variants, venom, animals_action, association, bonuses, build_action, card_programs, cards_action, effects, sponsors_action, tracks, recorder, order
 from ark_nova.engine.board import board, board_of, neighbours
 from ark_nova.engine.actions import Action
 from ark_nova.engine.cards import ensure_main_deck, search_deck
 from ark_nova.engine.rng import Rng, build_deck
 from ark_nova.engine.state import (
     ActionCardChoice, ActionCardState, Building, DISPLAY_SIZE, GameConfig, GameState, Phase, PlayerState, Prompt, Result, SeedSpec,
-    STATE_VERSION, Token,
+    STATE_VERSION, Token, played,
 )
 
 ACTION_TYPES = ("animals", "association", "build", "cards", "sponsors")
@@ -196,7 +196,7 @@ def start_initial_discard(state: GameState) -> None:
     state.prompt = Prompt(kind="initial_discard", player=0, args={"count": INITIAL_DISCARD})
 
 
-def harbor_ready(state: GameState, seat: int) -> bool:
+def harbor_ready(state: GameState, seat: int, hand: bool = True) -> bool:
     """Maps 4 / 4a, Commercial Harbor: once during the player's own turn (at any time) one hand card can be discarded for 3 money, while the
     harbor is connected (a building on the adjacent space (0, 11)). The turn is not over when the action card is back on slot 1 (the engine already passes
     it on): the sale is still possible until the next player acts (`turn_window`; BGA: 27 of the 35 sales of the sample logs come then), in live play until
@@ -213,7 +213,7 @@ def harbor_ready(state: GameState, seat: int) -> bool:
         # Live play waits at `confirm_turn` before the break starts; a fork has already started it, so the sale is offered to that player only (the page shows it
         # in the turn's Confirm gate only); it changes nothing in the break (no rule of the break reads the card or the 3 money; the hand limit is counted again)
     turn = state.turn if own else state.turn - 1
-    return (state.phase in (Phase.TURN, Phase.FINAL_TURNS) and (own or (bool(p.flags.get("turn_window")) and not p.flags.get("post_break") and not state.config.confirm_turns)) and p.map_id in ("4", "4a") and bool(p.hand)
+    return (state.phase in (Phase.TURN, Phase.FINAL_TURNS) and (own or (bool(p.flags.get("turn_window")) and not p.flags.get("post_break") and not state.config.confirm_turns)) and p.map_id in ("4", "4a") and (bool(p.hand) or not hand)
             and p.flags.get("harbor_turn", -1) != turn
             and any((0, 11) in build_action.footprint(b.type, b.x, b.y, b.rotation) for b in p.buildings if build_action.knows_shape(b.type)))
 
@@ -248,14 +248,84 @@ def _harbor_sell(state: GameState, action: Action) -> None:
                 break
 
 
+def free_buttons(state: GameState, seat: int) -> list[dict]:
+    """The buttons of the free actions of `seat` beside the move bar (the viewer's right dock, owner 2026-12-08): what is shown and whether it can be used now
+    (`on`; shown but not `on` = paled out). Shown on the player's own turn, or whenever usable: the notepad tokens owned (Marketing, Extra Shift), map 11's Unstore,
+    map T1's discard (unlocked, not used this turn, while the action card is chosen), the Commercial Harbor's sale (maps 4 / 4a: connected, not used this turn).
+    Only for the viewer: no rule reads it."""
+    pr = state.prompt
+    if pr is None or state.phase not in (Phase.TURN, Phase.FINAL_TURNS):
+        return []
+    p = state.players[seat]
+    ca = state.current_action or {}
+    own = (state.active_player == seat and pr.player == seat and ca.get("type") != "break"
+           and pr.kind not in ("break_window", "final_window"))
+    out = []
+    usable = {a.args.get("token") for a in bonuses.token_actions(state, p)}
+    for t in dict.fromkeys(t.type for t in p.tokens if t.type in bonuses._TOKEN_EFFECT):
+        if own or t in usable:
+            out.append({"kind": "token", "token": t, "on": t in usable})
+    if p.map_id == "11":
+        on = bool(p.stored) and bonuses.unstore_window(state, p)
+        if own or on:
+            out.append({"kind": "unstore", "on": on})
+    if (pr.kind == "choose_action_card" and pr.player == seat and not pr.args.get("xback") and p.map_id == "T1"
+            and p.flags.get("bonus_used", 0) & 1 and not p.flags.get("t1_used")):
+        out.append({"kind": "t1", "on": bool(p.hand)})
+    if harbor_ready(state, seat, hand=False):
+        out.append({"kind": "harbor", "on": bool(p.hand)})
+    return out
+
+
 def legal_actions(state: GameState) -> list[Action]:
     """Legal actions for the current prompt (in setup: for both players), plus the free actions of the zoo map and, in live play, taking the turn back."""
+    acts = _legal_all(state)
+    stopped = animals_stopped(state, acts)
+    return [a for a in acts if a not in stopped] if stopped else acts
+
+
+_STOP_CHECK = [0]
+
+
+def animals_stopped(state: GameState, acts: list[Action] | None = None) -> list[Action]:
+    """The moves refused because the Animals action under way could not play an animal (owner 2026-12-10, BGA's rule): in a game played in the page, before the first
+    animal and while no animal can be played, every move that cannot be taken back (a card drawn from the deck, cards revealed ...) is refused; the page shows
+    "Action stopped" for them (replay/fork.py `encode_actions`, `blocked`). Moves that can be taken back stay: the player tries them or takes the turn back."""
+    from ark_nova.engine import animals_action
+    if not played(state.config) or _STOP_CHECK[0] or state.current_action is None or state.current_action.get("type") != "animals":
+        return []
+    a = animals_action.action_args(state)
+    if a is None or a.get("played"):
+        return []
+    seat = state.current_action.get("seat", state.prompt.player)
+    if animals_action.can_play_any(state, seat):
+        return []
+    _STOP_CHECK[0] += 1
+    try:
+        out = []
+        for x in (acts if acts is not None else _legal_all(state)):
+            if x.player != seat or x.kind in ("undo_last", "restart_turn"):
+                continue
+            try:
+                after = apply(state, x)
+            except (IllegalAction, NotImplementedError):
+                continue
+            if turns.irreversible(state, x, after):
+                out.append(x)
+        return out
+    finally:
+        _STOP_CHECK[0] -= 1
+
+
+def _legal_all(state: GameState) -> list[Action]:
     acts = _prompt_actions(state) + turns.rewind_actions(state)
     if state.prompt is not None and state.phase in (Phase.TURN, Phase.FINAL_TURNS):
         for p in state.players:
             acts = acts + bonuses.token_actions(state, p)
             if p.stored and bonuses.unstore_window(state, p):
                 acts = acts + [Action(p.seat, "unstore", {"card": c}) for c in dict.fromkeys(p.stored)]
+            if state.prompt.kind == "choose_action_card" and state.prompt.player == p.seat and not state.prompt.args.get("xback") and map_rules.t1_discard_possible(p):
+                acts = acts + [Action(p.seat, "t1_discard", {"card": c}) for c in sorted(set(p.hand))]          # (map T1: once a turn a hand card is discarded for +1 strength of the action card chosen next, a move of its own as BGA logs it)
             if harbor_ready(state, p.seat):
                 acts = acts + [Action(p.seat, "harbor_sell", {"card": c}) for c in dict.fromkeys(p.hand)]
             if state.phase in (Phase.TURN, Phase.FINAL_TURNS) and not state.config.confirm_turns and venom.can_pay(state, p) and state.prompt.player == p.seat:
@@ -263,11 +333,28 @@ def legal_actions(state: GameState) -> list[Action]:
         pr = state.prompt
         fin = _CARD_FINISH.get(pr.kind)
         if fin is not None and not any(a.player == pr.player and a.kind not in _FREE_ACTIONS and a.kind not in ("undo_last", "restart_turn") for a in acts) \
+                and not (pr.kind == "animals_play" and played(state.config) and not pr.args.get("played")) \
                 and not (pr.kind == "association_tasks" and strict_actions(state) and not pr.args.get("done")
                          and any(a.player == pr.player and a.kind == "use_token" and a.args.get("token") == "bonus-extra-shift" for a in acts)):
             acts = acts + [Action(pr.player, fin, {})]            # nothing but free actions is left (they were used up without making a move): the action can be ended, as at the table
             # (strict: an Association action chosen with no free worker must use the Extra Shift token to take one back; live play can still take the choice back)
-    return _revealed_first(state, acts)
+    base = _revealed_first(state, acts)
+    out = order.guard(state, order.focus_filter(state, base), apply)        # (a game played in the page: a building's placement bonuses first, and no move that leaves a sponsor's building without a place, engine/order.py)
+    if not played(state.config) or _decides(state, out):                    # (a replay: both filters change nothing)
+        return out
+    if _decides(state, base):
+        return base                                                         # (a safety net: these two rules only order the moves, they never leave the player without one; if they would, the moves come back unfiltered)
+    pr = state.prompt                                                       # (nothing at all: a sponsor's building without a place, which effects.legal never skips in a game played in the page; only if the
+    return base + [Action(pr.player, "skip_effect", {"index": i}) for i, e in enumerate(pr.args.get("pending") or [])          #  check of engine/order.py ever failed: the game goes on instead of freezing)
+                   if e["kind"] == "build" and e.get("player", pr.player) == pr.player]
+
+
+def _decides(state: GameState, acts: list[Action]) -> bool:
+    """The player of an effects prompt has a move besides the free actions and taking the turn back (anything else: True)."""
+    pr = state.prompt
+    if pr is None or pr.kind != "effects":
+        return True
+    return any(a.player == pr.player and a.kind not in _FREE_ACTIONS and a.kind not in turns.FREE_KINDS for a in acts)
 
 
 def _revealed_first(state: GameState, acts: list[Action]) -> list[Action]:
@@ -312,22 +399,23 @@ def _prompt_actions(state: GameState) -> list[Action]:
         if pr.args.get("xback"):                                 # a Multiplier after an X-back: only another X-back (an action and an X-back never mix), or Pass (skip_extra)
             return [Action(p.seat, "skip_action", {"type": pr.args["type"]}) for _ in [0] if may_skip] + [Action(p.seat, "skip_extra", {})]
         if pr.args.get("hypnosis"):                              # one of the first 3 cards of the other player
-            return ([Action(p.seat, "choose_action_card", {"type": c.type, "spend": k, "hypnosis": True})
-                     for c in state.players[1 - p.seat].action_cards[:3] for k in range(0, p.x_tokens + 1)]
-                    + ([Action(p.seat, "choose_action_card", {"type": c.type, "spend": k, "t1": h, "hypnosis": True})           # (map T1: the discard for +1 strength works on a hypnotised card too: 890633580 turn 32)
-                        for c in state.players[1 - p.seat].action_cards[:3] for k in range(0, p.x_tokens + 1) for h in sorted(set(p.hand))] if map_rules.t1_discard_possible(p) else [])
-                    + [Action(p.seat, "skip_action", {"type": c.type, "hypnosis": True}) for c in state.players[1 - p.seat].action_cards[:3] if may_skip]       # (put it back on slot 1 for an X token)
-                    + [Action(p.seat, "skip_extra", {})])
+            cs = [Action(p.seat, "choose_action_card", {"type": c.type, "spend": k, "hypnosis": True})
+                  for c in state.players[1 - p.seat].action_cards[:3] for k in range(0, p.x_tokens + 1)]
+            hyp = (_with_moves(state, cs) if played(state.config) else cs)          # (the opponent's Animals card only when an animal can be played with it: owner 2026-12-10)
+            hyp = hyp + [Action(p.seat, "skip_action", {"type": c.type, "hypnosis": True}) for c in state.players[1 - p.seat].action_cards[:3] if may_skip]       # (put it back on slot 1 for an X token)
+            if hyp and played(state.config):                     # a game played in the page: once Hypnosis is used, an action (or an X-back) must be taken; passing it is the Pass of the effect (owner 2026-12-10)
+                return hyp
+            return hyp + [Action(p.seat, "skip_extra", {})]
         chosen =[Action(p.seat, "choose_action_card", {"type": c.type, "spend": k})
                   for c in p.action_cards if only is None or c.type in only for k in range(0, p.x_tokens + 1)]
-        if map_rules.t1_discard_possible(p):                      # map T1: once a turn a hand card is discarded for +1 strength
-            chosen += [Action(p.seat, "choose_action_card", {"type": c.type, "spend": k, "t1": h})
-                       for c in p.action_cards if only is None or c.type in only for k in range(0, p.x_tokens + 1) for h in sorted(set(p.hand))]
         chosen = _with_moves(state, chosen)                       # an action card without any legal move cannot be chosen (it can still be put back: `skip_action`)
         if only is not None:                                     # a second action: Action: X can be declined (not put back for an X token), Determination can put any action back
             if pr.args.get("optional"):
                 return chosen + [Action(p.seat, "skip_extra", {})]
-            return chosen + [Action(p.seat, "skip_extra", {})] + [Action(p.seat, "skip_action", {"type": c.type}) for c in p.action_cards if c.type in only if may_skip]
+            backs = [Action(p.seat, "skip_action", {"type": c.type}) for c in p.action_cards if c.type in only if may_skip]
+            if (chosen or backs) and played(state.config):         # Determination: the second action must be taken (or an X-back) in a game played in the page (owner 2026-12-10)
+                return chosen + backs
+            return chosen + [Action(p.seat, "skip_extra", {})] + backs
         return chosen + [Action(p.seat, "skip_action", {"type": c.type}) for c in p.action_cards if may_skip]          # (a turn always has a card to play: Cards, or Sponsors' break for money; a Multiplier on the card: another X-back follows, `_end_turn`)
     if pr.kind == "cards_take":
         acts = []
@@ -503,12 +591,30 @@ def _apply(state: GameState, action: Action) -> GameState:
     if action.kind == "pay_venom":                       # the player pays for Venom when they like during their turn
         venom.pay_now(new, action.player)
         return new
-    if action.kind == "unstore":                         # map 11 (Caves): a stored card goes back into the hand, a free action during the player's own turn
+    if action.kind == "t1_discard":                      # map T1: a hand card for +1 strength of the next action card (once in the turn); the +1 waits in the flag `t1_bonus` until the card is chosen
         p = new.players[action.player]
-        if action.args.get("card") not in p.stored or not bonuses.unstore_window(new, p):
+        pr_ = new.prompt
+        if pr_ is None or pr_.kind != "choose_action_card" or pr_.player != action.player or pr_.args.get("xback") or not map_rules.t1_discard_possible(p) or action.args.get("card") not in p.hand:
+            raise IllegalAction("no Map T1 discard now")
+        p.hand.remove(action.args["card"])
+        new.main_discard.append(action.args["card"])
+        p.flags["t1_used"] = 1
+        p.flags["t1_bonus"] = 1
+        gamestats.map_count(new, p.seat, "t1_discards")
+        return new
+    if action.kind == "unstore":                         # map 11 (Caves): a stored card goes back into the hand, a free action during the player's own turn
+        p = new.players[action.player]                   # (`cards`: several stored cards at once, one move as BGA makes it, its pUnstoreCard carries a list (owner 2026-12-10); `legal_actions` offers one per card)
+        keys = action.args.get("cards") if "cards" in action.args else [action.args.get("card")]
+        rest = list(p.stored)
+        if not isinstance(keys, list) or not keys or not bonuses.unstore_window(new, p):
             raise IllegalAction("that card cannot be taken out of the storage now")
-        p.stored.remove(action.args["card"])
-        p.hand.append(action.args["card"])
+        for k in keys:
+            if k not in rest:
+                raise IllegalAction("that card cannot be taken out of the storage now")
+            rest.remove(k)
+        for k in keys:
+            p.stored.remove(k)
+            p.hand.append(k)
         return new
     pr = new.prompt
     if pr is not None and pr.kind == "effects" and action.player != pr.player and any(e.get("player") == action.player for e in pr.args["pending"]):
@@ -518,10 +624,16 @@ def _apply(state: GameState, action: Action) -> GameState:
     handler = _TURN_HANDLERS.get((pr.kind, action.kind))
     if handler is None:
         raise IllegalAction(f"{action.kind} is not possible while the prompt is {pr.kind}")
+    had_focus = pr.kind == "effects" and any(e.get("focus") and e.get("player", pr.player) == action.player for e in pr.args["pending"])
+    resolving = pr.kind == "effects" and action.kind in order.RESOLVES
+    focus_before = order.ids(new) if had_focus or resolving else None
     try:
         handler(new, action)
     except effects.IllegalEffect as ex:
         raise IllegalAction(str(ex))
+    if focus_before is not None and (had_focus or new.prompt is pr):
+        order.tag_new(new, focus_before, cards=had_focus)                     # (what an effect leads to is decided first, in a view of its own: a placement bonus's Store -> the Store effect, a Marketing -> the sponsor's effects,
+        # a conservation gain -> the 2 conservation choice; only while the same effects prompt goes on: a prompt opened after the last effect, a break's incomes, gets nothing; engine/order.py)
     late = (new.current_action or {}).get("late_token") if (new.current_action or {}).get("type") == "break" else None
     if late is not None and not (new.prompt is not None and new.prompt.kind == "effects" and any(e.get("player") == late for e in new.prompt.args["pending"])):
         new.current_action.pop("late_token")                # the token of the first player is done: its gaps are refilled now (927726814 turn 60)
@@ -567,14 +679,7 @@ def _choose_action_card(state: GameState, action: Action) -> None:
         if "Multiplier" not in card.tokens:
             raise IllegalAction("no Multiplier token left")
         card.tokens.remove("Multiplier")
-    t1 = action.args.get("t1")
-    if t1 is not None:                                          # map T1: a hand card for +1 strength (once in the turn)
-        if not map_rules.t1_discard_possible(p) or t1 not in p.hand:
-            raise IllegalAction("no Map T1 discard now")
-        p.hand.remove(t1)
-        state.main_discard.append(t1)
-        p.flags["t1_used"] = 1
-        gamestats.map_count(state, p.seat, "t1_discards")
+    t1 = 1 if p.flags.pop("t1_bonus", 0) else 0                 # map T1: the +1 of the discard made before (`t1_discard`), for this action only
     penalty = venom.strength_penalty(card)
     if args.get("repeat"):                                      # a Multiplier repetition: the Constriction token stays on the card until the last one (the logs discard it after the chain, 656418283 turn 57)
         penalty = p.flags.get("repeat_penalty", 0)
@@ -582,7 +687,7 @@ def _choose_action_card(state: GameState, action: Action) -> None:
         p.flags["repeat_penalty"] = penalty
     else:
         p.flags.pop("repeat_penalty", None)
-    strength = max(1, idx + 1 + map_rules.strength_bonus(owner, idx + 1) + spend + (1 if t1 is not None else 0) - penalty)              # Constriction: -2 strength (on a hypnotised card too)
+    strength = max(1, idx + 1 + map_rules.strength_bonus(owner, idx + 1) + spend + t1 - penalty)              # Constriction: -2 strength (on a hypnotised card too)
     if not hypnosis:
         venom.remove_tokens(p, card, state=state)
     p.x_tokens -= spend
@@ -661,7 +766,12 @@ def _gain_now(state: GameState, seat: int, money: int = 0, appeal: int = 0, x_to
         p.reputation = min(bonuses.reputation_cap(p), old + reputation)
         for step in range(old + 1, p.reputation + 1):
             bonus = tracks.REPUTATION_BONUSES.get(step, {})
-            _gain(state, seat, x_tokens=bonus.get("xtoken", 0), conservation=bonus.get("conservation", 0))
+            if played(state.config):                                # (a game played in the page: the X token / conservation of the track are buttons "[icon] Reputation", owner 2026-12-10)
+                for res_, key_ in (("xtoken", "xtoken"), ("conservation", "conservation")):
+                    if bonus.get(key_):
+                        bonuses.defer(state, {"kind": "gain", "source": "reputation track", "res": res_, "n": bonus[key_], "label": "Reputation", "optional": False, "player": seat})
+            else:
+                _gain(state, seat, x_tokens=bonus.get("xtoken", 0), conservation=bonus.get("conservation", 0))
             if bonus.get("upgrade"):
                 bonuses.defer(state, {"kind": "upgrade", "player": seat, "source": "reputation track", "optional": False})
             if bonus.get("worker"):
@@ -676,7 +786,9 @@ def _gain_now(state: GameState, seat: int, money: int = 0, appeal: int = 0, x_to
             if state.conservation_options.get("99"):                                  # Marine Worlds: one point may be traded for the bonus on 16 reputation
                 bonuses.defer(state, {"kind": "rep_bonus", "player": seat, "optional": True, "source": "maxing out reputation"})
                 excess -= 1
-            if excess:
+            if excess and played(state.config):                       # (the appeal for the points beyond 15: a button "[appeal] Reputation", owner 2026-12-10)
+                bonuses.defer(state, {"kind": "gain", "source": "reputation track", "res": "appeal", "n": excess, "label": "Reputation", "optional": False, "player": seat})
+            elif excess:
                 _gain(state, seat, appeal=excess)
 
 
@@ -763,7 +875,11 @@ def apply_placement_bonus(state: GameState, seat: int, b: dict, at_once: bool = 
     if b["type"] == "extra-shift" or (b["type"] == "Worker" and state.players[seat].map_id == "11"):      # Extra Shift takes a worker back from the association board (the hex of map 11, 13 of 13 in the logs, and custom maps). `Worker` on map 11 is the old name of the hex; the notepad Worker hires
         bonuses.defer(state, {"kind": "extra_shift", "source": "map11", "optional": False, "player": seat})
     elif b["type"] == "Worker":                                     # the Worker hex of map A hires a new worker (817617353 turn 38)
-        bonuses.apply_bonus(state, seat, {"Worker": 1})
+        if played(state.config):                                    # (a game played in the page: a button "Worker", owner 2026-12-10; none left: nothing)
+            if bonuses.worker_tokens(state.players[seat], "supply_"):
+                bonuses.defer(state, {"kind": "gain_worker", "source": "map", "optional": False, "player": seat})
+        else:
+            bonuses.apply_bonus(state, seat, {"Worker": 1})
     elif b["type"] in PLACEMENT_VIA_BONUSES:                        # the same effects as the conservation / notepad bonuses
         bonuses.apply_bonus(state, seat, {b["type"]: b["value"]})
     if b["type"] == "Mark" and state.current_action is not None and (at_once or state.current_action.get("type") == "break"):      # (a Mark that the Archaeologist picked is marked at once: 801014048 turn 54; in the break there is no end of the action)
@@ -792,9 +908,9 @@ def apply_placement_bonus(state: GameState, seat: int, b: dict, at_once: bool = 
         bonuses.defer(state, {"kind": "multiplier", "optional": False, "player": seat})
     if b["type"] == "store":                                        # map 11: a card of the hand may be stored
         bonuses.defer(state, {"kind": "store", "source": "map11", "optional": True, "player": seat})
-    if b["type"] == "take-in-range-or-deck":                        # a card from the deck or the reputation range (BGA lets the player pass: some logs show no card)
-        for _ in range(b["value"]):
-            bonuses.defer(state, {"kind": "take", "source": "bonus", "optional": True, "player": seat})
+    if b["type"] == "take-in-range-or-deck":                        # a card from the deck or the reputation range: must be taken, BGA offers no Pass (owner 2026-12-10, BGA screenshot of 960926490);
+        for _ in range(b["value"]):                                 # a replay may still pass it (946201490 turn 30 logs no card after the bonus)
+            bonuses.defer(state, {"kind": "take", "source": "bonus", "optional": not played(state.config), "player": seat})
     elif b["type"] == "Clever" and (state.current_action is None or state.current_action.get("type") == "break"):     # a free enclosure of the income covers it: at once (also a building placed by an effect after the action: 755745398 turn 21)
         bonuses.defer(state, {"kind": "slot1", "source": "bonus", "optional": True, "cost": 0, "player": seat})
     elif b["type"] == "Clever" and state.current_action is not None:   # any action card may go to slot 1 at the end of the action
@@ -863,6 +979,7 @@ def _put_building(state: GameState, seat: int, t: str, x: int, y: int, k: int, d
     if t in ("reptile-house", "large-bird-aviary") or first_aquarium:      # animals played before may move into the new enclosure
         bonuses.defer(state, {"kind": "move_in", "building": [x, y], "optional": True, "player": seat})
     arch_n = sum(1 for c in cells if c in bd.border for b in bd.bonuses.get(c, []) if b) if "S221" in p.sponsors and "S280" not in p.sponsors else 0          # (the Excavation Site's doubling is for the building's own bonuses: the Archeologist's one is not doubled, 650000006 turn 19)
+    focus_before = order.ids(state)                                    # (a game played in the page: what the placement makes is resolved with it, engine/order.py)
     if len(gains) > 1 or (gains and arch_n):                            # several placement bonuses under one building (or one and the Archeologist's extra one): the player chooses the order (each is an effect of its own: an upgrade from the Archeologist's pick may lift the cap of 9 reputation first, 647695434 turn 44)
         for b in gains:
             bonuses.defer(state, {"kind": "pbonus", "bonus": b, "optional": False, "player": seat})
@@ -877,6 +994,7 @@ def _put_building(state: GameState, seat: int, t: str, x: int, y: int, k: int, d
     hydrologist_geologist(state, seat, cells)
     for name in sorted(map_rules.quarters_done(p) - areas_before):          # map 13: a completely covered area pays its bonus at once
         map_rules.quarter_bonus(state, seat, name)
+    order.tag_new(state, focus_before)
     if t in build_action.AQUARIUMS:                                     # an aquarium is a water icon played into the zoo (Aquarium sponsor: 2 appeal)
         from collections import Counter
         for eff in effects.fire_icon_counter(state, seat, Counter({"Water": 1})):
@@ -934,12 +1052,21 @@ def _play_sponsor(state: GameState, action: Action) -> None:
     if k == "S256" and appeal_:                                              # Water Playground: BGA pays its appeal after the building and what the building opens (a Marketing sponsor with an appeal ceiling: 790873577 turn 37)
         deferred.append({"kind": "gain", "source": k, "res": "appeal", "n": appeal_, "optional": False})
         appeal_ = 0
+    cons_ = printed.get("conservation", 0) + own.get("conservation", 0)
+    if played(state.config):                                                  # a game played in the page: the printed reputation / appeal / conservation are effects with a button, in any order
+        deferred = printed_gain_effects(k, rep_ + sum(e["n"] for e in deferred if e["res"] == "reputation"), appeal_ + sum(e["n"] for e in deferred if e["res"] == "appeal"), cons_)
+        rep_ = appeal_ = cons_ = 0                                            # with the card's other effects (owner 2026-12-07); money and X tokens are paid at once
     _gain(state, p.seat, money=own.get("money", 0), x_tokens=own.get("xtoken", 0),
           appeal=appeal_, reputation=rep_,
-          conservation=printed.get("conservation", 0) + own.get("conservation", 0))
+          conservation=cons_)
     pending = effects.on_play(state, p.seat, k) + deferred
     if not _open_effects(state, p.seat, pending, {"kind": "sponsors_play", "args": a}):
         _after_sponsor(state, p.seat)
+
+
+def printed_gain_effects(k: str, reputation: int, appeal: int, conservation: int) -> list:
+    """A sponsor's printed reputation / appeal / conservation as pending effects (a game played in the page)."""
+    return [{"kind": "gain", "source": k, "res": res, "n": n, "optional": False} for res, n in (("reputation", reputation), ("appeal", appeal), ("conservation", conservation)) if n]
 
 
 def play_sponsor_outside_action(state: GameState, seat: int, k: str) -> list:
@@ -957,10 +1084,12 @@ def play_sponsor_outside_action(state: GameState, seat: int, k: str) -> list:
     own = sponsors_action.own_gain(k)
     printed = card_programs.PRINTED_OVERRIDE[k] if k in card_programs.PRINTED_OVERRIDE else {"appeal": card.get("appeal") or 0, "reputation": card.get("reputation") or 0,
                                                       "conservation": card.get("conservationPoint") or 0}
-    _gain(state, seat, money=own.get("money", 0), x_tokens=own.get("xtoken", 0),
-          appeal=printed.get("appeal", 0) + own.get("appeal", 0), reputation=printed.get("reputation", 0) + own.get("reputation", 0),
-          conservation=printed.get("conservation", 0) + own.get("conservation", 0))
-    out = effects.on_play(state, seat, k)
+    rep_, appeal_, cons_ = printed.get("reputation", 0) + own.get("reputation", 0), printed.get("appeal", 0) + own.get("appeal", 0), printed.get("conservation", 0) + own.get("conservation", 0)
+    gains = []
+    if played(state.config):                                                  # (a game played in the page: these are effects with a button, see `_play_sponsor`)
+        gains, rep_, appeal_, cons_ = printed_gain_effects(k, rep_, appeal_, cons_), 0, 0, 0
+    _gain(state, seat, money=own.get("money", 0), x_tokens=own.get("xtoken", 0), appeal=appeal_, reputation=rep_, conservation=cons_)
+    out = effects.on_play(state, seat, k) + gains
     if in_break:                                                  # played during the break (a placement bonus of the income): its instant effect and its income both count, resolved right now
         out = out + breaks.income_effects(k, seat)
     return out
@@ -1065,7 +1194,7 @@ def _finish_build(state: GameState, action: Action) -> None:
     _end_turn(state)
 
 
-_FREE_ACTIONS = {"harbor_sell", "unstore", "use_token", "pay_venom"}      # free actions beside any prompt (the Commercial Harbor sale, a stored card back into the hand, a token of the notepad): each can lead to a move, none is a move of the card itself
+_FREE_ACTIONS = {"harbor_sell", "unstore", "use_token", "pay_venom", "t1_discard"}      # free actions beside any prompt (the Commercial Harbor sale, a stored card back into the hand, a token of the notepad): each can lead to a move, none is a move of the card itself
 _FINISHING = {"finish_animals", "finish_build", "finish_sponsors", "finish_association", "skip_effect",
               "undo_last", "restart_turn", "confirm_turn"}               # (live play: taking the turn back is no move of the card; before 2026-11-25 it made every card choosable)
 _CARD_FINISH = {"animals_play": "finish_animals", "build_place": "finish_build", "association_tasks": "finish_association", "sponsors_play": "finish_sponsors"}
@@ -1081,9 +1210,9 @@ def _with_moves(state: GameState, chosen: list) -> list:
     is positive; a card without moves at the highest spend has none at all."""
     out, known = [], {}
     for a in chosen:
-        key = (a.args["type"], a.args.get("t1"), bool(a.args.get("hypnosis")))
+        key = (a.args["type"], bool(a.args.get("hypnosis")))
         if key not in known:
-            same = [x for x in chosen if (x.args["type"], x.args.get("t1"), bool(x.args.get("hypnosis"))) == key]
+            same = [x for x in chosen if (x.args["type"], bool(x.args.get("hypnosis"))) == key]
             lowest, highest = same[0], same[-1]
             if _has_moves(state, lowest):
                 known[key] = {"all": True}
@@ -1102,7 +1231,7 @@ _CHECKING = [0]          # (depth of _has_moves calls in progress: a free action
 
 def _has_moves(state: GameState, action: Action) -> bool:
     """Whether the action card, chosen like this, would leave the player a legal move (a Cards action always does, a Sponsors action can always break)."""
-    if action.args.get("hypnosis") or action.args["type"] == "cards":
+    if (action.args.get("hypnosis") and not (action.args["type"] == "animals" and played(state.config))) or action.args["type"] == "cards":          # (the opponent's Animals card through Hypnosis: checked like the own, owner 2026-12-10)
         return True
     if _CHECKING[0]:                                          # (a check inside a check: the card counts as playable, no deeper look)
         return True
@@ -1120,6 +1249,14 @@ def _has_moves_inner(state: GameState, action: Action) -> bool:
         return True
     pr = new.prompt
     strict_animals = strict_actions(state)
+    if strict_animals and action.args["type"] == "animals" and played(state.config):
+        # a game played in the page (owner 2026-12-10, BGA's rule): level II at strength 5 always (the reputation comes first; what it opens is checked move by move after it,
+        # `animals_stopped`); otherwise only when an animal can be played now (the single-animal choice of Ignore Animals included)
+        from ark_nova.engine import animals_action
+        aa = animals_action.action_args(new) or {}
+        if aa.get("level", 1) >= 2 and aa.get("strength", 0) >= 5:
+            return True
+        return animals_action.can_play_any(new, new.current_action.get("seat", action.player) if new.current_action else action.player)
     if strict_animals and action.args["type"] == "animals" and pr is not None and pr.kind == "effects":
         # effects of the action's start come first (the reputation of a level II strength 5 action reached a bonus): the card can be chosen only when an animal can be
         # played already (with the reputation range of that +1), not in the hope that the bonus brings one (self-play chose Animals only to collect the bonus, 2026-11-20)
@@ -1453,6 +1590,7 @@ def _confirm_turn(state: GameState, action: Action) -> None:
 
 def _finish_turn_now(state: GameState, seat: int, kicked: bool = False) -> None:
     state.players[seat].flags.pop("t1_used", None)
+    state.players[seat].flags.pop("t1_bonus", None)
     state.players[seat].flags.pop("built_now", None)
     if not kicked:                                           # (a kicked player pays no Venom: 749781422 turn 67)
         venom.finish_turn(state, seat)
@@ -1501,7 +1639,7 @@ def _end_game(state: GameState) -> None:
 
 
 def _score_game(state: GameState) -> None:
-    endgame.final_scoring(state)
+    state.final_gains = endgame.final_scoring(state)          # (for the log of this step only, live/bgalog.py: not part of the saved state, like `auto_gains`)
     endgame.finish(state)
 
 

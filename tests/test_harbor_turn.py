@@ -12,7 +12,6 @@ from ark_nova.engine.state import Prompt
 from ark_nova.parser import parse_log
 from ark_nova.replay.builder import build_replay
 from ark_nova.replay.config import game_from_log
-from ark_nova.replay.fork import reorder_decks
 
 LOG = Path("log_examples/941298700.json")          # both players on map 4a
 
@@ -25,7 +24,7 @@ def harbor_state():
     setup, cfg, seed = game_from_log(parsed)
     for st in build_replay(parsed, setup, cfg, seed).turn_snapshots:
         if st.prompt is not None and st.prompt.kind == "choose_action_card" and harbor_ready(st, st.active_player):
-            return reorder_decks(st, 1)            # as a fork
+            return st                              # the replay's own state: it passes the turn at once (`turn_window`); forks wait at `confirm_turn` like live play (last test, tests/test_fork_confirm.py)
     pytest.skip("no position with a connected harbor")
 
 
@@ -50,7 +49,7 @@ def test_own_turn_sells(harbor_state):
 
 def test_after_the_action_card_went_back(harbor_state):
     st, me = _ended(harbor_state)
-    assert _sells(st, me)                           # still the player's turn (the fork's Confirm gate)
+    assert _sells(st, me)                           # still the player's turn (the replay's window; a fork waits at its Confirm instead)
     nxt = next(a for a in legal_actions(st) if a.kind == "choose_action_card" and a.player == 1 - me)
     assert not _sells(apply(st, nxt), me)            # the next player has acted: over
 

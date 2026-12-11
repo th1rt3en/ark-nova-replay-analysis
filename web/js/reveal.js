@@ -152,7 +152,6 @@ export function showReveal(r, nav) {
     if (!hidden && ok && !FORK) {                                        // a click highlights the card (the green tag, as in the action card draft; the highlight goes away at the next step); a card the effect cannot take stays off limits
       const mark = 'r:' + r.seat + ':' + k;
       if (draftMarks.has(mark)) c.classList.add('marked');
-      c.title += '\nClick to highlight this card';
       c.addEventListener('click', () => { if (draftMarks.has(mark)) draftMarks.delete(mark); else draftMarks.add(mark); c.classList.toggle('marked'); });
     }
     row.append(c);
@@ -165,7 +164,7 @@ export function showReveal(r, nav) {
   wrap.append(nav(-1, false), pop, nav(1, false));          // (no words and key caps: the arrow keys are known by now, the draft explains them)
   open(pop, r.cards.length, wrap);
   centerNav(wrap);
-  hideButton(r.effect === 'resistance' ? 'endgame selection' : 'Cards');
+  hideButton('Selection');
 }
 // the same button as the action card draft: the lightbox dims the whole page, this hides it (the board and the player boxes are free) and brings it back
 function hideButton(what) {
@@ -202,12 +201,16 @@ function showAdapt(r, nav) {
   wrap.append(nav(-1, false), pop, nav(1, false));
   open(pop, r.cards.length, wrap);
   centerNav(wrap);
-  hideButton('Cards');
+  hideButton('Selection');
 }
 // fork / live game: the pending adapt effect (choose_effect with `discard`: the combinations of the pool = hand + the cards to draw); the player clicks the `n` cards to discard, Confirm plays
+// A lightbox effect that is not the only decision (Adapt / Resistance, Horse Whisperer, Scavenging beside a gain, say) does not open by itself: its button in the bar opens it (`S.assertOpen`, as Assertion's)
+// (an effect whose cards the player has just shown with its own move, engine/effects.py `SHOWN_FIRST`, opens at once; Cancel of Assertion's closes it: `S.lbClosed`)
+export const lbShown = (e) => !!e.revealed && S.lbClosed !== S.step + ':' + e.index;
+export const lbHeld = (o, e) => S.assertOpen !== e.index && !lbShown(e) && (o.effects || []).some((x) => x.index !== e.index);
 function adaptFork(o, acts, play) {
   const e = (o.effects || []).find((x) => x.kind === 'adapt');
-  if (!e) return false;
+  if (!e || lbHeld(o, e)) return false;
   const mine = acts.filter((a) => a.kind === 'choose_effect' && a.args.index === e.index && Array.isArray(a.args.discard));
   if (!mine.length) return false;
   const seat = o.seat, n = e.n || 1, pool = [...new Set(mine.flatMap((a) => a.args.discard))];
@@ -222,14 +225,14 @@ function adaptFork(o, acts, play) {
   const match = () => mine.find((a) => [...a.args.discard].sort().join() === [...sel].sort().join());
   let row;
   const refresh = () => {
-    confirm.textContent = 'Discard (' + sel.length + '/' + n + ')';
+    confirm.textContent = 'Discard';
     confirm.disabled = S.forkBusy || !match();
     for (const c of row.children) { const k = c.dataset.key, on = sel.includes(k); c.classList.toggle('out', on); const m = c.querySelector('.xmark'); if (on && !m) c.append(el('span', 'xmark', '✕')); else if (!on && m) m.remove(); }
   };
   row = adaptRow(group, cards, fresh, null, (k) => {
     const c = adaptCard(k, fresh.includes(k), false, e.pts);
-    if (keep && !fresh.includes(k)) { c.title += ' - kept (Resistance discards one of the drawn cards)'; return c; }
-    c.classList.add('choosable'); c.title += ' - click to discard';
+    if (keep && !fresh.includes(k)) return c;
+    c.classList.add('choosable');
     c.onclick = () => { const i = sel.indexOf(k); if (i >= 0) sel.splice(i, 1); else { if (sel.length >= n) sel.shift(); sel.push(k); } refresh(); };
     return c;
   });
@@ -240,7 +243,7 @@ function adaptFork(o, acts, play) {
   pop.append(group);
   refresh();
   open(pop, cards.length);
-  hideButton('Cards');
+  hideButton('Selection');
   return true;
 }
 
@@ -258,12 +261,10 @@ function horseBody(r, group, cardOf) {
     const none = el('div', 'hwnone'), b = el('img', 'hwbadge');
     b.src = '/badges/Pet.webp'; b.alt = 'No Petting Zoo animal'; b.draggable = false;
     none.append(b, el('span', 'x', '× 0'));
-    none.title = 'No Petting Zoo animal in the discard pile';
     group.append(none);
   }
   const tray = el('div', 'hwtray'), tile = el('div', 'hwtile'), scroll = el('div', 'hwscroll'), grid = el('div', 'hwrest');
   tile.innerHTML = BIN;
-  tile.title = 'Discard pile';
   tile.append(el('span', 'bincount', String(rest.length)));
   for (const k of rest) { const c = face(k, false); c.classList.add('hwold'); bindPreview(c, largeOf(info(k))); grid.append(c); }
   scroll.append(grid);
@@ -285,12 +286,12 @@ function showHorse(r, nav) {
   wrap.append(nav(-1, false), pop, nav(1, false));
   open(pop, r.cards.length, wrap);
   centerNav(wrap);
-  hideButton('Cards');
+  hideButton('Selection');
 }
 // fork / live game: the pending search_discard effect of the player (choose_effect with `card`: the animals he may take), a click takes, Confirm plays
 function horseFork(o, acts, play) {
   const e = (o.effects || []).find((x) => x.kind === 'search_discard');
-  if (!e) return false;
+  if (!e || lbHeld(o, e)) return false;
   const mine = acts.filter((a) => a.kind === 'choose_effect' && a.args.index === e.index && a.args.card);
   if (!mine.length) return false;
   const seat = o.seat, cards = [...new Set(mine.map((a) => a.args.card))].reverse(), pile = S.replay.steps[S.step].state.main_discard.slice();
@@ -308,7 +309,7 @@ function horseFork(o, acts, play) {
   };
   horseBody({ cards, pile }, group, (k) => {
     const c = face(k, false);
-    c.classList.add('choosable'); c.title += ' - click to take';
+    c.classList.add('choosable');
     c.onclick = () => { const i = sel.indexOf(k); if (i >= 0) sel.splice(i, 1); else { sel.length = 0; sel.push(k); } refresh(); };
     return c;
   });
@@ -319,14 +320,15 @@ function horseFork(o, acts, play) {
   pop.append(group);
   refresh();
   open(pop, cards.length);
-  hideButton('Cards');
+  hideButton('Selection');
   return true;
 }
 
 // fork / live game: the endgame card to discard (10 conservation, or the end of the game when nobody reached it): the player's endgame cards large, a click marks one
 // for the bin (the same trash mask as Adapt), Discard plays it (owner, 2026-11-25: one picker instead of a button per card)
 function endgameDiscardFork(o, acts, play) {
-  const e = (o.effects || []).find((x) => x.kind === 'endgame_discard');
+  const fa = acts.find((a) => a.kind === 'choose_effect' && typeof a.args.card === 'string' && /^F\d{3}/.test(a.args.card));          // (the other seat's discard, while this seat has a take to make: not in `o.effects`, the move is)
+  const e = (o.effects || []).find((x) => x.kind === 'endgame_discard') || (fa ? { kind: 'endgame_discard', index: fa.args.index } : null);
   if (!e) return false;
   const mine = acts.filter((a) => a.kind === 'choose_effect' && a.args.index === e.index && typeof a.args.card === 'string');
   if (!mine.length) return false;
@@ -342,14 +344,14 @@ function endgameDiscardFork(o, acts, play) {
   const match = () => mine.find((a) => a.args.card === sel[0]);
   let row;
   const refresh = () => {
-    confirm.textContent = 'Discard (' + sel.length + '/1)';
+    confirm.textContent = 'Discard';
     confirm.disabled = S.forkBusy || !match();
     for (const c of row.children) { const k = c.dataset.key, on = sel.includes(k); c.classList.toggle('out', on); const m = c.querySelector('.xmark'); if (on && !m) c.append(el('span', 'xmark', '✕')); else if (!on && m) m.remove(); }
   };
   row = adaptRow(group, cards, [], null, (k) => {
     const c = adaptCard(k, false, false, e.pts);
     if (!mine.some((a) => a.args.card === k)) return c;
-    c.classList.add('choosable'); c.title += ' - click to discard';
+    c.classList.add('choosable');
     c.onclick = () => { sel.splice(0, sel.length, k); refresh(); };
     return c;
   });
@@ -360,7 +362,7 @@ function endgameDiscardFork(o, acts, play) {
   pop.append(group);
   refresh();
   open(pop, cards.length);
-  hideButton('Cards');
+  hideButton('Selection');
   return true;
 }
 
@@ -371,11 +373,11 @@ export function forkReveal(o, acts, play, cancel) {
   if (endgameDiscardFork(o, acts, play)) return true;
   let e = (o.effects || []).find((x) => (x.kind === 'reveal' || x.kind === 'scavenge') && Array.isArray(x.cards) && x.cards.length);
   if (!e) {                                                       // Assertion: the pending effect holds no cards, its choices (`choose_effect` with `card`) are the unused base projects
-    const as = (o.effects || []).find((x) => x.kind === 'assertion' && S.assertOpen === x.index);          // (opened by the Assertion button)
+    const as = (o.effects || []).find((x) => x.kind === 'assertion' && (S.assertOpen === x.index || lbShown(x)));          // (opened by the Assertion button)
     const cards = as ? [...new Set(acts.filter((a) => a.kind === 'choose_effect' && a.args.index === as.index && a.args.card).map((a) => a.args.card))] : [];
     if (cards.length) e = { ...as, cards, n: 1 };
   }
-  if (!e) return false;
+  if (!e || (e.kind === 'scavenge' && lbHeld(o, e))) return false;
   const mine = acts.filter((a) => a.kind === 'choose_effect' && a.args.index === e.index);
   if (!mine.length) return false;
   const seat = o.seat, effect = e.kind === 'assertion' ? 'assertion' : e.kind === 'scavenge' ? 'scavenging' : e.filter === 'animal' ? 'hunter' : e.filter === 'sponsor' ? 'scuba dive' : 'perception';
@@ -392,7 +394,7 @@ export function forkReveal(o, acts, play, cancel) {
   confirm.type = 'button'; confirm.style.setProperty('--pc', seatColor(seat));
   const match = () => mine.find((a) => [...keys(a)].sort().join() === [...sel].sort().join());
   const refresh = () => {
-    confirm.textContent = none ? 'Keep nothing' : 'Confirm (' + sel.length + '/' + n + ')';
+    confirm.textContent = none ? 'Keep nothing' : 'Confirm';
     confirm.disabled = S.forkBusy || !match();
     for (const c of row.querySelectorAll('.draftcard')) { const k = c.dataset.key; c.classList.toggle('picked', sel.includes(k)); c.classList.toggle('passed', sel.length >= n && !sel.includes(k)); const m = c.querySelector('.draftcheck'); if (sel.includes(k) && !m) c.append(el('span', 'draftcheck', '✓')); else if (!sel.includes(k) && m) m.remove(); }
   };
@@ -400,7 +402,7 @@ export function forkReveal(o, acts, play, cancel) {
     const c = face(k, false), ok = offered.has(k);
     c.dataset.key = k;
     if (ok) {
-      c.classList.add('choosable'); c.title += ' - click to keep';
+      c.classList.add('choosable');
       c.onclick = () => { const i = sel.indexOf(k); if (i >= 0) sel.splice(i, 1); else { if (sel.length >= n) sel.shift(); sel.push(k); } refresh(); };
     } else c.classList.add('unavailable');
     row.append(c);
@@ -411,7 +413,7 @@ export function forkReveal(o, acts, play, cancel) {
   buttons.append(confirm);
   if (effect === 'assertion' && cancel) {                                                       // (the Assertion button opened the offer: Cancel closes it again)
     const c = el('button', 'forkmove forkskip', 'Cancel');
-    c.type = 'button'; c.onclick = () => { if (!S.forkBusy) cancel(); };
+    c.type = 'button'; c.onclick = () => { if (S.forkBusy) return; if (sel.length) { sel.length = 0; refresh(); } else cancel(); };          // (a card selected: Cancel only unselects it; owner 2026-12-06)
     buttons.append(c);
   }
   const skip = acts.find((a) => a.kind === 'skip_effect' && a.args.index === e.index);          // (an optional effect: Hunter Animals)

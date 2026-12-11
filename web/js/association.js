@@ -4,12 +4,12 @@ import { FORK, S } from './state.js';
 import { zoneNew } from './cards.js';
 import { bindUniCard, UNI_CATS } from './unicard.js';
 import { BONUS_HD } from './bonus_hd_data.js';
-import { adaptIcon, binderSvg, fitImageAttrs, marketingAttrs, shieldNumberTransform, GROW, SHIELD_DY } from './bonusart.js';
+import { adaptIcon, binderSvg, fitImageAttrs, marketingAttrs, shieldNumberTransform, upgradeAttrs, GROW, SHIELD_DY } from './bonusart.js';
 import { hdPentagonSvg } from './ctrack.js';
 import { FIT_DY, FIT_H, ICON_IDS, SLOT_ICON, SLOT_NUMBER, iconUrl, moneyTile, moneyTwo, pieceUrl, workerUrl } from './icons.js';
 import { bindActs, forkActs } from './action-bar.js';
 import { outlinedNumber } from './numoutline.js';
-import { render } from './main.js';
+import { playFork } from './fork.js';
 import { HANDSHAKE, UNIVERSITY, pentagon } from './handshake.js';
 
 const ASSOC = {
@@ -157,6 +157,8 @@ export function slotGlyph(root, sl, y) {
       g.append(poly);
     }
     root.append(g);
+  } else if (bn.type === 'upgrade-card' && sl.kind !== 'instant_income') {          // the action card upgrade: the HD picture at its place in the track's pentagon (bonusart.js `upgradeAttrs`; the pentagon here is 71 high, centred on (110, y - 0.5))
+    add('image', upgradeAttrs(110, y - 0.5, 71 / 80));
   } else if (bn.type === 'Worker' && sl.kind !== 'instant_income' && BONUS_HD.icons.Worker) {          // the worker as on the reputation track (HD, bonusart.js): smaller than the sprite, which almost filled the pentagon
     const k = 71 / 80, [bx, by, bw, bh] = BONUS_HD.icons.Worker.box;          // (the pentagon of the track is 80 high, this one 71)
     add('image', { href: iconUrl('r5c13'), x: 110 - 40 * k + bx * k, y: y - 0.5 - 40 * k + by * k, width: bw * k, height: bh * k, preserveAspectRatio: 'none' });
@@ -325,9 +327,8 @@ export function bonusPanel(map, p, seat) {
     }
     else if (k === 3 && map.id === '14') { /* drawn above, on its person card */ }
     else if (k === 3 && (map.association_bonuses || {}).last_worker) conservationBonus(workerPent(cx), cx, WP_Y + 1.5, WP_I, (map.association_bonuses || {}).last_worker, null);
-    else if (map.id === '11' && k === 2) {               // map 11 (Caves): the middle locked worker gives an action card upgrade, on its pentagon under the worker
-      const id = ICON_IDS['bonus:upgrade-card'], [w0, h0] = S.iconSizes[id] || [38, 38], h = WP_I, w = w0 * h / h0;
-      workerPent(cx).append(svg('image', { href: iconUrl(id), x: cx - w / 2, y: WP_Y + 1.5 - h / 2, width: w, height: h }));
+    else if (map.id === '11' && k === 2) {               // map 11 (Caves): the middle locked worker gives an action card upgrade, on its pentagon under the worker (the HD picture at its place in the track's pentagon, bonusart.js `upgradeAttrs`)
+      workerPent(cx).append(svg('image', upgradeAttrs(cx, WP_Y, WP_H / 80)));
     }
     else if (map.id === 'T1') {                          // T1: the first and the second worker also give 1 reputation, on its pentagon under the worker
       const id = ICON_IDS.reputation, [w0, h0] = S.iconSizes[id] || [38, 38], h = WP_I, w = w0 * h / h0;
@@ -356,11 +357,11 @@ export function bonusPanel(map, p, seat) {
       add('rect', { x: 20, y: y - 27, width: 52, height: 52, fill: 'none', 'pointer-events': 'none', 'data-bpos': sl.index, 'data-bpseat': seat });          // (where the cube sits, there or gone: the cube of a supported project flies from here, assoc-motion.js)
       const pick = FORK ? forkActs((a) => a.kind === 'choose_bonus' && a.player === seat && a.args.bonus === sl.index) : [];
       if (pick.length) {                                   // the fork: a bonus to unlock is chosen by clicking its slot
-        const hit = add('rect', { x: 16, y: y - rowH / 2 + 1, width: 144, height: rowH - 2, rx: 12, class: 'bonuspick' + (S.forkBonus === sl.index ? ' on' : '') });
-        hit.addEventListener('click', () => { S.forkBonus = sl.index; render(); });
+        const hit = add('rect', { x: 16, y: y - rowH / 2 + 1, width: 144, height: rowH - 2, rx: 12, class: 'bonuspick' });          // (the whole row of the space, cube and bonus; no mark, the chosen one shows on its button in the bar)
+        hit.addEventListener('click', () => { if (!S.forkBusy) playFork(pick[0]); });          // (frees it at once, no Confirm: owner 2026-12-09)
       }
       if (!(used & (1 << sl.index))) {                     // the cube is still on the slot: its bonus has not been chosen yet
-        const cx = 46, c = add('image', { href: pieceUrl('cubes', seatRawColor(seat)), x: cx - 26, y: y - 27, width: 52, height: 52, 'data-bcube': sl.index, 'data-bseat': seat });
+        const cx = 46, c = add('image', { href: pieceUrl('cubes', seatRawColor(seat)), x: cx - 26, y: y - 27, width: 52, height: 52, 'data-bcube': sl.index, 'data-bseat': seat, 'pointer-events': 'none' });          // (a click on the cube reaches the space's `bonuspick` under it)
       } else {                                             // the cube has left: a dashed footprint (40 px) with the number of the order it was taken in
         const nth = bonusOrder(seat, used).indexOf(sl.index) + 1;
         if (nth > 0) {

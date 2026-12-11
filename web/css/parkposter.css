@@ -69,6 +69,13 @@ body.viewer .labelamount .labelicon.labelmoney { height: var(--ah); width: var(-
 body.viewer .labelamount b { font: 400 .92em/1 'Park Num', system-ui, sans-serif; letter-spacing: 0; -webkit-text-stroke: 2.2px #222; }          /* (Park Num: the number font of every counter on the page, as on the map's bonus tiles) */
 body.viewer .labelamount.labelm b, body.viewer .labelamount.labeldk b, body.viewer .movepill .actionbar .labelamount.labelm b, body.viewer .movepill .actionbar .labelamount.labeldk b { letter-spacing: -.04em; }                  /* (money, appeal and conservation only: the two digits of 10, 12 ... a little closer; log-labels.js NUM_LS is the same value for the ink centring) */
 body.viewer .labelamount b { translate: var(--nx, 0) var(--ny, 0); }                  /* (log-labels.js `centreInk`: the digits' own middle on the middle of the icon) */
+/* money: the number's box is trimmed to the digits (cap height to baseline), so the centring puts the digits themselves on the middle of the icon; the measured --ny is not needed
+   (Chrome rounds the font's ascent and descent to whole pixels, so the canvas measurement left the digits up to 1.3 px high in the move bar; owner 2026-12-08). Without text-box the --ny shift stays. */
+@supports (text-box: trim-both cap alphabetic) { body.viewer .labelamount.labelm b { text-box: trim-both cap alphabetic; translate: var(--nx, 0) 0; } }
+/* the 5 money of the conservation bonus choice (fork.js `threshold_bonus`, owner 2026-12-08): the money icon alone, 40 px high, in a button as big as the pentagon buttons beside it; the digit and its outline grow with it */
+body.viewer .movepill .labelamount.labelm.bigmoney { --ah: 32px; margin: 0 1px; vertical-align: middle; }          /* (32 px like the pentagon pictures beside it, in a 36 px button; was 40 px) */
+body.viewer .movepill .labelamount.labelm.bigmoney .labelmoney { border-width: 2.2px; border-radius: 26%; }          /* (the white rim of the purple project bonus's proportion: 7 % of the 32 px) */
+body.viewer .movepill .labelamount.labelm.bigmoney b { font-size: 21.2px; -webkit-text-stroke: 2.5px #222; }
 body.viewer .labeldk b, body.viewer .movepill .abtn .labeldk b { color: #000; -webkit-text-stroke: 0; }                  /* (appeal and conservation: black numbers, as on the map and the tracks) */
 body.viewer .movepill .labelamount { --ah: 1.5em; }
 body.viewer .acticon { position: relative; display: inline-flex; box-sizing: content-box; vertical-align: -.33em; margin: 0 .08em 0 .22em; border: .14em solid var(--act1); border-radius: .31em; background: #fff; line-height: 0; }      /* (the action card of the player box, `.ppactions .ac`, in the em of the text: 46 px there = 1.6em here) */
@@ -79,6 +86,7 @@ body.viewer .labelamount.labelstr b { left: 10.6%; }                  /* (streng
 body.viewer .movepill .labelamount.labelm { --ah: 1.38em; }
 body.viewer .labelamount.labelx { --ah: 1.3em; }                  /* (the X token with a number is as high as the money icon, in the Log and in the move bar; it was 1.42 / 1.5em, taller than every other icon) */
 body.viewer .movepill .labelamount.labelx { --ah: 1.38em; }
+body.viewer .movepill .forkmove .tradearrow { height: .72em; width: auto; vertical-align: -.03em; margin: 0 1.5px; translate: .67px -.5px; overflow: visible; }          /* (the arrow of a trade button, fork.js `tradeArrow`: measured on 3x screenshots, its middle on the middle of the two icons and 10 px of space on each side) */
 body.viewer :not(.labelamount) > .labelicon.labelxplain { --lh: .65em; height: 1.3em; width: auto; }                  /* (a single X token: the plain icon without the 1, the same height) */
 body.viewer .movepill :not(.labelamount) > .labelicon.labelxplain { --lh: .69em; height: 1.38em; }
 body.viewer .movepill .abtn b { color: inherit; }
@@ -398,11 +406,11 @@ body.viewer .dock.traymode { left: 14px; bottom: 0; width: auto; height: auto; m
 body.viewer .dock.traymode::after { display: none; }
 body.viewer .handtray { --W: calc(170px * var(--hs, 1)); --gap: 8px; --avail: calc(var(--maxw, 1200px) - 16px); --step: calc(var(--W) + var(--gap) + min(0px, (var(--avail) - var(--cols, 5) * var(--W) - (var(--cols, 5) - 1) * var(--gap)) / max(var(--cols, 5) - 1, 1))); position: relative; pointer-events: none; color: var(--ink); }
 body.viewer .trayframe { position: relative; box-sizing: border-box; pointer-events: auto; background: rgba(20, 25, 29, .74); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); border: 0; border-radius: 14px 14px 0 0; box-shadow: 0 0 12px rgba(255, 255, 255, .22), 0 0 34px rgba(255, 255, 255, .12);       /* (dark slate glass with a pale glow, slim: 8 px round the cards) */ width: min(var(--maxw, 1200px), calc(var(--cols, 5) * var(--W) + (var(--cols, 5) - 1) * var(--gap) + 16px)); transition: height .4s cubic-bezier(.3, .8, .25, 1); }
-body.viewer .handtray.unf .trayframe { height: calc(16px + var(--W) * 1.3972); }
-body.viewer .handtray.fol .trayframe { height: calc(14px + 74px * var(--hs, 1)); }
+body.viewer .handtray.unf .trayframe { height: calc(21px + var(--W) * 1.3972); }          /* (5 px more than the cards need: the room of the head, see `.trayhead`) */
+body.viewer .handtray.fol .trayframe { height: calc(19px + 74px * var(--hs, 1)); }
 @keyframes tray-in { from { transform: translateY(105%); } to { transform: none; } }
 body.viewer .handtray.enter { animation: tray-in .35s cubic-bezier(.2, .9, .25, 1); }
-body.viewer .trayhead { height: 8px; }
+body.viewer .trayhead { height: 13px; }          /* (8 px + 5 px, owner 2026-12-05: the card count chips sit 5 px higher over the cards, the dark background is 5 px taller; the chips hang from the frame's top) */
 body.viewer .handtray .cards { display: grid; justify-content: start; align-items: start; gap: 0; padding: 0 8px 8px; }
 body.viewer .handtray .cards.multi { max-height: calc(var(--W) * 1.3972 + 5px); overflow-x: hidden; overflow-y: auto; }
 body.viewer .handtray .cards .card, body.viewer .handtray .cards.small .card { width: var(--W); height: auto; border: 0; border-radius: calc(10px * var(--hs, 1)); box-shadow: 0 0 0 1px rgba(26, 31, 36, .6), 0 3px 8px rgba(0, 0, 0, .4);
@@ -494,9 +502,12 @@ body.viewer .draftpop .draftcard img { border-radius: 12px; }
 /* the button that hides the draft lightbox (so that the Fork button and the board can be used) and brings it back: under the panel, centred on the window; hidden, only the button stays */
 body.viewer .drafthide { position: absolute; left: 50%; bottom: 42px; transform: translateX(-50%); pointer-events: auto; cursor: var(--cur-hand); padding: 14px 34px; border-radius: 999px; background: var(--gold); color: var(--ink); border: 4px solid var(--ink); box-shadow: 0 6px 0 var(--ink), 0 12px 20px rgba(0, 0, 0, .35); font: 800 21px 'Park Label', system-ui, sans-serif; letter-spacing: .08em; word-spacing: .20em; text-transform: uppercase; white-space: nowrap; z-index: 2; }      /* (big gold with an ink outline and an eye: it must be seen on the dimmed lightbox and on the bright boards under it) */
 body.viewer .drafthide::before { content: ""; display: inline-block; width: 1.35em; height: 1.35em; margin-right: .55em; vertical-align: -.3em; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2317262B' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* the icon shows what the button does: "Hide" has the crossed eye, "Show" (while hidden) the open eye */
+body.viewer .drafthide[aria-pressed="false"]::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2317262B' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 3l18 18'/%3E%3C/svg%3E"); }
 body.viewer .drafthide:hover { background: #FFC95E; }
 body.viewer .draftbox.lbhide::before { display: none; }
 body.viewer .draftbox.lbhide .draftwrap { display: none; }
+body.viewer .draftbox.lbhide > :not(.drafthide) { display: none; }          /* (every lightbox: the panel is the box's own child when it has no .draftwrap around it: Adapt, Resistance, Perception, Assertion, Horse Whisperer, the endgame discard) */
 body.viewer .draftpop .draftkept { padding: 0; margin-right: 22px; }
 body.viewer .draftpop .draftkept::after { right: -28.5px; top: -9px; bottom: -9px; border-right: 4px dashed rgba(23, 38, 43, .55); }      /* (halfway between the kept card's frame, 9 px outside it, and the next card, 44 px away: margin 22 + gap 22) */
 
@@ -614,11 +625,11 @@ body.viewer dialog.acctdlg button.linkbtn { color: var(--ocean); }
 body.viewer .ppactions .ac .actoken { position: absolute; right: calc(-9px + var(--k, 0) * 17px); bottom: -10px; width: 26px; height: 26px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink); box-sizing: border-box; padding: 1px; object-fit: contain; z-index: 3; box-shadow: 0 2px 0 var(--ink); }
 
 
-/* cubes on a sponsor card (zoo.js `withCubes`): Okapi Stable, Breeding Program, Breeding Cooperation (a used cube is an empty ring) and the kind chosen with Waza Special Assignment; at the top right of the card, which is the part that shows in a pile */
+/* cubes on a sponsor card (zoo.js `withCubes`): Okapi Stable, Breeding Program, Breeding Cooperation and the kind chosen with Waza Special Assignment; at the top right of the card, which is the part that shows in a pile */
 body.viewer .card.hascubes { position: relative; }
 body.viewer .cardcubes { position: absolute; z-index: 6; top: 3px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 1px 5px; background: rgba(248, 237, 203, .94); border: 2px solid var(--ink); border-radius: 999px; pointer-events: none; font: 700 12px/1 'Park Label', system-ui, sans-serif; color: var(--ink); text-transform: uppercase; }
 body.viewer .cardcubes .cube { width: 19px; height: 19px; display: block; border: 0; border-radius: 0; box-shadow: none; }
-body.viewer .cardcubes .cube.used { box-sizing: border-box; width: 15px; height: 15px; margin: 2px; border: 2px dashed rgba(23, 38, 43, .55); border-radius: 50%; }
+body.viewer .cardcubes .cube.gone { visibility: hidden; }          /* a used cube: nothing is drawn, its place stays empty (owner 2026-12-08) */
 body.viewer .card .wazax { position: absolute; z-index: 6; top: 2%; width: 31%; height: 20%; pointer-events: none; overflow: visible; }
 body.viewer .card .wazax.left { left: 25%; }
 body.viewer .card .wazax.right { left: 61%; }
@@ -725,10 +736,9 @@ body.viewer .zoo .played .pstacks .cards .card + .card { box-shadow: 0 -3px 0 va
 /* the seam under the map: no ink line, a soft cast shadow instead */
 body.viewer .zoo .zooRow { position: relative; z-index: 1; box-shadow: 0 8px 10px -4px rgba(23, 38, 43, .42); }
 
-/* cubes on a sponsor card: directly on the card, no pill, strip or outline; only a soft shadow lifts them off the art, a used cube is a light dashed ring */
+/* cubes on a sponsor card: directly on the card, no pill, strip or outline; only a soft shadow lifts them off the art */
 body.viewer .cardcubes { top: 7px; left: 57.5%; padding: 0; gap: 2px; background: none; border: 0; border-radius: 0; box-shadow: none; }
 body.viewer .cardcubes .cube { width: 20px; height: 20px; filter: drop-shadow(0 2px 2px rgba(10, 25, 35, .6)); }
-body.viewer .cardcubes .cube.used { width: 15px; height: 15px; margin: 2.5px; border: 2px dashed rgba(255, 255, 255, .9); filter: drop-shadow(0 1px 1.5px rgba(10, 25, 35, .8)); }
 
 /* ---- played cards: the display modes of the setting "Played cards" (zoo.js `playedMode`, dock.js `playedTrayBody`); the default, under the map, is the block above ---- */
 body.viewer .gchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 5px; border: 2.5px solid var(--ink); border-radius: 14px; background: var(--paper); font: 700 16px/1 'Park Label', system-ui, sans-serif; color: var(--ink); white-space: nowrap; }
@@ -880,10 +890,7 @@ body.viewer .assocbar svg { display: block; overflow: visible; }
 body.viewer .assocbar .abs > svg.abtag { position: absolute; right: -5px; bottom: -6px; z-index: 6; width: 28.6px; height: 30.5px; }          /* the bonus of an empty partner zoo / university slot (slotBonusTag, association.js), 26 px high pentagon at the slot's lower right corner */
 body.viewer .assocbar svg.abset-lines { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; overflow: visible; }          /* the upgrade set lines hanging below the bar (assocbar.js setLines) */
 body.viewer .assocbar .abg.off svg { opacity: .34; filter: saturate(.35); }
-body.viewer .assocbar .abg.abpick { cursor: var(--cur-hand); border-radius: 10px; outline: 3px dashed #f5a800; outline-offset: 2px; background: rgba(245, 197, 66, .18); }          /* a bonus space that can be unlocked now (assocbar.js, the choice of a supported project) */
-body.viewer .assocbar .abg.abpick svg { opacity: 1; filter: none; }
-body.viewer .assocbar .abg.abpick:hover { background: rgba(245, 197, 66, .32); }
-body.viewer .assocbar .abg.abpick-on { outline-style: solid; outline-width: 4px; background: rgba(245, 197, 66, .4); }
+body.viewer .assocbar .abg.abpick { cursor: var(--cur-hand); }          /* a bonus space that can be freed now (assocbar.js, the bonus of a supported project): no visual mark, only the hand cursor (owner 2026-12-09) */
 body.viewer .zoo.foot-in .assocbar { animation: assocbar-in 320ms 120ms cubic-bezier(.3, .7, .2, 1) both; }
 body.viewer .zoo.closing .assocbar { animation: assocbar-out 200ms ease-in forwards; }
 @keyframes assocbar-in { from { transform: translateY(-14px); opacity: 0; } }
@@ -1407,6 +1414,20 @@ body.viewer .sidebar .logbox > .moves { border-top: 0; border-radius: 0 0 20px 2
    open filter panel stay at the top of the pane while the log scrolls under them */
 body.viewer aside.logbelow #paneControl > .logbox { flex: none; width: var(--sbw, auto); margin: 0 0 0 auto; min-height: var(--logmin, 0px); box-sizing: border-box; }
 body.viewer aside.logbelow #paneControl > .logbox > .moves { flex: 1 0 auto; min-height: 0; max-height: none; overflow: visible; }
+/* the sticky search bar has rounded top corners (20 px) and the log lines scroll under it: they showed in the two corner squares (owner 2026-12-09). While the control panel is
+   off the top (class .logstuck, sidebar.js `stickCorners`) the pane, the scroll box, is masked there: a mask of the scroll box stays put while its content scrolls. Layers: the corner
+   squares (the outside of a quarter circle a hair inside the bar's 20 px radius, so the half-covered pixels of its anti-aliased edge never let the lines through; the squares 2 px larger: no seam) at the log box's left / right edge on the pane's top (--mcl / --mcw), cut out of
+   the whole pane (`exclude`). Content of the info boxes that passes the pane's top is cut the same way (a rounded window edge); the control panel's own corners never are. */
+body.viewer aside.logbelow #paneControl.logstuck {
+  --mq: radial-gradient(circle 20px at 22px 22px, #0000 19px, #000 19.6px);
+  --mr: radial-gradient(circle 20px at 0 22px, #0000 19px, #000 19.6px);
+  -webkit-mask-image: var(--mq), var(--mr), linear-gradient(#000 0 0); mask-image: var(--mq), var(--mr), linear-gradient(#000 0 0);
+  -webkit-mask-size: 22px 22px, 22px 22px, 100% 100%; mask-size: 22px 22px, 22px 22px, 100% 100%;
+  -webkit-mask-position: calc(var(--mcl, 0px) - 2px) -2px, calc(var(--mcl, 0px) + var(--mcw, 0px) - 20px) -2px, 0 0; mask-position: calc(var(--mcl, 0px) - 2px) -2px, calc(var(--mcl, 0px) + var(--mcw, 0px) - 20px) -2px, 0 0;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-composite: xor, xor, source-over; mask-composite: exclude, exclude, add;
+}
+
 /* setting "Log order" = Newest move first (class .lognewest on the aside, sidebar.js `placeLog`; either place of the log): the lines are sorted backwards with `order` (--i = the step, playback.js);
    not column-reverse, which would turn the scroll of the tabbed list upside down */
 body.viewer aside.lognewest .moves { display: flex; flex-direction: column; }
@@ -1737,13 +1758,12 @@ body.viewer #winnerModal .winhead > span { position: relative; top: calc(1px * v
 /* live play: no replay controls box and no "Live game" box in the sidebar (alerts and settings are in the Game menu) */
 body.playpage .sidebar #paneControl > header.bar, body.playpage .sidebar #forkinfo { display: none !important; }
 
-/* a selection of cards to discard (card draw, Sunbathing, Pouch, the endgame cards, Adapt): a grey mask with a trash can in the middle instead of the check tag */
-body.viewer.discarding .card.marked::before, body.viewer.discarding .draftcard.marked::before {
-  background: rgba(70, 76, 80, .62) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%23F8EDCB' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 26 H82'/%3E%3Cpath d='M38 26 V17 H62 V26'/%3E%3Cpath d='M24 26 L29 84 H71 L76 26'/%3E%3Cpath d='M41 40 V70 M50 40 V70 M59 40 V70'/%3E%3C/g%3E%3C/svg%3E") center / 38% no-repeat; }
-body.viewer.discarding .card.marked::after, body.viewer.discarding .draftcard.marked::after, .forkpage.discarding .card.marked::after, .forkpage.discarding .draftcard.marked::after { content: none; }
+/* a selection of cards to discard (card draw, Sunbathing, Pouch, the endgame cards, Adapt, map T1's +1; the can: light grey, owner 2026-12-08): a grey mask with a trash can in the middle instead of the check tag */
+body.viewer:is(.discarding, .t1pick) .card.marked::before, body.viewer.discarding .draftcard.marked::before {
+  background: rgba(70, 76, 80, .62) url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%20100%20112%27%3E%3Cg%20fill%3D%27%23DDE0E2%27%3E%3Crect%20x%3D%2740%27%20y%3D%276%27%20width%3D%2720%27%20height%3D%279%27%20rx%3D%273%27/%3E%3Crect%20x%3D%2714%27%20y%3D%2715%27%20width%3D%2772%27%20height%3D%2712%27%20rx%3D%274%27/%3E%3Cpath%20d%3D%27M20%2031%20H80%20L74%20104%20Q73%20110%2067%20110%20H33%20Q27%20110%2026%20104%20Z%27/%3E%3C/g%3E%3Cg%20stroke%3D%27%23464C50%27%20stroke-width%3D%276%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M38%2043%20V96%20M50%2043%20V96%20M62%2043%20V96%27/%3E%3C/g%3E%3C/svg%3E") center / 42% no-repeat; }
+body.viewer:is(.discarding, .t1pick) .card.marked::after, body.viewer.discarding .draftcard.marked::after, .forkpage.discarding .card.marked::after, .forkpage.discarding .draftcard.marked::after { content: none; }
 
 /* the card behind a gain the player collects ("Gain [X token] (Inventive animal)") */
-.abtn i.gainsrc { margin-left: 6px; font: 600 .78em 'Park Label', system-ui, sans-serif; font-style: normal; opacity: .85; }
 
 /* the university tile in a log line ("X takes [tile]") */
 img.labeluni { height: 1.9em; width: auto; vertical-align: middle; margin: 0 2px; }
@@ -1910,9 +1930,9 @@ body.viewer .forksavefull { position: fixed; left: 50%; bottom: 24px; transform:
    Roboto: Google Fonts (OFL), static Latin instances cut from the variable font (web/fonts/roboto-latin-500 / 700-normal.woff). At the end of the file: it wins over the older font rules above. */
 @font-face { font-family: 'Roboto'; font-style: normal; font-weight: 500; font-display: swap; src: url(/fonts/roboto-latin-500-normal.woff) format('woff'); }
 @font-face { font-family: 'Roboto'; font-style: normal; font-weight: 700; font-display: swap; src: url(/fonts/roboto-latin-700-normal.woff) format('woff'); }
-body.viewer .movepill, body.viewer .movepill *:not(.mh, .mh *) { font-family: 'Roboto', Arial, sans-serif !important; }          /* (not the Round / Turn panel `.mh` of move-hover.js: it keeps its own fonts, Bowlby One numbers and the keys' labels) */
+body.viewer .movepill, body.viewer .movepill *:not(.mh, .mh *, .bonusbtn svg *) { font-family: 'Roboto', Arial, sans-serif !important; }          /* (not the Round / Turn panel `.mh` of move-hover.js: it keeps its own fonts, Bowlby One numbers and the keys' labels; not the bonus space pictures of the project bonus buttons, which are the bonus panel's own drawing, fork.js) */
 body.viewer .movepill, body.viewer .movepill .actionbar, body.viewer .movepill .actionbar b, body.viewer .movepill .actionbar .who { font-weight: 500 !important; }
-body.viewer .movepill :is(button, .abtn, .forkmove, .turnbtn), body.viewer .movepill .actionbar :is(button, .abtn, .forkmove, .turnbtn), body.viewer .movepill .actionbar :is(button, .abtn, .forkmove, .turnbtn) :not(.labelamount, .labelamount *, .xgroup b) { font-weight: 700 !important; font-size: 18px !important; }          /* (the numbers on the icons keep their own size) */
+body.viewer .movepill :is(button, .abtn, .forkmove, .turnbtn), body.viewer .movepill .actionbar :is(button, .abtn, .forkmove, .turnbtn), body.viewer .movepill .actionbar :is(button, .abtn, .forkmove, .turnbtn) :not(.labelamount, .labelamount *, .xgroup b, .ctcomposed *, .bonusbtn svg *) { font-weight: 700 !important; font-size: 18px !important; }          /* (the numbers on the icons keep their own size) */
 body.viewer .movepill .labelamount b, body.viewer .movepill .acbadge b, body.viewer .movepill .xgroup b { font-family: 'Park Num', system-ui, sans-serif !important; font-weight: 400 !important; }
 /* ---- the log in Roboto Regular (400) at 18 px (was Nunito Sans 600): the lines of the step on show (li.on) and the move numbers (.n) stay at 700, as before; the numbers on the icons keep Park Num ----
    Chosen from the mock "Log in Roboto". */
@@ -1931,8 +1951,8 @@ body.viewer .sidebar .moves :not(.labelamount, .labelamount *) { font-family: 'R
 
 /* ---- the move bar steps through what a move did before the next prompt (fork, sandbox, live play; bar-pass.js): one line at a time in #passline, styled like the replay's step text ---- */
 body.viewer .movepill #passline { display: none !important; }
-body.viewer.barpass .movepill > #actionbar, body.viewer.barpass .movepill > #current { display: none !important; }
-body.viewer.barpass .movepill #passline { display: flex !important; flex: 1 1 auto; max-width: none; margin-right: 0; padding-right: 0; border-right: 0; }
+body.viewer.barpass .movepill > #actionbar, body.viewer.barpass .movepill > #current, body.viewer.autoplay .movepill > #actionbar, body.viewer.autoplay .movepill > #current { display: none !important; }
+body.viewer.barpass .movepill #passline, body.viewer.autoplay .movepill #passline { display: flex !important; flex: 1 1 auto; max-width: none; margin-right: 0; padding-right: 0; border-right: 0; }
 /* The X-back's Cancel (action-bar.js skipView): BGA's grey button with blue text, like the Pass button, a little smaller than the bar's other buttons */
 body.viewer .movepill .forkmove.passbtn.skipcancel { min-height: 30px; padding: 0 .7rem; font-size: .88em; align-self: center; }          /* every Cancel of the move bar (action-bar.js, fork.js): BGA's grey with blue text, 30 px, a little smaller text, in its place in the bar */
 body.viewer .movepill .forkmove.passbtn.skipcancel.xbackcancel { order: 1; }          /* (the X-back view only: Cancel is the rightmost button, after Pass / Undo / Restart, as on BGA) */
@@ -1943,26 +1963,25 @@ body.viewer .movepill .forkmove.passbtn, body.viewer .movepill .turnbtn { min-he
 body.viewer .movepill .skipq { text-box: trim-both cap alphabetic; }
 
 /* Commercial Harbor (maps 4 / 4a), as on BGA (fork.js `sellButton` / `harborBar`): "Sell 1 card for 3" at the right end of the move bar, the prompt centred in the room left of it;
-   in the open sale the yellow Confirm Sell (BGA's #D7AB29, flat, white text) */
-body.viewer .movepill .forkmove.sellbtn { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); z-index: 3; }
+   in the open sale a regular Confirm (`.forkconfirm`; it was BGA's yellow Confirm Sell until 2026-12-08) */
+body.viewer .movepill .rightdock { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; align-items: center; gap: 8px; }          /* (fork.js `rightDock`: the notepad tokens, then the map's button, always at the right end) */
+body.viewer .movepill .forkmove.sellbtn { position: static; }
 body.viewer .movepill .forkmove.sellbtn { display: inline-flex; align-items: center; gap: 0; }          /* (the Sunbathing icon with its 1, a colon, the 3 money: fork.js `sellButton`) */
 body.viewer .movepill .sellbtn .sunicon { position: relative; display: inline-block; line-height: 0; }
 body.viewer .movepill .sellbtn .sunicon img { height: 28px; width: auto; }
 body.viewer .movepill .sellbtn .sunone { position: absolute; left: 3px; bottom: 0; color: #fff; font: 900 16px/1 system-ui, sans-serif; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 body.viewer .movepill .sellbtn .sellcolon { margin: 0 5px; }
 body.viewer .movepill .actionbar.hassell { padding-right: var(--sellw, 0px); }
-body.viewer .movepill .forkmove.sellconfirm { min-height: 30px; align-self: center; padding: 0 .9rem; color: #fff; background: #D7AB29 !important; background-image: none !important; text-shadow: 0 1px 0 rgba(0, 0, 0, .25); }
-body.viewer .movepill .forkmove.sellconfirm:hover:not(:disabled) { background: #D7AB29 !important; filter: brightness(1.08); }
 body.viewer .movepill .actionbar .harborq .who:has(+ b), body.viewer .movepill .actionbar .harborq .who { margin: 0; }          /* ("Map 4 effect: X can sell ...": one sentence, the words spaced as text) */
 
 /* ---- Sunbathing: a card picked to be sold (Commercial Harbor's "Sell 1 card for 3": body class `harborpick`, dock.js `handDim`; the Sunbathing ability of animals / sponsors / projects and the Sponsors action card variant 3: `sunpick`, fork.js `forkBar`; NOT the Marketing discard, which keeps the trash mask): the draft's seal (`.draftcheck`: orange, ink border, hard ink shadow,
    the same size on screen: 50 px, what 20 % of a draft card is; a hand card is smaller, so the draft's percentage would make it smaller) on the top-right corner of the card, with a sun wearing sunglasses at 86 % of the seal, and the draft's orange frame; no green tint or check (those mean a plain, non-committal selection). The fold button
    of the hand tray is hidden while the choice is open: it would cover the seal of the last card of the first row (the hand is open anyway). -- */
-body.viewer:is(.harborpick, .sunpick) .card.marked { outline: 6px solid var(--sun); outline-offset: -1px; }
-body.viewer:is(.harborpick, .sunpick) .card.marked::before { content: none; }
-body.viewer:is(.harborpick, .sunpick) .card.marked::after, .forkpage:is(.harborpick, .sunpick) .card.marked::after { content: ""; position: absolute; z-index: 10; left: auto; right: 0; top: 0; width: 50px; height: auto; aspect-ratio: 1; transform: translate(30%, -58%); box-sizing: border-box; border: 4px solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); pointer-events: none;
+body.viewer:is(.harborpick, .sunpick, .unstorepick, .storepick, .takepick, .playpick) .card.marked { outline: 6px solid var(--sun); outline-offset: -1px; }
+body.viewer:is(.harborpick, .sunpick, .unstorepick, .storepick, .takepick, .playpick) .card.marked::before { content: none; }
+body.viewer:is(.harborpick, .sunpick, .unstorepick, .storepick, .takepick, .playpick) .card.marked::after, .forkpage:is(.harborpick, .sunpick, .unstorepick, .storepick, .takepick, .playpick) .card.marked::after { content: ""; position: absolute; z-index: 10; left: auto; right: 0; top: 0; width: 50px; height: auto; aspect-ratio: 1; transform: translate(30%, -58%); box-sizing: border-box; border: 4px solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); pointer-events: none;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg stroke='%2317262B' stroke-width='3.5' stroke-linejoin='round'%3E%3Cpath fill='%23F8EDCB' d='M83.7 45.6 L99.0 50.0 L83.7 54.4 Z M81.4 63.0 L92.4 74.5 L77.0 70.7 Z M70.7 77.0 L74.5 92.4 L63.0 81.4 Z M54.4 83.7 L50.0 99.0 L45.6 83.7 Z M37.0 81.4 L25.5 92.4 L29.3 77.0 Z M23.0 70.7 L7.6 74.5 L18.6 63.0 Z M16.3 54.4 L1.0 50.0 L16.3 45.6 Z M18.6 37.0 L7.6 25.5 L23.0 29.3 Z M29.3 23.0 L25.5 7.6 L37.0 18.6 Z M45.6 16.3 L50.0 1.0 L54.4 16.3 Z M63.0 18.6 L74.5 7.6 L70.7 23.0 Z M77.0 29.3 L92.4 25.5 L81.4 37.0 Z'/%3E%3Ccircle cx='50' cy='50' r='34' fill='%23F8EDCB'/%3E%3Cpath d='M24 42 H76 V50 Q76 64 64 64 Q53 64 52 51 H48 Q47 64 36 64 Q24 64 24 50 Z' fill='%2317262B'/%3E%3C/g%3E%3Cpath d='M31 49 L39 49' stroke='%23F8EDCB' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M41 72 Q50 78 59 72' fill='none' stroke='%2317262B' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E") center / 86% no-repeat, var(--sun); }
-body.viewer:is(.harborpick, .sunpick) .trayfold { visibility: hidden; }
+body.viewer:is(.harborpick, .sunpick, .unstorepick, .storepick) .trayfold { visibility: hidden; }
 
 /* Fork, sandbox, live play: a card that cannot be clicked shows the arrow (action-bar.js, `nopick`) */
 body.viewer .nopick:not(.dragging), body.viewer .nopick:not(.dragging) * { cursor: var(--cur-arrow) !important; }
@@ -1975,6 +1994,9 @@ body.viewer #actionbar > img.brkmug { flex: none; display: block; height: 34px; 
    shows its number on the icon. */
 body.viewer .movepill .abtn.incbtn { background-color: #f2f2f2 !important; color: #014090; gap: 8px; }          /* (!important: the effect buttons' blue comes from several rules; the bar's shading gradient stays, owner 2026-12-05 option A) */
 body.viewer .movepill .abtn.incbtn > b { color: #014090; }
+/* the Explorer's button (appeal | money, class `incpair`): the pipe on the middle of the icons and the same space either side of it; the appeal digit is centred the same way as the money digit (cap height), so both digits have the same height and middle (owner 2026-12-09) */
+.incpair > b:not(:last-child) { translate: 0 -1.2px !important; margin: 0 -1.5px 0 -.5px !important; }
+@supports (text-box: trim-both cap alphabetic) { body.viewer .movepill .actionbar .incpair .labelamount.labeldk b { text-box: trim-both cap alphabetic; translate: var(--nx, 0) 0 !important; } }
 body.viewer .movepill .abtn.incbtn:hover { background-color: #fafafa !important; filter: none; }
 body.viewer .movepill .abtn.incbtn > img.icon { height: 28px; width: auto; display: block; }
 body.viewer .movepill .abtn.incbtn .incnum { position: relative; display: inline-block; line-height: 0; margin-right: 7px; }
@@ -2001,3 +2023,96 @@ body.viewer .movepill .incsplit .incrowicon { display: inline-flex; align-items:
 body.viewer .movepill .incsplit .incrowicon .labelamount { --ah: 24px; margin: 0; }
 body.viewer .movepill .incsplit > .incall .labelamount { margin: 0; }
 body.viewer .movepill .abtn.incbtn.busy, body.viewer .movepill .turnbtn.busy { opacity: .55; pointer-events: none; }
+/* ---- the Game stats / Final board switch of a finished game is not Roboto: Park Head 400 at 18 px, as before the move bar went to Roboto (the rules above force Roboto on everything in the bar) ---- */
+body.viewer .movepill .rsflap, body.viewer .movepill .rsflap * { font-family: 'Park Head', system-ui, sans-serif !important; font-weight: 400 !important; font-size: 18px !important; }
+/* (centred by their ink, measured at 4x on 954951143, button centre 26 px: Park Head sits high in its line, so the text goes down; the bar chart of Game stats is drawn low in its box, so it goes up) */
+body.viewer .movepill .rsflap span { transform: translateY(.75px); }
+body.viewer .movepill .rsflap.rsback span { transform: translateY(1.5px); }          /* (Final board: b, d, l reach higher and nothing goes below the line) */
+body.viewer .movepill .rsflap:not(.rsback) > svg:first-child { transform: translateY(-1.75px); }
+
+/* ---- Map 11 (Caves), Unstore (fork.js `unstoreButton` / `unstoreBar`, owner 2026-12-05): ONE icon button at the right end of the move bar (the sell button's place and size), the store icon with the arrow pointing away
+   from the notepad (web/icons_hd/unstore.webp); both it and the Commercial Harbor's sell button have Confirm's blue (the 36 px height stays). The stored cards picked to go back into the hand
+   have Sunbathing's seal and frame with the unstore icon in the seal; the seal lies under the tab discs of the tray, like Sunbathing's. -- */
+body.viewer .movepill .forkmove.sellbtn { background-color: #4a76b8 !important; }
+body.viewer .movepill .forkmove.sellbtn:hover:not(:disabled) { background-color: #5a86c8 !important; filter: none; }
+body.viewer .movepill .unstorebtn, body.viewer .movepill .tokenbtn { padding: 0 .55rem; }
+body.viewer .movepill .unstorebtn img, body.viewer .movepill .tokenbtn img { height: 30px; width: 30px; display: block; }
+body.viewer.unstorepick .card.marked::after, .forkpage.unstorepick .card.marked::after { background: url("/icons_hd/unstore.webp") center / 78% no-repeat, var(--sun); }
+
+/* The gap between the step text of the move bar and its first button is 14 px everywhere (owner 2026-12-05; any text item, not an icon / the player's name / a button): the bar's own flex gap is .7rem (11.2 px), the first button after a text gets the rest
+   (2.8 px); buttons after buttons keep the gap. A text followed by a holder of buttons (`.forkmore`) counts too. */
+body.viewer .movepill .actionbar > :not(button, .abtn, .forkmove, .turnbtn, .xgroup, .forkmore, .incsplit, .acbadge, img, .who, .brkmug) + :is(button, .abtn, .forkmove, .turnbtn, .xgroup, .forkmore, .incsplit) { margin-left: 2.8px; }
+
+/* While the bar shows the lines of a move one after the other (bar-pass.js, body class `barpass`: the prompt under it is hidden), the buttons that stand at the right end of the bar
+   (Commercial Harbor's sell button, map 11's unstore button: `.sellbtn`, children of .movepill) are hidden as well, else they show in "End of the break" and every other line (owner 2026-12-05). */
+body.viewer.barpass .movepill > .sellbtn, body.viewer.autoplay .movepill > .sellbtn, body.viewer.barpass .movepill > .rightdock, body.viewer.autoplay .movepill > .rightdock { display: none !important; }
+
+body.viewer.storepick .card.marked::after, .forkpage.storepick .card.marked::after { background: url("/icons_hd/store.webp") center / 78% no-repeat, var(--sun); }
+
+/* A display card selected to be taken (the Cards action, a placement or reputation bonus, the break's takes: body class `takepick`, fork.js `forkBar`): Sunbathing's seal and frame with the draw icon, not the green check (owner 2026-12-08) */
+body.viewer.takepick .card.marked::after, .forkpage.takepick .card.marked::after { background: url("/icons_hd/take-in-range-or-deck.webp") center / auto 66% no-repeat, var(--sun); }
+
+/* Every Confirm of the move bar looks like the turn's Confirm (owner 2026-12-06): the card picks' Confirm (`forkmove forkconfirm`: Store, Pouch, Digging, Sunbathing, Mark ...)
+   had the light blue and the 36 px of the action / effect buttons; now Confirm's blue #4a76b8 and the 30 px of Pass / Cancel / Undo / Restart. Not the reveal lightbox's buttons (outside the bar). */
+body.viewer .movepill .forkmove.forkconfirm { min-height: 30px; align-self: center; padding: 0 .85rem; background-color: #4a76b8; }
+body.viewer .movepill .forkmove.forkconfirm:hover:not(:disabled) { background-color: #5a86c8; filter: none; }
+
+/* ---- the "impossible to undo" pop-up (fork.js `warnIrreversible`; fork, sandbox and live play; owner 2026-12-07): the Fork pop-up's frame and header (Bowlby One), the text in Nunito Sans like the other pop-ups, the buttons in the move bar's Roboto Bold 18 px; the header colour follows the mode (indigo, live play orange, sandbox yellow: the start page's colours) ---- */
+body.viewer .irrback { background: rgba(10, 20, 24, .58); --irrhd: #3A4A94; --irrbd: #EDEFF7; }
+body.viewer .irrback.irr-live { --irrhd: #E9662A; --irrbd: #FBEFE9; }
+body.viewer .irrback.irr-sandbox { --irrhd: #E0A02A; --irrbd: #FBF3E2; }
+body.viewer .irrback .modalbox { box-sizing: border-box; width: 520px; max-width: 94vw; min-width: 0; padding: 0; overflow: hidden; background: var(--irrbd); border: 5px solid var(--ink); border-radius: 26px; box-shadow: 0 10px 0 var(--ink); color: var(--ink); }
+body.viewer .irrback .irrhead { padding: 18px 24px; text-align: center; background: var(--irrhd); border-bottom: 5px solid var(--ink); font: 400 26px/1.05 'Bowlby One', sans-serif; color: #fff; text-shadow: 0 3px 0 var(--ink); }
+body.viewer .irrback .irrbody { padding: 20px 28px 24px; text-align: center; }
+body.viewer .irrback .irrbody p { margin: 0 0 18px; font: 700 18px/1.3 'Nunito Sans', system-ui, sans-serif; }
+body.viewer .irrback .modalrow { justify-content: center; gap: 12px; margin: 0; }
+body.viewer .irrback .irrbtn { box-sizing: border-box; min-height: 36px; padding: 0 1rem; border: 1px solid rgba(0, 0, 0, .55); border-radius: 8px; box-shadow: 0 2px 0 rgba(0, 0, 0, .75); background-image: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .22)); font: 700 18px 'Roboto', Arial, sans-serif; cursor: var(--cur-hand, pointer); }
+body.viewer .irrback .irrbtn.go { background-color: #4a76b8; color: #fff; text-shadow: 1px 1px 0 rgba(0, 0, 0, .45); }
+body.viewer .irrback .irrbtn.go:hover { background-color: #5a86c8; }
+body.viewer .irrback .irrbtn.no { background-color: #f2f2f2; color: #014090; }
+body.viewer .irrback .irrbtn.no:hover { background-color: #fafafa; }
+
+/* ---- the "Ignore 3" pop-up (fork.js `confirmIgnoreToken`, owner 2026-12-08): the frame of the pop-up above, the token picture inside the title ---- */
+body.viewer .irrback .irrhead .irrtitle { display: inline-block; white-space: nowrap; }
+body.viewer .irrback .irrhead .irrtoken { height: 40px; width: auto; vertical-align: middle; margin: -6px 2px 0; }
+
+/* ---- Map T1: the one "Discard a card: +1 strength" button (action-bar.js `t1Button`, owner 2026-12-08): the X-back's blue, the trash can with its dashed card (web/icons_hd/discard.svg), a colon, the strength box (r5c5) with +1 ---- */
+body.viewer .movepill .t1btn .t1can { height: 30px; width: auto; }
+body.viewer .movepill .t1btn .t1str { position: relative; display: inline-block; width: 34px; height: 28px; }
+body.viewer .movepill .t1btn .t1str img { width: 34px; height: 28px; display: block; }
+body.viewer .movepill .t1btn .t1str b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-left: 5px; color: #fff; font: 800 19px/1 Roboto, system-ui, sans-serif; }
+/* the buttons of the conservation bonus choice (5 / 8 points, fork.js `threshold_bonus`, owner 2026-12-08): the 36 px of the effect / choice buttons (they were 53 px high with 46 px pictures), Confirm's blue #4a76b8,
+   the pictures 32 px (a pentagon tile, the 5 money icon: `.bigmoney` above) */
+body.viewer .movepill .forkmove.bonuschoice { min-height: 36px; height: 36px; padding: 0 .5rem; background-color: #4a76b8; }
+body.viewer .movepill .forkmove.bonuschoice:hover:not(:disabled) { background-color: #5a86c8; filter: none; }
+/* the bonus chosen on a conservation space in a step text (log-labels.js `bonusLabel`, owner 2026-12-08): words in the log, the bonus's pentagon in the move bar; the svg is 1.9em (a pentagon of 1.6em) */
+body.viewer .bonuspair .bonuspent { display: none; }
+body.viewer .movepill .bonuspair .bonuspent { display: inline; }
+body.viewer .movepill .bonuspair .bonuswords { display: none; }
+body.viewer .labelbonus { --bh: 1.9em; margin: -.3em .08em; }
+body.viewer .labelbonus.labelbonusimg { --bh: 1.6em; margin: -.1em .08em; }
+/* the multiplier icon of a bonus step text: the size of the amount icons in the log (1.45em; `img.labeluni` is 1.9em for the wide tiles) */
+body.viewer img.labelmult { height: 1.45em; --lh: .725em; }          /* (--lh = half the height: `:not(.labelamount) > .labelicon` puts the middle of the icon on the middle of the line, like the amount icons; in the move bar the bar's own 36 px icon rule applies) */
+/* the numbers on a pentagon tile (`.ctcomposed`, shared.js bonusTile) in the move bar exactly as on the conservation track: Park Num at the tile's own size (the bar forces Roboto, and inside its buttons 18px / 700, on everything) */
+body.viewer .movepill .ctcomposed .bonus-number { font-family: 'Park Num', system-ui, sans-serif !important; }
+/* Every decision button of the move bar has Confirm's blue #4a76b8 (hover #5a86c8, as `.forkconfirm`); the light blue `--act1` is only for the action cards (`.acbtn`, owner 2026-12-08).
+   Fork, sandbox and live play share these rules. Buttons with a colour of their own keep it: the upgraded action card (`.lvl2`), the X token counter (`.xgroup`), "card : X" (`.gainx`),
+   the grey ones (`.xbtn`, `.gen`, Pass `.passbtn`, the income buttons `.incbtn`) */
+body.viewer .movepill :is(.abtn:not(.acbtn, .lvl2, .xbtn, .gen, .gainx, .incbtn, .xgroup *), .forkmove:not(.passbtn)) { background-color: #4a76b8; }
+body.viewer .movepill :is(.abtn:not(.acbtn, .lvl2, .xbtn, .gen, .gainx, .incbtn, .xgroup *), .forkmove:not(.passbtn)):hover:not(:disabled) { background-color: #5a86c8; filter: none; }
+
+/* Association task buttons (icons only, owner 2026-12-09): the reputation icon is as big as the tile icons (34 px, so the button is as high as the others) with a 0.6 px white rim + faint glow (an SVG filter: one even edge) for contrast on the blue; the project icon is shifted 2 px left, its card body lies 2 px right of the sprite cell's centre. */
+body.viewer .movepill .abtn.assocrep .labelamount { --ah: 34px; font-size: 22.7px; margin: 0; padding: 0; }
+body.viewer .movepill .abtn.assocrep .labelamount .labelicon { filter: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Cfilter%20id%3D%22f%22%20x%3D%22-30%25%22%20y%3D%22-30%25%22%20width%3D%22160%25%22%20height%3D%22160%25%22%20color-interpolation-filters%3D%22sRGB%22%3E%3CfeFlood%20flood-color%3D%22%23fff%22%20result%3D%22w%22/%3E%3CfeGaussianBlur%20in%3D%22SourceAlpha%22%20stdDeviation%3D%221.2%22%20result%3D%22gb%22/%3E%3CfeComponentTransfer%20in%3D%22gb%22%20result%3D%22gs%22%3E%3CfeFuncA%20type%3D%22linear%22%20slope%3D%221.6%22/%3E%3C/feComponentTransfer%3E%3CfeComposite%20in%3D%22w%22%20in2%3D%22gs%22%20operator%3D%22in%22%20result%3D%22glow%22/%3E%3CfeMorphology%20in%3D%22SourceAlpha%22%20operator%3D%22dilate%22%20radius%3D%220.6%22%20result%3D%22d%22/%3E%3CfeComposite%20in%3D%22w%22%20in2%3D%22d%22%20operator%3D%22in%22%20result%3D%22rim%22/%3E%3CfeMerge%3E%3CfeMergeNode%20in%3D%22glow%22/%3E%3CfeMergeNode%20in%3D%22rim%22/%3E%3CfeMergeNode%20in%3D%22SourceGraphic%22/%3E%3C/feMerge%3E%3C/filter%3E%3C/svg%3E#f"); }
+body.viewer .movepill .abtn .assocproj { translate: -1px 0; }
+body.viewer .movepill .assoctasks { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: stretch; gap: .7rem; }          /* (the association task buttons: equal columns = as wide as the widest, no measuring in JS) */
+body.viewer .movepill .assoctasks > .abtn { min-width: 0; }
+/* the seal of a display card that can only be snapped (the Snapping bonus, `snappick`, fork.js `forkBar`): Snapping's icon, not the draw icon (owner 2026-12-09) */
+body.viewer.snappick .card.marked::after, .forkpage.snappick .card.marked::after { background: url("/icons/r6c10.webp?v=art20261112") center / auto 66% no-repeat, var(--sun); }
+
+/* the Pay 2 money : 1 appeal button (action-bar.js `pay_appeal`, owner 2026-12-10): 3 px on each side of the colon, the colon lifted 1 px so its dots sit on the icons' middle line */
+body.viewer .movepill .abtn.deckbtn.payappeal { gap: 3px; }
+body.viewer .movepill .abtn.deckbtn.payappeal > b { translate: 0 -1px; }
+
+/* a card picked to be played (`playpick`, fork.js `forkBar`: an animal, a sponsor, a conservation project, from the hand or the display): the seal of the Sunbathing pick with the cream star of the draft's kept card and of the reveal lightbox (owner 2026-12-10) */
+body.viewer.playpick .card.marked::after, .forkpage.playpick .card.marked::after { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 12 L61 38 L89 40 L67 58 L74 86 L50 71 L26 86 L33 58 L11 40 L39 38 Z' fill='%23F8EDCB' stroke='%2317262B' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E") center / 66% no-repeat, var(--sun); }

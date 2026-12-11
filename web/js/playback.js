@@ -1,7 +1,7 @@
 // [module] Step navigation: timeline, autoplay, speed, keyboard, move list.
 import { $, el, seatColor } from './util.js';
 import { S } from './state.js';
-import { askSpectated, canChoosePov, labelOf, mergedAway, mergedFrom, povState } from './pov.js';
+import { askSpectated, canChoosePov, labelOf, mergedAway, mergedFrom, povState, silentStep } from './pov.js';
 import { cardMarks } from './cards.js';
 import { draftMarks, openTurnStart, turnEnds } from './action-bar.js';
 import { engineBadge, labelNode, stepLabelNode } from './log-labels.js';
@@ -14,6 +14,7 @@ import { groupsOf, NEUTRAL_COLOR } from './log-filter.js';
 import { closeResults, openResults, resultsAvailable } from './results.js';
 import { cardAnimationsBusy } from './card-motion.js';
 import { stepSounds } from './animal-sounds.js';
+import { restoreParked } from './park.js';
 import { blockAt, finalShowRunning, playFinalShow, wantFinalShow } from './endshow.js';
 
 const PLAY_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2l13 8-13 8z"/></svg>', PAUSE_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg>';
@@ -83,6 +84,18 @@ export function goRound(n) {                                              // the
   const [i, ph] = roundSpot(st[n - 1]);
   go(i, ph);
 }
+// Shift + Right / Ctrl + Right past the last turn / round of a finished game: the final scoring show starts (Animations "All") instead of the results table; `goTurnBy` / `goRoundBy` call it
+// where they used to go to the end. The board behind the show is the frame before it, as when › steps into it. False: no show (animations off, nothing to show, already inside the end).
+function finalShowJump() {
+  const n = S.replay.steps.length - 1, fb = !MINIGAME && wantFinalShow() ? blockAt(n) : null;
+  if (!fb || S.step >= fb.start || finalShowRunning()) return false;
+  let f = [fb.start, 0];
+  do { f = frameAfter(f[0], f[1], -1); } while (f && skipFrame(f[0], f[1]));
+  if (!f) return false;
+  go(f[0], f[1]);
+  const at = [S.step, S.phase];
+  return playFinalShow(() => { if (S.timer) setPlaying(false); go(fb.end, 99); if (resultsAvailable()) openResults(); }, () => go(at[0], at[1]), fb);
+}
 export function goRoundBy(d) {
   if (PLAY) return;                                                      // (live play: no stepping through the game, `openClamp`)                                            // d = -1: the start of this round (the one before when already there); d = 1: the start of the next round (the end of the game from the last round)
   const st = jumpStarts().map(roundSpot), cur = [S.step, S.phase];
@@ -92,6 +105,7 @@ export function goRoundBy(d) {
   if (d < 0) { navBack = true; try { return goRound(atStartOfK ? Math.max(1, k) : k + 1); } finally { navBack = false; } }
   if (k + 1 < st.length) return goRound(k + 2);
   if (S.timer) setPlaying(false);
+  if (finalShowJump()) return;
   go(S.replay.steps.length - 1, 99);
 }
 // Jumping by turns (Shift + Left / Right, same pages as the round jumps): a turn is one player's turn, from its first step. The replay's steps carry the log's turn (`turn_context`, the same turn
@@ -124,6 +138,7 @@ export function goTurnBy(d) {
   }
   const next = st.find((a) => spotBefore(cur, a));
   if (next !== undefined) return go(next[0], next[1]);
+  if (finalShowJump()) return;
   go(S.replay.steps.length - 1, 99);
 }
 export function buildTimeline() {
@@ -184,6 +199,7 @@ const ownChoice = (n) => { const me = S.replay.players[S.pov]; return !!me && St
 const dealMerged = (n) => { const a = S.replay.steps[n], b = S.replay.steps[n + 1]; return !!a.log_only && !!b?.log_only && a.merge_group === b.merge_group; };       // (the two starting draws, or the three steps of the starting discards)
 function skipFrame(n, ph) {
   if (mergedAway(S.replay.steps[n])) return true;                         // (a draw of a run that is one step for this viewer, pov.js `mergedAway`)
+  if (silentStep(S.replay.steps[n]) && n < S.replay.steps.length - 1) return true;          // (a step without text shows the board of the step before: ‹ › pass over it, the last step stays reachable)
   if (dealMerged(n)) return true;                                            // (the starting hands: both draws are one step, see `dealMerged`)
   if (S.pov === null || ph !== 0 || n < 1 || framesOf(n)[0] !== 'draft' || ownChoice(n)) return false;
   const seen = draftSeen(n);
@@ -290,7 +306,7 @@ export function go(n, phase = 0, animateCards = false) {
   personChain(animateCards);
   stepSounds(animateCards);                                              // (an animal that entered a zoo plays its call: one step forward only, animal-sounds.js)
   syncHomeTitle();
-  if (S.step !== before) { S.takeOpen = null; S.thresholdMode = null; S.marketMode = null; S.harborMode = null; S.multiplierMode = null; S.slot1Mode = null; S.assertOpen = null; S.bpick = null; S.animalsMode = null; S.assocSpecies = null; S.forkBonus = null; S.assocMode = null; S.forkMenu = null; S.tradeMode = false; S.snapMode = null; S.snapCard = null; S.pickOpen = null; S.forkError = ''; draftMarks.clear(); cardMarks.clear(); keepSel.clear(); S.forkSpend = 0; S.skipMode = false; S.animalEnc = null; S.placement = null; }
+  if (S.step !== before) { S.takeOpen = null; S.thresholdMode = null; S.marketMode = null; S.harborMode = null; S.t1Mode = false; S.unstoreMode = null; S.multiplierMode = null; S.slot1Mode = null; S.assertOpen = null; S.bpick = null; S.animalsMode = null; S.assocSpecies = null; S.assocMode = null; S.slotPick = null; S.forkMenu = null; S.tradeMode = false; S.snapMode = null; S.snapCard = null; S.pickOpen = null; S.forkError = ''; draftMarks.clear(); cardMarks.clear(); keepSel.clear(); S.forkSpend = S.keepSpend || 0; S.keepSpend = 0; S.skipMode = false; S.animalEnc = null; S.placement = null;  restoreParked(); }          // (the decision a free action was played from comes back: park.js)
   render();
 }
 // BGA's move numbers (the log's `move_id`): a step that joins several BGA moves has `move_from` (its first move) and `move_id` (its last); steps without one (a fork, the sandbox, a live
@@ -309,7 +325,7 @@ function computeMoveNumbers() {
   const first = [], last = [], show = [], cur = [];
   for (const s of S.replay.steps) {
     const has = s.move_id !== null && s.move_id !== undefined;
-    const hi = has ? Number(s.move_id) : s.subNext ? Math.max(top, 0) : top + 1;          // (a later line of the same fork move shares its number: fork.js `expandSubSteps`)
+    const hi = has ? Number(s.move_id) : s.subNext || silentStep(s) ? Math.max(top, 0) : top + 1;          // (a step without text shares the number too: pov.js `silentStep`)          // (a later line of the same fork move shares its number: fork.js `expandSubSteps`)
     const mf = mergedFrom(s);
     const lo = mf !== null ? mf : has && s.move_from !== null && s.move_from !== undefined ? Number(s.move_from) : hi;
     first.push(lo); last.push(hi);
@@ -367,7 +383,7 @@ export function buildMoveList() {
     li.append(el('span', 'n', mv.show[i] ? mv.first[i] : ''), stepLabelNode(labelOf(s) || '…', s), engineBadge(s.engine));
     li._step = s;
     li.style.setProperty('--i', String(i));                                         // (setting Log order = newest first: parkposter.css sorts the lines by it)
-    if (mergedAway(s)) li.style.display = 'none';                                   // (inside a merged run: the last step of the run is the line)
+    if (mergedAway(s) || silentStep(s)) li.style.display = 'none';                   // (inside a merged run: the last step of the run is the line; a step without text has no line, pov.js `silentStep`)
     if (PLAY) li.style.cursor = 'default';                                          // (live play: a line of the log is text to read, not a place to go)
     else li.onclick = () => {                                                            // (a click that ends a text selection inside this line is the end of a drag to copy, not a jump: the jump redraws the list and the search marks, which would drop the selection)
       const sel = getSelection();

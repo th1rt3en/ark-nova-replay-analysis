@@ -2,7 +2,7 @@
 //   'text'      the step text (what just happened); the board is the one after the step. A step that merges several lines of one BGA move (the draft's last keep with
 //               the starting draw, the initial discards with the refill of the display: lines joined with " · ") has one text frame per group of lines ('text', 'text1', ...)
 //   'draft'     the steps of the action card draft (Marine Worlds): the draft bar alone - the cards on offer and the choices made so far - instead of the step text
-//   'gate'      only on the step that ends a turn: "<player> must confirm or restart your turn" (greyed out buttons)
+//   'gate'      live play only, on the step that ends a turn (the bar of the step, as for a decision)
 //   'decision'  what the rules engine says is pending after the step (the next player's choice of an action card, the effect to resolve, the building to place ...)
 //   'both'      fork / sandbox only (the bar is the way to play, so it stays with the step text)
 // Simultaneous actions (the starting hand): the move bar follows one player, the point of view's, else the one whose zoo is on the left (seat 0): only that player's
@@ -83,9 +83,9 @@ function textParts(i) {
 
 // what the bar of `kind` would say on step i (a signature of its content), or null when it has nothing to show
 function probe(i, kind) {
-  const saved = [S.step, S.forkClaimed, S.forkGate], bar = document.createElement('div');
+  const saved = [S.step, S.forkClaimed], bar = document.createElement('div');
   S.step = i;
-  try { actionBar(povState(S.replay.steps[i].state), kind, bar); } finally { [S.step, S.forkClaimed, S.forkGate] = saved; }
+  try { actionBar(povState(S.replay.steps[i].state), kind, bar); } finally { [S.step, S.forkClaimed] = saved; }
   return bar.hidden ? null : bar.textContent + '|' + bar.querySelectorAll('.abtn').length;
 }
 export function framesOf(i) {
@@ -116,7 +116,21 @@ export function framesOf(i) {
 
 // The state the boards show in the frame on show. Normally the state of the step. The draft frame of a step that also deals the starting hands (the last keep and the draw
 // are one step in the data) shows the state before that step with the draft of the step: the three cards are kept first, the 8 starting cards appear in the next frame.
-export function frameState() {
+// A conservation project supported in a played game (fork, sandbox, live): the engine puts the player's cube on the chosen slot at once and then asks which bonus to free
+// (prompt `association_tasks`, `project.step === 'bonus'`). Until that choice the cube is still the one on the bonus space, so the shown state leaves it off the project;
+// the next step has it there and the cube glides from the chosen bonus space to the slot (assoc-motion.js, as in a replay).
+const held = new WeakMap();
+function cubeHeld(st) {
+  const pr = st && st.prompt, pj = pr && pr.kind === 'association_tasks' && pr.args && pr.args.project;
+  if (!pj || pj.step !== 'bonus' || !pj.key || pj.slot === undefined || pj.slot === null) return st;
+  if (held.has(st)) return held.get(st);
+  const seat = pr.player, re = new RegExp('^' + pj.key + '_.*?_?' + pj.slot + '$');
+  const v = { ...st, players: st.players.map((p, i) => (i === seat ? { ...p, tokens: (p.tokens || []).filter((t) => !re.test(t.location || '')) } : p)) };
+  delete v.__id; held.set(st, v);
+  return v;
+}
+export const frameState = () => cubeHeld(frameStateRaw());
+function frameStateRaw() {
   const steps = S.replay.steps, s = steps[S.step];
   let base = s.state;
   if (frameKind() === 'draft' && S.step > 0 && textParts(S.step).length > 1) {

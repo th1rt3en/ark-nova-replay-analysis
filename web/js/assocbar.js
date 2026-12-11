@@ -4,7 +4,7 @@
 import { el, svg } from './util.js';
 import { FORK, S } from './state.js';
 import { forkActs } from './action-bar.js';
-import { render } from './main.js';
+import { playFork } from './fork.js';
 import { ICON_IDS, iconUrl } from './icons.js';
 import { bonusOrder, slotBonusTag, slotGlyph, upgradeSetItems, setBonusTag } from './association.js';
 import { HANDSHAKE, UNIVERSITY } from './handshake.js';
@@ -33,11 +33,11 @@ function bonusSpace(sl, taken, size, n, seat, nth) {
   const e = slotEl('abs abg ' + (taken ? 'on' : 'off') + (sl.kind === 'instant_income' ? ' pur' : ' yel'), root);
   if (taken && nth) e.append(el('i', 'abord', String(nth)));                    // the ink stamp: the order the spaces were taken in (the same order as the dashed numbers on the bonus panel)
   e.dataset.abonus = String(sl.index); e.dataset.aseat = String(seat);          // (assoc-motion.js: the cube of a supported project flies from the bonus space that was taken)
-  // the fork / live game: the bonus of a supported project is chosen here too (the drawer hides the bonus panel, which was the only place to click; owner, 2026-12-01), then Confirm in the bar
-  if (FORK && forkActs((a) => a.kind === 'choose_bonus' && a.player === seat && a.args.bonus === sl.index).length) {
+  // the fork / live game: the bonus of a supported project is chosen here too (the drawer hides the bonus panel, which was the only place to click; owner, 2026-12-01); a click frees it at once
+  const pick = FORK ? forkActs((a) => a.kind === 'choose_bonus' && a.player === seat && a.args.bonus === sl.index) : [];
+  if (pick.length) {
     e.classList.add('abpick');
-    if (S.forkBonus === sl.index) e.classList.add('abpick-on');
-    e.addEventListener('click', () => { S.forkBonus = sl.index; render(); });
+    e.addEventListener('click', () => { if (!S.forkBusy) playFork(pick[0]); });          // (frees it at once, no Confirm: owner 2026-12-09)
   }
   return e;
 }

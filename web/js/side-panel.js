@@ -8,6 +8,7 @@ import { ACTION_ICON, ACTION_NAMES, iconUrl, inkDxEm, pic, workerUrl } from './i
 import { clockBadge, gameMenu } from './play.js';
 import { hideIncome, showEndgame, showIncome } from './incomepop.js';
 import { hdPentagonSvg } from './ctrack.js';
+import { BONUS_TOKEN_TYPES } from './assoc-motion-plan.js';
 import { amountIcon } from './log-labels.js';
 import { bindChip, hide as hideMoveHover } from './move-hover.js';
 
@@ -337,7 +338,7 @@ export function sidePanel(st) {
   S.lastNums = nums;
 }
 
-const BONUS_TOKENS = ['bonus-icon', 'bonus-sponsor-gray', 'bonus-ignore-conditions', 'bonus-extra-shift'];
+const BONUS_TOKENS = BONUS_TOKEN_TYPES;          // (the order of the tokens in the box, left to right; the move bar's token buttons follow it, fork.js)
 const BONUS_TOKEN_TEXT = { 'bonus-icon': 'Bonus icon: counts as one more icon of your choice for a conservation project or an animal condition',
                            'bonus-sponsor-gray': 'Sponsor bonus: play a sponsor card without paying its cost or meeting its requirements',
                            'bonus-ignore-conditions': 'Ignore conditions: ignore one condition of an animal card', 'bonus-extra-shift': 'Extra shift: take an association worker back' };

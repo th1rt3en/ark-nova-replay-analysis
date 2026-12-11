@@ -5,7 +5,7 @@ import { cardName, zoneNew } from './cards.js';
 import { adaptIcon, binderSvg, fitImageAttrs, marketingAttrs } from './bonusart.js';
 import { hdPentagonSvg } from './ctrack.js';
 import { pentagon } from './handshake.js';
-import { FIT_DY, FIT_H, HD_VERSION, ICON_IDS, SHOW_VALUE, iconUrl, moneyTile, moneyTwo, pieceUrl } from './icons.js';
+import { FIT_DY, FIT_H, HD_VERSION, ICON_IDS, SHOW_VALUE, iconUrl, moneyOne, moneyTile, moneyTwo, pieceUrl } from './icons.js';
 import { seatRawColor, svg } from './util.js';
 import { render, renderZoos } from './main.js';
 import { playFork } from './fork.js';
@@ -123,7 +123,8 @@ export function zooBoard(map, player, seat) {
     else if (icon) iconBox(icon, cx, cy + 3, bn.type === 'wave' ? 21 : 48);       // (the wave is a wide banner)
     if (bn.type === 'appeal' && !icon) put('text', { x: cx, y: cy + 6, class: 'bonus-label' }, '★');      // a bonus nobody has identified yet is just the empty pentagon
     if (bn.type === 'money' && String(bn.value).length > 1) put('text', { ...moneyTwo(bn.value, cx, cy + 3, 36, 7), class: 'bonus-number two' }, bn.value);       // (two digits: smaller, tighter and centred on the tile, `moneyTwo`)
-    else if (SHOW_VALUE.has(bn.type)) put('text', { x: cx, y: cy + (bn.type === 'money' ? 14 : 16), class: 'bonus-number' + (bn.type === 'appeal' ? ' dk appeal' : ''), ...(bn.type === 'money' ? { style: 'font-size:36px;stroke-width:7px' } : {}) }, bn.value);       // (the money number is a little smaller on the map)       // the number sits over the middle of the icon
+    else if (bn.type === 'money') put('text', { ...moneyOne(bn.value, cx, cy + 3, 36, 7), class: 'bonus-number' }, bn.value);          // (one digit: centred on the tile by its ink, `moneyOne`)
+    else if (SHOW_VALUE.has(bn.type)) put('text', { x: cx, y: cy + 16, class: 'bonus-number' + (bn.type === 'appeal' ? ' dk appeal' : '') }, bn.value);       // (the money number is a little smaller on the map)       // the number sits over the middle of the icon
   }
   into = board;
   for (const sh of map.special_hexes) {            // maps 8 / 8a: the H hexes (a special placement bonus without the pentagon; the picture has empty hexes there, Ark360 moves them)
@@ -281,10 +282,10 @@ export function zooBoard(map, player, seat) {
   const aSel = animalSelection(), encPicks = [];                              // (the click targets of the enclosures go on top of every building, else the sprite of a later building covers them)
   for (const b of player.buildings) {
     s.append(drawBuilding(b, z.isNew(keyOf(b)) ? 'tok-new' : ''));
-    if (aSel && aSel.seat === seat && aSel.acts.some((a) => a.args.x === b.x && a.args.y === b.y)) {          // an enclosure the selected animal can go to: click it, then confirm
+    if (aSel && aSel.seat === seat && aSel.acts.some((a) => a.args.x === b.x && a.args.y === b.y)) {          // an enclosure the selected animal can go to: black border, click it (blue), then confirm
       const on = S.animalEnc && S.animalEnc.card === aSel.card && S.animalEnc.x === b.x && S.animalEnc.y === b.y;
-      const pick = svg('path', { d: fillPath(b.cells), class: 'encpick' + (on ? ' on' : ''), style: 'stroke: none' });
-      encPicks.push(svg('path', { d: outlinePath(b.cells), class: 'encpick' + (on ? ' on' : ''), style: 'fill: none; pointer-events: none' }));       // (the border, drawn apart from the clickable area)
+      const pick = svg('path', { d: fillPath(b.cells), class: 'encpick animalpick' + (on ? ' on' : ''), style: 'stroke: none' });
+      encPicks.push(svg('path', { d: outlinePath(b.cells), class: 'encpick animalpick' + (on ? ' on' : ''), style: 'fill: none; pointer-events: none' }));       // (the border, drawn apart from the clickable area)
       pick.addEventListener('click', () => { S.animalEnc = { card: aSel.card, x: b.x, y: b.y }; renderZoos(); });
       encPicks.push(pick);
     }

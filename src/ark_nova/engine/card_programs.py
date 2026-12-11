@@ -13,7 +13,7 @@ UNIQUE_BUILD = {
     "S271": ("excavation", {}), "S272": ("size-3", {}), "S274": ("victory", {}), "S276": ("pavilion", {}),
     "S278": ("amazon", {}), "S279": ("underwater-tunnel", {"on_water": True}), "S281": ("arcade", {}),
 }
-OPTIONAL_BUILD = {"S265", "S263", "S272"}   # Franchise Business (kiosk), Waza Large Animal Program (size-5), Expansion Area (size-3): the building may be declined (user)
+OPTIONAL_BUILD = {"S263"}   # Waza Large Animal Program (size-5): the building may be declined (user). Franchise Business's kiosk and Expansion Area's size-3 are mandatory (owner 2026-12-10, to be confirmed); with no room they are passed (effects.on_play)
 DOUBLE_PLACEMENT_BONUS = {"S271"}            # excavation site: placement bonuses are gained twice
 TAKE_ONE_CARD = {"S201", "S254"}             # take 1 card from the deck or within the reputation range
 PRINTED_ONLY = {"S236", "S237", "S238", "S239", "S240", "S266", "S216", "S273", "S205", "S226", "S277", "S217", "S202", "S243", "S244", "S245", "S246", "S247", "S248", "S249", "S250", "S251", "S252",

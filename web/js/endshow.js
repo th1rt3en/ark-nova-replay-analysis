@@ -44,7 +44,7 @@ export function finalBlock() {
   const st = R.steps, last = st.length - 1, mv = st[last].move_id;
   let start = last + 1, out = null;
   // (only the last step has to be the finished game: the card steps before it can carry another phase, e.g. 'turn' in some games with two different maps, 946790823)
-  if (st[last].state && st[last].state.phase === 'over') {
+  if (mv !== null && mv !== undefined && st[last].state && st[last].state.phase === 'over') {          // (a replay's BGA move only: a fork's end step has the same lines, `engineBlock` shows it)
     for (let i = last; i > 0; i--) {
       const s = st[i], lab = s.label || '';
       if (s.move_id !== mv || !(SCORING.test(lab) || SUMMARY.test(lab)) || !s.state) break;
@@ -187,6 +187,7 @@ export function playFinalShow(land, stay, block) {
   const onKey = (e) => {
     e.stopImmediatePropagation();                                  // (the page behind does not react while the show runs; browser keys such as F5 or Ctrl + L still work)
     if (e.key === 'ArrowLeft') { e.preventDefault(); close(); stay(); }
+    else if (e.key === 'ArrowRight' && (e.shiftKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) finish(); }          // (Shift / Ctrl + →, the turn and round jumps, skip at once: that jump is what leads to the end)
     else if (e.key === 'ArrowRight') {                             // → twice during the show skips (no time limit): the first press lights the first key of the Skip button, the second lights the second and skips
       e.preventDefault(); if (e.repeat || rights >= 2) return;
       const key = skip.querySelectorAll('.egkey')[rights++]; if (key) key.classList.add('on');
@@ -276,8 +277,8 @@ export function playFinalShow(land, stay, block) {
           count(sd, was, sc[sd], 420).catch(() => {});
         }
         await sleep(650);
-        const s = it.seat, px0 = SX[s] + 180, mid = (Math.max(total[s], 2) - 1) / 2, d = pile[s] - mid;          // (the fan of the scored cards: every card of the player has its own place, spread over at most 190 px, the tilt at most 12 degrees; the pile never wraps back onto its first card)
-        const tx = px0 + d * Math.min(26, 190 / (2 * mid)), ty = PY + (pile[s] % 2) * 14, rot = d * Math.min(5, 12 / mid); pile[s]++;
+        const s = it.seat, px0 = SX[s] + 180, mid = (Math.max(total[s], 2) - 1) / 2, d = pile[s] - mid;          // (the fan of the scored cards: every card of the player has its own place, the up / down zigzag counted from the last card, which always lies low (counted from the first, an odd number of cards left the endgame card sticking out above the fan), spread over at most 190 px, the tilt at most 12 degrees; the pile never wraps back onto its first card)
+        const tx = px0 + d * Math.min(26, 190 / (2 * mid)), ty = PY + ((total[s] - 1 - pile[s]) % 2 === 0 ? 14 : 0), rot = d * Math.min(5, 12 / mid); pile[s]++;
         anim(ch, [{ left: '960px', top: px(CY - 20) }, { left: px(px0), top: '346px', opacity: 0 }], 450);
         await anim(c, [{ left: c.style.left, top: c.style.top, width: c.style.width, height: c.style.height, rotate: '0deg' }, { left: px(tx - 70), top: px(ty - 98), width: '140px', height: '196px', rotate: rot + 'deg' }], 480);
         ch.remove();

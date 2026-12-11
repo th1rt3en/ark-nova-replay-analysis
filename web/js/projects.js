@@ -30,6 +30,32 @@ export function blockedCube(i, colour, spot, kind = 'cubes') {            // col
   return g;
 }
 
+// The slot choice of a conservation project (fork.js, `S.slotPick` = {key, slots, pick}): the free slots of the project's strip can be clicked like BGA's card, a box over each
+// slot (invisible; it reaches from halfway to the slot symbol before to halfway to the one after, the cube's spots of cubes.json). `line`: one strip; without it every strip on the page.
+export const SLOT_NAMES = ['First slot', 'Second slot', 'Third slot'];          // (BGA's words, also on the buttons of the bar)
+const baseKey = (k) => String(k || '').split('_')[0];
+function addSlotTargets(line) {
+  const sp = S.slotPick;
+  if (!sp || baseKey(line.dataset.key) !== baseKey(sp.key)) return;
+  const spots = STRIP_CUBES[line.dataset.key] || STRIP_CUBES[baseKey(line.dataset.key)] || SLOT_X.map((x) => [x, 0.44, 0.15]);
+  const gap = spots.length > 1 ? spots[1][0] - spots[0][0] : 0.22;
+  for (const i of sp.slots) {
+    const s = spots[i];
+    if (!s) continue;
+    const hit = el('div', 'slotpick');
+    const l = i === 0 ? s[0] - gap / 2 : (spots[i - 1][0] + s[0]) / 2;                // (the boxes meet halfway between two slot symbols, never overlap; the last one ends with the strip)
+    const r = i === spots.length - 1 ? Math.min(1, s[0] + gap / 2) : (s[0] + spots[i + 1][0]) / 2;
+    hit.style.left = (l * 100) + '%'; hit.style.width = ((r - l) * 100) + '%';
+    hit.addEventListener('click', (e) => { e.stopPropagation(); sp.pick(i); });
+    line.append(hit);
+  }
+}
+export function slotTargets(line = null) {
+  if (line) { addSlotTargets(line); return; }
+  for (const x of document.querySelectorAll('.projstrip .slotpick')) x.remove();
+  for (const l of document.querySelectorAll('.projstrip')) addSlotTargets(l);
+}
+
 export function projectPanel(st, keys, count, iconName, title, blocked) {
   const panel = el('div', 'projpanel' + (count < 3 ? ' pair' : ''));
   const icon = el('img', 'icon projicon');
@@ -55,6 +81,7 @@ export function projectPanel(st, keys, count, iconName, title, blocked) {
         cube.dataset.pkey = keys[i].slice(0, keys[i].indexOf('_') < 0 ? undefined : keys[i].indexOf('_')); cube.dataset.pseat = String(t.seat); cube.dataset.pslot = String(t.slot);          // (assoc-motion.js: the cube glides to its slot)
         line.append(cube);
       }
+      slotTargets(line);
       wrap.append(line);
       slot.append(wrap);
     }

@@ -37,7 +37,8 @@ def move_addresses(steps: list[dict]) -> list[str]:
     out, top, prev, sub = [], -1, None, 0
     for s in steps:
         mid = s.get("move_id")
-        hi = int(mid) if mid is not None else max(top, 0) if s.get("subNext") else top + 1          # (a later line of the same move shares its number: web/js/fork.js `expandSubSteps`)
+        silent = mid is None and not str(s.get("label") or "").strip()           # (a step without text shares the number too: web/js/pov.js `silentStep`)
+        hi = int(mid) if mid is not None else max(top, 0) if s.get("subNext") or silent else top + 1          # (a later line of the same move shares its number: web/js/fork.js `expandSubSteps`)
         mf = s.get("move_from")
         lo = int(mf) if mid is not None and mf is not None else hi
         n = lo if lo > top else hi
@@ -64,6 +65,9 @@ def reorder_decks(state: GameState, seed: int) -> GameState:
     fork point gets a fixed order of its own (`fix_discard`)."""
     st = copy.deepcopy(state)
     st.config.bga_break_tokens = False                                      # a fork plays by the rules: no notepad token in the break's income (BGA's logs may have one)
+    st.config.confirm_turns = True                                          # a fork plays like the sandbox and live play: the turn waits at `confirm_turn` (the player may still use a token / the Harbor sale there, and nothing of it leaks into the next player's turn); the replay's own states run without (BGA's logs have no Confirm)
+    st.config.one_player = True                                             # the fork's player plays both seats: the other seat's decision (the scoring card discard, a Pilfering) does not end the undo (engine/turns.py)
+    st.config.reveal_first = True                                           # a Hunter / Perception / Scuba Dive reveals its cards with a move of its own first (it cannot be taken back), then the choice
     fix_discard(st, seed)
     if seed == st.seed.tail_seed:
         return st
@@ -99,6 +103,13 @@ def shapes() -> dict:
     return {t: [list(o) for o in shape_of(t)] for t in sorted(set(SIZES) | set(UNIQUE_SHAPES)) if knows_shape(t)}      # (the sponsors' buildings too)
 
 
+TOKEN_NAMES = {"bonus-sponsor-gray": "Marketing", "bonus-extra-shift": "Extra Shift", "bonus-icon": "Icon", "bonus-ignore-conditions": "Ignore conditions"}    # (the notepad tokens, by the name the player knows; never the raw key)
+
+
+def token_name(key) -> str:
+    return TOKEN_NAMES.get(str(key), str(key).removeprefix("bonus-").replace("-", " ").capitalize())
+
+
 def _name(key: str) -> str:
     """A card's name as the page writes it ("Zoo School", "Expert on Africa": names.nice_name = util.js `title`), not the data's capitals."""
     c = data.cards_by_key().get(key)
@@ -125,6 +136,10 @@ _TRADE_TEXT = {"trade_money": "Trade 1 X token for 5 money", "trade_x": "Trade 5
                "rep_x": "Trade 1 X token for 1 reputation", "rep_money": "Trade 5 money for 1 reputation"}      # (Sponsors variant 1)
 
 
+ALSO_WORDS = {"x_tokens": "X token", "xtoken": "X token"}
+SLOT_NAMES = ("First slot", "Second slot", "Third slot")                          # (the slots of a conservation project, as BGA names them)
+
+
 def describe_action(a: Action, state: GameState | None = None) -> str:
     """One line for a legal action."""
     args = dict(a.args)
@@ -149,7 +164,7 @@ def describe_action(a: Action, state: GameState | None = None) -> str:
         where = args.get("building")
         return f"Release {_name(args.get('release', '?'))}" + (f" (empty the enclosure at {where[0]}, {where[1]})" if where else "")
     if k == "choose_slot" and isinstance(args.get("slot"), int):                           # (players count the slots from 1)
-        return f"Slot {args.pop('slot') + 1}" + "".join(f", {k2} {_fmt(v)}" for k2, v in args.items())
+        return SLOT_NAMES[args.pop('slot')] + "".join(f", {k2} {_fmt(v)}" for k2, v in args.items())        # (BGA's words: "First slot", "Second slot", "Third slot")
     if k == "sponsor_side" and args.get("op") in _TRADE_TEXT:
         return _TRADE_TEXT[args.pop("op")]
     if k == "play_animal":
@@ -173,7 +188,8 @@ def describe_action(a: Action, state: GameState | None = None) -> str:
         if e.get("kind") == "gain" and e.get("res"):                                          # (a gain the player collects: say what it is, not just "Gain")
             word = {"x_tokens": "X token", "xtoken": "X token"}.get(e["res"], str(e["res"]))
             src = e.get("source")
-            name = f"Gain {e.get('n', 1)} {word}" + (f" ({_name(src)})" if isinstance(src, str) and src[:1] in "ASPF" and src[1:4].isdigit() else "")
+            also = "".join(f" and {v} {ALSO_WORDS.get(r, r)}" for r, v in (e.get("also") or {}).items())          # (the Explorer: appeal and money)
+            name = f"Gain {e.get('n', 1)} {word}{also}" + (f" ({_name(src)})" if isinstance(src, str) and src[:1] in "ASPF" and src[1:4].isdigit() else "")
         if e.get("kind") == "rep_bonus" and k == "skip_effect":                            # Marine Worlds: declining the 16 reputation bonus pays 1 appeal and leaves the bonus there
             return "Take 1 appeal instead (the 16 reputation bonus stays for later)"
         if e.get("kind") == "species_bonus":                                              # BDW1: the second icon of a species
@@ -183,6 +199,8 @@ def describe_action(a: Action, state: GameState | None = None) -> str:
         if e.get("kind") == "boost" and isinstance(args.get("slot"), int):                 # Boost: the two options differ only in the slot
             choice = f" {args.pop('slot')}"
         return ("Skip: " if k == "skip_effect" else "") + name + choice + "".join(f", {k2} {_fmt(v)}" for k2, v in rest.items())
+    if k == "use_token":
+        return "Use the " + token_name(args.pop("token", "?")) + " token"
     if k == "choose_map":
         return "Select map " + str(args.pop("map", "?"))
     if k == "draft_pick":
@@ -202,10 +220,30 @@ def _canon(a: Action) -> str:
     return json.dumps({"player": a.player, "kind": a.kind, "args": a.args}, sort_keys=True, default=list)
 
 
+def is_legal(state: GameState, action: Action) -> bool:
+    """A move the page may send: one of `legal_actions`, or several stored cards taken back at once (map 11, `unstore` with `cards`: one move, owner 2026-12-10),
+    legal when every card alone is (the same copies as the storage holds)."""
+    legal = {_canon(a) for a in legal_actions(state)}
+    if _canon(action) in legal:
+        return True
+    keys = action.args.get("cards")
+    if action.kind != "unstore" or set(action.args) != {"cards"} or not isinstance(keys, list) or not keys or not 0 <= action.player < len(state.players):
+        return False
+    rest = list(state.players[action.player].stored)
+    for k in keys:
+        if not isinstance(k, str) or k not in rest or _canon(Action(action.player, "unstore", {"card": k})) not in legal:
+            return False
+        rest.remove(k)
+    return True
+
+
 def encode_actions(state: GameState) -> list[dict]:
+    from ark_nova.engine.game import animals_stopped
     out = []
     for a in legal_actions(state):
         out.append({"player": a.player, "kind": a.kind, "args": json.loads(json.dumps(a.args, default=list)), "text": describe_action(a, state)})
+    for a in animals_stopped(state):                                        # (refused: the Animals action could not play an animal; the page keeps their buttons and shows "Action stopped")
+        out.append({"player": a.player, "kind": a.kind, "args": json.loads(json.dumps(a.args, default=list)), "text": describe_action(a, state), "blocked": True})
     return out
 
 
@@ -220,6 +258,38 @@ def step_payload(state: GameState, label: str, irreversible: str = "") -> dict:
     if state.phase is Phase.OVER:
         out.update(end_stats(state))
     return out
+
+
+def ignore_token_info(before: GameState, action: Action, after: GameState) -> dict | None:
+    """The animal move that spends the Ignore 3 token: {card, ignored} (how many unmet conditions it ignores), else None. The page asks before such a move (fork.js `confirmIgnoreToken`)."""
+    if action.kind != "play_animal" or not before.prompt or before.prompt.kind != "animals_play":
+        return None
+    from ark_nova.engine import animals_action as aa
+    key = "bonus-ignore-conditions"
+    if sum(t.type == key for t in after.players[action.player].tokens) >= sum(t.type == key for t in before.players[action.player].tokens):
+        return None
+    p = before.players[action.player]
+    return {"card": action.args["card"], "ignored": aa.token_need(before, action.player, action.args["card"], aa.live_level(p, before.prompt.args))}
+
+
+PROJECT_SHORT = {"SPECIES DIVERSITY": "Species", "HABITAT DIVERSITY": "Habitat"}          # (the two projects that count different icons are named by their first word)
+PROJECT_ICON = {"bird": "Bird", "primate": "Primate", "reptile": "Reptile", "predator": "Predator", "herbivore": "Herbivore", "seaAnimal": "Sea Animal",
+                "africa": "Africa", "americas": "Americas", "australia": "Australia", "asia": "Asia", "europe": "Europe"}
+
+
+def icon_token_info(before: GameState, action: Action, after: GameState) -> dict | None:
+    """The slot choice that spends the bonus icon token: {name, icon}: the project at the level it is supported at ("Birds 4": the icons that slot asks for) and the icon the token counts as
+    ("Bird", "" for Species / Habitat, which count different icons). The page asks before such a move (fork.js `confirmIconToken`)."""
+    if action.kind != "choose_slot" or not action.args.get("icon") or not before.prompt:
+        return None
+    from ark_nova.engine import association
+    pr = (before.prompt.args or {}).get("project")
+    if not pr:
+        return None
+    card = association.project(pr["key"], before.config.marine_worlds)
+    name = str(card["name"]).upper()
+    short = PROJECT_SHORT.get(name, str(card["name"]).title())
+    return {"name": f"{short} {card['slots'][int(action.args['slot'])]['indicator']}", "icon": PROJECT_ICON.get(card.get("tag"), "")}
 
 
 def end_stats(state: GameState) -> dict:
@@ -237,13 +307,19 @@ def play(state_dict: dict, action_dict: dict, names: list[str]) -> dict:
     """Apply one action to the state (both given as JSON); raises IllegalAction / NotImplementedError / ValueError."""
     state = GameState.from_dict(state_dict)
     action = Action(int(action_dict["player"]), str(action_dict["kind"]), dict(action_dict.get("args") or {}))
-    if _canon(action) not in {_canon(a) for a in legal_actions(state)}:
+    if not is_legal(state, action):
         raise IllegalAction("that action is not legal in this position")
     who = names[action.player] if 0 <= action.player < len(names) else f"seat {action.player}"
     with recorder.recording() as rec:                                     # (a board per log line: `add_sub_steps`)
         new = apply(state, action)
     step = step_payload(new, bga_label(state, action, new, names, who), is_irreversible(state, action, new))
     add_sub_steps(step, state, rec.marks)
+    info = ignore_token_info(state, action, new)
+    if info:
+        step["ignore_token"] = info
+    info = icon_token_info(state, action, new)
+    if info:
+        step["icon_token"] = info
     return step
 
 
@@ -258,7 +334,7 @@ _LINE_TAGS = (("break", re.compile(r"\badvances (?:the )?break\b")), ("card_back
               ("animal", re.compile(r"\b(?:plays|buys) .* and places it\b")), ("worker", re.compile(r"\bgets a worker\b")),
               ("marker", re.compile(r"\bremoved a marker\b")), ("wave_out", re.compile(r"\bis removed from the display by the wave\b")),
               ("discard", re.compile(r"\bdiscards (?!.*\b(?:during break|for the \w+ ability)\b)")), ("adapt", re.compile(r"\bdraws .* for the Adapt ability\b")), ("take", re.compile(r"\bsnaps .* from the display\b|\btakes .* in reputation range from the display\b|\bdraws .* from the deck$")),
-              ("gain", re.compile(r"\bgains\b|\bdonates\b|\bspend \d+ money to gain\b")))          # (a donation's board: the conservation point it gains, association.py `make_donation`)
+              ("gain", re.compile(r"\bgains\b|\bdonates\b|\bspends? \d+ money to gain\b")))          # (a donation's board: the conservation point it gains, association.py `make_donation`)
 
 
 def line_boards(lines: list, marks: list) -> list:
@@ -292,13 +368,16 @@ def sub_steps(old: GameState, marks: list, label: str) -> list:
 def add_sub_steps(step: dict, old: GameState, marks: list) -> None:
     """Adds `sub_steps` (the lines before the last, with their boards) and `sub_label` (the last line, the text of the step itself) to a step of `step_payload`.
     `label` stays the whole text: a page that does not know sub-steps shows the move as one step, as before."""
-    try:
-        subs = sub_steps(old, marks, step.get("label"))
+    from ark_nova.live.bgalog import END_OF_GAME
+    lines = str(step.get("label") or "").split("\n")
+    end = lines.index(END_OF_GAME) if END_OF_GAME in lines else None          # (the move that ends the game: its lines get boards up to "End of game"; the final scoring after it stays the text
+    try:                                                                     #  of the last step, whose position is the finished game; the final scoring show plays it, web/js/endshow.js `engineBlock`)
+        subs = [] if end == 0 else sub_steps(old, marks, "\n".join(lines[:end + 1]) if end else step.get("label"))          # (nothing before "End of game": one step)
     except Exception:                                                        # noqa: BLE001 (the boards are for the eye only: a move must never fail because of them)
         subs = []
     if subs:
         step["sub_steps"] = subs
-        step["sub_label"] = [x for x in str(step["label"]).split("\n") if x.strip()][-1]
+        step["sub_label"] = "\n".join(x for x in lines[end:] if x.strip()) if end else [x for x in lines if x.strip()][-1]
 
 
 def bga_label(old: GameState, action: Action, new: GameState, names: list[str], who: str) -> str:
@@ -328,6 +407,8 @@ def narrate(before: GameState, action: Action, after: GameState, who: str) -> st
     """The log line of a move of a fork, in words: what was done and what it cost / gave (read off the states before and after)."""
     if action.kind == "concede":
         return f"{who} conceded the game"
+    if action.kind == "use_token":                                         # (no line: see bgalog `_build`)
+        return ""
     p0, p1 = before.players[action.player], after.players[action.player]
     args = action.args
     delta = {k: getattr(p1, k) - getattr(p0, k) for k, _ in GAINS}
@@ -391,7 +472,7 @@ def narrate(before: GameState, action: Action, after: GameState, who: str) -> st
     elif k == "choose_effect" and isinstance(args.get("upgrade"), str):
         text = f"upgraded the {args['upgrade'].capitalize()} action card"
     elif k == "confirm_turn":
-        text = "confirmed the turn"
+        return ""                                                            # (no line of its own, as in bgalog)
     elif k == "undo_last":
         text = "took back the last step"
     elif k == "restart_turn":

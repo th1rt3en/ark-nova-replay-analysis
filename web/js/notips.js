@@ -5,7 +5,7 @@
 // Buttons, links, inputs and elements with text keep theirs, except in the move bar (SILENT), where nothing has a tooltip. The code sets no `title` in the move bar or on a picture (removed
 // at the source, owner 2026-12-03: these tooltips are unwanted for good); this module is the guard that catches one added later.
 const PICTURE_ZONES = '.projpanel, .repupgrade';       // add a selector here to silence a whole area
-const SILENT = '.movepill';                             // the move bar (replay, fork, sandbox, live play): no tooltip at all, not even on its buttons (owner, 2026-11-30)
+const SILENT = '.movepill, .draftbox';                             // the move bar and every lightbox (`.draftbox`: draft, Adapt, Perception, ...): no tooltip at all, not even on buttons (owner, 2026-11-30 / 2026-12-07)
 const PICTURE = 'img, svg';
 const KEEP = new Set(['BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA', 'LABEL']);
 

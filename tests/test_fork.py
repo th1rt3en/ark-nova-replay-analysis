@@ -72,8 +72,11 @@ def test_a_fork_starts_from_the_step_with_its_legal_actions(client):
 
 def test_move_addresses_number_like_the_page():
     from ark_nova.replay import fork as forking
-    steps = [{"move_id": None}, {"move_id": 3}, {"move_id": 3}, {"move_id": None}, {"move_id": 7, "move_from": 5}, {"move_id": 7}, {"move_id": 9}]
+    steps = [{"move_id": None, "label": "a"}, {"move_id": 3}, {"move_id": 3}, {"move_id": None, "label": "b"}, {"move_id": 7, "move_from": 5}, {"move_id": 7}, {"move_id": 9}]
     assert forking.move_addresses(steps) == ["0", "3", "3.1", "4", "5", "7", "9"]
+    # a step of the fork without text (a skipped effect, a bonus that only opens its effect) shares the number of the step before, like the page (web/js/pov.js `silentStep`)
+    quiet = [{"move_id": 3, "label": "a"}, {"move_id": None, "label": "b"}, {"move_id": None, "label": ""}, {"move_id": None, "label": "c"}]
+    assert forking.move_addresses(quiet) == ["3", "4", "4.1", "5"]
     assert forking.step_of_move(steps, "3.1") == 2 and forking.step_of_move(steps, "#5") == 4 and forking.step_of_move(steps, "3.7") is None and forking.step_of_move(steps, "x") is None
 
 
@@ -109,7 +112,7 @@ def test_both_seats_can_play_and_the_state_moves_on(client):
         r = client.post("/api/fork/apply", json={"state": cur["engine_state"], "action": act, "names": names})
         assert r.status_code == 200, r.text
         nxt = r.json()
-        assert nxt["label"].startswith(names[act["player"]]) and nxt["engine_state"] != cur["engine_state"]
+        assert (nxt["label"] == "" if act["kind"] == "confirm_turn" else nxt["label"].startswith(names[act["player"]])) and nxt["engine_state"] != cur["engine_state"]          # (confirming the turn is silent: no line, owner 2026-12-09)
         cur, played = nxt, played + 1
     assert played >= 3
 

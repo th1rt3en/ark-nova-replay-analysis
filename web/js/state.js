@@ -48,34 +48,44 @@ export const S = {
   forkClaimed: new Set(),
   forkMenu: null,
   tradeMode: false,
-  takeOpen: null,
+  takeOpen: null,                                                           // the break's income bar: the card take (Science Lab, the map's Snapping, map T1's card) whose choice is open (its effect index; action-bar.js `incomeBar`); a display card is then selected and confirmed
   incomeMenu: false,                                                        // the break: the All income button's list is open (action-bar.js `allIncomeButton`)
   incomeAllRun: false,                                                      // the All income button is taking the money incomes one by one
-  takeDone: null,
-  reopenTake: null,                                      // after Undo of a card taken in a take's menu: that take (kind:source:snap) opens again on the position before (action-bar.js)                                        // the break's income in the fork: a card just taken from the display in a take's menu ({from, eff, card}): Confirm / Undo (action-bar.js `incomeBar`)                                        // the break's income bar: the card take (Science Lab, the map's Snapping, map T1's card) whose choice is open (its effect index; action-bar.js `incomeBar`)
   pickOpen: null,                                        // the Digging effect (its index) whose card choice is open: it opens when the player clicks the Digging button
   snapMode: null,                                        // Sponsors variant 4: null | 'discard' (choose the sponsor to discard) | 'snap' (choose the sponsor of the display)
   snapCard: null,
   forkError: '',
   forkDockStep: -1,   // fork: the legal actions the controls of the bar stand for / the choices of a button with several / the last error
-  forkGate: false,
-  forkConfirmed: -1,   // fork: the turn has just been passed on and the player has not confirmed it yet
-  forkBonus: null,   // fork: the bonus slot of the player board the viewer picked to unlock
   thresholdMode: null,   // fork: the upgrade / worker choice the viewer opened ({index, stage: 'choose' | 'upgrade'})
   marketMode: null,
+  unstoreMode: null,   // fork / sandbox / live, map 11 (Caves): the seat whose unstore view is open (the one icon button at the right end of the move bar was clicked): stored cards are picked, then Confirm / Cancel
   harborMode: null,    // fork / sandbox / live: the seat whose Commercial Harbor sale is open ("Sell 1 card for 3" was clicked): a hand card is picked, then Confirm Sell
   autoMarket: null,
+  tokenUsed: null,          // fork.js: {step, token} of the token button just clicked (sandbox / live steps do not carry their move)
+  choiceAuto: null,         // fork.js: the step made by a notepad token: its Marketing / map choice opens by itself, no Cancel back to the effects, Undo / Restart instead
+  autoOne: -1,        // fork / live game: the step whose sole decision button was clicked by itself (action-bar.js `tickSole`): once per step
+  autoHold: -1,       // fork / live game: the step where placement bonuses without a choice do NOT resolve by themselves (taken back / the player declined the warning)
+  autoChain: false,   // fork / live game: a placement bonus was just resolved by itself (the worker that follows it is resolved too)
+  autoOpen: null,     // fork / live game: {from, type, map}: one of several placement bonuses was clicked, its effect's view opens by itself (action-bar.js `autoOpenBonus`)
+  autoBack: null,     // fork / live game: {step, from}: that view's Cancel goes back to the bonus list (`autoCancel`)
   autoReveal: null,   // fork / live game: {step, index}: the reveal of a Scuba Dive chosen on the Marine Research Expedition is played by itself on that step   // fork / live game: the step at which the Marketing choice opens by itself (the marketing bonus was taken with the Marketing button)
-  autoPlace: false,       // fork: the building bonus that was just clicked starts its placement by itself (set by the bonus button, used by fork.js renderPlacementControls)
+  autoPlace: false,       // fork: the building bonus that was just clicked starts its placement by itself (set by the bonus button, used by fork.js `startAutoPlace`)
   animalsMode: null,      // fork: 'two' once the player chose "Play 2 animals" with Ignore Animals (the choice is not asked again in the step)
   bpick: null,            // fork: the map choice that is open ({kind: cut_down | enlarge | reposition | move_in | archaeologist, index, sel, opt}), opened by the effect's button
+  lbClosed: null,     // fork / live game: '<step>:<index>' of the shown effect whose lightbox was closed with Cancel (Assertion): its button opens it again
+  soleRun: null,      // fork / live game: the run a move played by itself (action-bar.js `tickSole`) joins, { len: the step count before it, group }
   assertOpen: null,       // fork: the Assertion effect (its index) whose base projects are shown, opened by its button
   slot1Mode: null,        // fork: the Clever effect (its index) whose action card the viewer is choosing
   multiplierMode: null,   // fork: the Multiplier effect (its index) whose action card the viewer is choosing
   assocSpecies: null,   // fork: the Marketing effect the viewer opened (its index) / the generic university whose species is being chosen
+  slotPick: null,    // fork / sandbox / live play: the slot choice of a conservation project, {key, slots, pick}: its free slots on the project's strip can be clicked (projects.js `slotTargets`)
   assocMode: null,   // fork: 'partner' | 'university' once the viewer clicked that task of the Association action
+  assocLast: null,   // fork / sandbox / live play: {at, mode, species}: the step a university / partner zoo / project task of the Association made, the list it was taken from (`mode`) and the species choice that was open (null: none): Cancel and Undo there reopen it (action-bar.js `assocBack`)
+  assocPending: null,   // the same, from the moment the move is sent until its step is pushed (fork.js `commitSteps`, play.js `pushLive`)
   dockHandStep: -1,   // fork: the last step whose changed hand the dock was pointed at
   forkSpend: 0,
+  keepSpend: 0,      // fork, map T1: the X tokens selected for the action's strength survive the discard step (set by `t1Bar`'s Confirm, read by playback.js on the step change)
+  t1Mode: false,     // fork / sandbox / live, map T1: the pick of the hand card for the discard (+1 strength) is open (`t1Button`, action-bar.js)
   skipMode: false,   // fork: the X tokens the viewer spends on the chosen action card / puts a card back instead of acting
   iconNames: {},   // web/icons/names.json: BGA icon name -> icon id
   // number changes in the tracker flash green (up) or red (down); the length is --flash-duration in replay.css
@@ -84,7 +94,6 @@ export const S = {
   // for each (hand: r4c7, endgame cards: r4c11, ringed in the colour of the player) opens that player's cards above the dock; the same button closes them.
   dockSel: null,
   dockHidden: false,   // the panel is folded away (the selection stays)
-  mapFold: null,       // the dock was folded because a move is made on the zoo map ({was: folded before, manual: folded / opened by hand since}, dock.js `syncMapFold`)
   dockActive: null,    // fork: the seat whose turn it was at the last render (the hand of the seat whose turn starts opens by itself, dock.js `autoSeat`)
   // Scaled desktop mode (see fitScale in layout.js): the page is laid out at DESIGN_W px and zoomed by `scale` to fill the window. scale = 1 / scaled = false on phones.
   scale: 1,

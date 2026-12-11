@@ -143,7 +143,7 @@ def test_late_state10_copy_cannot_reopen_a_finished_break():
 
 @pytest.mark.parametrize('terminal', [False, True])
 def test_open_break_has_no_invented_completion(terminal):
-    packets = [packet('1', state(7)), packet('2', event('getBonuses', {'source': 'triggering break', 'player_id': 11}), state(10), event('startBreak'))]
+    packets = [packet('1', state(7)), packet('2', event('advanceBreak', {'player_id': 11, 'break': 3, 'maxBreak': 3}), state(10), event('startBreak'))]
     if terminal:
         packets.append(packet('5', event('playerConcedeGame', {'player_id': 22}), state(99)))
     parsed = parse_log(raw(*packets))

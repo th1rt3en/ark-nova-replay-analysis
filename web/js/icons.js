@@ -41,12 +41,12 @@ export const HD_ICON = {
   r8c10: 'size-3.webp', r5c13: 'Worker.webp', r3c15: 'conservation.webp', r7c1: 'bonus-sponsor.webp',
   r3c2: 'xtoken-dotted.svg', r5c6: 'xtoken-dotted-plain.svg', r3c2_ns: 'xtoken-solid.svg', r5c6_ns: 'xtoken-solid-plain.svg',
   r6c6: 'clever.webp', r9c13: 'rescue.webp', r3c3: 'mark.webp', r4c10: 'scavenging.webp', r3c13: 'appeal.webp', r7c3: 'kiosk.webp', r5c1: 'shark-attack.webp', r5c2: 'store.webp',
-  r11c14: 'wave.webp', r4c13: 'search-sponsor.webp', r4c2: 'digging.webp', r7c11: 'pouch.webp', r7c10: 'perception.webp', r5c14: 'pentagon.webp',
+  unstore: 'unstore.webp', discard: 'discard.svg', r11c14: 'wave.webp', r4c13: 'search-sponsor.webp', r4c2: 'digging.webp', r7c11: 'pouch.webp', r7c10: 'perception.webp', r5c14: 'pentagon.webp',
   r6c1: 'tile-bonus-ignore-conditions.webp', r6c2: 'tile-bonus-increased-hand.webp', r6c5: 'tile-bonus-sponsor-gray.webp', r5c15: 'tile-bonus-extra-shift.webp',
   r5c16: 'tile-bonus-icon.webp', r6c3: 'tile-bonus-kiosk-pavilion.webp', r6c4: 'tile-bonus-scoring-cards.webp',
 };
-export const HD_VERSION = 'hd20261114d';
-export const iconUrl = (id) => HD_ICON[id] ? '/icons_hd/' + HD_ICON[id] + '?v=' + HD_VERSION : '/icons/' + id + '.webp?v=art20261112';
+export const HD_VERSION = 'hd20261208a';          // (money.webp cut to the square on 2026-12-08: a new version so browsers load it)
+export const iconUrl = (id) => HD_ICON[id] ? '/icons_hd/' + HD_ICON[id] + '?v=' + HD_VERSION : '/icons/' + id + '.webp?v=art20261210';
 export function moneyTile(root, cx, cy, size) {
   const id = 'mt' + (S.clipCount += 1), r = size * 0.24;
   const clip = svg('clipPath', { id });
@@ -116,6 +116,13 @@ export const moneyDx = (v) => inkDxEm(v, 0) + 'em';
 // A money number of two or more digits on a money tile (a placement bonus, a conservation track reward, a bonus slot of the association board): 90 % of the size of a
 // single digit, a little tighter, and centred on the tile by its ink (horizontally and vertically). `fs` / `sw` are the font size and the outline width of a single digit,
 // `cy` is the middle of the money tile; the result is the attributes of the svg <text> (x is the middle of the tile).
+// A single-digit money number on a money tile, at full size (`fs`, outline `sw`), centred on the tile by its ink in both directions like `moneyTwo` (the old fixed baseline put the digit about 2 units above the tile's middle, owner 2026-12-08).
+export function moneyOne(value, cx, cy, fs, sw) {
+  if (!inkCtx) inkCtx = document.createElement('canvas').getContext('2d');
+  inkCtx.font = "100px 'Park Num'"; inkCtx.letterSpacing = '0px';
+  const m = inkCtx.measureText(String(value));
+  return { x: cx, y: +(cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 / 100 * fs).toFixed(2), dx: inkDxEm(value, 0) + 'em', style: `font-size:${fs}px;stroke-width:${sw}px` };
+}
 export const MONEY_TWO = { scale: .9, ls: -.04 };
 export function moneyTwo(value, cx, cy, fs, sw) {
   if (!inkCtx) inkCtx = document.createElement('canvas').getContext('2d');

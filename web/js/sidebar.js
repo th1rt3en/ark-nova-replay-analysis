@@ -59,7 +59,25 @@ function spy() {
 }
 /** Log below: the bar's gold underline (parkposter.css, `.sbtabs::after`) slides from Control to Log with the scroll: it starts to move when the log comes up from the bottom of the pane
  *  and lies under Log once the log fills the pane (its top at the top of the pane). On the Chat tab (play page) it lies under Chat. Sets --ulx / --ulw (layout px) on the bar. */
+/** Log below: the search bar of the log sticks to the top of the pane and the log lines scroll under it, also under the two cut-off squares of its rounded top corners. The pane
+ *  (the scroll box) is masked there (parkposter.css `#paneControl.logstuck`): a mask of the scroll box does not move with its content, so nothing lags behind a scroll.
+ *  The mask is on as soon as the control panel (the first box, whose own rounded corners lie at the pane's top while it is on show) has left the top, not only once the bar
+ *  sticks: the bar sticks while the pane scrolls on, and a class set from the scroll event can come a frame after the browser has drawn that scroll (the first scroll showed
+ *  the corners for a moment). --mcl / --mcw = where the log box lies across the pane, measured exactly (offsetLeft rounds to whole pixels: with the page zoomed the cut sat
+ *  up to half a pixel beside the bar and a few pixels of the list showed). */
+function stickCorners() {
+  const pane = $('paneControl'), box = logEl(), first = pane && pane.firstElementChild;
+  if (!pane) return;
+  const on = !!box && logBelow() && !pane.hidden && pane.scrollTop > 0 && (!first || first === box || first.getBoundingClientRect().bottom <= pane.getBoundingClientRect().top + 1);
+  pane.classList.toggle('logstuck', on);
+  if (on) {
+    const k = paneScale(pane), pr = pane.getBoundingClientRect(), r = box.getBoundingClientRect();
+    pane.style.setProperty('--mcl', ((r.left - pr.left) / k).toFixed(3) + 'px');
+    pane.style.setProperty('--mcw', (r.width / k).toFixed(3) + 'px');
+  }
+}
 function slide() {
+  stickCorners();
   const bar = document.querySelector('.sbtabs'), a = $('tabControl'), b = $('tabLog');
   if (!bar || !a || !b || !logBelow()) return;
   let p = 0;
@@ -109,6 +127,7 @@ export function setupSidebar() {
   try { saved = localStorage.getItem(TAB_KEY) || 'control'; } catch (e) { /* private window */ }
   setTab(saved === 'chat' ? 'chat' : 'control');                       // (a loaded game always starts on Control, whatever tab was open last time; the Chat tab of the play page is remembered)
   let raf = 0;
+  $('paneControl').addEventListener('scroll', stickCorners, { passive: true });          // (at once, not in the next frame: the corners are masked from the scroll that sticks the bar)
   $('paneControl').addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; spy(); slide(); }); }, { passive: true });      // (log below: the switch follows the scroll)
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSidebar);
 }

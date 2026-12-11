@@ -2,6 +2,8 @@
 import { el, niceNames, seatText } from './util.js';
 import { ACTION_ICON, ACTION_NAMES, ICON_IDS, VARIANT_NAMES, iconUrl } from './icons.js';
 import { S } from './state.js';
+import { bonusTile } from './shared.js';
+import { placementBonusName } from './bonus-names.js';
 
 
 // A log line with the icons the log names written between < >: <SEARCH-HERBIVORE>, <XTOKEN>, <MONEY:5> (with an amount), <APPEAL:1>, <AMERICAS>, <BIRD> ...
@@ -64,7 +66,30 @@ function strengthIcon(cls, title) {
   s.setAttribute('class', cls); s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'strength');
   return s;
 }
+// The bonus chosen on a conservation space, in a step text (`<BONUS:type_value>`, live/bgalog.py threshold_bonus; owner 2026-12-08): the partner zoo, university, multiplier, X tokens and reputation as their plain icons (no pentagon);
+// every other bonus as words in the log and as its pentagon in the move bar (`.bonuspair`, parkposter.css shows one of the two by where the line is).
+const BONUS_WORDS = { 'take-in-range-or-deck': (v) => (v || 3) + ' cards', 'size-3': () => 'a size-3 enclosure', 'bonus-ignore-conditions': () => 'Ignore 3', 'bonus-increased-hand': () => 'increased hand size + snap',
+                      'bonus-icon': () => 'a bonus icon', 'bonus-scoring-cards': () => 'Adapt 3', 'bonus-sponsor-gray': () => 'Marketing', 'bonus-sponsor': () => 'Marketing', 'bonus-extra-shift': () => 'Extra Shift',
+                      'bonus-kiosk-pavilion': () => 'Posturing 3' };
+function bonusLabel(arg) {
+  const i = arg.lastIndexOf('_'), type = i < 0 ? arg : arg.slice(0, i), value = i < 0 ? 0 : Number(arg.slice(i + 1)) || 0;
+  if (type === 'xtoken') return labelIcon('XTOKEN', String(value || 1));
+  if (type === 'reputation') return labelIcon('REPUTATION', String(value || 1));
+  if (type === 'Partner-Zoo') return labelIcon('PZOO');
+  if ((type === 'Fac' || type === 'Multiplier') && ICON_IDS['bonus:' + type]) { const img = labelImg('icon labelicon labeluni', iconUrl(ICON_IDS['bonus:' + type])); img.alt = type === 'Fac' ? 'university' : 'multiplier'; if (type === 'Multiplier') img.classList.add('labelmult'); return img; }
+  const words = BONUS_WORDS[type] ? BONUS_WORDS[type](value) : placementBonusName({ type, value }).replace(/^(Gain|Take) /, '');
+  let t = null;
+  try { t = BONUS_WORDS[type] ? bonusTile(type, value || undefined) : null; } catch (e) { t = null; }
+  if (!t) return document.createTextNode(words);
+  t.classList.add('labelbonus'); if (t.tagName === 'IMG') t.classList.add('labelbonusimg');
+  t.style.cssText = 'position:static;transform:none;width:auto;height:var(--bh, 1.9em);display:inline-block;vertical-align:middle;filter:none';          // (the svg tiles have a transparent margin round the pentagon (viewBox 88 x 94 for 80), so they are drawn taller than the pentagon they show)
+  const pair = el('span', 'bonuspair');
+  pair.append(el('span', 'bonuspent'), el('span', 'bonuswords', words));
+  pair.firstChild.append(t);
+  return pair;
+}
 function labelIcon(name, amount) {
+  if (name === 'BONUS') return bonusLabel(String(amount));
   if (name === 'UNI') {                                                  // a university tile (`amount` is its type, e.g. fac-science-rep)
     if (!ICON_IDS[amount]) return null;
     const img = labelImg('icon labelicon labeluni', iconUrl(ICON_IDS[amount])); img.alt = 'university';
@@ -117,6 +142,7 @@ const ACARD_PLAIN_RE = new RegExp(`\\baction card (${ACT})(II|I)?(?![A-Za-z0-9])
 const ACARD_PLACES_RE = new RegExp(`\\b(places )(${ACT})(?= at position)`, 'g');
 const ACARD_UPGRADES_RE = new RegExp(`\\b(upgrades )(${ACT})(II|I)?(?![A-Za-z0-9])`, 'g');
 const ACARD_VARIANT_RE = new RegExp(`\\b(${ACT})([1-4])(?![A-Za-z0-9])`, 'g');
+const ACARD_SIDE_RE = new RegExp(`(?<!action card )(?<!upgrades )\\b(${ACT})(II|I)(?![A-Za-z0-9])`, 'g');          // (not the two wordings that become an icon above: they are matched by their own patterns)
 function ownedCard(step, text, type) {
   const st = step && step.state, players = (S.replay && S.replay.players) || [];
   if (!st || !st.players) return null;
@@ -189,7 +215,7 @@ function amountMarkup(text, step) {
       return t ? 'gets <UNI:' + t + '>' : 'gets ' + (+n === 1 ? 'a university' : n + ' universities');
     });
   }
-  text = placesText(actionMarkup(text, step));
+  text = placesText(actionMarkup(text, step)).replace(ACARD_SIDE_RE, '$1 $2');          // (what is left of an action card named with its side, "gains 1 (AnimalsII)": "Animals II", with the space; owner 2026-12-10)
   text = text.replace(STRENGTH_RE, (all, pre, n) => `${pre}<STRENGTH:${n}>`).replace(POSITION_RE, (all, pre, n) => `${pre}<STRENGTH:${n}>`);
   if (S.iconNames.money) text = text.replace(PAYS_BUILDING_RE, (all, a, n, b) => `${a}<MONEY:${n}>${b}`);
   if (S.iconNames.money) text = text.replace(PLAYS_FOR_RE, (all, a, n) => `${a}<MONEY:${n}>`);

@@ -10,20 +10,9 @@ import { actionBar, afterMark, cardPickAct, forkActs, forkCardChoosable, forkSin
 import { CT_BONUS_DX, CT_H, conservationTrackSvg, pentagonShape } from './ctrack.js';
 import { REP16_X, REP_W, reputationTrackSvg } from './reptrack.js';
 import { fitDisplay } from './layout.js';
-import { playFork } from './fork.js';
 import { sbButton, sbEdit, sbMeta, sbPickProjects, sbSlotButtons } from './sandbox.js';
 import { drawHdBonus, hdBonus, marketingTile, shieldNumberTransform, GROW, SHIELD_DY } from './bonusart.js';
 
-function takeIncome(k) {                                                            // gameplay modes: a display card of the opened income take (Science Lab, Snapping, T1) goes to the hand at once, no mark / seal in between; the bar then shows Confirm / Undo / Restart (action-bar.js `incomeBar`)
-  const opts = S.replay.steps[S.step].options || {};
-  const eff = (opts.effects || []).find((e) => e.index === S.takeOpen) || null;
-  const a = forkActs((x) => x.kind === 'take_cards' && x.args.card === k && takeAllowed(x))[0];
-  if (!a || !eff || S.forkBusy) return;
-  for (const m of [...cardMarks]) if (/^display#/.test(m)) cardMarks.delete(m);
-  S.takeDone = { from: S.step, eff, card: k };
-  S.takeOpen = null;
-  playFork(a);
-}
 
 
 
@@ -139,7 +128,7 @@ export function renderShared(st) {
     if (k && FORK) {                                                              // a card of the display can be chosen for a move
       f.classList.add('markable');
       f.dataset.key = k;                                                          // (the cursor check of action-bar.js reads it)
-      f.addEventListener('click', () => { if (dim && (forkSingleSelect() || sharks.length)) return; if (incOpen) { if (!dim) takeIncome(k); return; } const m = 'display#' + i; if (!cardMarks.has(m) && !forkCardChoosable(k)) return; if (cardMarks.has(m)) cardMarks.delete(m); else { for (const x of [...cardMarks]) if ((x.startsWith('display#') && !sharks.length) || /:hand#/.test(x)) cardMarks.delete(x); cardMarks.add(m); } renderShared(curState()); fitDisplay(); afterMark(); });
+      f.addEventListener('click', () => { if (dim && (forkSingleSelect() || sharks.length)) return; if (incOpen && dim) return; const m = 'display#' + i; if (!cardMarks.has(m) && !forkCardChoosable(k)) return; if (cardMarks.has(m)) cardMarks.delete(m); else { for (const x of [...cardMarks]) if ((x.startsWith('display#') && !sharks.length) || /:hand#/.test(x)) cardMarks.delete(x); cardMarks.add(m); } renderShared(curState()); fitDisplay(); afterMark(); });
     }
     if (k && PREVIEW_CARDS.has(k)) {                                                // a sponsor building of the display: a right click previews it on either zoo (bpreview.js)
       if (S.preview && S.preview.seat === 'display' && S.preview.card === k) { const c = f.querySelector('.card'); if (c) c.classList.add('previewing'); }

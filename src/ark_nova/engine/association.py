@@ -573,6 +573,29 @@ def take_tile(state, p, args: dict) -> None:
 SET_MAPS = ("11", "12", "T1")            # maps where the upgrades come with a *set* of partner zoo + university (see space_bonuses)
 
 
+def _ordinal(n: int) -> str:
+    return f"{n}{'st' if n == 1 else 'nd' if n == 2 else 'rd' if n == 3 else 'th'}"
+
+
+def _space_pay(state, p, label: str, res: str = None, n: int = 0, worker: bool = False) -> None:
+    """A worker or points of a partner zoo / university space: in a game played in the page a button with the space as its source ("[2 conservation] 4th Partner zoo",
+    "Worker: 3rd Partner zoo", owner 2026-12-10); replays pay at once."""
+    from ark_nova.engine.state import played
+    g = _g()
+    if worker:
+        if not played(state.config):
+            bonuses.hire_worker(state, p.seat)
+        elif bonuses.worker_tokens(p, "supply_"):
+            bonuses.defer(state, {"kind": "gain_worker", "source": "association", "label": label, "optional": False, "player": p.seat})
+        return
+    if not n:
+        return
+    if played(state.config):
+        bonuses.defer(state, {"kind": "gain", "source": "association", "res": res, "n": n, "label": label, "optional": False, "player": p.seat})
+    else:
+        g._gain(state, p.seat, **{("x_tokens" if res == "xtoken" else res): n})
+
+
 def space_bonuses(state, p, kind: str, k: int) -> None:
     """Bonuses of the zoo-map space that a partner zoo / university has just been placed on (`k` = its space, counted after placing).
 
@@ -596,7 +619,14 @@ def space_bonuses(state, p, kind: str, k: int) -> None:
                 bonuses.defer(state, dict(upgrade, source=f"set {new_min}"))
         row = cm["partner_zoos" if kind == "partner" else "universities"]
         if 0 < k <= len(row) and row[k - 1]:
-            bonuses.apply_bonus(state, p.seat, {row[k - 1]["type"]: row[k - 1]["value"]})
+            t, v = row[k - 1]["type"], row[k - 1]["value"]
+            label = f"{_ordinal(k)} {'Partner zoo' if kind == 'partner' else 'University'}"
+            if t in ("conservation", "appeal", "reputation", "xtoken"):
+                _space_pay(state, p, label, t, v)
+            elif t in ("Worker", "add-worker"):
+                _space_pay(state, p, label, worker=True)
+            else:
+                bonuses.apply_bonus(state, p.seat, {t: v})
         return
     if p.map_id not in SET_MAPS:
         if k == 2:
@@ -606,16 +636,16 @@ def space_bonuses(state, p, kind: str, k: int) -> None:
         if new_min > old_min and new_min <= (1 if p.map_id == "11" else 2):
             bonuses.defer(state, dict(upgrade, source=f"set {new_min}"))
         if p.map_id == "11" and new_min > old_min and new_min == 3:
-            g._gain(state, p.seat, conservation=1)
+            _space_pay(state, p, f"3rd {'Partner zoo' if kind == 'partner' else 'University'}", "conservation", 1)          # (the pair completed by this tile)
     if p.map_id == "11" and min(n_p, n_u) > min(old_p, old_u) and min(n_p, n_u) == 2:       # map 11 (Caves): the second partner zoo + university pair recalls a worker from the association board (Extra Shift; logs)
         bonuses.defer(state, {"kind": "extra_shift", "source": "map11", "optional": True, "player": p.seat})
     if kind == "partner":
         if k == 3:
-            bonuses.hire_worker(state, p.seat)
+            _space_pay(state, p, "3rd Partner zoo", worker=True)
         elif k == 4:
-            g._gain(state, p.seat, conservation=map_bonus(p.map_id, "partner4"))
+            _space_pay(state, p, "4th Partner zoo", "conservation", map_bonus(p.map_id, "partner4"))
     elif k == 3:
-        g._gain(state, p.seat, conservation=map_bonus(p.map_id, "university3"))
+        _space_pay(state, p, "3rd University", "conservation", map_bonus(p.map_id, "university3"))
 
 
 def put_in_play(state, p, key: str, card: dict) -> list:
@@ -684,6 +714,9 @@ def choose_bonus(state, action: Action) -> None:
     _finish_project(state, p, int(action.args["bonus"]))
 
 
+PAID_AT_ONCE = ("money", "xtoken", "conservation", "appeal")    # the notepad bonuses that are no effect of their own (`_finish_project`)
+
+
 def _finish_project(state, p, j) -> None:
     """The slot and the notepad bonus are chosen: all effects are pending now, in any order."""
     g = _g()
@@ -694,6 +727,9 @@ def _finish_project(state, p, j) -> None:
         b = dict(notepad_bonuses(state, p))[j]
         p.flags["bonus_used"] = p.flags.get("bonus_used", 0) | (1 << j)
         bonus = {b["type"]: b["value"]}
+        if b["type"] in PAID_AT_ONCE:                              # a bonus without a decision (5 / 12 money, 3 X tokens, conservation) is paid with the choice, as on BGA ("X gains 5 (map bonus space)" comes first)
+            bonuses.apply_bonus(state, p.seat, bonus, map_space=True)
+            bonus = None
     card = project(pr["key"], state.config.marine_worlds)
     pending = project_effects.slot_effects(state, p.seat, pr["key"], card, pr["slot"], bonus) + pr["place"]
     if pr.get("released"):

@@ -32,7 +32,7 @@ def test_production_shows_only_the_replay_and_the_import_page(tmp_path):
         else:
             assert text == hidden, name
     replay = (site / "observation-tower.html").read_text(encoding="utf-8")             # (the viewer; replay.html is its old address, a redirect page)
-    assert "#fork, .forkbtn { display: none !important; }" in replay                    # Fork off on production (owner, 2026-12-07): the button is hidden
+    assert d.FORK_OFF_STYLE in replay and '<button id="fork" tabindex="-1" aria-disabled="true"' in replay and "display: none" not in replay      # Fork off on production (owner, 2026-12-07): the button keeps its place, paled out and unclickable (owner, 2026-12-11)
     assert (site / "fork.html").read_text(encoding="utf-8") == hidden                   # and the fork page is the hidden page
     assert "location.replace('/observation-tower'" in (site / "replay.html").read_text(encoding="utf-8")
     assert (site / "index.html").read_text(encoding="utf-8") == hidden

@@ -375,7 +375,7 @@ export function cardRow(rawKeys, cls, emptyText, zone, dimmed, markable) {
           if (lim !== null) {                                                                          // Sunbathing: at most `lim` cards, the earliest selection makes room (a Set keeps the order of the clicks)
             const held = [...cardMarks].filter((x) => /:hand#|^display#/.test(x));
             while (held.length >= lim) cardMarks.delete(held.shift());
-          } else if (FORK && forkSingleSelect()) for (const x of [...cardMarks]) if (/:hand#|^display#/.test(x)) cardMarks.delete(x);        // a card to play: the new choice replaces the old one
+          } else if (FORK && forkSingleSelect()) for (const x of [...cardMarks]) if ((S.unstoreMode === null ? /:hand#|^display#|:stored#/ : /:hand#|^display#/).test(x)) cardMarks.delete(x);        // a card to play: the new choice replaces the old one
           cardMarks.add(mark);
         }
         for (const n of document.querySelectorAll('.card.markable')) if (n._mark) n.classList.toggle('marked', cardMarks.has(n._mark));          // (every shown card: a mark that was dropped disappears wherever its card is drawn)

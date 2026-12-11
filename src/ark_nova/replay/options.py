@@ -5,10 +5,10 @@ of action with their counts, and for the choice of an action card the cards and 
 """
 from ark_nova.names import nice_name
 from ark_nova import data
-from ark_nova.engine.game import apply, legal_actions
-from ark_nova.engine.state import GameState, Phase
+from ark_nova.engine.game import apply, free_buttons, legal_actions
+from ark_nova.engine.state import GameState, Phase, played
 
-FREE = {"use_token", "harbor_sell", "pay_venom"}            # free actions of the notepad / zoo map: possible at any time, not the decision of the prompt
+FREE = {"use_token", "harbor_sell", "pay_venom", "t1_discard"}            # free actions of the notepad / zoo map: possible at any time, not the decision of the prompt
 
 
 # the keyword of the card ability that each kind of pending effect comes from (the button is named like the ability: "Perception 2", "Digging 3", ...)
@@ -98,7 +98,7 @@ def effect_name(e: dict) -> str | None:
     if kind == "ability" and e.get("name"):                                       # a deferred draw (Sprint, Monkey Gang...) is named like its ability
         value = e.get("value")
         return str(e["name"]) if not value or str(value) in str(e["name"]) else f"{e['name']} {value}"
-    prefix = ABILITY_PREFIX.get(kind)
+    prefix = "Snapping" if kind == "take" and e.get("snap") else ABILITY_PREFIX.get(kind)          # (an animal's snap: "Snapping 1", its button in the effects bar)
     if prefix is None:
         return None
     card = data.cards_by_key().get(src) if isinstance(src, str) else None
@@ -107,7 +107,7 @@ def effect_name(e: dict) -> str | None:
         if name.startswith(prefix) or name.startswith(prefix.replace(" ", "")):
             value = ab.get("value")
             return name if not value or str(value) in name else f"{name} {value}"
-    n = e.get("n") or e.get("x")
+    n = e.get("n") or e.get("x") or (e.get("max") if kind == "sell" else None)          # (Sunbathing of a sponsor: "Sunbathing 2")
     return f"{prefix} {n}" if isinstance(n, int) and n > 1 else prefix
 
 
@@ -174,9 +174,11 @@ def _place_entry(state: GameState, e: dict, who: int) -> dict:
 def _revealed_cards(state: GameState, e: dict) -> dict:
     """The cards of a reveal-and-keep effect, for the lightbox of the page: the topmost cards of the deck (Perception / Hunter / Scuba Dive) or the cards drawn from the discard pile (Scavenging)."""
     if e.get("kind") == "reveal" and isinstance(e.get("x"), int):
-        if state.config.confirm_turns and not e.get("revealed"):
-            return {}                                                    # (live play: the cards are shown after the effect is activated)
+        if (state.config.confirm_turns or state.config.reveal_first) and not e.get("revealed"):
+            return {}                                                    # (live play, forks, the sandbox: the cards are shown after the effect is activated)
         return {"cards": list(state.main_deck[:e["x"]])}
+    if e.get("kind") in ("scavenge", "adapt", "search_discard", "assertion") and played(state.config) and not e.get("revealed"):
+        return {}                                                        # (a game played in the page: nothing of the cards before the effect's reveal move, engine/effects.py `SHOWN_FIRST`)
     if e.get("kind") == "scavenge" and e.get("cards"):
         return {"cards": list(e["cards"])}
     if e.get("kind") == "adapt":                                         # Adapt: what each endgame card of the pool (hand + the cards to draw) would score now, for the lightbox's strips
@@ -206,6 +208,9 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
         kinds[a.kind] = kinds.get(a.kind, 0) + 1
     who = pr.player if seat is None else seat
     out: dict = {"prompt": pr.kind, "seat": who, "kinds": kinds}
+    free = free_buttons(state, who)
+    if free:
+        out["free"] = free                                              # the right dock's buttons of the free actions, paled out when not usable now (engine/game.py `free_buttons`)
     pieces = []
     for a in acts:                                                      # the building pieces that can be placed (the additional kiosk / pavilion of a Build variant first)
         if a.kind != "place_building":
@@ -223,12 +228,21 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
                            "display": [a.args["card"] for a in acts if a.kind == "play_sponsor" and a.args.get("from_display")],
                            "strength": sa.get("strength"), "left": sa.get("left"), "gain": sa.get("strength", 0) * (2 if sa.get("level", 1) >= 2 else 1),
                            "level": sa.get("level", 1), "variant": sa.get("variant", 0), "side_used": bool(sa.get("side_used")), "played": bool(sa.get("played")), "can_break": any(a.kind == "sponsor_break" for a in acts)}
+    if pr.kind == "animals_play":                                       # the Animals action: the level (from hand / from hand or display) and which animal of how many ("(1/2)", BGA's count)
+        from ark_nova.engine import animals_action
+        aa, pl = pr.args, state.players[pr.player]
+        lvl = animals_action.live_level(pl, aa)
+        most = 1 if aa.get("single") else animals_action.max_animals(lvl, aa.get("strength", 0))
+        out["animals"] = {"level": lvl, "n": len(aa.get("played", [])) + 1, "max": most}
     if pr.kind == "association_tasks":                                  # the tasks of the Association action that can be done (one entry per kind of task)
         tasks: dict[str, int] = {}
         for a in acts:
             if a.kind == "association_task":
                 tasks[a.args["task"]] = tasks.get(a.args["task"], 0) + 1
         out["association"] = {"tasks": tasks, "strength": pr.args.get("strength"), "left": pr.args.get("left")}
+        proj = pr.args.get("project")
+        if proj and proj.get("step") == "slot":
+            out["association"]["project"] = proj["key"]                 # the project whose slot is chosen ("Which slot of <project>?", its strip on the board can be clicked)
     if pr.kind == "cards_discard":                                      # discarding: the bar only says how many (the player picks the cards in the hand)
         out["discard"] = {"count": pr.args.get("count", 1), "what": "card"}
     elif pr.kind == "effects":
@@ -272,7 +286,7 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
     elif pr.kind == "effects":
         pending = pr.args.get("pending", [])
         out["pending"] = [e.get("kind") for e in pending][:12]
-        out["effects"] = [{**{k: e[k] for k in ("kind", "res", "n", "source", "optional", "type", "category", "tile", "filter", "label", "cost", "continent", "reef", "t", "snap", "x", "area") if k in e and isinstance(e[k], (str, int, bool))},
+        out["effects"] = [{**{k: e[k] for k in ("kind", "res", "n", "source", "optional", "type", "category", "tile", "filter", "label", "cost", "continent", "reef", "t", "snap", "x", "area", "focus", "revealed", "keep_hand") if k in e and isinstance(e[k], (str, int, bool))},
                            **_revealed_cards(state, e),
                            **({"name": effect_name(e)} if effect_name(e) else {}),
                            **_bonus_entry(e), **_income_entry(state, e, who), **_place_entry(state, e, who),
@@ -280,12 +294,4 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
                            "index": i}
                           for i, e in enumerate(pending) if e.get("player", pr.player) == who][:12]               # what the player can resolve, in any order (`index`: the one of choose_effect)
         out["effects"] = [b for entry in out["effects"] for b in _expedition_buttons(state, pending, entry)]
-        if state.config.confirm_turns:                                   # the break: "Take all money income", on the first of the money incomes (live play and the sandbox)
-            from ark_nova.engine import bonuses
-            ids = bonuses.money_incomes(state, who)
-            if len(ids) >= 2:
-                total = sum(bonuses.income_money(state, state.players[who], pending[j]) for j in ids)
-                for entry in out["effects"]:
-                    if entry.get("index") == ids[0]:
-                        entry["income_all"] = total
     return out

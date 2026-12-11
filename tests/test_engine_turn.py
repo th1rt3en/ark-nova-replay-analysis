@@ -407,12 +407,12 @@ def test_conservation_project_support_reaches_conservation_two_and_offers_the_up
     s = apply(s, slots[0])
     bonuses = [a for a in legal_actions(s) if a.kind == "choose_bonus"]
     assert bonuses and all(a.kind == "choose_bonus" for a in legal_actions(s))              # 3) one of the notepad bonuses that are left
-    s = apply(s, [a for a in bonuses if a.args["bonus"] == 2][0])
-    assert s.prompt.kind == "effects" and s.players[0].conservation == 0                    # 4) every effect is pending: nothing is gained yet
-    assert {e["kind"] for e in s.prompt.args["pending"]} == {"gain", "project_bonus"}
+    money = s.players[0].money
+    s = apply(s, [a for a in bonuses if a.args["bonus"] == 2][0])                         # (the 5 money of map 1: paid with the choice, as on BGA)
+    assert s.prompt.kind == "effects" and s.players[0].conservation == 0 and s.players[0].money == money + 5          # 4) the project's effects are pending, the money is paid
+    assert {e["kind"] for e in s.prompt.args["pending"]} == {"gain"}
     s = apply(s, Action(0, "choose_effect", {"index": 0, "apply": "gain", "res": "conservation"}))
     assert s.players[0].conservation == 2
-    s = apply(s, Action(0, "choose_effect", {"index": 0, "apply": "project_bonus"}))
     kinds = {a.args.get("upgrade") or ("hire" if a.args.get("hire") else None) for a in legal_actions(s) if a.kind == "choose_effect"}
     assert "build" in kinds and "hire" in kinds                                              # conservation 2: upgrade an action card or hire a worker
     s = apply(s, Action(0, "choose_effect", {"index": 0, "upgrade": "build"}))

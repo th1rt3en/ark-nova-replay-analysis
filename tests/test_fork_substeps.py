@@ -65,7 +65,7 @@ def test_a_sponsor_break_has_a_board_per_line(client):
 def test_a_move_of_one_line_has_no_sub_steps(client):
     start = _fork(client, "77")
     seat, step = _play(client, start, "sponsor_break")
-    nxt = next(a for a in step["actions"] if a["kind"] == "choose_action_card")
+    nxt = next(a for a in step["actions"] if a["kind"] == "confirm_turn")          # (a fork waits for the Confirm of the turn before the next player's move)
     r = client.post("/api/fork/apply", json={"state": step["engine_state"], "action": {k: nxt[k] for k in ("player", "kind", "args")}, "names": ["A", "B"]})
     body = r.json()
     if "\n" not in body["label"]:
@@ -84,7 +84,7 @@ def test_an_exported_fork_keeps_a_board_per_line_and_forks_again_from_moves_only
     start = fk["steps"][0]
     seat, step = _play(c, start, "sponsor_break")
     act = {k: v for k, v in next(x for x in start["actions"] if x["kind"] == "sponsor_break").items() if k in ("player", "kind", "args")}
-    nxt = {k: v for k, v in next(x for x in step["actions"] if x["kind"] == "choose_action_card").items() if k in ("player", "kind", "args")}
+    nxt = {k: v for k, v in next(x for x in step["actions"] if x["kind"] == "confirm_turn").items() if k in ("player", "kind", "args")}
     r = c.post("/api/tables/714192218/forks", json={"start_state": start["engine_state"], "actions": [act, nxt], "players": [{"id": p["id"], "name": p["name"], "color": p["color"]} for p in fk["players"]],
                                                       "origin": {"step": fk["fork"]["step"], "seed": 2, "label": fk["fork"]["label"]}})
     assert r.status_code == 200, r.text

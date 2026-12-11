@@ -9,7 +9,7 @@ from itertools import combinations
 from ark_nova import data
 from ark_nova.engine import gamestats, recorder
 from ark_nova.engine.actions import Action
-from ark_nova.engine.state import Token
+from ark_nova.engine.state import Token, played
 
 
 def _g():
@@ -170,6 +170,8 @@ def _token_window(state, p, token: bool = True) -> bool:
         return True                                        # the player's turn has begun, no action card chosen yet
     if state.prompt.kind == "effects" and state.prompt.player == p.seat and state.active_player == p.seat and (state.prompt.args.get("resume") or {}).get("kind") == "end":
         return True                                        # the effects after the action (Clever, Boost, marks): the token may be used before them
+    if state.prompt.kind == "confirm_turn" and state.prompt.player == p.seat and state.active_player == p.seat:
+        return True                                        # (live play, sandbox, fork: the turn waits for its Confirm and is not over: BGA lets a token be used there, 937181556 turn 215; the effect comes back to the Confirm, `restore`)
     if state.config.confirm_turns:
         return False                                       # (live play: a token is used on the player's own turn only, never after it has been confirmed)
     return bool(p.flags.get("turn_window")) and state.prompt.kind == "choose_action_card"
@@ -254,11 +256,11 @@ def apply_bonus(state, seat: int, bonus: dict, income: bool = False, map_space: 
                 raise NotImplementedError("Determination outside an action")
             state.current_action["extra"] = {"types": [t for t in animal_abilities.ACTION_TYPES if t != state.current_action["type"]], "optional": False}
         elif k == "animal-magnet":                       # map 12 (income-less space): every animal of the display goes to the hand, the display is refilled at the end of the turn
-            defer(state, {"kind": "magnet", "source": "bonus", "name": "Animal Magnet", "optional": True, "player": seat})          # (the player takes the animals when they like, or not: a log with no animal in the hand afterwards, 801879816 turn 67)
+            defer(state, {"kind": "magnet", "source": "bonus", "name": "Animal Magnet", "optional": not played(state.config), "player": seat})          # (the player takes the animals when they like, but must take them: owner 2026-12-10; a replay may leave it, BGA logs nothing when no animal is taken: 801879816 turn 67)
         elif k == "continent":                           # map 9 space: one of the remaining continent cubes is unlocked (with its bonus), nothing when all are
             from ark_nova.engine import map_rules
             if map_rules.continents_left(state.players[seat]):
-                defer(state, {"kind": "continent", "optional": True, "player": seat})
+                defer(state, {"kind": "continent", "optional": not played(state.config), "player": seat})          # (the notepad bonus must be used in a game played in the page: owner 2026-12-10; map 9's animal in an area stays "may")
         elif k == "Pouch":                               # maps 7 / 7a (income slot): up to v cards of the hand go under the map for appeal
             for _ in range(int(v)):
                 defer(state, {"kind": "pouch", "source": "map", "optional": True, "player": seat})
@@ -392,7 +394,8 @@ def legal(state, e: dict, i: int, seat: int) -> list:
         left = map_rules.continents_left(p)
         names = [e["continent"]] if e.get("continent") else left
         out += [Action(seat, "choose_effect", {"index": i, "continent": c, "pick": j}) for c in names if c in left for j in range(len(map_rules.CONTINENT_BONUSES))]
-        out.append(Action(seat, "skip_effect", {"index": i}))
+        if e.get("optional") or not out:
+            out.append(Action(seat, "skip_effect", {"index": i}))
     elif k == "wave":                                   # a Wave effect (map 14 placement bonus): no choice, resolved in the order the player likes
         out.append(Action(seat, "choose_effect", {"index": i, "apply": "wave"}))
     elif k == "multiplier":                             # a Multiplier token on an action card of the player's choice
@@ -436,36 +439,7 @@ def legal(state, e: dict, i: int, seat: int) -> list:
         out += [Action(seat, "choose_effect", {"index": i, "card": c}) for c in sorted(set(p.endgame_hand))]
         if not p.endgame_hand:
             out.append(Action(seat, "skip_effect", {"index": i}))
-    if k in INCOME_KINDS and state.config.confirm_turns:    # live play and the sandbox: one button takes all the money incomes of the break (on the first of them)
-        mine = money_incomes(state, seat)
-        if len(mine) >= 2 and i == mine[0]:
-            out.append(Action(seat, "choose_effect", {"index": i, "apply": "income_all"}))
     return out
-
-
-INCOME_KINDS = ("income_appeal", "income_kiosk", "income_map", "income_sponsor")
-
-
-def income_money(state, p, x: dict):
-    """The money a break income effect pays when it pays nothing but money (a sponsor that also pays X tokens, appeal or conservation is left out), else None."""
-    from ark_nova.engine import breaks
-    k = x["kind"]
-    if k == "income_appeal":
-        return tracks_module().income_from_appeal(p.appeal)
-    if k == "income_kiosk":
-        return breaks.kiosk_income(p)
-    if k == "income_map":
-        return breaks.map_ability_income(state, p)
-    if k == "income_sponsor":
-        inc = breaks.sponsor_income(state, p, only=[x["source"]])
-        return inc["money"] if not (inc["xtoken"] or inc["appeal"] or inc["conservation"]) else None
-    return None
-
-
-def money_incomes(state, seat: int) -> list:
-    """The indices of the pending break income effects of the player that pay money only (in the order of the list)."""
-    pending = state.prompt.args["pending"] if state.prompt is not None and state.prompt.kind == "effects" else []
-    return [j for j, x in enumerate(pending) if x["kind"] in INCOME_KINDS and x.get("player", state.prompt.player) == seat and income_money(state, state.players[seat], x) is not None]
 
 
 def resolve(state, action: Action, e: dict, i: int) -> None:
@@ -477,22 +451,6 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
     p = state.players[action.player]
     k = e["kind"]
     a = action.args
-    if a.get("apply") == "income_all":                      # "Take all money income": the other money incomes of the player are paid and gone, the effect that was chosen goes on as usual
-        mine = money_incomes(state, p.seat)
-        if i not in mine:
-            raise fx.IllegalEffect("this income pays more than money")
-        for j in sorted(mine, reverse=True):
-            if j != i:
-                m = income_money(state, p, state.prompt.args["pending"][j])
-                _g()._gain(state, p.seat, money=m)
-                if state.prompt.args["pending"][j]["kind"] == "income_kiosk":
-                    gamestats.count(state, p.seat, "kiosk_income", m)
-                elif state.prompt.args["pending"][j]["kind"] == "income_map":
-                    gamestats.map_count(state, p.seat, "income_map", m)
-                fx._done(state, j)
-        i -= sum(1 for j in mine if j < i)                  # (the effects before it are gone: its place in the list moved)
-        e = state.prompt.args["pending"][i]
-        k = e["kind"]
     if k == "gain_worker":
         hire_worker(state, p.seat)
     elif k in ("upgrade", "threshold2"):

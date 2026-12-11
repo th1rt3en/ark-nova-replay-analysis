@@ -129,7 +129,7 @@ export function sbPickProjects(n, current) {
     const grid = el('div', 'sbprojects');
     const ok = sbButton('Confirm', 'Set the projects', () => done(chosen.slice()), 'forkconfirm');
     ok.disabled = true;
-    const refresh = () => { ok.disabled = chosen.length !== n; ok.textContent = 'Confirm (' + chosen.length + '/' + n + ')'; };
+    const refresh = () => { ok.disabled = chosen.length !== n; ok.textContent = 'Confirm'; };
     for (const k of S.replay.base_pool || []) {
       const wrapc = el('div', 'sbproject' + (current.includes(k) ? ' taken' : ''));
       wrapc.append(card(k));

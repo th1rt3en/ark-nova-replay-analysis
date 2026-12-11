@@ -6,10 +6,11 @@ import { $, el } from './util.js';
 import { S, params } from './state.js';
 import { render } from './main.js';
 import { buildMoveList, go, goFree } from './playback.js';
-import { draftMarks, refreshBar } from './action-bar.js';
-import { keepSel, playFork, renderForkMoves, warnIrreversible } from './fork.js';
+import { assocViewOf, draftMarks, markAutoRun, refreshBar, reopenAfterUndo, undoLast } from './action-bar.js';
+import { confirmTokens, keepSel, playFork, renderForkMoves, warnIrreversible } from './fork.js';
 import { cardMarks } from './cards.js';
 import { sameDecision } from './live-choice.js';
+import { CHOICE_KEYS, parkChoice } from './park.js';          // (the keys: park.js)
 import { liveLineSteps, logLines } from './live-lines.js';
 import { mountChat } from './chat.js';
 import { chatTab } from './sidebar.js';
@@ -193,8 +194,6 @@ async function fillGap(p) {
 // What the viewer has selected for a decision (cards, draft picks, an open menu or mode, a building being placed). Going to another step clears it (playback.js `go`); in live
 // play the other player's move must not: when both decide at once (the initial discard, the draft, the discards of a break) the viewer keeps the selection as long as the new
 // position offers the same moves on the same hand and display (live-choice.js `sameDecision`).
-const CHOICE_KEYS = ['thresholdMode', 'marketMode', 'harborMode', 'multiplierMode', 'slot1Mode', 'assertOpen', 'bpick', 'animalsMode', 'assocSpecies', 'forkBonus', 'assocMode', 'forkMenu', 'tradeMode',
-  'snapMode', 'snapCard', 'pickOpen', 'takeOpen', 'incomeMenu', 'forkSpend', 'skipMode', 'animalEnc', 'placement'];
 const saveChoice = () => ({ s: Object.fromEntries(CHOICE_KEYS.map((k) => [k, S[k]])), cards: [...cardMarks], draft: [...draftMarks], keep: [...keepSel] });
 function restoreChoice(c) {
   for (const k of CHOICE_KEYS) S[k] = c.s[k];
@@ -220,6 +219,8 @@ export function pushLive(p) {
   const firstNew = S.replay.steps.length, next = batch[batch.length - 1];
   const keep = (lined || batch.length === 1) && sameDecision(P.seat, prevActs, next.actions, prev.state, next.state);          // (the other player moved while this viewer is choosing: the choice stays, no step-through)
   for (const st of batch) { st.index = S.replay.steps.length; S.replay.steps.push(st); }
+  S.assocLast = S.assocPending ? { ...S.assocPending, at: S.replay.steps.length - 1 } : null; S.assocPending = null;          // (a university: the choice it was taken from, action-bar.js `assocBack`)
+  markAutoRun(firstNew);                                                     // (a choice in a view a placement bonus opened: one Undo with the click, action-bar.js)
   stageBreaks(S.replay);
   buildMoveList();
   $('jump').max = S.replay.steps.length - 1;
@@ -422,16 +423,19 @@ window.addEventListener('focus', stopTitleFlash);
 
 export async function playLive(action) {
   if (S.forkBusy) return;
+  parkChoice(action);                                                       // (a free action: the open decision comes back after it, park.js)
+  S.assocPending = assocViewOf(action);                                     // (a university: its Cancel / Undo reopen the choice it came from; consumed by `pushLive`)
   S.forkBusy = true;
   renderForkMoves();
   const last = S.replay.steps[S.replay.steps.length - 1];
   try {
     const ask = await playApi('/preview', { version: last.version, action: { player: action.player, kind: action.kind, args: action.args } });
     if (!ask.ok) throw new Error(ask.status === 409 ? 'Another move got in first: look at the new position.' : ask.body.message || 'that move cannot be played');
+    if (!(await confirmTokens(ask.body))) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played)
     if (ask.body.irreversible) {
       S.forkBusy = false;
       const ok = await warnIrreversible(ask.body.reason);
-      if (!ok) { refreshBar(); return; }
+      if (!ok) { S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played, action-bar.js `tickSole` / fork.js `t1Bar` keep nothing for it)
       S.forkBusy = true;
     }
     const done = await playApi('/actions', { version: last.version, action: { player: action.player, kind: action.kind, args: action.args }, request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)) });
@@ -439,7 +443,7 @@ export async function playLive(action) {
     S.forkBusy = false;
     pushLive(done.body);
   } catch (err) {
-    S.forkBusy = false;
+    S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.assocPending = null;                 // (the move failed: as a declined warning)
     renderForkMoves(err.message);
   }
 }
@@ -518,7 +522,7 @@ export function playTurnButtons(bar, acts) {
     if (!a && cls === 'confirm') continue;
     const b = el('button', 'turnbtn ' + cls, label);
     b.type = 'button'; b.disabled = !a || S.forkBusy;
-    if (a) b.onclick = () => playFork(a);
+    if (a) b.onclick = async () => { if (cls !== 'undo') { playFork(a); return; } const re = reopenAfterUndo(); await undoLast(a); if (re) re(); };          // (a run of the break's "All" income is taken back as a whole)
     bar.append(b);
   }
 }

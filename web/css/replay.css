@@ -62,7 +62,7 @@ h3 { margin: 0 0 .4rem; font-size: .95rem; }
 .board .flag-wedge { fill: #dd5749; pointer-events: none; }
 .board .flag-badge-img { clip-path: circle(48.5% at 50% 50%); pointer-events: none; }
 .board .flag-ring { fill: none; stroke: #fff; stroke-width: 2.5; pointer-events: none; }
-.board .money-border, .bonuspanel .money-border, .assocbar .money-border { fill: none; stroke: #fff; stroke-width: 3.5; pointer-events: none; }
+.board .money-border, .bonuspanel .money-border, .assocbar .money-border, .bonusbtn .money-border { fill: none; stroke: #fff; stroke-width: 3.5; pointer-events: none; }
 .board .nosprite { fill: rgba(60, 120, 176, .7); stroke: #fff; stroke-width: 3; }
 .iconchip { display: inline-flex; align-items: center; gap: .15rem; }
 .icon { vertical-align: middle; }
@@ -70,8 +70,8 @@ h3 { margin: 0 0 .4rem; font-size: .95rem; }
 .zooRow .board { flex: 1 1 0; min-width: 0; margin-bottom: 0; }
 .strip { flex: 0 0 13%; width: 13%; height: auto; display: block; border-radius: 6px; }
 .bonuspanel { flex: 0 0 16%; width: 16%; height: auto; display: block; border-radius: 6px; }
-.bonuspanel .slot-number, .assocbar .slot-number { font: 800 34px system-ui, sans-serif; fill: #fff; stroke: #222; stroke-width: 6px; paint-order: stroke; text-anchor: middle; pointer-events: none; }
-.bonuspanel .slot-label, .assocbar .slot-label { font: 700 30px system-ui, sans-serif; fill: #222; text-anchor: middle; }
+.bonuspanel .slot-number, .assocbar .slot-number, .bonusbtn .slot-number { font: 800 34px system-ui, sans-serif; fill: #fff; stroke: #222; stroke-width: 6px; paint-order: stroke; text-anchor: middle; pointer-events: none; }
+.bonuspanel .slot-label, .assocbar .slot-label, .bonusbtn .slot-label { font: 700 30px system-ui, sans-serif; fill: #222; text-anchor: middle; }
 
 /* BGA look: a wooden table with beige paper panels (the viewer only; the landing pages keep the plain theme) */
 body.viewer { --fg: #f3e9d2; --muted: #d0bf9d; --border: #8c7254; --accent: #8fd1a8; --bg: #3a2616;
@@ -754,7 +754,6 @@ body.viewer { padding-bottom: 5rem; }
 .board .placebtn.okbtn text { fill: #fff; }
 .board .placebtn.cancelbtn circle { fill: #e8c9c2; }
 .placectl { margin: .2rem 0 .6rem; padding: .5rem .6rem; border-radius: 6px; background: rgba(255, 255, 255, .5); border: 1px solid #6f5749; }
-.placehead { margin-bottom: .35rem; }
 .placeok { color: #12873a; } .placebad { color: #c0261b; }
 .forkmove.piece { display: inline-flex; align-items: center; gap: .5rem; }
 .forkmove.piece img { display: block; }
@@ -782,9 +781,8 @@ body.viewer { padding-bottom: 5rem; }
 .assoc .assocpick:hover { fill: rgba(255, 255, 255, .28); stroke: #f5c542; }
 .actionbar .tilebtn { padding: .2rem .4rem; }
 .actionbar .tilebtn.supply { opacity: .7; }
-.bonuspanel .bonuspick { fill: rgba(245, 197, 66, .14); stroke: #f5a800; stroke-width: 3; stroke-dasharray: 8 5; cursor: var(--cur-hand); }      /* (the bonuses that can be chosen are outlined) */
-.bonuspanel .bonuspick:hover { fill: rgba(245, 197, 66, .2); }
-.bonuspanel .bonuspick.on { fill: rgba(245, 197, 66, .3); stroke: #f5a800; stroke-dasharray: none; stroke-width: 5; }
+.bonuspanel .bonuspick { fill: transparent; stroke: none; cursor: var(--cur-hand); }      /* (the bonus spaces that can be freed are clicked here; no visual mark, only the hand cursor: owner 2026-12-09; the chosen one is shown on its button in the bar) */
+.projstrip .slotpick { position: absolute; top: 0; bottom: 0; cursor: var(--cur-hand); z-index: 2; }      /* (the slots of a project whose slot is chosen can be clicked on the card; no visual mark, owner 2026-12-09: projects.js `slotTargets`) */
 .modalback { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }
 .modalbox { background: #f3ead2; border: 3px solid #3b2a1c; border-radius: 12px; padding: 1.2rem 1.6rem; max-width: 30rem; font-family: system-ui, sans-serif; box-shadow: 0 8px 30px rgba(0, 0, 0, .6); }
 .modalbox h3 { margin: 0 0 .6rem; }
@@ -850,7 +848,6 @@ body.viewer { padding-bottom: 5rem; }
 /* selections that are confirmed afterwards (fork / sandbox) are blue; the plain highlight of the replay stays yellow */
 .forkpage .draftcard.marked, .forkpage .card.marked, .forkpage .folder .card.marked, .sbproject.marked { outline: 4px solid #2f80e8; outline-offset: 1px; box-shadow: 0 0 14px 3px rgba(47, 128, 232, .85); }
 .forkpage .draftcard.picked.marked { outline-color: #2ebe54; box-shadow: 0 0 0 3px #2f80e8, 0 0 14px 3px rgba(47, 128, 232, .85); }
-.bonuspanel .bonuspick.on { fill: rgba(47, 128, 232, .3); stroke: #2f80e8; }
 .assoc .assocpick:hover { stroke: #2f80e8; }
 .sbmapbtn.on { outline: 3px solid #2f80e8; }
 .abtn.gainx.on { outline: 3px solid #2f80e8; }
@@ -914,6 +911,9 @@ a.ppname.light { -webkit-text-stroke: 4px #000; paint-order: stroke fill; }     
 .encpick { fill: rgba(47, 128, 232, .22); stroke: #2f80e8; stroke-width: 4; pointer-events: all; cursor: var(--cur-hand); }
 .encpick:hover { fill: rgba(47, 128, 232, .4); }
 .encpick.on { fill: rgba(46, 190, 84, .4); stroke: #2ebe54; }
+/* the enclosures a selected animal can go to (`.animalpick`, board.js; fork.js): BGA's look, a black border and no tint; the one clicked turns BGA blue #004CFF and the bar gets Confirm (owner 2026-12-10) */
+.encpick.animalpick, .encpick.animalpick:hover { fill: transparent; stroke: #111; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.encpick.animalpick.on { stroke: #004cff; }
 .pphead .clock { margin-left: .6rem; margin-right: auto; font-size: 1rem; }
 .clock { margin-left: auto; font: 700 1.15rem ui-monospace, Consolas, monospace; padding: .05rem .5rem; border-radius: 6px; background: rgba(0, 0, 0, .12); color: #2b1d12; }
 .clock.running { background: #2f6b4f; color: #fff; }

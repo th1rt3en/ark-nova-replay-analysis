@@ -10,7 +10,8 @@ The replay shows everything because the log does. A live viewer gets `state_view
 - `owner_only`: the initial offer of the owner;
 - `until_revealed`: the action card draft and the map offers (the opponent's side stays hidden until the choice is made), the endgame discard, the seed (shown at
   the end of the game);
-- the open prompt keeps its kind and player: the arguments (which can name drawn cards) are not part of the view, the acting seat gets its own `decision`.
+- the open prompt keeps its kind and player: the arguments (which can name drawn cards) are not part of the view, the acting seat gets its own `decision`;
+  only a project's bonus choice keeps the project's key and slot (public: the card lies on the board) so every viewer draws the cube on the bonus space until it is chosen.
 """
 from typing import Any
 
@@ -76,6 +77,9 @@ def project(state: GameState, role: str) -> dict:
     pr = v.get("prompt")
     if pr:
         v["prompt"] = {"kind": pr["kind"], "player": pr["player"]}
+        pj = (pr.get("args") or {}).get("project") if pr["kind"] == "association_tasks" else None
+        if isinstance(pj, dict) and pj.get("step") == "bonus":           # (public: the project and its slot are on the board; the page keeps the cube off the slot until the bonus is chosen, frames.js `cubeHeld`)
+            v["prompt"]["args"] = {"project": {"key": pj.get("key"), "step": "bonus", "slot": pj.get("slot")}}
     v["draft"] = _project_draft(v.get("draft"), seat)
     v["map_select"] = _project_map_select(v.get("map_select"), seat)
     v["viewer"] = role

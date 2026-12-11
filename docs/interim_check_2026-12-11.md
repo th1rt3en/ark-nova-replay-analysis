@@ -1,0 +1,20 @@
+# Interim check: engine and backend changes, 6 – 11 December 2026
+
+What to check by hand in this PR. Everything marked "page" applies only to games played in the page (fork, sandbox, live play: `state.played(config)` = `confirm_turns` or `reveal_first`). Replays of BGA logs are meant to be unchanged apart from item 9: on the 43 sample logs the BGA problem list goes from 51 problems (develop) to 22 (this PR); the three map 13 games of item 9 are now clean, nothing new.
+
+## Rules (engine 0.3.0-dev, not released)
+
+1. **Animals must play an animal** (page; `game.legal_actions` / `animals_stopped`, `_has_moves_inner`, `animals_action.can_play_any`): the card is offered only when an animal can be played (level II at strength 5+ always); before the first animal, while none is playable, moves that cannot be taken back are refused and sent to the page as `blocked` (`replay/fork.py encode_actions`). Check: no position where the player has no legal move.
+2. **Order of a card's effects** (page; new `engine/order.py`, used by `game._legal_all`): a building's placement bonuses and what resolving an effect leads to come first (`focus`); a sponsor that places a building can be played only if it fits. Safety net in `_legal_all`: when the filters would leave no move, the unfiltered moves (and the skip of a sponsor's building with no place) are offered. Check for stuck states.
+3. **Mandatory vs optional** (page only, replays keep BGA's freedom): Venom, Constriction, Sprint, Monkey Gang, Snapping, the Magnets, the map's card-take bonus and map 9's continent cube cannot be passed; Determination's second action must be taken; Hypnosis, once used, must take an action (`animal_abilities.py`, `animals_action.py`, `bonuses.py`, `game.py`).
+4. **Gains that need a click** (page; pending `gain` effects with a `label`): Petting Zoo Animal, Full-throated's worker, Mark Animals II's reputation, the reputation track's conservation / X token / appeal beyond 15, sponsors' own appeal / conservation (`sponsor_extras.pay`), Talented Communicator's worker, map A's Worker hex, the association board's 3rd partner zoo worker and 4th partner zoo / 3rd university conservation (`association._space_pay`). Rhesus Monkey Park's X token is silent. A project's money / X token / conservation bonus is paid when chosen (`association._finish_project`).
+5. **Sponsor buildings** (`effects.py`, `card_programs.OPTIONAL_BUILD = {"S263"}`): Waza Large Animal Program's enclosure may be declined; Franchise Business / Expansion Area are mandatory but passed when there is no room.
+6. **Undo limits** (`engine/turns.py`): Adapt / Horse Whisperer / Scavenging / Assertion show their cards with a move of their own (`reveal_first`, `SHOWN_CHOICES`), the choice after it can be undone; `GameConfig.one_player` (fork, sandbox): the other seat's decision no longer ends the undo.
+7. **Map T1 discard** is a move of its own (`t1_discard`) in the engine, the replay (`replay/actions.py`, `engine_replay.py`; `t1_discard_state` removed) and the differential. Check the T1 sample logs.
+8. `engine/sponsors_action.py`: `can_play(..., from_display=True)` for a sponsor of the display.
+
+## Replay, live and deploy
+
+9. `replay/config.py`: map 13 labelled "Map 1" by BGA's index is corrected from the log (941429583, 945658811, 954026935); the map inference counts the map's start buildings.
+10. `live/bgalog.py`: wording (worker source, sponsor income names the sponsor, no "confirmed the turn" line, the break's clean-up before the incomes, no space before a colon); `live/projection.py`: a project's bonus choice keeps the project and slot public; `live/service.py`: `fork.is_legal`, the preview carries the Ignore / icon token info.
+11. `scripts/deploy_pages.py`: with `FORK_PUBLIC = False` the production Fork button keeps its place, paled out and unclickable (`FORK_OFF_STYLE`), instead of `display: none`; `fork.html` stays hidden. To turn the fork on: `FORK_PUBLIC = True` and drop `fork` from Cloud Run's `DISABLED_FEATURES`.

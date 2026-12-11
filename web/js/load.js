@@ -92,6 +92,7 @@ export async function fetchReplay() {
     S.forkInfo = body.fork;
     const history = Array.isArray(body.history) && !SANDBOX && !PLAY ? body.history : [];          // the game up to the fork point: its steps come first, read-only, and the fork's own steps go on with the same numbering
     S.forkAt = history.length;
+    if (!SANDBOX && !PLAY) S.autoHold = S.forkAt;                           // (the fork opens on the position of its address: a lone forced effect there waits for its own click instead of playing by itself, action-bar.js `tickSole` / `isAutoBonus`)
     body.steps = [...history, ...body.steps];
     const kept = await restoreFork(body.fork.move, body.fork.seed - 1, body.steps[S.forkAt]);          // (the moves of this fork made in this tab before a reload: forksave.js)
     if (kept) { body.steps = [...history, ...kept]; S.forkRestored = true; }

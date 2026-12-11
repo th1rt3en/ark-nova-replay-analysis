@@ -21,7 +21,7 @@ from ark_nova.engine import animal_abilities, bonuses, cards_action, cubes, game
 from ark_nova.engine.actions import Action
 from ark_nova.engine.board import board_of, footprint_cells, neighbours
 from ark_nova.engine.icons import icon_counts, requirement
-from ark_nova.engine.state import GameState
+from ark_nova.engine.state import GameState, played as played_here
 
 CAPACITY = {"petting-zoo": 3, "reptile-house": 5, "large-bird-aviary": 5, "small-aquarium": 2, "large-aquarium": 5, "underwater-tunnel": 2}
 SPECIAL_TYPES = {"Petting Zoo": ("petting-zoo",), "Reptile House": ("reptile-house",), "Large Bird Aviary": ("large-bird-aviary",),
@@ -148,7 +148,7 @@ def ability_effects(state, key: str, pairs=None) -> list:
             state.current_action.setdefault("after", []).append({"kind": "slot1", "source": key, "optional": True})
         elif name.startswith("Snapping"):
             n = int(name.split()[1])
-            out += [{"kind": "take", "source": key, "snap": True, "optional": True, **({"pair": True} if n == 2 else {})} for _ in range(n)]      # (`pair`: Snapping 2, the display may be refilled between its two snaps)
+            out += [{"kind": "take", "source": key, "snap": True, "optional": False, **({"pair": True} if n == 2 else {})} for _ in range(n)]      # (`pair`: Snapping 2, the display may be refilled between its two snaps; the snap must be taken, owner 2026-12-10)
         elif animal_abilities.supported(name):
             out += animal_abilities.effects_for(state, state.current_action["seat"], key, name, value)
     return out
@@ -228,7 +228,16 @@ def conditions_met(state: GameState, seat: int, key: str, level: int) -> bool:
         return False
     failed = failed_conditions(state, seat, key, level)
     token = any(t.type == "bonus-ignore-conditions" for t in state.players[seat].tokens)       # (the rock / water of the enclosure still counts)
-    return not failed or token or len(failed) <= len(credits(state, seat, key))          # (the credits add up: Camouflage and the Research Institute ignore 2 icons, 831125835 T63)
+    left = len(failed) - len(credits(state, seat, key))          # (the credits add up: Camouflage and the Research Institute ignore 2 icons, 831125835 T63)
+    return left <= 0 or (token and left <= TOKEN_IGNORES)          # (the token ignores up to 3 of what the credits leave)
+
+
+TOKEN_IGNORES = 3                                                  # the "Ignore 3" bonus token ignores up to 3 conditions of one animal
+
+
+def token_need(state: GameState, seat: int, key: str, level: int) -> int:
+    """How many conditions only the Ignore 3 token covers when the animal is played now (0: it is not spent)."""
+    return max(0, len(failed_conditions(state, seat, key, level)) - len(credits(state, seat, key)))
 
 
 def credits(state: GameState, seat: int, key: str) -> list:
@@ -253,6 +262,35 @@ def ignore_credit(state) -> bool:
 
 def can_single(a) -> bool:
     return a.get("variant") == 1 and max_animals(a["level"], a["strength"]) == 2 and not a["played"] and not a.get("single")
+
+
+def action_args(state: GameState):
+    """The arguments of the Animals action under way (its prompt, or the start effects before it: the reputation of level II at strength 5), None outside one."""
+    pr = state.prompt
+    if pr is None:
+        return None
+    if pr.kind == "animals_play":
+        return pr.args
+    resume = pr.args.get("resume") or {} if pr.kind == "effects" else {}
+    return resume.get("args") if resume.get("kind") == "prompt" and resume.get("prompt_kind") == "animals_play" else None
+
+
+def can_play_any(state: GameState, seat: int) -> bool:
+    """Whether an animal can be played in the Animals action under way, as the hand, the display, the money and the zoo are now (an animal already played: True).
+    The Animals action must play an animal (owner 2026-12-10, BGA's rule): with Ignore Animals the single-animal choice (ignore 1 condition) counts too."""
+    import copy
+    from ark_nova.engine.state import Prompt
+    a = action_args(state)
+    if a is None or a.get("played"):
+        return True
+    s2 = copy.deepcopy(state)
+    s2.prompt = Prompt(kind="animals_play", player=seat, args=copy.deepcopy(a))
+    if any(x.kind == "play_animal" for x in legal(s2, s2.players[seat])):
+        return True
+    if can_single(s2.prompt.args):
+        s2.prompt.args["single"] = True
+        return any(x.kind == "play_animal" for x in legal(s2, s2.players[seat]))
+    return False
 
 
 def choose_single(state: GameState, action: Action) -> None:
@@ -421,8 +459,8 @@ def legal(state: GameState, p) -> list:
                          if p.map_id != "BDW4" or _fits_money(state, p, k, False, 0, x, y)]
                 if flock_free(state, p.seat, k):
                     acts.append(Action(p.seat, "play_animal", {"card": k, "from_display": False, "flock": True, "stored": True}))
-    if a["played"] or not acts:                              # (with no animal that can be played the player can only end the action: found by self-play)
-        acts.append(Action(p.seat, "finish_animals", {}))
+    if a["played"] or (not acts and not played_here(state.config)):          # (with no animal that can be played the player can only end the action: found by self-play)
+        acts.append(Action(p.seat, "finish_animals", {}))                    # (a game played in the page: never before the first animal, the action must play one: Undo / Restart, owner 2026-12-10)
     return acts
 
 
@@ -433,6 +471,7 @@ def play(state: GameState, action: Action) -> None:
     if (Action(action.player, action.kind, {k_: v_ for k_, v_ in action.args.items() if k_ != "cubes"}) if "cubes" in action.args else action) not in legal(state, p):      # (`cubes`: the log's cube counts, not a choice)
         raise fx.IllegalEffect(f"that animal cannot be played now: {action.args}")
     k, from_display = action.args["card"], bool(action.args["from_display"])
+    mark_rep = False
     if not implemented(k):
         raise NotImplementedError(f"the play of animal {k} ({card(k)['name']}) is not implemented yet: {unsupported_abilities(k)} (see ISSUES.md)")
     failed = failed_conditions(state, p.seat, k, live_level(p, a))
@@ -461,7 +500,10 @@ def play(state: GameState, action: Action) -> None:
         i = state.display.index(k)
         state.display[i] = None
         if a.get("variant") == 4 and a["level"] >= 2 and marks.owner(state, k) == p.seat:      # Mark Animals, level II: 1 reputation for an animal with the player's own mark, whatever the source of the mark (user)
-            g._gain(state, p.seat, reputation=1)
+            if played_here(state.config):
+                mark_rep = True                                  # (a game played in the page: a button "[1 reputation] Mark Animals" with the animal's gains, owner 2026-12-10)
+            else:
+                g._gain(state, p.seat, reputation=1)
         marks.taken(state, k)
     elif action.args.get("stored"):
         p.stored.remove(k)
@@ -493,6 +535,8 @@ def play(state: GameState, action: Action) -> None:
                for res, n in (("appeal", (c.get("appeal") or 0) + own.get("appeal", 0)), ("reputation", (c.get("reputation") or 0) + own.get("reputation", 0)),
                               ("conservation", (c.get("conservationPoint") or 0) + own.get("conservation", 0))) if n]
     printed += waza_effect
+    if mark_rep:
+        printed.append({"kind": "gain", "source": "animals4", "res": "reputation", "n": 1, "label": "Mark Animals", "optional": False})
     g._gain(state, p.seat, money=own.get("money", 0), x_tokens=own.get("xtoken", 0))
     if a.get("variant") == 3 and a["level"] >= 2:            # Discount Animals, level II: pay 2 for 1 appeal, once per animal
         printed.append({"kind": "pay_appeal", "source": k, "optional": True})
@@ -509,7 +553,7 @@ def play(state: GameState, action: Action) -> None:
         pending += map_rules.crane_effects(p, b)
     if "S228" in p.sponsors and len(a["played"]) == max_animals(live_level(p, a), a["strength"]) + 1 and all(sponsor_extras.size_class(card(x)) == "small" for x in a["played"]) and not a.get("s228"):
         a["s228"] = True                                          # Waza Small Animal Program: the extra small animal is played, the snap is one of its effects (the player orders them: 889209922 turn 46)
-        pending.append({"kind": "take", "source": "S228", "snap": True, "small": True, "optional": True})
+        pending.append({"kind": "take", "source": "S228", "snap": True, "small": True, "optional": False})
     if not g._open_effects(state, p.seat, pending, {"kind": "animals_play", "args": a}):
         after_step(state, p.seat)
 
@@ -529,13 +573,17 @@ def _end(state: GameState, seat: int) -> None:
         state.current_action.setdefault("after", []).append({"kind": "reveal", "source": "animals2", "x": 4 if a["level"] == 1 else 6,
                                                               "filter": "animal", "optional": True, "cond": "no_animals"})
     if "S228" in p.sponsors and a["played"] and not a.get("s228") and all(sponsor_extras.size_class(card(k)) == "small" for k in a["played"]):
-        state.current_action.setdefault("after", []).append({"kind": "take", "source": "S228", "snap": True, "small": True, "optional": True})
+        state.current_action.setdefault("after", []).append({"kind": "take", "source": "S228", "snap": True, "small": True, "optional": False})
     _g()._end_turn(state)
 
 
 def after_step(state: GameState, seat: int) -> None:
     acts = [x for x in legal(state, state.players[seat]) if x.kind != "animals_single"]
     if not acts or all(x.kind == "finish_animals" for x in acts):
+        a = state.prompt.args
+        if acts and played_here(state.config) and a["played"] and not a.get("single") and not a.get("capped") \
+                and len(a["played"]) < max_animals(live_level(state.players[seat], a), a["strength"]):
+            return                                                    # a game played in the page: the next animal's step is shown with only Pass, as on BGA (owner 2026-12-10)
         if acts and _g().harbor_ready(state, seat) and (any(k.startswith("A") for k in state.players[seat].hand) or (state.prompt.args.get("level", 1) >= 2 and any(k and k.startswith("A") for k in state.display))):
             return                                                    # Commercial Harbor: a sale may pay for one more animal, the player ends the action
         _end(state, seat)

@@ -316,7 +316,7 @@ class LiveService:
             act = same
         if act.player != seat:
             raise NotYourSeat("that move is not yours", 403)
-        if fork._canon(act) not in {fork._canon(a) for a in legal_actions(c.state)}:
+        if not fork.is_legal(c.state, act):
             raise IllegalMove("that move is not legal now", 422)
         try:
             new = apply(c.state, act)
@@ -326,7 +326,7 @@ class LiveService:
             raise EngineStopped("game stopped, please report", 503)
         reason = turns.irreversible(c.state, act, new) if c.state.phase in turns.PLAYING and act.kind not in ("confirm_turn", "undo_last", "restart_turn") \
             and act.player == (c.state.checkpoint or {}).get("seat", c.state.active_player) else ""          # (only the player who can take moves back is warned: the turn's player, in a break the one whose income it is)
-        return {"irreversible": bool(reason), "reason": reason}
+        return {"irreversible": bool(reason), "reason": reason, "ignore_token": fork.ignore_token_info(c.state, act, new), "icon_token": fork.icon_token_info(c.state, act, new)}
 
     # ---- reading --------------------------------------------------------------------------------------------------------------------------
     def log(self, game_id: str, token: str | None) -> dict:
@@ -404,7 +404,7 @@ class LiveService:
             act = same                                                      # the other player's move came first, this one is still what the player chose
         if act.player != seat:
             raise NotYourSeat("that move is not yours", 403)
-        if fork._canon(act) not in {fork._canon(a) for a in legal_actions(c.state)}:
+        if not fork.is_legal(c.state, act):
             raise IllegalMove("that move is not legal now", 422)
         base = dataclasses.replace(c, eff=list(c.eff))                      # (the game as this move was checked against it, `_commit`)
         try:

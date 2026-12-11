@@ -6,7 +6,9 @@ bounding box) and listed in web/icons/icons.json with its size; web/js/icons.js 
 The bonus pictures exist only in HD (web/icons_hd, `HD_ICON` in web/js/icons.js): their ids are not cut again, and their entries in icons.json
 (the size, which gives the aspect, and the HD file) are kept as they are.
 
-Needs Pillow and numpy:  python scripts/build_icons.py [--contact-sheet out.png]
+The partner zoo tiles r1c2..r1c6 are then given a thicker outline by scripts/thicken_partner_outline.py (called at the end, same outline width as the universities).
+
+Needs Pillow, numpy and scipy:  python scripts/build_icons.py [--contact-sheet out.png]
 """
 import argparse
 import json
@@ -79,6 +81,8 @@ def main() -> None:
         if name in old:
             meta[name] = old[name]
     (OUT / "icons.json").write_text(json.dumps(meta, indent=4))
+    from thicken_partner_outline import main as thicken_partner_zoos      # the partner zoo tiles (r1c2..r1c6) get the universities' outline width
+    thicken_partner_zoos()
     print(f"saved {len(meta)} icons to {OUT}")
     if args.contact_sheet:
         cols, cell = 10, 200
