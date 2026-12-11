@@ -45,9 +45,9 @@ def test_expedition_is_two_buttons_and_needs_a_person_for_the_first():
     pending = [{"kind": "expedition", "source": "S270", "optional": True, "player": 0}]
     entry = {"kind": "expedition", "index": 0}
     no_person = _expedition_buttons(_state(["S201"]), pending, entry)
-    assert [(b["name"], b["option"], b["enabled"]) for b in no_person] == [("Expedition", "send", False), ("Scuba Dive 3", "scuba", True)]
+    assert [(b["name"], b["option"], b["enabled"]) for b in no_person] == [("Scuba Dive 3", "scuba", True), ("Expedition", "send", False)]      # (Scuba Dive first: owner 2026-12-11)
     with_person = _expedition_buttons(_state([_person()]), pending, entry)
-    assert with_person[0]["enabled"] is True
+    assert with_person[1]["enabled"] is True
 
 
 def test_other_effects_keep_their_one_button():
