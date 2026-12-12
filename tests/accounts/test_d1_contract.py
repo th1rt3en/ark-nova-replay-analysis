@@ -127,3 +127,15 @@ def test_mini_games_through_the_worker(client):
     store.purge(g)
     assert store.submissions(g) == [] and store.used_sources(g) == set() and store.get_puzzle(h, "2026-10-10") is not None
     store.purge(h)
+
+
+def test_roles_through_the_worker(client):
+    store = D1AccountStore(client)
+    a = store.create_account(draft("R" + uuid.uuid4().hex[:10]), None)
+    assert store.grant_role(a.id, "caster", "script", "2026-12-12T10:00:00") is True
+    assert store.grant_role(a.id, "caster", "script", "2026-12-12T10:00:00") is False
+    assert store.roles_of(a.id) == ["caster"]
+    assert store.revoke_role(a.id, "caster", "script", "2026-12-12T10:01:00") == "revoked"
+    assert store.revoke_role(a.id, "caster", "script", "2026-12-12T10:01:00") == "absent"
+    store.add_audit("2026-12-12T10:02:00", "script", "grant", a.id, '{"role":"caster"}')
+    assert any(r["target_id"] == a.id for r in store.audit_log(20))

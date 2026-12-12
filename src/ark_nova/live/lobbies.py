@@ -35,7 +35,7 @@ IDLE_SECONDS = 90                            # a lobby whose host (a member) has
 INVITE_SECONDS = 600                         # an invitation that nobody answered is dropped after this long
 STARTED_KEEP_SECONDS = 12 * 3600             # a started lobby stays (members are sent to the table by it, everybody finds the game in the list of the games in progress) this long
 NOTICE_KEEP = 20
-OPS = ("create", "list", "get", "join", "leave", "kick", "invite", "cancel_invite", "answer", "inbox", "online", "begin_start", "finish_start", "abort_start", "notify")
+OPS = ("create", "list", "get", "join", "leave", "kick", "invite", "cancel_invite", "answer", "inbox", "online", "begin_start", "finish_start", "abort_start", "notify", "tell")
 TICKET_SECONDS = 300                         # a ticket for a page's WebSocket (see `make_ticket`) is good for this long
 
 
@@ -48,6 +48,11 @@ class LobbyError(LiveError):
 def _label(mode: str) -> str:
     from ark_nova.live.service import GAME_MODES
     return GAME_MODES.get(mode, (mode, ""))[0]
+
+
+def _check_notice(account_id, notice) -> None:
+    if not isinstance(account_id, str) or not account_id or len(account_id) > 40 or not isinstance(notice, dict) or not isinstance(notice.get("type"), str) or len(json.dumps(notice)) > 2000:
+        raise LobbyError("send {account_id, notice: {type, ...}} (at most 2000 bytes)", 422, "bad_request")
 
 
 class MemoryLobbies:
@@ -83,6 +88,12 @@ class MemoryLobbies:
 
     def op_notify(self, topic) -> dict:
         return {"ok": True}                      # (the twin has no sockets: its pages ask)
+
+    def op_tell(self, account_id, notice) -> dict:
+        """A one-shot notice for one account from Cloud Run (role changes, tournament matches): the page gets it with its next `inbox`."""
+        _check_notice(account_id, notice)
+        self._tell(account_id, dict(notice))
+        return {"ok": True}
 
     # ---- lobbies --------------------------------------------------------------------------------------------------------------------
     def _sweep(self) -> None:
@@ -394,6 +405,10 @@ class LobbyService:
 
     def notify(self, topic: str) -> None:
         self.store.call("notify", topic=topic)
+
+    def tell(self, account_id: str, notice: dict) -> None:
+        """A one-shot notice for one account (shown by `notify.js` on every page)."""
+        self.store.call("tell", account_id=account_id, notice=notice)
 
     def create(self, account, settings: dict) -> dict:
         if bool(settings.get("rated")) and getattr(self.live, "ratings", None) is None:

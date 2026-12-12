@@ -41,6 +41,22 @@ def session_token(request: Request) -> Optional[str]:
     return request.cookies.get(COOKIE)
 
 
+async def json_body(request: Request, allowed_origins: list[str]) -> dict:
+    """The JSON object of a POST from this site (the origin check, the size limit): AccountError otherwise."""
+    if not same_origin(request, allowed_origins):
+        raise AccountError(403, "bad_origin", "This request did not come from the site.")
+    raw = await request.body()
+    if len(raw) > MAX_BODY:
+        raise AccountError(413, "too_large", "That request is too large.")
+    try:
+        data = json.loads(raw or b"{}")
+    except ValueError:
+        raise AccountError(422, "bad_json", "The body must be JSON.")
+    if not isinstance(data, dict):
+        raise AccountError(422, "bad_json", "The body must be a JSON object.")
+    return data
+
+
 def turnstile_verifier(secret: str) -> Callable[[str, str], bool]:
     """Asks Cloudflare whether a Turnstile token is valid (the signup form shows the widget when TURNSTILE_SITE_KEY is set)."""
     def verify(token: str, ip: str) -> bool:
@@ -57,24 +73,13 @@ def turnstile_verifier(secret: str) -> Callable[[str, str], bool]:
 PLAYER_ID = re.compile(r"^(\d{1,12}|P\d{1,9})$")
 
 
-def add_routes(app: FastAPI, service: AccountService, allowed_origins: list[str], turnstile_site_key: str = "", verify_turnstile: Optional[Callable[[str, str], bool]] = None) -> None:
+def add_routes(app: FastAPI, service: AccountService, allowed_origins: list[str], turnstile_site_key: str = "", verify_turnstile: Optional[Callable[[str, str], bool]] = None, roles=None) -> None:
     @app.exception_handler(AccountError)
     async def _account_error(_: Request, e: AccountError):
         return _error(e.status, e.code, e.message)
 
     async def body_of(request: Request) -> dict:
-        if not same_origin(request, allowed_origins):
-            raise AccountError(403, "bad_origin", "This request did not come from the site.")
-        raw = await request.body()
-        if len(raw) > MAX_BODY:
-            raise AccountError(413, "too_large", "That request is too large.")
-        try:
-            data = json.loads(raw or b"{}")
-        except ValueError:
-            raise AccountError(422, "bad_json", "The body must be JSON.")
-        if not isinstance(data, dict):
-            raise AccountError(422, "bad_json", "The body must be a JSON object.")
-        return data
+        return await json_body(request, allowed_origins)
 
     def with_cookie(request: Request, content: dict, token: Optional[str]) -> JSONResponse:
         resp = JSONResponse(content)
@@ -89,7 +94,7 @@ def add_routes(app: FastAPI, service: AccountService, allowed_origins: list[str]
     def me(request: Request):
         token = session_token(request)
         acc = service.account_for(token)
-        content = {"enabled": True, "account": service.public(acc) if acc else None}
+        content = {"enabled": True, "account": {**service.public(acc), "roles": roles.roles_of(acc) if roles is not None else []} if acc else None}
         if token:                                  # the login slides on the server when it is used (account_for): the cookie slides with it (every page asks `me`),
             return with_cookie(request, content, token if acc else None)          # and a cookie of a session that has ended is taken away
         return content

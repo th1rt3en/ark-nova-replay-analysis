@@ -197,3 +197,28 @@ describe("saved maps", () => {
         expect((await make("u3", "Again")).body.result.id).not.toBe(id);                             // (an id is not used twice)
     });
 });
+
+describe("roles", () => {
+    it("grants, keeps the last admin, revokes and grants again", async () => {
+        const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+        expect(await res("role.grant", { account_id: "r1", role: "admin", by: "script", at: "2026-12-12T10:00:00" })).toBe(true);
+        expect(await res("role.grant", { account_id: "r1", role: "admin", by: "script", at: "2026-12-12T10:01:00" })).toBe(false);
+        expect(await res("role.revoke", { account_id: "r1", role: "admin", by: "r1", at: "t" })).toBe("last_admin");
+        expect(await res("role.revoke", { account_id: "r2", role: "admin", by: "r1", at: "t" })).toBe("absent");
+        await res("role.grant", { account_id: "r2", role: "admin", by: "r1", at: "2026-12-12T10:02:00" });
+        await res("role.grant", { account_id: "r2", role: "caster", by: "r1", at: "2026-12-12T10:03:00" });
+        expect(await res("role.revoke", { account_id: "r1", role: "admin", by: "r2", at: "2026-12-12T10:04:00" })).toBe("revoked");
+        expect(await res("role.of", { account_id: "r1" })).toEqual([]);
+        expect(await res("role.of", { account_id: "r2" })).toEqual(["admin", "caster"]);
+        expect(await res("role.revoke", { account_id: "r2", role: "admin", by: "r2", at: "t" })).toBe("last_admin");
+        expect(await res("role.grant", { account_id: "r1", role: "admin", by: "r2", at: "2026-12-12T10:05:00" })).toBe(true);
+        expect((await res("role.holders", {})).map((h: any) => [h.account_id, h.role])).toEqual([["r2", "admin"], ["r1", "admin"], ["r2", "caster"]]);
+    });
+
+    it("keeps the audit log newest first", async () => {
+        await op("audit.add", { at: "2026-12-12T11:00:00", actor_id: "script", action: "grant", target_id: "r1", detail: '{"role":"admin"}' });
+        await op("audit.add", { at: "2026-12-12T11:01:00", actor_id: "r1", action: "grant", target_id: "r2", detail: '{"role":"caster"}' });
+        const rows = (await op("audit.list", { limit: 2 })).body.result;
+        expect(rows.map((r: any) => r.target_id)).toEqual(["r2", "r1"]);
+    });
+});

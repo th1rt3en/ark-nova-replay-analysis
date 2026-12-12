@@ -115,6 +115,25 @@ class AccountStore(Protocol):
 
     def delete_map(self, account_id: str, map_id: str) -> bool: ...
 
+    # ---- roles (`accounts/roles.py`, docs/casting_plan.md section 3) and the admins' audit log
+    def roles_of(self, account_id: str) -> list[str]:
+        """The roles the account holds now (not the revoked ones), sorted."""
+
+    def role_holders(self) -> list[dict]:
+        """{account_id, role, granted_by, granted_at} of every role held now, by role then grant time."""
+
+    def grant_role(self, account_id: str, role: str, by: str, at: str) -> bool:
+        """Gives the role; False when the account holds it already (nothing changes)."""
+
+    def revoke_role(self, account_id: str, role: str, by: str, at: str) -> str:
+        """Takes the role away: "revoked", "absent" (not held) or "last_admin" (the only admin left keeps the role; checked in the same step as the change)."""
+
+    def add_audit(self, at: str, actor_id: str, action: str, target_id: str, detail: str) -> None:
+        """One line of the admins' audit log (`detail` is JSON text)."""
+
+    def audit_log(self, limit: int = 100) -> list[dict]:
+        """{id, at, actor_id, action, target_id, detail} newest first."""
+
 
 class MemoryStore:
     def __init__(self):
@@ -127,6 +146,8 @@ class MemoryStore:
         self._tables: dict[tuple, dict] = {}
         self._maps: dict[str, dict] = {}
         self._m = 0
+        self._roles: dict[tuple, dict] = {}                               # (account id, role) -> the row, revoked ones too
+        self._audit: list[dict] = []
 
     def create_account(self, account, bga_id):
         with self._lock:
@@ -271,6 +292,41 @@ class MemoryStore:
             del self._maps[map_id]
             return True
 
+    def roles_of(self, account_id):
+        with self._lock:
+            return sorted(r for (a, r), row in self._roles.items() if a == account_id and not row["revoked_at"])
+
+    def role_holders(self):
+        with self._lock:
+            rows = [{"account_id": a, "role": r, "granted_by": row["granted_by"], "granted_at": row["granted_at"]} for (a, r), row in self._roles.items() if not row["revoked_at"]]
+        return sorted(rows, key=lambda x: (x["role"], x["granted_at"], x["account_id"]))
+
+    def grant_role(self, account_id, role, by, at):
+        with self._lock:
+            row = self._roles.get((account_id, role))
+            if row is not None and not row["revoked_at"]:
+                return False
+            self._roles[(account_id, role)] = {"granted_by": by, "granted_at": at, "revoked_at": "", "revoked_by": ""}
+            return True
+
+    def revoke_role(self, account_id, role, by, at):
+        with self._lock:
+            row = self._roles.get((account_id, role))
+            if row is None or row["revoked_at"]:
+                return "absent"
+            if role == "admin" and sum(1 for (_, r), x in self._roles.items() if r == "admin" and not x["revoked_at"]) <= 1:
+                return "last_admin"
+            row.update(revoked_at=at, revoked_by=by)
+            return "revoked"
+
+    def add_audit(self, at, actor_id, action, target_id, detail):
+        with self._lock:
+            self._audit.append({"id": len(self._audit) + 1, "at": at, "actor_id": actor_id, "action": action, "target_id": target_id, "detail": detail})
+
+    def audit_log(self, limit=100):
+        with self._lock:
+            return [dict(x) for x in reversed(self._audit[-limit:])]
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, id_source TEXT NOT NULL, username TEXT NOT NULL, username_lower TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
@@ -285,6 +341,11 @@ CREATE INDEX IF NOT EXISTS custom_maps_by_account ON custom_maps (account_id);
 CREATE TABLE IF NOT EXISTS account_tables (account_id TEXT NOT NULL, game_id TEXT NOT NULL, seat INTEGER NOT NULL, opponent_id TEXT NOT NULL DEFAULT '', rated INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'live', result TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, ended_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (account_id, game_id));
 CREATE INDEX IF NOT EXISTS account_tables_by_account ON account_tables (account_id, created_at);
+CREATE TABLE IF NOT EXISTS account_roles (account_id TEXT NOT NULL, role TEXT NOT NULL, granted_by TEXT NOT NULL, granted_at TEXT NOT NULL, revoked_at TEXT NOT NULL DEFAULT '',
+    revoked_by TEXT NOT NULL DEFAULT '', PRIMARY KEY (account_id, role));
+CREATE INDEX IF NOT EXISTS account_roles_by_role ON account_roles (role, revoked_at);
+CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, target_id TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '{}');
 """
 FIELDS = ("id", "id_source", "username", "username_lower", "password_hash", "recovery_hash", "created_at", "last_login_at", "bga_elo_seed", "rating", "rated_games", "rated_wins", "deleted_at")
 
@@ -459,3 +520,34 @@ class SqliteStore:
     def delete_map(self, account_id, map_id):
         with self._lock, self._db:
             return self._db.execute("DELETE FROM custom_maps WHERE id = ? AND account_id = ?", (map_id, account_id)).rowcount > 0
+
+    def roles_of(self, account_id):
+        with self._lock:
+            return [r[0] for r in self._db.execute("SELECT role FROM account_roles WHERE account_id = ? AND revoked_at = '' ORDER BY role", (account_id,))]
+
+    def role_holders(self):
+        with self._lock:
+            return [dict(r) for r in self._db.execute("SELECT account_id, role, granted_by, granted_at FROM account_roles WHERE revoked_at = '' ORDER BY role, granted_at, account_id")]
+
+    def grant_role(self, account_id, role, by, at):
+        with self._lock, self._db:
+            cur = self._db.execute("INSERT INTO account_roles (account_id, role, granted_by, granted_at) VALUES (?, ?, ?, ?) ON CONFLICT (account_id, role) DO UPDATE SET "
+                                   "granted_by = excluded.granted_by, granted_at = excluded.granted_at, revoked_at = '', revoked_by = '' WHERE revoked_at != ''", (account_id, role, by, at))
+            return cur.rowcount > 0
+
+    def revoke_role(self, account_id, role, by, at):
+        with self._lock, self._db:                                  # one statement: the count of admins is read where the row is changed
+            cur = self._db.execute("UPDATE account_roles SET revoked_at = ?, revoked_by = ? WHERE account_id = ? AND role = ? AND revoked_at = '' AND "
+                                   "(role != 'admin' OR (SELECT COUNT(*) FROM account_roles WHERE role = 'admin' AND revoked_at = '') > 1)", (at, by, account_id, role))
+            if cur.rowcount:
+                return "revoked"
+            held = self._db.execute("SELECT 1 FROM account_roles WHERE account_id = ? AND role = ? AND revoked_at = ''", (account_id, role)).fetchone()
+            return "last_admin" if held else "absent"
+
+    def add_audit(self, at, actor_id, action, target_id, detail):
+        with self._lock, self._db:
+            self._db.execute("INSERT INTO admin_audit (at, actor_id, action, target_id, detail) VALUES (?, ?, ?, ?, ?)", (at, actor_id, action, target_id, detail))
+
+    def audit_log(self, limit=100):
+        with self._lock:
+            return [dict(r) for r in self._db.execute("SELECT id, at, actor_id, action, target_id, detail FROM admin_audit ORDER BY id DESC LIMIT ?", (limit,))]

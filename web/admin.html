@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/brand/favicon.ico" sizes="any">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<title>Admin - Park Nova</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/css/lobbies.css">
+<link rel="stylesheet" href="/css/park-fonts.css">
+<link rel="stylesheet" href="/css/poster-page.css">
+<link rel="stylesheet" href="/css/poster-content.css">
+</head>
+<body class="landing poster m-editor">
+<p class="small"><a href="/">&larr; Park Nova</a></p>
+<main class="lobbies">
+<h1>Admin</h1>
+<p class="muted">Account roles: <b>admin</b> (roles, tournaments, matches, caster approvals) and <b>caster</b> (casts tournament matches). Every change is in the audit log and is told to every admin.</p>
+<div id="login" hidden class="banner"><span>Log in with an admin account.</span><button type="button" class="go" id="loginbtn">Log in / Sign up</button></div>
+<p id="denied" hidden class="muted">This page is for admins.</p>
+
+<section id="roles" hidden>
+  <h2>Roles</h2>
+  <form id="grant" class="row">
+    <input id="who" placeholder="Username or account id" autocomplete="off" required maxlength="40">
+    <select id="role"><option value="caster">caster</option><option value="admin">admin</option></select>
+    <button type="submit" class="go">Grant</button>
+  </form>
+  <p class="msg" id="msg" role="alert"></p>
+  <div id="holders" aria-live="polite">Loading&hellip;</div>
+</section>
+
+<section id="auditbox" hidden>
+  <h2>Audit log</h2>
+  <div id="audit">Loading&hellip;</div>
+</section>
+</main>
+<script type="module" src="/js/admin.js"></script>
+<script type="module" src="/js/account.js"></script>
+</body>
+</html>

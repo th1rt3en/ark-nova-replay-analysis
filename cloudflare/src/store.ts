@@ -137,6 +137,23 @@ const OPS: Record<string, Op> = {
         return out.meta.changes > 0 ? first(db, "SELECT * FROM custom_maps WHERE id = ?", str(a.id)) : null;
     },
     "cmap.delete": async (db, a) => (await db.prepare("DELETE FROM custom_maps WHERE id = ? AND account_id = ?").bind(str(a.id), str(a.account_id)).run()).meta.changes > 0,
+    // ---- roles (migrations/0006_roles.sql): a revoked role keeps its row (revoked_at set); the last admin cannot be revoked, checked in the statement that revokes
+    "role.of": async (db, a) => (await db.prepare("SELECT role FROM account_roles WHERE account_id = ? AND revoked_at = '' ORDER BY role").bind(str(a.account_id)).all<{ role: string }>()).results.map((r) => r.role),
+    "role.holders": async (db) => (await db.prepare("SELECT account_id, role, granted_by, granted_at FROM account_roles WHERE revoked_at = '' ORDER BY role, granted_at, account_id").all()).results,
+    "role.grant": async (db, a) => (await db.prepare("INSERT INTO account_roles (account_id, role, granted_by, granted_at) VALUES (?, ?, ?, ?) ON CONFLICT (account_id, role) DO UPDATE SET granted_by = excluded.granted_by, granted_at = excluded.granted_at, revoked_at = '', revoked_by = '' WHERE revoked_at != ''")
+        .bind(str(a.account_id), str(a.role), str(a.by), str(a.at)).run()).meta.changes > 0,
+    "role.revoke": async (db, a) => {
+        const acct = str(a.account_id), role = str(a.role);
+        const out = await db.prepare("UPDATE account_roles SET revoked_at = ?, revoked_by = ? WHERE account_id = ? AND role = ? AND revoked_at = '' AND (role != 'admin' OR (SELECT COUNT(*) FROM account_roles WHERE role = 'admin' AND revoked_at = '') > 1)")
+            .bind(str(a.at), str(a.by), acct, role).run();
+        if (out.meta.changes > 0) return "revoked";
+        return (await first(db, "SELECT 1 AS x FROM account_roles WHERE account_id = ? AND role = ? AND revoked_at = ''", acct, role)) ? "last_admin" : "absent";
+    },
+    "audit.add": async (db, a) => {
+        await db.prepare("INSERT INTO admin_audit (at, actor_id, action, target_id, detail) VALUES (?, ?, ?, ?, ?)").bind(str(a.at), str(a.actor_id), str(a.action), str(a.target_id ?? ""), str(a.detail ?? "{}")).run();
+        return null;
+    },
+    "audit.list": async (db, a) => (await db.prepare("SELECT id, at, actor_id, action, target_id, detail FROM admin_audit ORDER BY id DESC LIMIT ?").bind(Math.min(500, num(a.limit))).all()).results,
     // ---- mini games
     "mg.get_puzzle": (db, a) => first(db, "SELECT * FROM minigame_puzzles WHERE game_key = ? AND day = ?", str(a.game_key), str(a.day)),
     "mg.create_puzzle": async (db, a) => {

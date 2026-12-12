@@ -250,3 +250,14 @@ describe("the map options", () => {
         expect((await ok("create", { account: fresh("mapopts2").A, settings: { map_options: { alt: "nonsense" } } })).map_options).toEqual({});
     });
 });
+
+describe("notices from Cloud Run", () => {
+    it("tell puts one notice in an account's inbox, once, and refuses what is not a notice", async () => {
+        const { A: a } = fresh("t1");
+        expect(await ok("tell", { account_id: a.id, notice: { type: "role_grant", role: "caster" } })).toEqual({ ok: true });
+        expect((await ok("inbox", { account: a })).notices.map((n: any) => n.type)).toEqual(["role_grant"]);
+        expect((await ok("inbox", { account: a })).notices).toEqual([]);
+        expect((await call("tell", { account_id: a.id, notice: { no: "type" } })).status).toBe(422);
+        expect((await call("tell", { account_id: a.id, notice: { type: "x", text: "y".repeat(3000) } })).status).toBe(422);
+    });
+});

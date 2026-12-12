@@ -104,3 +104,22 @@ class D1AccountStore:
 
     def delete_map(self, account_id, map_id):
         return bool(self.c.call("cmap.delete", {"account_id": account_id, "id": map_id}, retry=True))
+
+    # ---- roles and the admins' audit log (cloudflare/migrations/0006_roles.sql)
+    def roles_of(self, account_id):
+        return list(self.c.call("role.of", {"account_id": account_id}, retry=True))
+
+    def role_holders(self):
+        return list(self.c.call("role.holders", {}, retry=True))
+
+    def grant_role(self, account_id, role, by, at):
+        return bool(self.c.call("role.grant", {"account_id": account_id, "role": role, "by": by, "at": at}, retry=True))      # (a repeat finds the role held: False, nothing changes)
+
+    def revoke_role(self, account_id, role, by, at):
+        return self.c.call("role.revoke", {"account_id": account_id, "role": role, "by": by, "at": at}, retry=True)
+
+    def add_audit(self, at, actor_id, action, target_id, detail):
+        self.c.call("audit.add", {"at": at, "actor_id": actor_id, "action": action, "target_id": target_id, "detail": detail})     # (not retried: a repeat would write the line twice)
+
+    def audit_log(self, limit=100):
+        return list(self.c.call("audit.list", {"limit": limit}, retry=True))
