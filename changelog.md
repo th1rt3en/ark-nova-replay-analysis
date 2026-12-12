@@ -7117,3 +7117,7 @@ In a tournament game (`GET /api/games/<id>` answers `tournament: true`) the play
 - In caster mode the Chat tab has a gold reminder above the input: "The players read this chat: say nothing about the hidden cards." (`.castchatwarn`).
 
 BACKEND: the Table Durable Object relays the samples to the caster sockets only (never the other seat or spectators), after a fixed-shape check (`checkCursor`) and at most 20 a second per seat (`cursorAllowed`); nothing is stored.
+
+## 152. The end screen of a tournament match's true tie
+
+`EndStats.render` takes `tieToSecond`: when the scores are equal and nobody conceded, the second player (seat 1) is named the winner ("<name> wins", the crown on their side) with the note "A tie on points: in a tournament match the player who went second wins". The play page passes `S.play.tournament` (from `GET /api/games/<id>`, read for every viewer now), `web/end.html` passes `tie_to_second` of `GET /api/games/<id>/result` (the registry's config keeps the table's `tournament`).

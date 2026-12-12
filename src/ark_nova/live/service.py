@@ -660,12 +660,14 @@ class LiveService:
                 result = None
         stamp = lambda v: v.isoformat() if hasattr(v, "isoformat") else v        # noqa: E731 (BigQuery returns datetimes)
         try:
-            rated = bool(json.loads(row.get("config") or "{}").get("rated"))
+            cfg = json.loads(row.get("config") or "{}")
         except ValueError:
-            rated = False
+            cfg = {}
+        rated = bool(cfg.get("rated"))
+        tie_to_second = bool((cfg.get("tournament") or {}).get("tie_to_second"))  # (a tournament match: a true tie is the second player's win, the end page says so)
         return {"game_id": game_id, "status": row["status"], "end_reason": row.get("end_reason"), "names": list(row.get("player_names") or []), "maps": list(row.get("maps") or []),
                 "marine_worlds": row.get("marine_worlds"), "result": result, "n_actions": row.get("n_actions"), "started_at": stamp(row.get("started_at")), "ended_at": stamp(row.get("ended_at")),
-                "replayable": bool(row.get("gcs_path")), "engine_version": row.get("engine_version"), "stats": self._stats(row), "rated": rated, "ratings": self.rating_changes(game_id) if rated else []}
+                "replayable": bool(row.get("gcs_path")), "engine_version": row.get("engine_version"), "stats": self._stats(row), "rated": rated, "tie_to_second": tie_to_second, "ratings": self.rating_changes(game_id) if rated else []}
 
     def _stats(self, row: dict) -> dict | None:
         """The statistics stored in the record of the game (computed now for a record that has none)."""

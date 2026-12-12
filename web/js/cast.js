@@ -292,9 +292,9 @@ function drawBar() {                                                         // 
 // The play page calls this once it has booted: a seat only learns who casts (pushed `casters`), a spectator may be a caster.
 export async function castBoot() {
   drawBar();
-  if (P.seat !== null) {                                                    // a player: is this a tournament game (the cursor goes to the casters)?
-    const r = await fetch('/api/games/' + encodeURIComponent(P.id), { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-    P.tournament = !!(r && r.tournament);
+  const lobby = await fetch('/api/games/' + encodeURIComponent(P.id), { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  P.tournament = !!(lobby && lobby.tournament);                             // (a tournament game: a player's cursor goes to the casters; a true tie is the second player's win)
+  if (P.seat !== null) {
     if (P.tournament) startSending();
     drawBar();
     return;

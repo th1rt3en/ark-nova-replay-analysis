@@ -52,3 +52,11 @@ def test_a_series_keeps_each_games_number_and_the_series_score():
     assert [r["players"][0]["username"] for r in games] == ["Alice", "Bobby"]                  # (the first player alternates)
     assert [r["players"][r["winner"]]["username"] for r in games] == ["Alice", "Alice"]
     assert out["series"] == [{"series_id": s["id"], "format": "Bo3", "players": {"a": w.id_of("Alice"), "b": w.id_of("Bobby")}, "score": {"a": 2, "b": 0}, "winner": "a", "match_ids": ids}]
+
+
+def test_the_end_page_learns_the_tie_rule_of_a_tournament_match():
+    w = Tour()
+    mid = w.match(w.tournament(first_player="player_a"))["id"]
+    gid = w.both_ready(mid)["game_id"]
+    w.concede(gid, 1)
+    assert w.alice.get(f"/api/games/{gid}/result").json()["tie_to_second"] is True             # (web/end.html and the play page name the second player the winner of a true tie)

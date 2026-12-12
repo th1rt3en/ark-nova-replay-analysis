@@ -286,7 +286,7 @@ function showGameEnd(end) {
   const conceded = end.conceded === 0 || end.conceded === 1;
   const w = end.winner === 0 || end.winner === 1 ? end.winner : null;
   try {
-    EndStats.render($('endstats'), { names, scores: end.scores || [], winner: end.winner, conceded: conceded ? end.conceded : null, status: end.abandoned ? 'abandoned' : conceded ? 'conceded' : 'finished', reason: end.reason, stats: end.stats });
+    EndStats.render($('endstats'), { names, scores: end.scores || [], winner: end.winner, conceded: conceded ? end.conceded : null, status: end.abandoned ? 'abandoned' : conceded ? 'conceded' : 'finished', reason: end.reason, stats: end.stats, tieToSecond: P.tournament || !!end.tieToSecond });
   } catch (err) { console.error('end screen', err); return; }                // (not marked as shown: the next check draws it again)
   P.endShown = true;
   const bar = $('endbar');
@@ -312,7 +312,7 @@ async function endFromResult() {
     if (r && r.ok) {
       const d = await r.json();
       if (d.status === 'abandoned') { showGameEnd({ abandoned: true, scores: [], winner: null }); if (P.endShown) return; }
-      else if (d.stats && d.result) { showGameEnd({ scores: d.result.scores || [], winner: d.result.winner, conceded: d.result.conceded, reason: d.result.reason || (/overtime/.test(d.end_reason || '') ? 'overtime' : undefined), stats: d.stats.players }); if (P.endShown) return; }
+      else if (d.stats && d.result) { showGameEnd({ tieToSecond: !!d.tie_to_second, scores: d.result.scores || [], winner: d.result.winner, conceded: d.result.conceded, reason: d.result.reason || (/overtime/.test(d.end_reason || '') ? 'overtime' : undefined), stats: d.stats.players }); if (P.endShown) return; }
     }
     await new Promise((ok) => setTimeout(ok, 1000));
   }
