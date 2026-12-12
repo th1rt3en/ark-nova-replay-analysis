@@ -222,3 +222,19 @@ describe("roles", () => {
         expect(rows.map((r: any) => r.target_id)).toEqual(["r2", "r1"]);
     });
 });
+
+describe("tournament documents", () => {
+    it("numbers ids per kind, refuses a stale write and lists by tournament and by player", async () => {
+        const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+        expect([await res("tdoc.next_id", { kind: "match" }), await res("tdoc.next_id", { kind: "match" }), await res("tdoc.next_id", { kind: "tournament" })]).toEqual(["TM1", "TM2", "TR1"]);
+        expect((await op("tdoc.next_id", { kind: "lobby" })).status).toBe(422);
+        const doc = (status: string) => ({ kind: "match", id: "TM1", data: JSON.stringify({ status }), tournament_id: "TR1", account_a: "P1", account_b: "P2", status, at: "t" });
+        expect(await res("tdoc.put", { ...doc("open"), expected: 0 })).toBe(1);
+        expect(await res("tdoc.put", { ...doc("again"), expected: 0 })).toBeNull();
+        expect(await res("tdoc.put", { ...doc("started"), expected: 1 })).toBe(2);
+        expect(await res("tdoc.put", { ...doc("late"), expected: 1 })).toBeNull();
+        expect(await res("tdoc.get", { kind: "match", id: "TM1" })).toEqual({ data: '{"status":"started"}', version: 2 });
+        expect((await res("tdoc.list", { kind: "match", account: "P2", limit: 10 })).length).toBe(1);
+        expect(await res("tdoc.list", { kind: "match", tournament_id: "TR9", limit: 10 })).toEqual([]);
+    });
+});

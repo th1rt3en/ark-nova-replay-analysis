@@ -32,6 +32,28 @@
   <div id="holders" aria-live="polite">Loading&hellip;</div>
 </section>
 
+<section id="tourbox" hidden>
+  <h2>Tournaments</h2>
+  <form id="newtour" class="row">
+    <input id="tname" placeholder="Tournament name" maxlength="80" required>
+    <select id="tfirst" title="Who goes first in a match (and in game 1 of a series)"><option value="random">First player: by chance</option><option value="player_a">First player: the player listed first</option></select>
+    <label><input type="checkbox" id="tmw"> Marine Worlds</label>
+    <button type="submit" class="go">Create</button>
+  </form>
+  <p>
+    <select id="tpick"></select>
+  </p>
+  <form id="newmatch" class="row" hidden>
+    <input id="pa" placeholder="Player A (username)" maxlength="40" required>
+    <input id="pb" placeholder="Player B (username)" maxlength="40" required>
+    <input id="plabel" placeholder="Label (optional)" maxlength="80">
+    <select id="pformat"><option value="">One match</option><option>Bo1</option><option>Bo2</option><option>Bo3</option><option>Bo5</option><option>Bo7</option></select>
+    <button type="submit" class="go">Add</button>
+  </form>
+  <p class="msg" id="tmsg" role="alert"></p>
+  <div id="tlist"></div>
+</section>
+
 <section id="auditbox" hidden>
   <h2>Audit log</h2>
   <div id="audit">Loading&hellip;</div>

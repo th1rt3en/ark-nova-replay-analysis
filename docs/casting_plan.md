@@ -424,6 +424,7 @@ develop first.
 ## 10. Work packages
 
 Progress: C1 built on the branch `casting` (2026-12-12): roles, audit log, admin routes and page, `grant_role.py`, the lobby notice op `tell`.
+C2 built (2026-12-12): tournaments, series, matches (`tournaments/`, migration 0007 `tournament_docs`), the match page, the admin page's Tournaments section, the result data at the wrap-up (most of C9: `GET /api/tournaments/{id}/results`).
 
 | # | Package | Main pieces | Tests |
 |---|---|---|---|

@@ -53,8 +53,8 @@ async function setAccount() {
   const admin = !!(acc && (acc.roles || []).includes('admin'));
   $('login').hidden = !!acc || !me;
   $('denied').hidden = !acc || admin;
-  $('roles').hidden = $('auditbox').hidden = !admin;
-  if (admin) load();
+  $('roles').hidden = $('auditbox').hidden = $('tourbox').hidden = !admin;
+  if (admin) { load(); loadTournaments(); }
 }
 
 $('grant').onsubmit = async (e) => {
@@ -66,6 +66,76 @@ $('grant').onsubmit = async (e) => {
     $('who').value = '';
     await load();
   } catch (err) { say(err.message); }
+};
+// ---- tournaments, series and matches (docs/casting_plan.md section 4)
+async function api(method, path, body) {
+  const res = await fetch('/api' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.message || 'Something went wrong.'), { status: res.status });
+  return data;
+}
+const tsay = (text) => { $('tmsg').textContent = text || ''; };
+let picked = '';
+
+function matchRow(m) {
+  const cancel = el('button', { type: 'button', className: 'linkbtn' }, 'Cancel');
+  cancel.onclick = async () => { if (!confirm(`Cancel ${m.id}?`)) return; try { await api('POST', `/matches/${m.id}/cancel`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
+  const reset = el('button', { type: 'button', className: 'linkbtn' }, 'Open again');
+  reset.onclick = async () => { if (!confirm(`Open ${m.id} again? Its game stays in the history.`)) return; try { await api('POST', `/matches/${m.id}/reset`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
+  const acts = [];
+  if (['open', 'waiting'].includes(m.status) && !m.series) acts.push(cancel);
+  if (['started', 'starting'].includes(m.status)) acts.push(reset);
+  const r = m.result;
+  const res = r ? `${r.winner === null ? 'draw' : r.players[r.winner].username + ' won'} (${r.outcome})` : '';
+  return el('tr', {}, el('td', {}, el('a', { href: '/match?id=' + encodeURIComponent(m.id) }, m.id)), el('td', {}, `${m.players.a.username} – ${m.players.b.username}`),
+    el('td', {}, m.series ? `${m.series.id} game ${m.series.game_no}` : ''), el('td', {}, m.status), el('td', {}, m.time.at ? `${m.time.at}${m.time.agreed ? '' : ' (proposed)'}` : ''),
+    el('td', {}, m.game_id || ''), el('td', {}, res), el('td', {}, ...acts));
+}
+
+async function loadTournament() {
+  $('newmatch').hidden = !picked;
+  if (!picked) { $('tlist').replaceChildren(); return; }
+  try {
+    const d = await api('GET', '/tournaments/' + encodeURIComponent(picked));
+    const t = el('table');
+    t.append(el('tr', {}, ...['Match', 'Players', 'Series', 'Status', 'Time (UTC)', 'Table', 'Result', ''].map((h) => el('th', {}, h))));
+    for (const s of d.series) {
+      const cancel = el('button', { type: 'button', className: 'linkbtn' }, `Cancel ${s.id}`);
+      cancel.onclick = async () => { if (!confirm(`Cancel the series ${s.id}?`)) return; try { await api('POST', `/series/${s.id}/cancel`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
+      t.append(el('tr', {}, el('th', { colSpan: 8 }, `${s.id} ${s.format} ${s.label || ''} · ${s.score.a}-${s.score.b} · ${s.status}${s.winner ? ' · winner ' + s.winner : ''} `, s.status === 'open' ? cancel : '')));
+      for (const m of s.matches) t.append(matchRow(m));
+    }
+    for (const m of d.matches) t.append(matchRow(m));
+    $('tlist').replaceChildren(t);
+  } catch (e) { tsay(e.message); }
+}
+
+async function loadTournaments() {
+  try {
+    const d = await api('GET', '/tournaments');
+    const sel = $('tpick');
+    sel.replaceChildren(el('option', { value: '' }, 'Choose a tournament'), ...d.tournaments.map((t) => el('option', { value: t.id }, `${t.id} ${t.name}`)));
+    sel.value = picked;
+    loadTournament();
+  } catch (e) { tsay(e.status === 404 ? 'Tournaments are not available here.' : e.message); }
+}
+$('tpick').onchange = () => { picked = $('tpick').value; loadTournament(); };
+$('newtour').onsubmit = async (e) => {
+  e.preventDefault(); tsay('');
+  try {
+    const t = await api('POST', '/tournaments', { name: $('tname').value.trim(), settings: { first_player: $('tfirst').value, marine_worlds: $('tmw').checked } });
+    picked = t.id; $('tname').value = ''; loadTournaments();
+  } catch (err) { tsay(err.message); }
+};
+$('newmatch').onsubmit = async (e) => {
+  e.preventDefault(); tsay('');
+  const body = { a: $('pa').value.trim(), b: $('pb').value.trim(), label: $('plabel').value.trim() || null };
+  try {
+    if ($('pformat').value) await api('POST', `/tournaments/${encodeURIComponent(picked)}/series`, { ...body, format: $('pformat').value });
+    else await api('POST', `/tournaments/${encodeURIComponent(picked)}/matches`, body);
+    $('pa').value = $('pb').value = $('plabel').value = '';
+    loadTournament();
+  } catch (err) { tsay(err.message); }
 };
 $('loginbtn').onclick = () => { const b = document.querySelector('#acctbar button'); if (b) b.click(); };
 document.addEventListener('account-changed', setAccount);

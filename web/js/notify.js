@@ -1,8 +1,10 @@
 // [module] Notifications of the custom games, on every page of the site for a logged-in player: it asks GET /api/lobbies/inbox every few seconds (which also tells the server that the
 // player is online, so others can invite them) and shows, at the bottom right, the invitations to a lobby (Accept / Decline) and the messages (an invitation was declined, you were
 // removed from a lobby, a lobby was closed). Nothing happens without an account or when the lobbies are switched off (404).
+import { localTime } from './localtime.js';
 import { onPush, pushReady } from './push.js';
 import './tooltip.js';                                                                  // (our tooltip in place of the browser's, on every page that has the notifications)
+const BAD_NOTICES = new Set(['removed', 'closed', 'match_removed', 'match_cancelled', 'series_cancelled']);        // (the ones drawn as a warning; 'declined' and the rest are plain news)
 const POLL_MS = 10000, SAFETY_MS = 120000;                                                 // (every request is a call of the Lobbies Durable Object: a few thousand an hour from an open tab was too many)
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -73,7 +75,7 @@ async function poll() {
     for (const i of body.invites) if (!invites.has(i.id) && !(/\/lobby(\.html)?$/.test(location.pathname) && new URLSearchParams(location.search).get('id') === i.lobby)) inviteToast(i);
     for (const [id, t] of invites) if (!now.has(id)) { t.remove(); invites.delete(id); }           // (answered elsewhere, withdrawn or expired)
     for (const n of body.notices) {
-      say(n.message, n.type !== 'declined' ? true : false);
+      say(String(n.message || '').replace('{time}', localTime(n.time)), BAD_NOTICES.has(n.type));           // ({time}: a tournament match time, written in the reader's own time zone)
       document.dispatchEvent(new CustomEvent('lobby-notice', { detail: n }));
     }
   } catch (e) { /* offline: try again */ }

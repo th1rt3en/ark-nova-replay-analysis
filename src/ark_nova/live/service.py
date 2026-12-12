@@ -156,6 +156,7 @@ class LiveService:
         self._stat_cache: dict = {}                                 # gcs path -> the statistics of that record
         self._wrap_tried: dict = {}                                 # game id -> when a failed wrap-up was last tried again (see `_retry_wrap_up`)
         self._wrapping: set = set()                                 # the games whose wrap-up is running
+        self.end_hooks: list = []                                   # f(game_id, kept, status, state) at every wrap-up of an ended table (tournaments/service.py); must be safe to call again
 
     # ---- creating and joining -----------------------------------------------------------------------------------------------------------
     def seat_token(self, game_id: str, seat: int, account_id: str) -> str:
@@ -173,9 +174,11 @@ class LiveService:
         return None
 
     def create(self, marine_worlds: bool = False, tail_seed: int | None = None, game_mode: str | None = None, time_control: dict | None = None, rated: bool = False, account=None,
-               seat_accounts: list | None = None, creator_seat: int | None = None, custom_map_record: dict | None = None, bdw_maps: bool = False, map_options: dict | None = None) -> dict:
+               seat_accounts: list | None = None, creator_seat: int | None = None, custom_map_record: dict | None = None, bdw_maps: bool = False, map_options: dict | None = None,
+               tournament: dict | None = None) -> dict:
         """A new table: returns its id and the secret token of each seat (the tokens are never stored, only their hashes). Seat 0 plays first; the creator gets seat 0 or 1 by chance (`creator_seat`).
-        With `seat_accounts` (the account ids by seat, from a lobby) the seats belong to those accounts: their keys are derived from them and no link carries a key."""
+        With `seat_accounts` (the account ids by seat, from a lobby) the seats belong to those accounts: their keys are derived from them and no link carries a key.
+        `tournament` (a tournament match, `tournaments/service.py`): kept in the config as it is ({match_id, ...}); with `tie_to_second` a true tie goes to seat 1, the player who went second."""
         if rated and self.ratings is None:
             raise RatedRefused("rated games are not available here", 503)
         if rated and account is None:
@@ -203,7 +206,8 @@ class LiveService:
             tokens = [secrets.token_urlsafe(24), secrets.token_urlsafe(24)]
         config = {"game_id": table_id, "options": options, "tail_seed": seed, "player_ids": ["1", "2"], "maps": list(state.config.maps), **fingerprint(), "engine_version": self.engine_version,
                   "viewer": stepdata.viewer_header(state), "clock": clock0, "rated": bool(rated),
-                  **({"account_bound": True, "account_0": str(seat_accounts[0]), "account_1": str(seat_accounts[1])} if seat_accounts else {})}
+                  **({"account_bound": True, "account_0": str(seat_accounts[0]), "account_1": str(seat_accounts[1])} if seat_accounts else {}),
+                  **({"tournament": dict(tournament)} if tournament else {})}
         self.keeper.init(table_id, config, self.engine_version, [token_hash(t) for t in tokens], views=projection.views(state, {r: "The game starts" for r in projection.ROLES}), snapshot={"engine": state.to_dict(), "eff": []},
                          registry_event={"status": "waiting", "n_actions": 0})
         self._remember(table_id, Cached(0, state, [token_hash(t) for t in tokens], "waiting", [None, None], clock=clock0))
@@ -696,6 +700,7 @@ class LiveService:
             status = kept["status"]
             if status not in reg.FINAL:
                 return False
+            self._run_end_hooks(game_id, kept, status)                # (a tournament match records its result; safe to repeat, so it runs on every try)
             patch = None
             if status in ("finished", "conceded"):
                 if self.archive is None:
@@ -726,6 +731,32 @@ class LiveService:
             log.exception("wrap-up of %s failed; it can be run again", game_id)
             return False
 
+    def _run_end_hooks(self, game_id: str, kept: dict, status: str) -> None:
+        if not self.end_hooks:
+            return
+        try:
+            state = self._load(game_id, fresh=True).state
+        except Exception:                                    # noqa: BLE001
+            log.exception("the final state of %s could not be read for the end hooks", game_id)
+            return
+        for hook in self.end_hooks:
+            try:
+                hook(game_id, kept, status, state)
+            except Exception:                                # noqa: BLE001 (a hook that fails does not hold the wrap-up back; it runs again with the next try)
+                log.exception("an end hook of %s failed", game_id)
+
+    @staticmethod
+    def winner_seat(cfg: dict, res) -> int | None:
+        """The seat that won, by the game's result and the table's rules: the other seat of a concession (or overtime), the winner on points, and in a tournament match with
+        `tie_to_second` the player who went second (seat 1) on a true tie (docs/casting_plan.md 4.6). None: a draw."""
+        if res is None:
+            return None
+        if res.conceded is not None:
+            return 1 - res.conceded
+        if res.winner is None and (cfg.get("tournament") or {}).get("tie_to_second"):
+            return 1
+        return res.winner
+
     def _rate(self, game_id: str, kept: dict) -> None:
         """The ratings of a rated game that has ended: the winner (a draw counts half) by the scores, the loser of a concession or of overtime. A concession before MIN_RATED_TURNS turns were
         played, a game without two different accounts, an abandoned or a friendly game: nothing changes. Written once (the store refuses a game that is already rated)."""
@@ -739,12 +770,10 @@ class LiveService:
         res = c.state.result
         if res is None:
             return
-        if kept["status"] == "conceded":
-            if c.state.turn < elo.MIN_RATED_TURNS:
-                return
-            score_a = 0.0 if res.conceded == 0 else 1.0
-        else:
-            score_a = 0.5 if res.winner is None else (1.0 if res.winner == 0 else 0.0)
+        if kept["status"] == "conceded" and c.state.turn < elo.MIN_RATED_TURNS:
+            return
+        won = self.winner_seat(cfg, res)                                   # (a tournament's true tie is rated as the second player's win, owner 2026-12-12)
+        score_a = 0.5 if won is None else (1.0 if won == 0 else 0.0)
         at = datetime_now().isoformat()
         for _ in range(4):
             now = self.ratings.ratings_of(ids)
@@ -783,11 +812,9 @@ class LiveService:
             if status in ("finished", "conceded") and all(ids):
                 res = self._load(game_id, fresh=True).state.result
                 if res is not None:
+                    won = self.winner_seat(cfg, res)
                     for seat, acc in enumerate(ids):
-                        if res.conceded is not None:
-                            results[str(acc)] = "loss" if res.conceded == seat else "win"
-                        else:
-                            results[str(acc)] = "draw" if res.winner is None else ("win" if res.winner == seat else "loss")
+                        results[str(acc)] = "draw" if won is None else ("win" if won == seat else "loss")
             self.ratings.finish_table(game_id, status, datetime_now().isoformat(), results)
         except Exception:                                    # noqa: BLE001
             log.exception("the end of table %s could not be written to the accounts' lists", game_id)
