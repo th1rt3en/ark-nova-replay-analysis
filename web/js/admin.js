@@ -54,8 +54,8 @@ async function setAccount() {
   const admin = !!(acc && (acc.roles || []).includes('admin'));
   $('login').hidden = !!acc || !me;
   $('denied').hidden = !acc || admin;
-  $('roles').hidden = $('auditbox').hidden = $('tourbox').hidden = $('castreqs').hidden = !admin;
-  if (admin) { load(); loadTournaments(); loadRequests(); }
+  $('roles').hidden = $('auditbox').hidden = $('tourbox').hidden = $('castreqs').hidden = $('castlog').hidden = !admin;
+  if (admin) { load(); loadTournaments(); loadRequests(); loadUnlocks(); }
 }
 
 $('grant').onsubmit = async (e) => {
@@ -167,6 +167,30 @@ async function loadRequests() {
     }
     $('reqs').replaceChildren(t);
   } catch (e) { $('reqs').textContent = e.message; }
+}
+// ---- the caster view's unlock attempts (docs/casting_plan.md section 6)
+async function loadUnlocks() {
+  try {
+    const d = await api('GET', '/casting/attempts');
+    if (!d.rows.length) { $('unlocks').replaceChildren(el('p', { className: 'empty' }, 'Nothing yet.')); return; }
+    const t = el('table');
+    t.append(el('tr', {}, ...['When (UTC)', 'Account', 'Table', 'What', 'Reason', 'Address', ''].map((h) => el('th', {}, h))));
+    for (const r of d.rows) {
+      const acts = [];
+      if (r.outcome === 'locked' && r.account_id) {
+        const b = el('button', { type: 'button', className: 'linkbtn' }, 'Clear the lock');
+        b.onclick = async () => {
+          $('lmsg').textContent = '';
+          try { await api('POST', '/casting/locks/clear', { account: r.account_id, game: r.game_id }); } catch (e) { $('lmsg').textContent = e.message; }
+          loadUnlocks();
+        };
+        acts.push(b);
+      }
+      t.append(el('tr', {}, el('td', {}, when(r.at)), el('td', {}, r.username || '(not logged in)'), el('td', {}, r.game_id), el('td', {}, r.outcome), el('td', {}, r.reason),
+        el('td', { className: 'count' }, r.address), el('td', {}, ...acts)));
+    }
+    $('unlocks').replaceChildren(t);
+  } catch (e) { $('unlocks').textContent = e.message; }
 }
 $('loginbtn').onclick = () => { const b = document.querySelector('#acctbar button'); if (b) b.click(); };
 document.addEventListener('account-changed', setAccount);

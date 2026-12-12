@@ -8,13 +8,15 @@ from starlette.concurrency import run_in_threadpool
 
 from ark_nova.accounts.service import AccountService
 from ark_nova.api.accounts import json_body, session_token
+from ark_nova.api.ratelimit import client_key
+from ark_nova.tournaments.cast import CastService
 from ark_nova.tournaments.casters import CasterService
 from ark_nova.tournaments.service import MatchService, TournamentError
 
 NO_STORE = {"Cache-Control": "no-store"}
 
 
-def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, allowed_origins: list[str], casters: CasterService = None) -> None:
+def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, allowed_origins: list[str], casters: CasterService = None, cast: CastService = None) -> None:
     @app.exception_handler(TournamentError)
     async def _tournament_error(_: Request, e: TournamentError):
         return JSONResponse(status_code=e.status, content={"status": e.code, "message": e.message})
@@ -130,3 +132,39 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
                 return await act(request, fn, reg_id)
             return decide
         app.post(f"/api/casting/registrations/{{reg_id}}/{name}", name=f"casting_{name}")(route(getattr(casters, name)))
+
+    if cast is None:
+        return
+
+    # ---- passphrases and the caster view's unlocking (section 6): no route logs its body, every answer is no-store
+    @app.post("/api/casting/registrations/{reg_id}/passphrase")
+    async def show_passphrase(request: Request, reg_id: str):
+        return await act(request, cast.show, reg_id)
+
+    @app.post("/api/casting/registrations/{reg_id}/passphrase/regenerate")
+    async def regenerate_passphrase(request: Request, reg_id: str):
+        return await act(request, cast.regenerate, reg_id)
+
+    @app.get("/api/cast/{game_id}/status")
+    async def cast_status(request: Request, game_id: str):
+        return JSONResponse(await run_in_threadpool(cast.status, await who(request), game_id), headers=NO_STORE)
+
+    @app.post("/api/cast/{game_id}/unlock")
+    async def cast_unlock(request: Request, game_id: str):
+        body = await json_body(request, allowed_origins)
+        acc = await who(request)
+        return JSONResponse(await run_in_threadpool(cast.unlock, acc, game_id, body.get("passphrase"), client_key(request)), headers=NO_STORE)
+
+    @app.post("/api/cast/{game_id}/ticket")
+    async def cast_ticket(request: Request, game_id: str):
+        await json_body(request, allowed_origins)
+        acc = await who(request)
+        return JSONResponse(await run_in_threadpool(cast.ticket, acc, game_id, request.headers.get("x-cast-session")), headers=NO_STORE)
+
+    @app.get("/api/casting/attempts")
+    async def cast_attempts(request: Request, game: str = ""):
+        return JSONResponse({"rows": await run_in_threadpool(cast.attempts, await who(request), game)}, headers=NO_STORE)
+
+    @app.post("/api/casting/locks/clear")
+    async def cast_clear(request: Request):
+        return await act(request, cast.clear, body_keys=("account", "game"))

@@ -144,7 +144,7 @@ class CasterService:
         mine = {}
         for r, _ in self.docs.list("registration", account=acc.id, limit=1000):
             if r["status"] in ACTIVE or r["ref_id"] not in mine:
-                mine[r["ref_id"]] = {"id": r["id"], "status": r["status"]}
+                mine[r["ref_id"]] = {"id": r["id"], "status": r["status"], "shown_at": r.get("pass_shown_at")}
         tnames = {t["id"]: t["name"] for t, _ in self.docs.list("tournament")}
         rows = []
         for kind in ("series", "match"):
@@ -156,7 +156,10 @@ class CasterService:
                              "format": d.get("format"), "status": d["status"], "players": [d["account_a"], d["account_b"]],
                              "time": d.get("match_time") if kind == "match" else next((x.get("match_time") for x in matches if x.get("match_time")), None),
                              "approved": max([self._count(d, x["id"]) for x in matches] or [0]),
-                             "mine": mine.get(d["id"]), "plays": acc.id in (d["account_a"], d["account_b"])})
+                             "mine": mine.get(d["id"]), "plays": acc.id in (d["account_a"], d["account_b"]),
+                             "started": any(x["status"] == "started" or x.get("games") for x in matches) or (kind == "series" and any(
+                                 (self.docs.get("match", i) or ({}, 0))[0].get("status") == "finished" for i in d["match_ids"])),
+                             "game_id": next((x["game_id"] for x in matches if x["status"] == "started" and x.get("game_id")), None)})
         names = self.m._names([p for r in rows for p in r["players"]])
         for r in rows:
             r["players"] = [names.get(p, p) for p in r["players"]]

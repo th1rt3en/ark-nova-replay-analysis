@@ -250,3 +250,24 @@ describe("tournament documents", () => {
         expect((await res("tdoc.list", { kind: "registration", ref_id: "TM1", status: "approved", limit: 10 })).length).toBe(1);
     });
 });
+
+describe("cast audit and sessions", () => {
+    it("counts failures, keeps the latest lock row and the sessions", async () => {
+        const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+        const row = (at: string, account_id: string, outcome: string, addr_hash = "h1") => res("cast.audit_add", { at, account_id, game_id: "E1", addr_hash, outcome, reason: "passphrase" });
+        await row("2026-12-12T10:00:00+00:00", "P1", "fail");
+        await row("2026-12-12T10:05:00+00:00", "P1", "fail");
+        await row("2026-12-12T10:06:00+00:00", "P2", "fail", "h2");
+        expect(await res("cast.count", { since: "2026-12-12T10:01:00+00:00", outcome: "fail", account_id: "P1", game_id: "E1" })).toBe(1);
+        expect(await res("cast.count", { since: "2026-12-12T09:00:00+00:00", outcome: "fail", addr_hash: "h2" })).toBe(1);
+        expect(await res("cast.lock_state", { account_id: "P1", game_id: "E1" })).toBeNull();
+        await row("2026-12-12T10:07:00+00:00", "P1", "locked");
+        await row("2026-12-12T10:08:00+00:00", "P1", "cleared");
+        expect(await res("cast.lock_state", { account_id: "P1", game_id: "E1" })).toEqual({ outcome: "cleared", at: "2026-12-12T10:08:00+00:00" });
+        expect((await res("cast.audit_list", { game_id: "E1", limit: 2 })).map((r: any) => r.outcome)).toEqual(["cleared", "locked"]);
+        await res("cast.session_add", { token_hash: "th", account_id: "P1", game_id: "E1", registration_id: "CR1", at: "t" });
+        await res("cast.session_add", { token_hash: "th", account_id: "P1", game_id: "E1", registration_id: "CR1", at: "t" });   // (a repeat after a lost answer changes nothing)
+        expect((await res("cast.session_get", { token_hash: "th" })).registration_id).toBe("CR1");
+        expect(await res("cast.session_get", { token_hash: "nope" })).toBeNull();
+    });
+});

@@ -1,5 +1,6 @@
 // [module] The casters' page (web/casting.html, docs/casting_plan.md section 5): the tournament matches and series that can be cast, with the caster's own registration
-// (register, withdraw). GET /api/casting/board, POST /api/casting/register {match | series}, POST /api/casting/registrations/<id>/withdraw. Everything is drawn as text.
+// (register, withdraw) and, once the game has started, the passphrase: Show (made at that moment, shown once, never kept by the page) and Regenerate.
+// GET /api/casting/board, POST /api/casting/register {match | series}, POST /api/casting/registrations/<id>/withdraw | passphrase | passphrase/regenerate. Drawn as text.
 import { localTime } from './localtime.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,6 +15,31 @@ async function api(method, path, body) {
   return data;
 }
 
+function showPhrase(r, phrase) {
+  const box = el('div', { className: 'banner' }, el('p', {}, `The passphrase for ${r.id} (shown only now: write it down or keep it in your password manager):`),
+    el('p', {}, el('code', { className: 'passphrase' }, phrase)),
+    el('p', { className: 'muted small' }, 'Type it on the table page in Caster mode. Never share it: it opens both players\' hands. A series keeps the same passphrase for every game.'));
+  const done = el('button', { type: 'button', className: 'go' }, 'I have it');
+  done.onclick = () => { box.remove(); };
+  box.append(done);
+  $('board').before(box);
+}
+
+function passButton(r, mine) {
+  const again = !!mine.shown_at;
+  const b = el('button', { type: 'button', className: 'linkbtn' }, again ? 'Regenerate passphrase' : 'Show passphrase');
+  b.onclick = async () => {
+    if (again && !confirm('Make a new passphrase? The old one stops working (an open caster view stays open).')) return;
+    try {
+      const out = await api('POST', `/casting/registrations/${encodeURIComponent(mine.id)}/passphrase${again ? '/regenerate' : ''}`, {});
+      showPhrase(r, out.passphrase);
+      say('');
+    } catch (e) { say(e.message); }
+    load();
+  };
+  return again ? el('span', {}, `shown ${localTime(mine.shown_at)} · `, b) : b;
+}
+
 function row(r, max) {
   const acts = [];
   const mine = r.mine;
@@ -26,6 +52,7 @@ function row(r, max) {
       load();
     };
     acts.push(w);
+    if (mine.status === 'approved' && r.started) acts.push(' ', passButton(r, mine));
   } else {
     const b = el('button', { type: 'button', className: 'go' }, r.kind === 'series' ? 'Cast this series' : 'Cast this match');
     b.onclick = async () => {
@@ -35,6 +62,7 @@ function row(r, max) {
     acts.push(b);
   }
   const link = r.kind === 'match' ? el('a', { href: '/match?id=' + encodeURIComponent(r.id) }, r.id) : el('span', {}, `${r.id} (${r.format})`);
+  if (r.game_id) acts.push(' ', el('a', { href: '/play.html?game=' + encodeURIComponent(r.game_id) }, 'Table'));
   return el('tr', {}, el('td', {}, link), el('td', {}, r.tournament.name || r.tournament.id || ''), el('td', {}, r.players.join(' – ')), el('td', {}, r.label || ''),
     el('td', {}, r.time ? localTime(r.time) : ''), el('td', { className: 'count' }, `${r.approved}/${max}`), el('td', {}, mine ? STATE[mine.status] || mine.status : ''), el('td', {}, ...acts));
 }

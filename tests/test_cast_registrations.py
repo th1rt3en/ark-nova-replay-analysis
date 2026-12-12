@@ -35,7 +35,7 @@ def test_only_a_caster_who_does_not_play_registers():
     assert dave.post("/api/casting/register", json={"match": mid}).json()["status"] == "registered"
     assert "cast_request" in w.inbox("Carol")
     row = next(x for x in dave.get("/api/casting/board").json()["rows"] if x["id"] == mid)
-    assert row["mine"] == {"id": reg, "status": "pending"} and row["players"] == ["Alice", "Bobby"]
+    assert row["mine"] == {"id": reg, "status": "pending", "shown_at": None} and row["players"] == ["Alice", "Bobby"] and row["started"] is False
     assert w.alice.get("/api/casting/board").json()["rows"][0]["plays"] is True
 
 

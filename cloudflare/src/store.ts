@@ -181,6 +181,33 @@ const OPS: Record<string, Op> = {
         if (a.account != null) { sql += " AND (account_a = ? OR account_b = ?)"; args.push(str(a.account), str(a.account)); }
         return (await db.prepare(sql + " ORDER BY rowid LIMIT ?").bind(...args, Math.min(1000, num(a.limit ?? 500))).all()).results;
     },
+    // ---- the caster view's unlocking (migrations/0008_cast.sql)
+    "cast.audit_add": async (db, a) => {
+        await db.prepare("INSERT INTO cast_audit (at, account_id, game_id, addr_hash, outcome, reason) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind(str(a.at), str(a.account_id ?? ""), str(a.game_id ?? ""), str(a.addr_hash ?? ""), str(a.outcome), str(a.reason ?? "")).run();
+        return null;
+    },
+    "cast.count": async (db, a) => {
+        let sql = "SELECT COUNT(*) AS n FROM cast_audit WHERE at >= ? AND outcome = ?";
+        const args: unknown[] = [str(a.since), str(a.outcome)];
+        for (const col of ["account_id", "game_id", "addr_hash"]) if (a[col] != null) { sql += ` AND ${col} = ?`; args.push(str(a[col])); }
+        return (await db.prepare(sql).bind(...args).first<{ n: number }>())!.n;
+    },
+    "cast.lock_state": (db, a) => first(db, "SELECT outcome, at FROM cast_audit WHERE account_id = ? AND game_id = ? AND outcome IN ('locked', 'cleared') ORDER BY id DESC LIMIT 1",
+        str(a.account_id), str(a.game_id)),
+    "cast.audit_list": async (db, a) => {
+        const limit = Math.min(500, num(a.limit ?? 200));
+        const q = a.game_id != null
+            ? db.prepare("SELECT id, at, account_id, game_id, addr_hash, outcome, reason FROM cast_audit WHERE game_id = ? ORDER BY id DESC LIMIT ?").bind(str(a.game_id), limit)
+            : db.prepare("SELECT id, at, account_id, game_id, addr_hash, outcome, reason FROM cast_audit ORDER BY id DESC LIMIT ?").bind(limit);
+        return (await q.all()).results;
+    },
+    "cast.session_add": async (db, a) => {
+        await db.prepare("INSERT OR IGNORE INTO cast_sessions (token_hash, account_id, game_id, registration_id, created_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(str(a.token_hash), str(a.account_id), str(a.game_id), str(a.registration_id), str(a.at)).run();
+        return null;
+    },
+    "cast.session_get": (db, a) => first(db, "SELECT token_hash, account_id, game_id, registration_id, created_at FROM cast_sessions WHERE token_hash = ?", str(a.token_hash)),
     // ---- mini games
     "mg.get_puzzle": (db, a) => first(db, "SELECT * FROM minigame_puzzles WHERE game_key = ? AND day = ?", str(a.game_key), str(a.day)),
     "mg.create_puzzle": async (db, a) => {

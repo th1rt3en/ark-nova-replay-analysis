@@ -215,6 +215,17 @@ def _tournament_docs(st: Settings, accounts):
     return MemoryDocs()
 
 
+def _cast_store(st: Settings, accounts):
+    """The unlock audit and the cast sessions, next to the tournament documents."""
+    from ark_nova.tournaments.caststore import D1CastStore, MemoryCastStore, SqliteCastStore
+    store = accounts.store
+    if type(store).__name__ == "D1AccountStore":
+        return D1CastStore(store.c)
+    if type(store).__name__ == "SqliteStore" and st.accounts_db:
+        return SqliteCastStore(st.accounts_db)
+    return MemoryCastStore()
+
+
 def create_app(settings: Settings | None = None, index: TableIndex | None = None, logs: LogStore | None = None, live=None, minigames=None, accounts=None, contributions=None, fork_store=None) -> FastAPI:
     app = FastAPI(title="Ark Nova replay")
     app.state.settings = settings or Settings.from_env()
@@ -239,7 +250,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     app.add_middleware(BodyLimitMiddleware)                                    # (added last, so it runs first: the bytes that arrive are counted, whatever the headers say)
     # Features switched off (DISABLED_FEATURES): their public routes answer "coming soon". The replay and the fork stay; the internal routes (the daily rollover) keep working.
     gated = {"live": ("/api/games", "/api/live", "/api/lobbies", "/api/chat"), "accounts": ("/api/auth", "/api/players", "/api/leaderboard", "/api/maps", "/api/admin/roles", "/api/admin/audit"), "minigames": ("/api/minigames",), "sandbox": ("/api/sandbox",)}
-    gated["casting"] = ("/api/tournaments", "/api/series", "/api/matches", "/api/casting")             # (the tournaments need the live games and the accounts too: off with any of the three)
+    gated["casting"] = ("/api/tournaments", "/api/series", "/api/matches", "/api/casting", "/api/cast/")             # (the tournaments need the live games and the accounts too: off with any of the three)
     for needs in ("live", "accounts"):
         gated[needs] = gated[needs] + gated["casting"]
     blocked = tuple(path for name, paths in gated.items() if name in st.disabled_features for path in paths)
@@ -300,7 +311,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         from ark_nova.tournaments.casters import CasterService
         app.state.matches = MatchService(_tournament_docs(st, accounts), accounts.store, app.state.roles, live=live, notify=app.state.lobbies.tell)
         app.state.casters = CasterService(app.state.matches)
-        add_tournament_routes(app, accounts, app.state.matches, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()], casters=app.state.casters)
+        from ark_nova.tournaments.cast import CastService
+        app.state.cast = CastService(app.state.casters, _cast_store(st, accounts), secret=st.internal_secret or None)
+        add_tournament_routes(app, accounts, app.state.matches, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()], casters=app.state.casters, cast=app.state.cast)
     if live is not None:                                                            # the chat of the tables (and, with the accounts, of the lobbies)
         from ark_nova.api.chat import add_routes as add_chat_routes
         from ark_nova.live.chat import ChatService, HttpChat, MemoryChat
