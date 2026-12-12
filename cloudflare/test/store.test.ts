@@ -237,4 +237,16 @@ describe("tournament documents", () => {
         expect((await res("tdoc.list", { kind: "match", account: "P2", limit: 10 })).length).toBe(1);
         expect(await res("tdoc.list", { kind: "match", tournament_id: "TR9", limit: 10 })).toEqual([]);
     });
+
+    it("lists the registrations of a match by ref_id and status", async () => {
+        const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+        expect(await res("tdoc.next_id", { kind: "registration" })).toBe("CR1");
+        const reg = (id: string, ref: string, status: string) => ({ kind: "registration", id, data: JSON.stringify({ id, status }), tournament_id: "TR1", account_a: "P5", ref_id: ref, status, at: "t", expected: 0 });
+        await res("tdoc.put", reg("CR1", "TM1", "pending"));
+        await res("tdoc.put", reg("CR2", "TM1", "approved"));
+        await res("tdoc.put", reg("CR3", "TS1", "pending"));
+        expect((await res("tdoc.list", { kind: "registration", ref_id: "TM1", limit: 10 })).length).toBe(2);
+        expect((await res("tdoc.list", { kind: "registration", status: "pending", limit: 10 })).map((r: any) => JSON.parse(r.data).id)).toEqual(["CR1", "CR3"]);
+        expect((await res("tdoc.list", { kind: "registration", ref_id: "TM1", status: "approved", limit: 10 })).length).toBe(1);
+    });
 });

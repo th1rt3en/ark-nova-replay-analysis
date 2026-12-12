@@ -73,7 +73,7 @@ def test_only_an_admin_grants_and_every_admin_is_told():
     assert roles.grant(alice, "carol", "caster") == {"status": "granted", "account_id": carol.id, "role": "caster"}          # (by username, any case)
     assert roles.grant(alice, carol.id, "caster")["status"] == "held"
     assert sorted(a for a, _ in told) == sorted([alice.id, bob.id])                      # both admins hear of it, once
-    assert told[0][1] == {"type": "role_grant", "role": "caster", "account": "Carol", "by": "Alice"}
+    assert told[0][1] == {"type": "role_grant", "role": "caster", "account": "Carol", "by": "Alice", "message": "Alice granted the caster role to Carol."}
     with pytest.raises(AccountError) as e:
         roles.grant(alice, "Carol", "owner")
     assert e.value.code == "bad_role"

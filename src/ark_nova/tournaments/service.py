@@ -91,11 +91,15 @@ class MatchService:
         self.docs, self.accounts, self.roles, self.live = docs, accounts_store, roles, live
         self.notify = notify                                               # (account id, notice) -> None: the one-shot notices of the pages
         self.clock = clock or time.time
-        self.casters_of: Callable[[dict], list] = lambda match: []          # the approved casters of a match (account ids), set by the caster registrations (C3)
+        self.casters = None                                                # the caster registrations (`tournaments/casters.py` CasterService sets itself here)
         if live is not None:
             live.end_hooks.append(self.on_game_end)
 
     # ---- helpers --------------------------------------------------------------------------------------------------------------------------
+    def casters_of(self, match: dict) -> list:
+        """The approved casters of a match (account ids): they get the match's notices."""
+        return self.casters.approved_of(match) if self.casters is not None else []
+
     def _now_iso(self) -> str:
         return datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()
 
@@ -251,6 +255,8 @@ class MatchService:
             return m
         m = self._update("match", match_id, change)
         if told.get("gone"):
+            if self.casters is not None:
+                self.casters.players_changed(m, acc.id)
             self._tell(told["gone"], {"type": "match_removed", "match": m["id"], "message": f"You are no longer a player of the tournament match {m['id']}."})
             self._tell([m["account_a"], m["account_b"]], {"type": "match_created", "match": m["id"], "message": f"You are a player of the tournament match {m['id']}: open /match?id={m['id']}"})
         return self.view(m["id"], acc)
@@ -514,6 +520,7 @@ class MatchService:
                 "settings": settings, "first": m.get("first"), "seat0": m.get("seat0"),
                 "time": {"at": m["match_time"], "set_by": m["time_set_by"], "confirmed": m["time_confirmed"], "agreed": bool(m["match_time"]) and all(m["time_confirmed"].values())},
                 "ready": ready, "game_id": m["game_id"], "result": m["result"], "games": m["games"],
+                "casters": self.casters.signed_up(m, acc) if self.casters is not None else None,
                 "you": {"side": side, "admin": is_admin, "can_ready": side is not None and m["status"] == "open", "can_set_time": (side is not None or is_admin) and m["status"] in ("open", "waiting")}}
 
     def series_view(self, series_id) -> dict:

@@ -1,4 +1,5 @@
-"""The routes of the tournaments, series and tournament matches (docs/casting_plan.md, section 4): `/api/tournaments...`, `/api/series/...`, `/api/matches/...`.
+"""The routes of the tournaments, series and tournament matches (docs/casting_plan.md, section 4): `/api/tournaments...`, `/api/series/...`, `/api/matches/...`, and of the
+casters' registrations (section 5): `/api/casting/...`.
 They only translate HTTP to `MatchService`. Reading a tournament or a match is public (nothing in it is secret); every change needs the account cookie (and the rules of the
 service: admins create and edit, the two players set and confirm the time and press Ready). The POSTs pass the origin check of the account routes."""
 from fastapi import FastAPI, Request
@@ -7,12 +8,13 @@ from starlette.concurrency import run_in_threadpool
 
 from ark_nova.accounts.service import AccountService
 from ark_nova.api.accounts import json_body, session_token
+from ark_nova.tournaments.casters import CasterService
 from ark_nova.tournaments.service import MatchService, TournamentError
 
 NO_STORE = {"Cache-Control": "no-store"}
 
 
-def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, allowed_origins: list[str]) -> None:
+def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, allowed_origins: list[str], casters: CasterService = None) -> None:
     @app.exception_handler(TournamentError)
     async def _tournament_error(_: Request, e: TournamentError):
         return JSONResponse(status_code=e.status, content={"status": e.code, "message": e.message})
@@ -102,3 +104,29 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
         body = await json_body(request, allowed_origins)
         acc = await who(request)
         return JSONResponse(await run_in_threadpool(matches.ready, acc, match_id, body.get("ready", True) is not False), headers=NO_STORE)
+
+    if casters is None:
+        return
+
+    # ---- caster registrations
+    @app.get("/api/casting/board")
+    async def casting_board(request: Request):
+        return JSONResponse(await run_in_threadpool(casters.board, await who(request)), headers=NO_STORE)
+
+    @app.post("/api/casting/register")
+    async def casting_register(request: Request):
+        body = await json_body(request, allowed_origins)
+        acc = await who(request)
+        kind = "series" if body.get("series") else "match"
+        return JSONResponse(await run_in_threadpool(casters.register, acc, kind, body.get(kind)), headers=NO_STORE)
+
+    @app.get("/api/casting/requests")
+    async def casting_requests(request: Request):
+        return JSONResponse({"requests": await run_in_threadpool(casters.requests, await who(request))}, headers=NO_STORE)
+
+    for name in ("withdraw", "approve", "reject", "revoke"):
+        def route(fn):
+            async def decide(request: Request, reg_id: str):
+                return await act(request, fn, reg_id)
+            return decide
+        app.post(f"/api/casting/registrations/{{reg_id}}/{name}", name=f"casting_{name}")(route(getattr(casters, name)))

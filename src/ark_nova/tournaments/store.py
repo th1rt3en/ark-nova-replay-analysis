@@ -1,7 +1,7 @@
 """The tournament documents (`tournament_docs`, D1 migration 0007) behind one interface: `MemoryDocs` (tests), `SqliteDocs` (the dev server's file), `D1Docs` (`tournaments/d1.py`).
 
-A document is a JSON object of a `kind` (tournament / series / match) with an id TR{n} / TS{n} / TM{n}. The columns `tournament_id`, `account_a`, `account_b`, `status` are copied from
-the document so the lists can be read by them. Every write names the version it replaces (0 for a new document) and fails (None) when somebody else wrote first: the caller reads
+A document is a JSON object of a `kind` (tournament / series / match / registration of a caster) with an id TR{n} / TS{n} / TM{n} / CR{n}. The columns `tournament_id`, `account_a`,
+`account_b`, `status`, `ref_id` (what a registration is for: a match or series id) are copied from the document so the lists can be read by them. Every write names the version it replaces (0 for a new document) and fails (None) when somebody else wrote first: the caller reads
 again and decides again.
 """
 import json
@@ -9,7 +9,7 @@ import sqlite3
 import threading
 from typing import Optional, Protocol
 
-KINDS = {"tournament": "TR", "series": "TS", "match": "TM"}
+KINDS = {"tournament": "TR", "series": "TS", "match": "TM", "registration": "CR"}
 
 
 class DocStore(Protocol):
@@ -22,12 +22,14 @@ class DocStore(Protocol):
     def put(self, kind: str, doc_id: str, doc: dict, expected: int, at: str) -> Optional[int]:
         """Writes the document if its stored version is still `expected` (0: it must not exist yet): the new version, or None when it changed meanwhile."""
 
-    def list(self, kind: str, tournament_id: Optional[str] = None, account: Optional[str] = None, limit: int = 500) -> list[tuple[dict, int]]:
-        """The documents of the kind (of one tournament / with this account as a or b), oldest first."""
+    def list(self, kind: str, tournament_id: Optional[str] = None, account: Optional[str] = None, limit: int = 500, ref_id: Optional[str] = None,
+             status: Optional[str] = None) -> list[tuple[dict, int]]:
+        """The documents of the kind (of one tournament / with this account as a or b / for this match or series / in this status), oldest first."""
 
 
 def _cols(doc: dict) -> tuple:
-    return str(doc.get("tournament_id") or ""), str(doc.get("account_a") or ""), str(doc.get("account_b") or ""), str(doc.get("status") or "")
+    return (str(doc.get("tournament_id") or ""), str(doc.get("account_a") or ""), str(doc.get("account_b") or ""), str(doc.get("status") or ""),
+            str(doc.get("ref_id") or ""))
 
 
 def _check(kind: str) -> None:
@@ -64,20 +66,24 @@ class MemoryDocs:
             self._docs[(kind, doc_id)] = (json.dumps(doc), expected + 1, hit[2] if hit else self._order)
             return expected + 1
 
-    def list(self, kind, tournament_id=None, account=None, limit=500):
+    def list(self, kind, tournament_id=None, account=None, limit=500, ref_id=None, status=None):
         with self._lock:
             rows = sorted(((json.loads(t), v, o) for (k, _), (t, v, o) in self._docs.items() if k == kind), key=lambda r: r[2])
-        out = [(d, v) for d, v, _ in rows if (tournament_id is None or d.get("tournament_id") == tournament_id) and (account is None or account in (d.get("account_a"), d.get("account_b")))]
+        out = [(d, v) for d, v, _ in rows if (tournament_id is None or d.get("tournament_id") == tournament_id) and (account is None or account in (d.get("account_a"), d.get("account_b")))
+               and (ref_id is None or d.get("ref_id") == ref_id) and (status is None or d.get("status") == status)]
         return out[:limit]
 
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS tournament_docs (kind TEXT NOT NULL, id TEXT NOT NULL, tournament_id TEXT NOT NULL DEFAULT '', account_a TEXT NOT NULL DEFAULT '', account_b TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (kind, id));
+    status TEXT NOT NULL DEFAULT '', ref_id TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    PRIMARY KEY (kind, id));
 CREATE INDEX IF NOT EXISTS tournament_docs_by_tournament ON tournament_docs (kind, tournament_id);
 CREATE INDEX IF NOT EXISTS tournament_docs_by_a ON tournament_docs (kind, account_a);
 CREATE INDEX IF NOT EXISTS tournament_docs_by_b ON tournament_docs (kind, account_b);
+CREATE INDEX IF NOT EXISTS tournament_docs_by_ref ON tournament_docs (kind, ref_id);
+CREATE INDEX IF NOT EXISTS tournament_docs_by_status ON tournament_docs (kind, status);
 """
 
 
@@ -101,21 +107,22 @@ class SqliteDocs:
 
     def put(self, kind, doc_id, doc, expected, at):
         _check(kind)
-        t, a, b, s = _cols(doc)
+        t, a, b, s, r = _cols(doc)
         with self._lock, self._db:
             if expected == 0:
-                cur = self._db.execute("INSERT OR IGNORE INTO tournament_docs (kind, id, tournament_id, account_a, account_b, status, version, data, created_at, updated_at) VALUES (?,?,?,?,?,?,1,?,?,?)",
-                                       (kind, doc_id, t, a, b, s, json.dumps(doc), at, at))
+                cur = self._db.execute("INSERT OR IGNORE INTO tournament_docs (kind, id, tournament_id, account_a, account_b, status, ref_id, version, data, created_at, updated_at) "
+                                       "VALUES (?,?,?,?,?,?,?,1,?,?,?)", (kind, doc_id, t, a, b, s, r, json.dumps(doc), at, at))
             else:
-                cur = self._db.execute("UPDATE tournament_docs SET tournament_id = ?, account_a = ?, account_b = ?, status = ?, version = version + 1, data = ?, updated_at = ? "
-                                       "WHERE kind = ? AND id = ? AND version = ?", (t, a, b, s, json.dumps(doc), at, kind, doc_id, expected))
+                cur = self._db.execute("UPDATE tournament_docs SET tournament_id = ?, account_a = ?, account_b = ?, status = ?, ref_id = ?, version = version + 1, data = ?, updated_at = ? "
+                                       "WHERE kind = ? AND id = ? AND version = ?", (t, a, b, s, r, json.dumps(doc), at, kind, doc_id, expected))
             return expected + 1 if cur.rowcount else None
 
-    def list(self, kind, tournament_id=None, account=None, limit=500):
+    def list(self, kind, tournament_id=None, account=None, limit=500, ref_id=None, status=None):
         sql, args = "SELECT data, version FROM tournament_docs WHERE kind = ?", [kind]
-        if tournament_id is not None:
-            sql += " AND tournament_id = ?"
-            args.append(tournament_id)
+        for col, v in (("tournament_id", tournament_id), ("ref_id", ref_id), ("status", status)):
+            if v is not None:
+                sql += f" AND {col} = ?"
+                args.append(v)
         if account is not None:
             sql += " AND (account_a = ? OR account_b = ?)"
             args += [account, account]

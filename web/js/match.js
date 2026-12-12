@@ -1,5 +1,6 @@
 // [module] The page of a tournament match (web/match.html?id=TM12, docs/casting_plan.md section 4): who plays, the series, the time (in the reader's own time zone; every time
 // needs both players' confirmation), Ready (renewed every 30 s while the page is open; the game starts when both are ready and the page goes to the table), the result.
+// The casters who signed up (`m.casters`: given to the players, the casters and the admins only, null for anybody else).
 // GET /api/matches/<id>, POST .../time {time}, .../confirm_time {time}, .../ready {ready}. Everything is drawn as text.
 import { fromLocalInput, localTime, toLocalInput } from './localtime.js';
 
@@ -50,6 +51,11 @@ function render() {
   if (m.game_id && m.status === 'started') {
     $('gameline').append(you.side ? el('a', { className: 'btnlink', href: '/play.html?game=' + encodeURIComponent(m.game_id) }, 'Go to your table')
       : el('a', { className: 'btnlink', href: '/play.html?game=' + encodeURIComponent(m.game_id) }, 'Watch the game'));
+  }
+  $('castbox').hidden = !Array.isArray(m.casters);
+  if (Array.isArray(m.casters)) {
+    $('casters').replaceChildren(...(m.casters.length ? m.casters.map((c) => el('li', {}, `${c.username}: ${c.status === 'approved' ? 'approved' : 'waiting for approval'}${c.series ? ' (whole series)' : ''}`))
+      : [el('li', { className: 'muted' }, 'Nobody yet.')]));
   }
   const r = m.result;
   $('result').replaceChildren();

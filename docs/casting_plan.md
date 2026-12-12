@@ -1,6 +1,6 @@
 # Casting mode: plan
 
-Status: plan only, nothing built. Written against develop at 5046bb0; the owner's decisions of 2026-12-12 and the scheduling feedback of the same day (tournament matches, section 4) are
+Status: being built on the branch `casting` (progress under section 10). Written against develop at 5046bb0; the owner's decisions of 2026-12-12 and the scheduling feedback of the same day (tournament matches, section 4) are
 applied.
 
 ## 1. What it is
@@ -425,6 +425,7 @@ develop first.
 
 Progress: C1 built on the branch `casting` (2026-12-12): roles, audit log, admin routes and page, `grant_role.py`, the lobby notice op `tell`.
 C2 built (2026-12-12): tournaments, series, matches (`tournaments/`, migration 0007 `tournament_docs`), the match page, the admin page's Tournaments section, the result data at the wrap-up (most of C9: `GET /api/tournaments/{id}/results`).
+C3 built (2026-12-12): `tournaments/casters.py` (`CasterService`). Two changes from section 5: the registrations are documents of the kind `registration` (CR{n}) in `tournament_docs` (with a `ref_id` column), not a table of their own, and the approved casters are also listed in one "cap document" (the series, or the match on its own) so the limit of 4 is checked in one compare-and-set; the second-account hint only says that the caster's account is new (under 30 days): the sessions keep no address, so the same-network hint needs an address hash on the sessions first (not built). Pages `web/casting.html`, the admin page's Caster requests, the casters list of `match.html`.
 
 | # | Package | Main pieces | Tests |
 |---|---|---|---|

@@ -156,7 +156,7 @@ const OPS: Record<string, Op> = {
     "audit.list": async (db, a) => (await db.prepare("SELECT id, at, actor_id, action, target_id, detail FROM admin_audit ORDER BY id DESC LIMIT ?").bind(Math.min(500, num(a.limit))).all()).results,
     // ---- tournament documents (migrations/0007_tournaments.sql): a write names the version it replaces (0 = new), so two writes at once cannot both win
     "tdoc.next_id": async (db, a) => {
-        const kind = str(a.kind), prefix = ({ tournament: "TR", series: "TS", match: "TM" } as Record<string, string>)[kind];
+        const kind = str(a.kind), prefix = ({ tournament: "TR", series: "TS", match: "TM", registration: "CR" } as Record<string, string>)[kind];
         if (!prefix) throw new Error("unknown kind");
         const row = await db.prepare("INSERT INTO counters (name, value) VALUES (?, 1) ON CONFLICT(name) DO UPDATE SET value = value + 1 RETURNING value").bind("tdoc_" + kind).first<{ value: number }>();
         return prefix + row!.value;
@@ -164,11 +164,11 @@ const OPS: Record<string, Op> = {
     "tdoc.get": (db, a) => first(db, "SELECT data, version FROM tournament_docs WHERE kind = ? AND id = ?", str(a.kind), str(a.id)),
     "tdoc.put": async (db, a) => {
         const expected = num(a.expected), at = str(a.at);
-        const cols = [str(a.tournament_id ?? ""), str(a.account_a ?? ""), str(a.account_b ?? ""), str(a.status ?? "")];
+        const cols = [str(a.tournament_id ?? ""), str(a.account_a ?? ""), str(a.account_b ?? ""), str(a.status ?? ""), str(a.ref_id ?? "")];
         const out = expected === 0
-            ? await db.prepare("INSERT OR IGNORE INTO tournament_docs (kind, id, tournament_id, account_a, account_b, status, version, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)")
+            ? await db.prepare("INSERT OR IGNORE INTO tournament_docs (kind, id, tournament_id, account_a, account_b, status, ref_id, version, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)")
                 .bind(str(a.kind), str(a.id), ...cols, str(a.data), at, at).run()
-            : await db.prepare("UPDATE tournament_docs SET tournament_id = ?, account_a = ?, account_b = ?, status = ?, version = version + 1, data = ?, updated_at = ? WHERE kind = ? AND id = ? AND version = ?")
+            : await db.prepare("UPDATE tournament_docs SET tournament_id = ?, account_a = ?, account_b = ?, status = ?, ref_id = ?, version = version + 1, data = ?, updated_at = ? WHERE kind = ? AND id = ? AND version = ?")
                 .bind(...cols, str(a.data), at, str(a.kind), str(a.id), expected).run();
         return out.meta.changes > 0 ? expected + 1 : null;
     },
@@ -176,6 +176,8 @@ const OPS: Record<string, Op> = {
         let sql = "SELECT data, version FROM tournament_docs WHERE kind = ?";
         const args: unknown[] = [str(a.kind)];
         if (a.tournament_id != null) { sql += " AND tournament_id = ?"; args.push(str(a.tournament_id)); }
+        if (a.ref_id != null) { sql += " AND ref_id = ?"; args.push(str(a.ref_id)); }
+        if (a.status != null) { sql += " AND status = ?"; args.push(str(a.status)); }
         if (a.account != null) { sql += " AND (account_a = ? OR account_b = ?)"; args.push(str(a.account), str(a.account)); }
         return (await db.prepare(sql + " ORDER BY rowid LIMIT ?").bind(...args, Math.min(1000, num(a.limit ?? 500))).all()).results;
     },

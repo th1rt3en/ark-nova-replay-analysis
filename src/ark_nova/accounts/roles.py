@@ -61,7 +61,9 @@ class RoleService:
         for h in self.store.role_holders():
             if h["role"] == "admin":
                 try:
-                    self.notify(h["account_id"], {"type": "role_" + action, "role": role, "account": target.username, "by": actor.username if actor else actor_id})
+                    self.notify(h["account_id"], {"type": "role_" + action, "role": role, "account": target.username, "by": actor.username if actor else actor_id,
+                                                  "message": f"{actor.username if actor else actor_id} {'granted' if action == 'grant' else 'revoked'} the {role} role "
+                                                             f"{'to' if action == 'grant' else 'of'} {target.username}."})
                 except Exception:                                                    # noqa: BLE001  (a notice that cannot be sent does not undo the change: the audit log has it)
                     pass
 

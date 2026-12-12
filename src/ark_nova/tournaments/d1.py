@@ -18,8 +18,8 @@ class D1Docs:
     def put(self, kind, doc_id, doc, expected, at):
         return self.c.call("tdoc.put", {"kind": kind, "id": doc_id, "data": json.dumps(doc), "expected": expected, "at": at,
                                          "tournament_id": str(doc.get("tournament_id") or ""), "account_a": str(doc.get("account_a") or ""), "account_b": str(doc.get("account_b") or ""),
-                                         "status": str(doc.get("status") or "")}, retry=True)       # (a repeat after a lost answer finds the version moved: None, and the caller reads again)
+                                         "status": str(doc.get("status") or ""), "ref_id": str(doc.get("ref_id") or "")}, retry=True)       # (a repeat after a lost answer finds the version moved: None, and the caller reads again)
 
-    def list(self, kind, tournament_id=None, account=None, limit=500):
-        rows = self.c.call("tdoc.list", {"kind": kind, "tournament_id": tournament_id, "account": account, "limit": limit}, retry=True)
+    def list(self, kind, tournament_id=None, account=None, limit=500, ref_id=None, status=None):
+        rows = self.c.call("tdoc.list", {"kind": kind, "tournament_id": tournament_id, "account": account, "limit": limit, "ref_id": ref_id, "status": status}, retry=True)
         return [(json.loads(r["data"]), r["version"]) for r in rows]

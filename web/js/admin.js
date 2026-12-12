@@ -1,4 +1,5 @@
 // [module] The admin page (web/admin.html, docs/casting_plan.md section 3): the holders of the account roles (admin, caster), grant / revoke, and the admins' audit log.
+// The casters' requests (section 5): GET /api/casting/requests, POST /api/casting/registrations/<id>/approve | reject | revoke.
 // GET /api/admin/roles, POST /api/admin/roles {account, role, action: grant | revoke}, GET /api/admin/audit. Everything is drawn as text (never innerHTML): names come from users.
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -34,7 +35,7 @@ function renderAudit(rows) {
   t.append(el('tr', {}, ...['When (UTC)', 'Who', 'What', 'Account', 'Detail'].map((h) => el('th', {}, h))));
   for (const r of rows) {
     const d = r.detail || {};
-    t.append(el('tr', {}, el('td', {}, when(r.at)), el('td', {}, r.actor), el('td', {}, r.action), el('td', {}, d.username || r.target_id), el('td', {}, d.role || '')));
+    t.append(el('tr', {}, el('td', {}, when(r.at)), el('td', {}, r.actor), el('td', {}, r.action), el('td', {}, d.username || r.target_id), el('td', {}, d.role || (d.registration ? `${d.registration} for ${d.for}` : ''))));
   }
   $('audit').replaceChildren(t);
 }
@@ -53,8 +54,8 @@ async function setAccount() {
   const admin = !!(acc && (acc.roles || []).includes('admin'));
   $('login').hidden = !!acc || !me;
   $('denied').hidden = !acc || admin;
-  $('roles').hidden = $('auditbox').hidden = $('tourbox').hidden = !admin;
-  if (admin) { load(); loadTournaments(); }
+  $('roles').hidden = $('auditbox').hidden = $('tourbox').hidden = $('castreqs').hidden = !admin;
+  if (admin) { load(); loadTournaments(); loadRequests(); }
 }
 
 $('grant').onsubmit = async (e) => {
@@ -137,6 +138,36 @@ $('newmatch').onsubmit = async (e) => {
     loadTournament();
   } catch (err) { tsay(err.message); }
 };
+// ---- the casters' requests (docs/casting_plan.md section 5)
+const csay = (text) => { $('cmsg').textContent = text || ''; };
+async function loadRequests() {
+  try {
+    const d = await api('GET', '/casting/requests');
+    if (!d.requests.length) { $('reqs').replaceChildren(el('p', { className: 'empty' }, 'No requests.')); return; }
+    const t = el('table');
+    t.append(el('tr', {}, ...['Caster', 'For', 'Players', 'Asked (UTC)', 'State', 'Warnings', ''].map((h) => el('th', {}, h))));
+    for (const r of d.requests) {
+      const acts = [];
+      const btn = (label, what, ask) => {
+        const b = el('button', { type: 'button', className: 'linkbtn' }, label);
+        b.onclick = async () => {
+          if (ask && !confirm(ask)) return;
+          csay('');
+          try { await api('POST', `/casting/registrations/${encodeURIComponent(r.id)}/${what}`, {}); } catch (e) { csay(e.message); }
+          loadRequests(); load();
+        };
+        return b;
+      };
+      if (!r.can_decide) acts.push(el('span', { className: 'muted' }, 'another admin decides'));
+      else if (r.status === 'pending') acts.push(btn('Approve', 'approve'), ' ', btn('Reject', 'reject'));
+      else acts.push(btn('Revoke', 'revoke', `Take ${r.caster}'s approval for ${r.for} back? An open caster view is closed.`));
+      const target = el('a', { href: r.kind === 'match' ? '/match?id=' + encodeURIComponent(r.for) : '/api/series/' + encodeURIComponent(r.for) }, r.for);
+      t.append(el('tr', {}, el('td', {}, r.caster), el('td', {}, target, r.kind === 'series' ? ' (series)' : ''), el('td', {}, r.players.join(' – ')),
+        el('td', {}, when(r.requested_at)), el('td', {}, r.status), el('td', {}, r.warnings.join(' ')), el('td', {}, ...acts)));
+    }
+    $('reqs').replaceChildren(t);
+  } catch (e) { $('reqs').textContent = e.message; }
+}
 $('loginbtn').onclick = () => { const b = document.querySelector('#acctbar button'); if (b) b.click(); };
 document.addEventListener('account-changed', setAccount);
 setAccount();
