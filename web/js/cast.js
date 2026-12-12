@@ -200,6 +200,8 @@ async function enter(session) {
   C.on = true;
   document.body.classList.add('castpage');
   for (const st of S.replay.steps) st.castSeats = r.body.seats;            // (the moves before: text steps on the board of now)
+  const chat = $('chatroot'), form = chat && chat.querySelector('.chatform');
+  if (form && !chat.querySelector('.castchatwarn')) chat.insertBefore(el('p', 'castchatwarn', 'The players read this chat: say nothing about the hidden cards.'), form);
   if (r.body.version > P.version) castPush(r.body);
   redraw();
   connect();

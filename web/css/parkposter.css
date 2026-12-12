@@ -2184,3 +2184,4 @@ body.viewer #castbar .castunlock .forkerror { display: block; color: #A3262A; }
 .castcursor .castcursorlabel:empty { display: none; }
 .casthl { outline: 4px solid var(--gold, #F2B705) !important; outline-offset: 2px; }
 body.viewer #castbar .castnote { display: block; margin-bottom: 4px; font-style: italic; }
+.castchatwarn { margin: 4px 0; padding: 2px 8px; border: 2px solid var(--ink, #1F1A17); border-radius: 10px; background: var(--gold, #F2B705); font: 600 13px 'Park Label', system-ui, sans-serif; }
