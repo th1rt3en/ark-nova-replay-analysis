@@ -17,6 +17,7 @@ import { chatTab } from './sidebar.js';
 import { expandLagoonDeal } from './lagoon-deal.js';
 import { expandMapReveal, mapRevealLabels } from './map-reveal.js';
 import { showEngineEnd } from './endshow.js';
+import { castBoot, castersPushed } from './cast.js';
 
 const P = S.play;
 
@@ -242,6 +243,7 @@ function playMessage(m) {
   else if (m.type === 'state') pushLive(m);
   else if (m.type === 'lobby') { (m.names || []).forEach((n, i) => { if (n) S.replay.players[i].name = n; }); if (m.status) P.status = m.status; playHeadline(); render(); if (P.status === 'playing') onStarted(); }
   else if (m.type === 'status') { P.status = m.status; render(); playEndCheck(); if (P.status === 'playing') onStarted(); }
+  else if (m.type === 'casters') castersPushed(m.names);                  // (a tournament game: who is in the caster view now, cast.js)
 }
 export async function playConnect() {
   let base = '';
@@ -553,5 +555,6 @@ export function initPlay() {
   document.body.classList.add('forkpage', 'playpage');
   renderAbandon();
   playConnect();
+  castBoot();                                                                    // (a tournament game: the casters, cast.js)
   setInterval(tickClocks, 500);
 }

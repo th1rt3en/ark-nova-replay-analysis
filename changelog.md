@@ -7092,3 +7092,14 @@ Left to right: the pinball, the upright, The Daily Grab, the Emu Derby, the slot
 - `action-bar.js` `effectButton` + `marketingPair`: a marketing placement bonus (`pbonus` of type `bonus-sponsor`) is the only Marketing button of the bar, with the marketing icon; a Marketing effect that waits beside it has no button of its own. A click opens the choice of the sponsor at once: on the Marketing that waits, else the bonus is taken and the choice opens with the next step (`S.autoMarket`, `fork.js`). Before, the bonus's button only turned the bonus into a second "Marketing" button.
 - `fork.js` Marketing choice: the bar holds only "must choose a sponsor from their hand to market", Confirm, Pass and Cancel (back to the other effects); the hand opens with the sponsors that cannot be played greyed (`dock.js`, as before).
 - `action-bar.js` + `fork.js` `S.autoReveal`: choosing Scuba Dive 3 on the Marine Research Expedition plays the reveal it leaves at once (with the warning that revealing cannot be taken back); it took a second click on a second "Scuba Dive 3".
+
+## 149. The caster view of a tournament game (play page)
+
+The play page of a tournament game (`play.html?game=E12`, opened without a seat) has a card of its own in the Control pane, `#castbar` (`web/js/cast.js`, styles at the end of `parkposter.css`: the paper card of the sidebar with the pill buttons of the info box), placed right after the hidden `#forkinfo`:
+- For a logged-in account that may cast this game (`GET /api/cast/<id>/status` says `can_unlock`): a "Caster mode" button. It opens a form in the card: a password field (no autocomplete), "Open the caster view", "Cancel" and the refusal text in red below. Nobody else sees the card.
+- Once unlocked: a gold "Caster view" badge, one button per player (their names; the chosen side is gold, `aria-pressed`) and "Leave caster mode" (the page reloads as a plain spectator). The board, the dock and the hand are drawn from the chosen player's view, with the other player's own record put in, so both hands show; the dock opens on the chosen player's hand. Switching the side redraws every step at once. The top bar keeps its "Watching: ..." text; there is no action bar and no decision.
+- The session survives a reload of the tab (sessionStorage), not a new tab.
+- The players of the game (and the casters) get a "Casting now: A, B" line in the same card while casters are in the caster view; spectators do not.
+
+BACKEND: `GET /api/cast/<id>/status`, `POST /api/cast/<id>/unlock {passphrase}`, `POST /api/cast/<id>/ticket` (header `X-Cast-Session`), `GET /api/cast/<id>/view`, the Worker socket `/ws/<id>?cast=1` whose first message is `{type: "ticket", ticket}`; pushed `{type: "state", version, status, seats: {"0": {view, label, subs, sub_label}, "1": ...}, label}` and `{type: "casters", names}`.
+
