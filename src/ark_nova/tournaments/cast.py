@@ -7,8 +7,10 @@
   the account is not seated in the game, the lock, the passphrase. Every refusal before the lock answers the same plain 403 (S9), so a player cannot even try a passphrase.
   5 wrong passphrases of an account on a game within 15 minutes lock it until an admin clears it (not an admin who plays the match). Every attempt goes to `cast_audit`.
 - Success opens a cast session (a random token; only its hash is kept, tied to the account, the game and the registration) and gives a cast ticket
-  `<base64url {a, g, e}>.<hex HMAC-SHA256(secret, "castws|" + that)>` (10 minutes; the purpose prefix keeps a lobby ticket from passing). `ticket` gives a new one for the
-  session after checking the role, the registration and the seat again: that is where a revocation takes effect.
+  `<base64url {a, n, g, e}>.<hex HMAC-SHA256(secret, "castws|" + that)>` (10 minutes; the purpose prefix keeps a lobby ticket from passing; `n` is the caster's name for the
+  players' "Casting now" line). `ticket` gives a new one for the session after checking the role, the registration and the seat again: that is where a revocation takes
+  effect. `view` / `log` (the page's first view and the log so far) need the same checks. The Table object takes the ticket as a caster socket's first message (C5).
+- A registration that stops being approved (revoked, withdrawn, a player change) closes the account's caster sockets on the game being played (`LiveService.cast_revoke`).
 """
 import base64
 import hashlib
@@ -54,20 +56,21 @@ def make_passphrase() -> str:
     return "-".join(secrets.choice(w) for _ in range(PASS_WORDS))
 
 
-def make_cast_ticket(secret: str, account_id: str, game_id: str, now: float) -> tuple[str, int]:
+def make_cast_ticket(secret: str, account_id: str, name: str, game_id: str, now: float) -> tuple[str, int]:
     exp = int(now + TICKET_SECONDS)
-    payload = base64.urlsafe_b64encode(json.dumps({"a": account_id, "g": game_id, "e": exp}, separators=(",", ":")).encode()).rstrip(b"=").decode()
+    payload = base64.urlsafe_b64encode(json.dumps({"a": account_id, "n": name, "g": game_id, "e": exp}, separators=(",", ":")).encode()).rstrip(b"=").decode()
     return payload + "." + hmac.new(secret.encode(), ("castws|" + payload).encode(), hashlib.sha256).hexdigest(), exp
 
 
 def check_cast_ticket(secret: str, ticket: str, now: float) -> Optional[dict]:
-    """The Python twin of the Worker's check (C5): {a, g, e} or None."""
+    """The Python twin of the Worker's check (`cloudflare/src/auth.ts` verifyCastTicket): {a, n, g, e} or None."""
     try:
         payload, sig = ticket.split(".")
         if not hmac.compare_digest(hmac.new(secret.encode(), ("castws|" + payload).encode(), hashlib.sha256).hexdigest(), sig):
             return None
         data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        return data if isinstance(data.get("a"), str) and isinstance(data.get("g"), str) and isinstance(data.get("e"), int) and data["e"] >= now else None
+        ok = all(isinstance(data.get(k), str) for k in ("a", "n", "g")) and isinstance(data.get("e"), int) and data["e"] >= now
+        return data if ok else None
     except (ValueError, AttributeError):
         return None
 
@@ -76,6 +79,28 @@ class CastService:
     def __init__(self, casters: CasterService, store, secret: Optional[str] = None):
         self.c, self.m, self.store = casters, casters.m, store
         self.secret = secret or secrets.token_hex(32)                  # (without INTERNAL_SECRET: a key of this process; the Worker cannot check its tickets then)
+        casters.revoke_hooks.append(self._on_revoke)
+        if hasattr(self.m.roles, "revoke_hooks"):
+            self.m.roles.revoke_hooks.append(self._on_role_revoked)
+
+    def _on_role_revoked(self, acc, role: str) -> None:
+        if role == "caster":
+            for reg, _ in self.m.docs.list("registration", account=acc.id, status="approved", limit=1000):
+                self._on_revoke(reg)
+
+    def _on_revoke(self, reg: dict) -> None:
+        """A registration stopped being approved: the account's caster sockets on the game being played close at once (the ticket refresh fails anyway)."""
+        target = self.m.docs.get(reg["target_kind"], reg["ref_id"])
+        if target is None or self.m.live is None:
+            return
+        ids = target[0]["match_ids"] if reg["target_kind"] == "series" else [reg["ref_id"]]
+        for mid in ids:
+            hit = self.m.docs.get("match", mid)
+            if hit and hit[0]["status"] == "started" and hit[0].get("game_id"):
+                try:
+                    self.m.live.cast_revoke(hit[0]["game_id"], reg["account_a"])
+                except Exception:                                          # noqa: BLE001 (a lost message: the socket closes when its ticket expires, within 10 minutes)
+                    pass
 
     def _now(self) -> datetime:
         return datetime.fromtimestamp(self.m.clock(), timezone.utc)
@@ -199,19 +224,32 @@ class CastService:
         token = secrets.token_urlsafe(32)
         self.store.add_session(hashlib.sha256(token.encode()).hexdigest(), acc.id, game_id, reg["id"], self._now().isoformat())
         self._audit(acc, game_id, ah, "ok")
-        ticket, exp = make_cast_ticket(self.secret, acc.id, game_id, self.m.clock())
+        ticket, exp = make_cast_ticket(self.secret, acc.id, acc.username, game_id, self.m.clock())
         return {"session": token, "ticket": ticket, "expires": exp, "match": match["id"]}
 
-    def ticket(self, acc, game_id, session_token) -> dict:
-        """A new cast ticket for an open cast session: the role, the registration and the seat are checked again (a revocation takes effect here)."""
+    def _session(self, acc, game_id, session_token) -> None:
+        """An open cast session of this account on this game, and every check before the passphrase still holds: else the plain 403."""
         s = self.store.get_session(hashlib.sha256(str(session_token or "").encode()).hexdigest()) if session_token else None
         if s is None or acc is None or s["account_id"] != acc.id or s["game_id"] != game_id:
             raise FORBIDDEN
-        why, reg, _ = self._allowed(acc, game_id)
+        why, _, _ = self._allowed(acc, game_id)
         if why is not None:
             raise FORBIDDEN
-        ticket, exp = make_cast_ticket(self.secret, acc.id, game_id, self.m.clock())
+
+    def ticket(self, acc, game_id, session_token) -> dict:
+        """A new cast ticket for an open cast session: the role, the registration and the seat are checked again (a revocation takes effect here)."""
+        self._session(acc, game_id, session_token)
+        ticket, exp = make_cast_ticket(self.secret, acc.id, acc.username, game_id, self.m.clock())
         return {"ticket": ticket, "expires": exp}
+
+    def view(self, acc, game_id, session_token) -> dict:
+        """The casters' view now (both seats), for a caster page that opens or reloads."""
+        self._session(acc, game_id, session_token)
+        return self.m.live.cast_view(game_id)
+
+    def log(self, acc, game_id, session_token) -> dict:
+        self._session(acc, game_id, session_token)
+        return self.m.live.cast_log(game_id)
 
     # ---- admins ------------------------------------------------------------------------------------------------------------------------------
     def attempts(self, acc, game_id=None) -> list[dict]:

@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { sha256Hex, sign } from "../src/auth";
+import { hmacHex, sha256Hex, sign } from "../src/auth";
 
 let counter = 0;
 const newTable = () => env.TABLE.get(env.TABLE.idFromName("T" + ++counter + "-" + Math.random()));
@@ -176,5 +176,66 @@ describe("the Worker", () => {
         expect((await fetchWorker("/ws/E1")).status).toBe(426);
         expect((await fetchWorker("/ws/12", { headers: { Upgrade: "websocket" } })).status).toBe(404);
         expect((await fetchWorker("/healthz")).status).toBe(200);
+    });
+});
+
+describe("the caster sockets (docs/casting_plan.md 7.2)", () => {
+    const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const ticket = async (a: string, n: string, g: string, e: number, prefix = "castws|") => { const p = b64({ a, n, g, e }); return p + "." + (await hmacHex("test-secret", prefix + p)); };
+    const soon = () => Math.floor(Date.now() / 1000) + 600;
+    const castViews = (n: number) => ({ ...views(n), caster: { seats: { "0": { view: { for: 0, n } }, "1": { view: { for: 1, n } } }, label: "full " + n } });
+    async function castTable() {
+        const stub = newTable();
+        await call(stub, "POST", "/init", { config: { game_id: "E77", tournament: { match_id: "TM1" } }, engine_version: "1", seats: [{ token_hash: await sha256Hex("s0") }, { token_hash: await sha256Hex("s1") }], views: castViews(0) });
+        return stub;
+    }
+    const open = async (stub: DurableObjectStub, q: string) => {
+        const ws = (await stub.fetch("http://table/ws" + q, { headers: { Upgrade: "websocket" } })).webSocket!;
+        const inbox: any[] = [], closed: number[] = [];
+        ws.accept();
+        ws.addEventListener("message", (e: MessageEvent) => { if (e.data !== "pong") inbox.push(JSON.parse(e.data as string)); });
+        ws.addEventListener("close", (e: CloseEvent) => { closed.push(e.code); });
+        return { ws, inbox, closed };
+    };
+    const tick = () => new Promise((r) => setTimeout(r, 60));
+
+    it("sends a caster nothing before a valid ticket, then both seats, and tells the seats who casts", async () => {
+        const stub = await castTable();
+        const seat = await open(stub, "?s=s0"), spectator = await open(stub, ""), caster = await open(stub, "?cast=1");
+        await call(stub, "POST", "/append", { ...move(0, "r1"), views: castViews(1) });
+        await tick();
+        expect(caster.inbox).toEqual([]);                                                       // (no ticket yet: nothing)
+        caster.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P5", "Dave", "E77", soon()) }));
+        await tick();
+        expect(caster.inbox[0]).toMatchObject({ type: "state", version: 1, seats: { "0": { view: { for: 0 } }, "1": { view: { for: 1 } } }, label: "full 1" });
+        expect(seat.inbox.at(-1)).toEqual({ type: "casters", names: ["Dave"] });
+        expect(spectator.inbox.some((m) => m.type === "casters")).toBe(false);
+        await call(stub, "POST", "/append", { ...move(1, "r2"), views: castViews(2) });
+        await tick();
+        expect(caster.inbox.at(-1)).toMatchObject({ type: "state", version: 2, label: "full 2" });
+        expect(spectator.inbox.at(-1).seats).toBeUndefined();
+        expect((await call(stub, "POST", "/cast-revoke", { account: "P5" })).body.closed).toBe(1);
+        await tick();
+        expect(caster.closed).toEqual([4003]);
+        expect(seat.inbox.at(-1)).toEqual({ type: "casters", names: [] });
+    });
+
+    it("closes a caster socket with a lobby ticket, another game's ticket or an expired one", async () => {
+        const stub = await castTable();
+        const lobby = await open(stub, "?cast=1"), other = await open(stub, "?cast=1");
+        lobby.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P5", "Dave", "E77", soon(), "lobbyws|") }));
+        other.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P5", "Dave", "E78", soon()) }));
+        await tick();
+        expect(lobby.closed).toEqual([4003]);
+        expect(other.closed).toEqual([4003]);
+        const short = await open(stub, "?cast=1");
+        short.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P6", "Erin", "E77", Math.floor(Date.now() / 1000) + 1) }));
+        await tick();
+        expect(short.inbox[0].type).toBe("state");
+        await new Promise((r) => setTimeout(r, 2100));
+        await call(stub, "POST", "/append", { ...move(0, "r1"), views: castViews(1) });           // (checked before the send: the expired ticket closes the socket)
+        await tick();
+        expect(short.closed).toEqual([4001]);
+        expect(short.inbox.filter((m) => m.type === "state").length).toBe(1);                   // (it also got the casters list when it opened)
     });
 });

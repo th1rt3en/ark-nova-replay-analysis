@@ -110,7 +110,7 @@ def test_tickets_are_refreshed_only_while_the_registration_holds_and_a_lobby_tic
     phrase = w.show(w.dave, reg).json()["passphrase"]
     out = w.unlock(w.dave, gid, phrase).json()
     cast = w.app.state.cast
-    assert castmod.check_cast_ticket(cast.secret, out["ticket"], w.ms.clock()) == {"a": w.id_of("Dave"), "g": gid, "e": out["expires"]}
+    assert castmod.check_cast_ticket(cast.secret, out["ticket"], w.ms.clock()) == {"a": w.id_of("Dave"), "n": "Dave", "g": gid, "e": out["expires"]}
     lobby = make_ticket(cast.secret, w.store.by_id(w.id_of("Dave")))
     assert castmod.check_cast_ticket(cast.secret, lobby, w.ms.clock()) is None
     assert castmod.check_cast_ticket(cast.secret, out["ticket"], out["expires"] + 1) is None    # (expired)
@@ -145,3 +145,38 @@ def test_both_cast_stores_count_and_lock_alike():
         assert [r["outcome"] for r in s.audit_list("E1", 2)] == ["cleared", "locked"]
         s.add_session("th", "P1", "E1", "CR1", "t")
         assert s.get_session("th")["registration_id"] == "CR1" and s.get_session("nope") is None
+
+
+def test_a_tournament_game_stores_the_casters_view_and_only_a_cast_session_reads_it():
+    import random
+    from test_live_service import _play
+    w = Live()
+    mid, gid, reg = w.started()
+    _play(w.players_of(gid), 6, random.Random(2))
+    stored = w.keeper.view(gid, "caster")
+    assert set(stored["seats"]) == {"0", "1"} and all("decision" not in s and "view" in s for s in stored["seats"].values())
+    assert stored["seats"]["0"]["view"] == w.keeper.view(gid, "0")["view"] and stored["label"]
+    assert any(role == "caster" for t, role, _ in w.keeper.pushed if t == gid)
+    phrase = w.show(w.dave, reg).json()["passphrase"]
+    out = w.unlock(w.dave, gid, phrase).json()
+    h = {"X-Cast-Session": out["session"]}
+    v = w.dave.get(f"/api/cast/{gid}/view", headers=h)
+    assert v.status_code == 200 and v.json()["seats"]["1"]["view"] == w.keeper.view(gid, "1")["view"]
+    log = w.dave.get(f"/api/cast/{gid}/log", headers=h).json()["log"]
+    assert log and set(log[-1]["seats"]) == {"0", "1"} and log[-1]["label"]
+    for client, headers in ((w.dave, {}), (w.alice, h), (TestClient(w.app), h)):
+        assert client.get(f"/api/cast/{gid}/view", headers=headers).status_code == 403
+        assert client.get(f"/api/cast/{gid}/log", headers=headers).status_code == 403
+    w.decide(w.admin, reg, "revoke")                                                           # the object is told to close Dave's caster sockets
+    assert (gid, w.id_of("Dave")) in w.keeper.revoked
+    assert w.dave.get(f"/api/cast/{gid}/view", headers=h).status_code == 403
+
+
+def test_taking_the_caster_role_closes_the_sockets_and_a_friendly_game_has_no_casters_view():
+    w = Live()
+    mid, gid, reg = w.started()
+    r = w.admin.post("/api/admin/roles", json={"account": "Dave", "role": "caster", "action": "revoke"})
+    assert r.status_code == 200, r.text
+    assert (gid, w.id_of("Dave")) in w.keeper.revoked
+    friendly = w.service.create()["game_id"]
+    assert "caster" not in w.keeper.tables[friendly].views

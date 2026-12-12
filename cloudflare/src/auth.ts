@@ -13,7 +13,7 @@ export async function sha256Hex(data: string | ArrayBuffer): Promise<string> {
     return toHex(await crypto.subtle.digest("SHA-256", typeof data === "string" ? enc.encode(data) : data));
 }
 
-async function hmacHex(secret: string, message: string): Promise<string> {
+export async function hmacHex(secret: string, message: string): Promise<string> {
     const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     return toHex(await crypto.subtle.sign("HMAC", key, enc.encode(message)));
 }
@@ -44,6 +44,19 @@ export async function verifyTicket(secret: string | undefined, ticket: string | 
         const data = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
         if (typeof data.a !== "string" || typeof data.n !== "string" || typeof data.e !== "number" || data.e < nowS) return null;
         return { id: data.a, name: data.n };
+    } catch { return null; }
+}
+
+// The cast ticket of a caster's page (made by Cloud Run, `tournaments/cast.py` make_cast_ticket): `<base64url JSON {a, n, g, e}>.<hex HMAC-SHA256(secret, "castws|" + that)>`.
+// Its own purpose prefix, so a lobby ticket can never pass as one; bound to one game (`g`). The Table object checks it on the socket's first message (docs/casting_plan.md 7.2).
+export async function verifyCastTicket(secret: string | undefined, ticket: unknown, gameId: string, nowS = Math.floor(Date.now() / 1000)): Promise<{ id: string; name: string; exp: number } | null> {
+    if (!secret || typeof ticket !== "string" || !gameId) return null;
+    const [payload, sig] = ticket.split(".");
+    if (!payload || !sig || !timingSafeEqual(await hmacHex(secret, "castws|" + payload), sig)) return null;
+    try {
+        const data = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+        if (typeof data.a !== "string" || typeof data.n !== "string" || data.g !== gameId || typeof data.e !== "number" || data.e < nowS) return null;
+        return { id: data.a, name: data.n, exp: data.e };
     } catch { return null; }
 }
 

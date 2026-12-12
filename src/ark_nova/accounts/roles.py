@@ -22,6 +22,7 @@ class RoleService:
         self.store = store
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.notify = notify                                                         # (account id, notice) -> None: the one-shot notices of the pages, when they exist
+        self.revoke_hooks: list[Callable[[Account, str], None]] = []                 # called with (account, role) after a revocation (the casting closes the caster sockets)
 
     def roles_of(self, acc: Optional[Account]) -> list[str]:
         if acc is None or acc.deleted_at:
@@ -85,6 +86,11 @@ class RoleService:
             raise AccountError(409, "last_admin", "The last admin cannot lose the role.")
         if out == "revoked":
             self._log(actor.id, "revoke", target, role, at)
+            for hook in self.revoke_hooks:
+                try:
+                    hook(target, role)
+                except Exception:                                                    # noqa: BLE001 (the role is gone either way: the caster's ticket cannot be renewed)
+                    pass
         return {"status": out, "account_id": target.id, "role": role}
 
     def listing(self, actor: Optional[Account]) -> list[dict]:

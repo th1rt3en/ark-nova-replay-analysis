@@ -109,6 +109,7 @@ class Cached:
     names: list
     eff: list = dataclasses.field(default_factory=list)      # the numbers of the effective steps (what an undo or a restart has not taken back)
     clock: dict | None = None                                # the time control's clocks (live/clock.py; None = a table without one)
+    cast: bool = False                                       # a tournament game: every move also stores the casters' view (role `caster`, projection.caster_view)
 
 
 def _ark360_description() -> str:
@@ -208,9 +209,12 @@ class LiveService:
                   "viewer": stepdata.viewer_header(state), "clock": clock0, "rated": bool(rated),
                   **({"account_bound": True, "account_0": str(seat_accounts[0]), "account_1": str(seat_accounts[1])} if seat_accounts else {}),
                   **({"tournament": dict(tournament)} if tournament else {})}
-        self.keeper.init(table_id, config, self.engine_version, [token_hash(t) for t in tokens], views=projection.views(state, {r: "The game starts" for r in projection.ROLES}), snapshot={"engine": state.to_dict(), "eff": []},
+        first = projection.views(state, {r: "The game starts" for r in projection.ROLES})
+        if tournament:
+            first["caster"] = projection.caster_view(first, "The game starts")
+        self.keeper.init(table_id, config, self.engine_version, [token_hash(t) for t in tokens], views=first, snapshot={"engine": state.to_dict(), "eff": []},
                          registry_event={"status": "waiting", "n_actions": 0})
-        self._remember(table_id, Cached(0, state, [token_hash(t) for t in tokens], "waiting", [None, None], clock=clock0))
+        self._remember(table_id, Cached(0, state, [token_hash(t) for t in tokens], "waiting", [None, None], clock=clock0, cast=bool(tournament)))
         if seat_accounts:
             self._note_tables(table_id, [str(a) for a in seat_accounts], bool(rated))
         self.sync_registry(table_id)
@@ -349,6 +353,29 @@ class LiveService:
                 out.append({"version": int(row["n"]), "label": text, **({"subs": n_subs} if n_subs else {})})
         return {"log": out}
 
+    def cast_view(self, game_id: str) -> dict:
+        """The casters' stored view (both seats). Only `tournaments/cast.py` calls it, after checking the cast session."""
+        c = self._load(game_id)
+        out = self.keeper.view(game_id, "caster")
+        if c.status == "waiting" and c.state.config.game_mode == ark360.MODE:             # (Ark360: the map is shown when the game starts, to the casters too)
+            out = {**out, "seats": {r: {**item, "view": projection.hide_map(item["view"])} if isinstance(item.get("view"), dict) else item for r, item in out.get("seats", {}).items()}}
+        return out
+
+    def cast_log(self, game_id: str) -> dict:
+        """The game log for a caster's page opened in the middle of a game: each move's line in the third person and as each seat reads it."""
+        out = []
+        for row in self.keeper.record(game_id).get("steps") or []:
+            step = row.get("step") or {}
+            labels = step.get("labels") or {}
+            if step.get("label") or labels:
+                out.append({"version": int(row["n"]), "label": step.get("label") or labels.get("spectator") or "", "seats": {r: labels.get(r) or "" for r in ("0", "1")},
+                            "subs": {r: n for r, n in (step.get("sub_counts") or {}).items() if r in ("0", "1")}})
+        return {"log": out}
+
+    def cast_revoke(self, game_id: str, account_id: str) -> None:
+        """Close the account's caster sockets on the table (a revoked registration or role)."""
+        self.keeper.cast_revoke(game_id, account_id)
+
     def view(self, game_id: str, token: str | None) -> dict:
         """The stored view of the token's seat (a spectator without a token) with its decision."""
         role = "spectator"
@@ -469,6 +496,8 @@ class LiveService:
                 step.setdefault("sub_counts", {})[role] = len(extra["subs"])      # (a page opened later splits this viewer's log text the same way, `log`)
                 if over:                                                   # (the end of the game stays with the move's own step)
                     all_views[role]["sub_label"] = extra["sub_label"] + chr(10) + end
+        if b.cast:
+            all_views["caster"] = projection.caster_view(all_views, step["label"])
         result = self.keeper.append(
             game_id, b.version, request_id or uuid.uuid4().hex, {"player": act.player, "kind": act.kind, "args": act.args}, step, all_views,
             snapshot={"engine": new.to_dict(), "eff": eff} if n % SNAPSHOT_EVERY == 0 or over else None, status=end_status if over else None,
@@ -876,7 +905,7 @@ class LiveService:
                     del eff[-took:]
             else:
                 eff.append(n)
-        c = Cached(s["version"], state, [x["token_hash"] for x in s["seats"]], s["status"], [x["name"] for x in s["seats"]], eff, s["config"].get("clock"))
+        c = Cached(s["version"], state, [x["token_hash"] for x in s["seats"]], s["status"], [x["name"] for x in s["seats"]], eff, s["config"].get("clock"), bool(s["config"].get("tournament")))
         self._remember(game_id, c)
         return c
 

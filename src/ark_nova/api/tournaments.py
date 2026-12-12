@@ -161,6 +161,14 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
         acc = await who(request)
         return JSONResponse(await run_in_threadpool(cast.ticket, acc, game_id, request.headers.get("x-cast-session")), headers=NO_STORE)
 
+    @app.get("/api/cast/{game_id}/view")
+    async def cast_view(request: Request, game_id: str):
+        return JSONResponse(await run_in_threadpool(cast.view, await who(request), game_id, request.headers.get("x-cast-session")), headers=NO_STORE)
+
+    @app.get("/api/cast/{game_id}/log")
+    async def cast_log(request: Request, game_id: str):
+        return JSONResponse(await run_in_threadpool(cast.log, await who(request), game_id, request.headers.get("x-cast-session")), headers=NO_STORE)
+
     @app.get("/api/casting/attempts")
     async def cast_attempts(request: Request, game: str = ""):
         return JSONResponse({"rows": await run_in_threadpool(cast.attempts, await who(request), game)}, headers=NO_STORE)

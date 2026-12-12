@@ -17,12 +17,19 @@
 //   GET  /record     every action and step (for the export to GCS)
 //   GET  /registry, POST /registry/ack {up_to_seq}                                                           registry events BigQuery has not acknowledged
 //   POST /finalize   delete everything (after the export is confirmed)
-// The WebSocket is `GET /ws?s=<seat token>` (no token: a spectator).
+//   POST /cast-revoke {account}: close that account's caster sockets (its registration or role was taken back)
+// The WebSocket is `GET /ws?s=<seat token>` (no token: a spectator), or `GET /ws?cast=1` for a caster (docs/casting_plan.md 7.2): such a socket gets nothing until its
+// first message is a valid cast ticket ({type: "ticket", ticket}, never in the URL), is closed when it shows none within 5 s, and is closed before any send once its ticket
+// has expired (the page sends a fresh one over the socket). It gets the stored view `caster` (both seats). The seats and the casters get {type: "casters", names}: who is
+// in the caster view now.
 import { DurableObject } from "cloudflare:workers";
-import { sha256Hex, timingSafeEqual } from "./auth";
+import { sha256Hex, timingSafeEqual, verifyCastTicket } from "./auth";
 
 export const FINAL_STATUSES = ["finished", "conceded", "abandoned", "error"];
-const ROLES = ["0", "1", "spectator"];
+const ROLES = ["0", "1", "spectator", "caster"];
+const CAST_HELLO_MS = 5000;                                                      // a caster socket must show its ticket within this
+
+type CastTag = { at: number; a: string | null; n: string | null; e: number };   // the attachment of a caster socket: opened at, account, name, ticket expiry (s)
 const SNAPSHOT_EVERY = 25;
 
 class HttpError extends Error {
@@ -77,6 +84,7 @@ export class Table extends DurableObject<Env> {
                 case "GET /registry": return json({ events: this.sql.exec("SELECT seq, payload FROM registry_events WHERE acked = 0 ORDER BY seq").toArray().map((r) => ({ seq: r.seq, event: JSON.parse(r.payload as string) })) });
                 case "POST /registry/ack": this.sql.exec("UPDATE registry_events SET acked = 1 WHERE seq <= ?", Number(body.up_to_seq)); return json({ ok: true });
                 case "POST /finalize": return json(await this.finalize());
+                case "POST /cast-revoke": return json(this.castRevoke(body));
                 default: throw new HttpError(404, `no route ${request.method} ${url.pathname}`);
             }
         } catch (e) {
@@ -115,7 +123,7 @@ export class Table extends DurableObject<Env> {
         if ("abandon" in body.patch) {                                            // a proposal to abandon was made, answered or withdrawn: the sockets show it at once
             const a = body.patch.abandon ?? {};
             const msg = JSON.stringify({ type: "abandon", proposal: a.proposal ?? null, cooldown: a.cooldown ?? {}, now: Date.now() });
-            for (const ws of this.ctx.getWebSockets()) ws.send(msg);
+            for (const ws of this.liveSockets()) ws.send(msg);
         }
         return { ok: true };
     }
@@ -227,6 +235,13 @@ export class Table extends DurableObject<Env> {
     private async openSocket(request: Request, url: URL): Promise<Response> {
         if (request.headers.get("Upgrade") !== "websocket") throw new HttpError(426, "a WebSocket is expected here");
         const g = this.game();
+        if (url.searchParams.get("cast") === "1") {
+            const pair = new WebSocketPair();
+            this.ctx.acceptWebSocket(pair[1], ["caster"]);
+            pair[1].serializeAttachment({ at: Date.now(), a: null, n: null, e: 0 } satisfies CastTag);
+            await this.armAlarm(Date.now() + CAST_HELLO_MS);
+            return new Response(null, { status: 101, webSocket: pair[0] });
+        }
         const token = url.searchParams.get("s");
         let role = "spectator";
         if (token) {
@@ -237,6 +252,7 @@ export class Table extends DurableObject<Env> {
         const pair = new WebSocketPair();
         this.ctx.acceptWebSocket(pair[1], [role]);
         pair[1].send(this.hello(role));
+        if (role !== "spectator" && this.casterNames().length) pair[1].send(JSON.stringify({ type: "casters", names: this.casterNames() }));
         return new Response(null, { status: 101, webSocket: pair[0] });
     }
 
@@ -252,30 +268,111 @@ export class Table extends DurableObject<Env> {
         for (const r of this.sql.exec("SELECT role, version, payload FROM views").toArray()) {
             views.set(r.role as string, JSON.stringify({ type: "state", version: r.version, status: g.status, ...JSON.parse(r.payload as string) }));
         }
-        for (const ws of this.ctx.getWebSockets()) {
+        for (const ws of this.liveSockets()) {
             const role = this.ctx.getTags(ws)[0];
             const msg = views.get(role);
             if (msg) ws.send(msg);
         }
     }
 
+    // ---- the casters' sockets ----------------------------------------------------------------------------------------------------------------
+    // The sockets a message may go to: every seat and spectator socket, and the caster sockets with a valid ticket. A caster socket whose ticket has expired, or that has
+    // shown none within CAST_HELLO_MS, is closed here, before anything is sent (security review S4).
+    private liveSockets(): WebSocket[] {
+        const now = Date.now(), out: WebSocket[] = [];
+        let closed = false;
+        for (const ws of this.ctx.getWebSockets()) {
+            if (this.ctx.getTags(ws)[0] !== "caster") { out.push(ws); continue; }
+            const t = ws.deserializeAttachment() as CastTag | null;
+            if (t?.a && t.e * 1000 > now) out.push(ws);
+            else if (!t || t.a || now - t.at >= CAST_HELLO_MS) { try { ws.close(4001, t?.a ? "the ticket has expired" : "no ticket"); } catch { /* gone */ } closed = closed || !!t?.a; }
+        }
+        if (closed) this.sendCasters(out);
+        return out;
+    }
+
+    private casterNames(except?: WebSocket): string[] {
+        const now = Date.now(), seen = new Map<string, string>();
+        for (const ws of this.ctx.getWebSockets("caster")) {
+            if (ws === except) continue;
+            const t = ws.deserializeAttachment() as CastTag | null;
+            if (t?.a && t.n && t.e * 1000 > now) seen.set(t.a, t.n);               // (two tabs of one caster count once)
+        }
+        return [...seen.values()].sort();
+    }
+
+    private sendCasters(to?: WebSocket[], except?: WebSocket) {
+        const msg = JSON.stringify({ type: "casters", names: this.casterNames(except) });
+        for (const ws of to ?? this.liveSockets()) {
+            if (ws === except || this.ctx.getTags(ws)[0] === "spectator") continue;  // (the spectators are not told who casts)
+            try { ws.send(msg); } catch { /* closing */ }
+        }
+    }
+
+    private async castTicket(ws: WebSocket, ticket: unknown) {
+        const t = ws.deserializeAttachment() as CastTag;
+        const g = this.game();
+        if (FINAL_STATUSES.includes(g.status)) { ws.close(4004, "the table has ended"); return; }
+        const who = await verifyCastTicket(this.env.INTERNAL_SECRET, ticket, String(JSON.parse(g.config).game_id ?? ""));
+        if (!who || (t.a && t.a !== who.id)) { ws.close(4003, "not a valid cast ticket"); this.sendCasters(undefined, ws); return; }
+        const first = !t.a;
+        ws.serializeAttachment({ ...t, a: who.id, n: who.name, e: who.exp } satisfies CastTag);
+        await this.armAlarm(who.exp * 1000 + 1000);
+        if (first) {
+            ws.send(this.hello("caster"));
+            this.sendCasters();
+        }
+    }
+
+    private castRevoke(body: any) {
+        if (typeof body?.account !== "string") throw new HttpError(422, "send {account}");
+        let n = 0;
+        for (const ws of this.ctx.getWebSockets("caster")) {
+            const t = ws.deserializeAttachment() as CastTag | null;
+            if (t?.a === body.account) { try { ws.close(4003, "the caster view was taken back"); } catch { /* gone */ } n++; }
+        }
+        if (n) this.sendCasters();
+        return { closed: n };
+    }
+
+    private async armAlarm(at: number) {
+        const now = await this.ctx.storage.getAlarm();
+        if (now === null || now > at) await this.ctx.storage.setAlarm(at);
+    }
+
+    // The sweep: closes the caster sockets without a ticket after CAST_HELLO_MS and those whose ticket expired, then waits for the next one that can lapse.
+    async alarm(): Promise<void> {
+        this.liveSockets();
+        let next = Infinity;
+        for (const ws of this.ctx.getWebSockets("caster")) {
+            const t = ws.deserializeAttachment() as CastTag | null;
+            if (t) next = Math.min(next, t.a ? t.e * 1000 + 1000 : t.at + CAST_HELLO_MS);
+        }
+        if (next !== Infinity) await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 100));
+    }
+
     private broadcastStatus() {
         const g = this.game();
         const msg = JSON.stringify({ type: "status", status: g.status, end_reason: g.end_reason });
-        for (const ws of this.ctx.getWebSockets()) ws.send(msg);
+        for (const ws of this.liveSockets()) ws.send(msg);
     }
 
     private broadcastLobby() {
         const g = this.game();
         const msg = JSON.stringify({ type: "lobby", names: [g.name_0, g.name_1], status: g.status });
-        for (const ws of this.ctx.getWebSockets()) ws.send(msg);
+        for (const ws of this.liveSockets()) ws.send(msg);
     }
 
-    webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
-        if (message === "ping") ws.send("pong");                                  // (the page keeps the socket alive with it; nothing else is accepted from a browser)
+    async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+        if (message === "ping") { ws.send("pong"); return; }                     // (the page keeps the socket alive with it)
+        if (this.ctx.getTags(ws)[0] !== "caster" || typeof message !== "string" || message.length > 2000) return;     // (a seat or spectator sends nothing else)
+        let msg: any;
+        try { msg = JSON.parse(message); } catch { return; }
+        if (msg?.type === "ticket") await this.castTicket(ws, msg.ticket);
     }
 
     webSocketClose(ws: WebSocket, code: number): void {
         try { ws.close(code, "bye"); } catch { /* already closed */ }
+        if (this.ctx.getTags(ws)[0] === "caster" && (ws.deserializeAttachment() as CastTag | null)?.a) this.sendCasters(undefined, ws);
     }
 }

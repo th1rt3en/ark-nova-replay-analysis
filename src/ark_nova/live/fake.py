@@ -11,7 +11,7 @@ import time
 from ark_nova.live.keeper import AlreadyExists, Forbidden, NoSuchTable, StaleVersion, TableEnded
 
 FINAL = ("finished", "conceded", "abandoned", "error")
-ROLES = ("0", "1", "spectator")
+ROLES = ("0", "1", "spectator", "caster")
 
 
 class _Table:
@@ -33,6 +33,7 @@ class FakeKeeper:
         self.tables: dict[str, _Table] = {}
         self.counter = 0
         self.pushed: list = []               # (table_id, role, payload), in order
+        self.revoked: list = []              # (table_id, account_id) whose caster sockets were closed
         self._lock = threading.Lock()        # (the real object runs one thing at a time)
 
     # ---- the counter ----
@@ -137,6 +138,11 @@ class FakeKeeper:
             if registry_event:
                 t.registry.append([len(t.registry) + 1, copy.deepcopy(registry_event), False])
             return status
+
+    def cast_revoke(self, table_id, account_id) -> None:
+        """The Durable Object closes the caster sockets of the account (tests read `revoked`)."""
+        self._get(table_id)
+        self.revoked.append((table_id, account_id))
 
     def record(self, table_id) -> dict:
         t = self._get(table_id)
