@@ -7103,3 +7103,7 @@ The play page of a tournament game (`play.html?game=E12`, opened without a seat)
 
 BACKEND: `GET /api/cast/<id>/status`, `POST /api/cast/<id>/unlock {passphrase}`, `POST /api/cast/<id>/ticket` (header `X-Cast-Session`), `GET /api/cast/<id>/view`, the Worker socket `/ws/<id>?cast=1` whose first message is `{type: "ticket", ticket}`; pushed `{type: "state", version, status, seats: {"0": {view, label, subs, sub_label}, "1": ...}, label}` and `{type: "casters", names}`.
 
+
+## 150. Play page script in a file; Content-Security-Policy
+
+The inline script of `web/play.html` is now `web/js/play-page.js` (a classic script, same code, loaded with `<script src="/js/play-page.js"></script>`). `pages/_headers` sets a Content-Security-Policy on `/play`, `/casting`, `/match` and `/admin` (no inline script or `on...=` handler there; styles may stay inline; `connect-src` lists the live Workers). Do not add inline scripts to these pages (`tests/test_csp.py` fails).
