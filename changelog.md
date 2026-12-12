@@ -7107,3 +7107,12 @@ BACKEND: `GET /api/cast/<id>/status`, `POST /api/cast/<id>/unlock {passphrase}`,
 ## 150. Play page script in a file; Content-Security-Policy
 
 The inline script of `web/play.html` is now `web/js/play-page.js` (a classic script, same code, loaded with `<script src="/js/play-page.js"></script>`). `pages/_headers` sets a Content-Security-Policy on `/play`, `/casting`, `/match` and `/admin` (no inline script or `on...=` handler there; styles may stay inline; `connect-src` lists the live Workers). Do not add inline scripts to these pages (`tests/test_csp.py` fails).
+
+## 151. The players' cursor on the caster view (tournament games)
+
+In a tournament game (`GET /api/games/<id>` answers `tournament: true`) the players' pages share their cursor with the casters (`web/js/cast.js`):
+- A player's Control pane says "Your cursor is shared with the casters of this match." (`#castbar .castnote`); the match page says the same to its players (`#cursornote`).
+- While casters are in the view (the pushed `casters` list is not empty) the player's page sends `{type: "cursor", x, y, t}` over its seat socket, at most every 100 ms and only when the mouse moved; x / y are in the 1920-px layout (client position + scroll, divided by the body zoom); `t` is the thing under the cursor: `{k: "hand" | "display" | "card", id: <card key>}` (a `data-key` inside `#dock`, inside `#shared`, elsewhere), `{k: "action", id: <action type>}` (`data-action-type`), `{k: "building", id: <data-bid>}`. Leaving the window sends `{type: "cursor", off: true}`.
+- The caster page draws the chosen side's cursor: `#castcursor` (a gold arrow, absolutely placed in the zoomed body, moved with a 0.1 s transition) with a label in words ("Hand: Expert on Europe", "Action card: Animals"), set as text, and outlines the same thing on its own page (`.casthl`, a gold outline) since its layout may differ (tray / fan, dock open or not). The other side's samples are kept and drawn when the caster switches sides. A "Hide cursor" / "Show cursor" button in the card, kept in `localStorage` (`cast.cursor`).
+
+BACKEND: the Table Durable Object relays the samples to the caster sockets only (never the other seat or spectators), after a fixed-shape check (`checkCursor`) and at most 20 a second per seat (`cursorAllowed`); nothing is stored.

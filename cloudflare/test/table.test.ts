@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { hmacHex, sha256Hex, sign } from "../src/auth";
+import { cursorAllowed } from "../src/table";
 
 let counter = 0;
 const newTable = () => env.TABLE.get(env.TABLE.idFromName("T" + ++counter + "-" + Math.random()));
@@ -237,5 +238,33 @@ describe("the caster sockets (docs/casting_plan.md 7.2)", () => {
         await tick();
         expect(short.closed).toEqual([4001]);
         expect(short.inbox.filter((m) => m.type === "state").length).toBe(1);                   // (it also got the casters list when it opened)
+    });
+
+    it("relays a seat's cursor to the casters only, checks its shape and drops a flood", async () => {
+        const stub = await castTable();
+        const s0 = await open(stub, "?s=s0"), s1 = await open(stub, "?s=s1"), spectator = await open(stub, ""), caster = await open(stub, "?cast=1"), late = await open(stub, "?cast=1");
+        s0.ws.send(JSON.stringify({ type: "cursor", x: 10, y: 20 }));                          // (no caster with a ticket yet: nobody gets it)
+        caster.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P5", "Dave", "E77", soon()) }));
+        await tick();
+        const cursors = (b: { inbox: any[] }) => b.inbox.filter((m) => m.type === "cursor");
+        expect(cursors(caster)).toEqual([]);
+        s0.ws.send(JSON.stringify({ type: "cursor", x: 100.4, y: 200.6, t: { k: "hand", id: "A427" } }));
+        s1.ws.send(JSON.stringify({ type: "cursor", off: true }));
+        for (const bad of [{ type: "cursor", x: -1, y: 5 }, { type: "cursor", x: 5, y: "5" }, { type: "cursor", x: 5, y: 5, t: { k: "html", id: "x" } },
+                           { type: "cursor", x: 5, y: 5, t: { k: "hand", id: "<img src=x>" } }, { type: "cursor", x: 5e9, y: 5 }]) s0.ws.send(JSON.stringify(bad));
+        s0.ws.send(JSON.stringify({ type: "cursor", x: 1, y: 1, pad: "x".repeat(1100) }));    // (over 1 KB)
+        spectator.ws.send(JSON.stringify({ type: "cursor", x: 7, y: 7 }));                     // (a spectator's is ignored)
+        await tick();
+        expect(cursors(caster)).toEqual([{ type: "cursor", seat: 0, x: 100, y: 201, t: { k: "hand", id: "A427" } }, { type: "cursor", seat: 1, off: true }]);
+        for (const b of [s0, s1, spectator, late]) expect(cursors(b)).toEqual([]);              // (never the other seat, a spectator or a caster without a ticket)
+    });
+
+    it("takes at most 20 cursor samples a second per seat", () => {
+        const rate = new Map<string, { s: number; n: number }>();
+        const took = (seat: string, ms: number) => cursorAllowed(rate, seat, ms);
+        expect(Array.from({ length: 25 }, (_, i) => took("0", 5000 + i)).filter(Boolean).length).toBe(20);
+        expect(took("1", 5100)).toBe(true);                                                     // (each seat has its own count)
+        expect(took("0", 5999)).toBe(false);
+        expect(took("0", 6000)).toBe(true);                                                     // (a new second)
     });
 });

@@ -2176,3 +2176,11 @@ body.viewer #castbar .castbadge { display: inline-block; margin-right: 6px; padd
 body.viewer #castbar .castnow { display: block; margin-bottom: 4px; }
 body.viewer #castbar .castunlock input { width: 100%; box-sizing: border-box; margin-bottom: 4px; padding: 3px 8px; border: 3px solid var(--ink); border-radius: 10px; font: 600 15px 'Park Label', system-ui, sans-serif; }
 body.viewer #castbar .castunlock .forkerror { display: block; color: #A3262A; }
+/* 150: the live cursor of the chosen player on the caster page (cast.js): drawn in the 1920-px layout (it is zoomed with the body), never takes the mouse */
+.castcursor { position: absolute; z-index: 9000; width: 22px; height: 28px; pointer-events: none; transition: left 0.1s linear, top 0.1s linear; }
+.castcursor[hidden] { display: none; }
+.castcursor i { position: absolute; left: 0; top: 0; width: 22px; height: 28px; background: var(--gold, #F2B705); border: 0; clip-path: polygon(0 0, 100% 72%, 55% 70%, 75% 100%, 60% 100%, 42% 74%, 0 100%); filter: drop-shadow(0 0 1px #1F1A17) drop-shadow(0 0 1px #1F1A17); }
+.castcursor .castcursorlabel { position: absolute; left: 24px; top: 22px; white-space: nowrap; padding: 1px 8px; border: 2px solid var(--ink, #1F1A17); border-radius: 999px; background: #FFF8E6; color: var(--ink, #1F1A17); font: 600 14px 'Park Label', system-ui, sans-serif; }
+.castcursor .castcursorlabel:empty { display: none; }
+.casthl { outline: 4px solid var(--gold, #F2B705) !important; outline-offset: 2px; }
+body.viewer #castbar .castnote { display: block; margin-bottom: 4px; font-style: italic; }

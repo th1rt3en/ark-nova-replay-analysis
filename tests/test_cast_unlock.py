@@ -180,3 +180,7 @@ def test_taking_the_caster_role_closes_the_sockets_and_a_friendly_game_has_no_ca
     assert (gid, w.id_of("Dave")) in w.keeper.revoked
     friendly = w.service.create()["game_id"]
     assert "caster" not in w.keeper.tables[friendly].views
+
+
+def test_no_secret_no_ticket():
+    assert castmod.make_cast_ticket(None, "P1", "Dave", "E1", 1000.0) == (None, 1000 + castmod.TICKET_SECONDS)       # (no socket server: the page polls)

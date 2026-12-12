@@ -252,7 +252,8 @@ class LiveService:
 
     def lobby(self, game_id: str) -> dict:
         s = self.keeper.state(game_id)
-        return {"game_id": game_id, "status": s["status"], "version": s["version"], "names": [x["name"] for x in s["seats"]], "rated": bool(s["config"].get("rated"))}
+        return {"game_id": game_id, "status": s["status"], "version": s["version"], "names": [x["name"] for x in s["seats"]], "rated": bool(s["config"].get("rated")),
+                "tournament": bool(s["config"].get("tournament"))}         # (a tournament game: the players' cursors go to the casters, cast.js)
 
     def study_expire(self, game_id: str) -> dict:
         """Ark360: the study time is over (a page asks for it when its countdown ends). The server checks its own clock; then every seat that is not ready is made ready, so the game

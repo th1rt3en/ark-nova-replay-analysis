@@ -53,6 +53,7 @@ function render() {
       : el('a', { className: 'btnlink', href: '/play.html?game=' + encodeURIComponent(m.game_id) }, 'Watch the game'));
   }
   $('castbox').hidden = !Array.isArray(m.casters);
+  $('cursornote').hidden = !you.side;                                      // (a player's cursor goes to the casters, docs/casting_plan.md 7.5)
   if (Array.isArray(m.casters)) {
     $('casters').replaceChildren(...(m.casters.length ? m.casters.map((c) => el('li', {}, `${c.username}: ${c.status === 'approved' ? 'approved' : 'waiting for approval'}${c.series ? ' (whole series)' : ''}`))
       : [el('li', { className: 'muted' }, 'Nobody yet.')]));

@@ -20,7 +20,7 @@ export const S = {
   // live play (play.js): the game id, the seat token and seat, the last version pushed, the socket / poll, the status, the abandon proposal, the clocks and the map picked but not confirmed
   play: { id: null, token: null, seat: null, version: -1, socket: null, poll: null, status: 'playing', backoff: 1000, leaving: false, abandon: { proposal: null, cooldown: {}, skew: 0 },
           clock: null, clockSkew: 0, mapPick: null, endShown: false, menuOpen: false, study: null, studySkew: 0, studyAsked: false, started: true,
-          casters: [] },     // casters: the names of the casters in the caster view now (a tournament game: pushed to the seats and the casters, cast.js)
+          casters: [], tournament: false },     // casters: the names of the casters in the caster view now (a tournament game: pushed to the seats and the casters, cast.js)
   cast: { can: false, on: false, session: null, pov: 0, socket: null, refresh: null, latest: null },     // the caster view of a tournament game (cast.js): can = the account may unlock it; on = unlocked; session = the cast session token (sessionStorage); pov = the seat whose view is the base; latest = the newest pushed caster message
   forkBusy: false,
   // Placing a building in a fork: { seat, type, extra, x, y, rot } - the piece is chosen in the move panel, a click on a hex of the zoo sets its anchor, the two buttons round

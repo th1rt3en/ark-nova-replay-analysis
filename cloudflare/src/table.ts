@@ -22,12 +22,41 @@
 // first message is a valid cast ticket ({type: "ticket", ticket}, never in the URL), is closed when it shows none within 5 s, and is closed before any send once its ticket
 // has expired (the page sends a fresh one over the socket). It gets the stored view `caster` (both seats). The seats and the casters get {type: "casters", names}: who is
 // in the caster view now.
+// The live cursor (docs/casting_plan.md 7.5): a seat's page sends {type: "cursor", x, y, t?: {k, id}} or {type: "cursor", off: true} while casters are in the view; the
+// object checks the shape (checkCursor), drops more than CURSOR_PER_SECOND a second per seat, and relays it only to the caster sockets as {type: "cursor", seat, ...}.
+// It is never stored.
 import { DurableObject } from "cloudflare:workers";
 import { sha256Hex, timingSafeEqual, verifyCastTicket } from "./auth";
 
 export const FINAL_STATUSES = ["finished", "conceded", "abandoned", "error"];
 const ROLES = ["0", "1", "spectator", "caster"];
 const CAST_HELLO_MS = 5000;                                                      // a caster socket must show its ticket within this
+
+// The live cursor's fixed shape (security review S6): x / y in the 1920-px layout, a target from a fixed list of kinds with a short id.
+export const CURSOR_KINDS = ["hand", "display", "card", "action", "building"];
+const CURSOR_W = 1920, CURSOR_H = 8000, CURSOR_PER_SECOND = 20, CURSOR_BYTES = 1024;
+const CURSOR_ID = /^[A-Za-z0-9_|.,:#-]{1,32}$/;
+
+export function checkCursor(m: any): Record<string, unknown> | null {
+    if (m?.type !== "cursor") return null;
+    if (m.off === true) return { off: true };
+    const { x, y } = m;
+    if (typeof x !== "number" || typeof y !== "number" || !(x >= 0 && x <= CURSOR_W && y >= 0 && y <= CURSOR_H)) return null;
+    const out: Record<string, unknown> = { x: Math.round(x), y: Math.round(y) };
+    if (m.t !== undefined && m.t !== null) {
+        if (typeof m.t !== "object" || !CURSOR_KINDS.includes(m.t.k) || typeof m.t.id !== "string" || !CURSOR_ID.test(m.t.id)) return null;
+        out.t = { k: m.t.k, id: m.t.id };
+    }
+    return out;
+}
+
+// At most CURSOR_PER_SECOND samples a second per seat; the rest are dropped.
+export function cursorAllowed(rate: Map<string, { s: number; n: number }>, seat: string, nowMs: number): boolean {
+    const sec = Math.floor(nowMs / 1000), r = rate.get(seat);
+    if (r && r.s === sec && r.n >= CURSOR_PER_SECOND) return false;
+    rate.set(seat, r && r.s === sec ? { s: sec, n: r.n + 1 } : { s: sec, n: 1 });
+    return true;
+}
 
 type CastTag = { at: number; a: string | null; n: string | null; e: number };   // the attachment of a caster socket: opened at, account, name, ticket expiry (s)
 const SNAPSHOT_EVERY = 25;
@@ -42,6 +71,7 @@ const json = (data: unknown, status = 200): Response => new Response(JSON.string
 
 export class Table extends DurableObject<Env> {
     private sql: SqlStorage;
+    private cursorRate = new Map<string, { s: number; n: number }>();     // per seat: the second and the samples in it (in memory: lost when the object sleeps, which is fine)
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
@@ -365,10 +395,29 @@ export class Table extends DurableObject<Env> {
 
     async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
         if (message === "ping") { ws.send("pong"); return; }                     // (the page keeps the socket alive with it)
-        if (this.ctx.getTags(ws)[0] !== "caster" || typeof message !== "string" || message.length > 2000) return;     // (a seat or spectator sends nothing else)
+        const role = this.ctx.getTags(ws)[0];
+        if (typeof message !== "string") return;
+        if (role === "0" || role === "1") { if (message.length <= CURSOR_BYTES) this.cursor(role, message); return; }
+        if (role !== "caster" || message.length > 2000) return;     // (a spectator sends nothing else)
         let msg: any;
         try { msg = JSON.parse(message); } catch { return; }
         if (msg?.type === "ticket") await this.castTicket(ws, msg.ticket);
+    }
+
+    private cursor(seat: string, message: string) {
+        const now = Date.now();
+        if (!cursorAllowed(this.cursorRate, seat, now)) return;
+        let m: unknown;
+        try { m = JSON.parse(message); } catch { return; }
+        const c = checkCursor(m);
+        if (!c) return;
+        let msg: string | null = null;
+        for (const ws of this.ctx.getWebSockets("caster")) {                  // (only the casters with a valid ticket: never the other seat, never a spectator)
+            const t = ws.deserializeAttachment() as CastTag | null;
+            if (!t?.a || t.e * 1000 <= now) continue;
+            msg ??= JSON.stringify({ type: "cursor", seat: Number(seat), ...c });
+            try { ws.send(msg); } catch { /* closing */ }
+        }
     }
 
     webSocketClose(ws: WebSocket, code: number): void {

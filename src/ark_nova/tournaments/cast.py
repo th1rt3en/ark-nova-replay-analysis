@@ -56,8 +56,11 @@ def make_passphrase() -> str:
     return "-".join(secrets.choice(w) for _ in range(PASS_WORDS))
 
 
-def make_cast_ticket(secret: str, account_id: str, name: str, game_id: str, now: float) -> tuple[str, int]:
+def make_cast_ticket(secret: str | None, account_id: str, name: str, game_id: str, now: float) -> tuple[str | None, int]:
+    """No secret (no socket server, e.g. a dev server without INTERNAL_SECRET): no ticket, the page polls `/view`."""
     exp = int(now + TICKET_SECONDS)
+    if not secret:
+        return None, exp
     payload = base64.urlsafe_b64encode(json.dumps({"a": account_id, "n": name, "g": game_id, "e": exp}, separators=(",", ":")).encode()).rstrip(b"=").decode()
     return payload + "." + hmac.new(secret.encode(), ("castws|" + payload).encode(), hashlib.sha256).hexdigest(), exp
 
