@@ -11,6 +11,7 @@ import { S } from './state.js';
 import { render } from './main.js';
 import { pushLive } from './play.js';
 import { cardName } from './cards.js';
+import { buildMoveList, go } from './playback.js';
 
 const C = S.cast, P = S.play;
 const RENEW_MS = 8 * 60 * 1000;                                              // (a cast ticket lasts 10 minutes)
@@ -137,6 +138,30 @@ function cursorPushed(m) {
   if (m.seat === C.pov) paintCursor(m);
 }
 
+// The moves before the page was opened are text steps in the spectator's words (play.js `playLoad`). A caster reads them in full (GET /api/cast/<id>/log: the line of
+// the record, cards named), one step per move like the moves pushed later.
+async function relabelPast() {
+  const r = await api('/log').catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.body.log)) return;
+  const full = new Map(r.body.log.filter((e) => e && typeof e.label === 'string' && e.label && typeof e.version === 'number').map((e) => [e.version, e.label]));
+  const out = [], done = new Set();
+  for (const st of S.replay.steps) {
+    if (!st.log_only || !full.has(st.version)) { out.push(st); continue; }
+    if (done.has(st.version)) continue;                                     // (the other lines of that move: one step now)
+    done.add(st.version);
+    const step = { ...st, label: full.get(st.version), label_pov: null };
+    delete step.subNext;
+    out.push(step);
+  }
+  if (!done.size) return;
+  out.forEach((st, i) => { st.index = i; });
+  S.replay.steps.splice(0, S.replay.steps.length, ...out);
+  buildMoveList();
+  const jump = $('jump');
+  if (jump) jump.max = out.length - 1;
+  go(out.length - 1);
+}
+
 function setCasters(names) {
   P.casters = Array.isArray(names) ? names.filter((n) => typeof n === 'string') : [];
   drawBar();
@@ -202,6 +227,7 @@ async function enter(session) {
   for (const st of S.replay.steps) st.castSeats = r.body.seats;            // (the moves before: text steps on the board of now)
   const chat = $('chatroot'), form = chat && chat.querySelector('.chatform');
   if (form && !chat.querySelector('.castchatwarn')) chat.insertBefore(el('p', 'castchatwarn', 'The players read this chat: say nothing about the hidden cards.'), form);
+  await relabelPast();
   if (r.body.version > P.version) castPush(r.body);
   redraw();
   connect();

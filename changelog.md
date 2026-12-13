@@ -7121,3 +7121,7 @@ BACKEND: the Table Durable Object relays the samples to the caster sockets only 
 ## 152. The end screen of a tournament match's true tie
 
 `EndStats.render` takes `tieToSecond`: when the scores are equal and nobody conceded, the second player (seat 1) is named the winner ("<name> wins", the crown on their side) with the note "A tie on points: in a tournament match the player who went second wins". The play page passes `S.play.tournament` (from `GET /api/games/<id>`, read for every viewer now), `web/end.html` passes `tie_to_second` of `GET /api/games/<id>/result` (the registry's config keeps the table's `tournament`).
+
+## 153. The caster's view of the moves before the page was opened
+
+When caster mode opens (`cast.js` `relabelPast`), the text steps of the earlier moves (spectator's words, one step per line) are replaced by one step per move with the record's full line (`GET /api/cast/<id>/log`, cards named: "X draws Science Museum from the deck"), the same as the moves pushed to the caster later; the move list is rebuilt and the page goes to the last step. Moves read through a gap after a reconnect keep the spectator's words.
