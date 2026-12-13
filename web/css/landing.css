@@ -24,8 +24,6 @@ body.big-world #wrap{touch-action:none;cursor:grab}   /* (the big world, BIG_WOR
 #map{will-change:opacity}
 #wrap{-webkit-user-select:none;user-select:none}
 #wrap :is(input,textarea){-webkit-user-select:text;user-select:text}   /* (the table field and the account dialog stay editable) */   /* (dragging the zoomed map must not select "You are here" and the like) */
-/* near the window's edge Chrome drops a custom cursor that would reach past it (once the browser zoom makes the 32 px picture larger than 32): smaller ones there (landing.js, edgeCursor) */
-html.cur-edge{--cur-arrow:url(/cursors/arrow-s.svg) 2 1,default;--cur-hand:url(/cursors/hand-s.svg) 7 1,pointer}
 #map text{font-family:'Land Head',system-ui,sans-serif}
 .grain{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;opacity:.22;background-size:220px}
 .vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,transparent 58%,rgba(120,70,20,.20) 100%)}

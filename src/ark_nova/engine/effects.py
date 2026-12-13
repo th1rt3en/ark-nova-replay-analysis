@@ -655,3 +655,4 @@ def search_for_category(state, seat: int, category: str) -> None:
     if found:
         state.players[seat].hand.append(found)
         state.players[seat].uni_cards[category] = found                 # (the viewer shows it when the university is hovered)
+        recorder.mark(state, "search")  # (a targeted draw: the board of its own line in the fork / sandbox / live play, so the card arrives with "draws ..." and the page plays the search, recorder.py)

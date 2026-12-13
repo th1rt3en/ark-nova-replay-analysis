@@ -39,6 +39,8 @@
   Cache-Control: public, max-age=2592000, stale-while-revalidate=604800
 /icons_hd/*
   Cache-Control: public, max-age=2592000, stale-while-revalidate=604800
+/icons_256/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=604800
 /cursors/*
   Cache-Control: public, max-age=2592000, stale-while-revalidate=604800
 /card_back.webp

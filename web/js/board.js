@@ -119,7 +119,7 @@ export function zooBoard(map, player, seat) {
       iconBox(icon, cx - 1, cy + 4, 48);
       put('text', { x: cx - 15.5, y: cy + 14.5, class: 'bonus-number', style: 'font-size:24px;stroke-width:0' }, bn.value);
     }
-    else if (bn.type === 'pavilion') put('image', { href: '/bonus/pavilion.webp?v=' + HD_VERSION, x: cx - 24 * 120 / 103.923, y: cy - 22, width: 48 * 120 / 103.923, height: 48 });          // Approved pavilion artwork; same regular-hexagon size as the kiosk bonus.
+    else if (bn.type === 'pavilion') put('image', { href: '/icons_256/bonus/pavilion.webp?v=' + HD_VERSION, x: cx - 24 * 120 / 103.923, y: cy - 22, width: 48 * 120 / 103.923, height: 48 });          // Approved pavilion artwork; same regular-hexagon size as the kiosk bonus.
     else if (bn.type === 'bonus-sponsor') put('image', marketingAttrs(cx, cy + 5, 56));          // (Marketing: the HD picture on its optical centre, see marketingAttrs)
     else if (icon && FIT_H[bn.type]) put('image', fitImageAttrs(bn.type, cx, cy + 80 * FIT_DY, 80 * FIT_H[bn.type]));          // (university, partner zoo: the same share of the pentagon as in the association panel)
     else if (icon) iconBox(icon, cx, cy + 3, bn.type === 'wave' ? 21 : 48);       // (the wave is a wide banner)
@@ -133,7 +133,7 @@ export function zooBoard(map, player, seat) {
     if (sh.kind !== 'hollywood_h') continue;
     into = homeOf(sh.x, sh.y);
     const [cx, cy] = cellCentre(sh.x, sh.y);
-    put('image', { href: '/bonus/hollywood_h.webp?v=' + HD_VERSION, x: cx - 34, y: cy - 46, width: 69, height: 82, class: 'hollywood-h' });
+    put('image', { href: '/icons_256/bonus/hollywood_h.webp?v=' + HD_VERSION, x: cx - 34, y: cy - 46, width: 69, height: 82, class: 'hollywood-h' });
   }
   into = board;
   for (const sh of flags) {            // the Build II badges, over the bonuses
@@ -334,7 +334,13 @@ export function zooBoard(map, player, seat) {
       if (to) ring(to.cells, true);
       if (from) ring(from.cells, false);
     }
-    if (bi.kind === 'archaeologist' && bi.hover) s.append(svg('polygon', { points: hexPoints(bi.hover[0], bi.hover[1]), class: 'placeborder ok', fill: 'rgba(255,255,255,.25)', 'pointer-events': 'none' }));
+    if (bi.kind === 'archaeologist' && bi.hover) {          // the button under the pointer: the pentagons of every hex that pays what it pays turn orange (owner 2026-12-12; no border, a ring round the pentagon did not work)
+      const root = s.ownerSVGElement || s, imgs = [...root.querySelectorAll('image')].filter((im) => /pentagon\.webp/.test(im.getAttribute('href') || ''));
+      for (const h of bi.hover) {
+        const [hx, hy] = cellCentre(h[0], h[1]);
+        for (const im of imgs) if (Math.abs(+im.getAttribute('x') + +im.getAttribute('width') / 2 - hx) < 3 && Math.abs(+im.getAttribute('y') + +im.getAttribute('height') / 2 - hy) < 3) im.style.filter = 'hue-rotate(-28deg) saturate(1.5)';
+      }
+    }
   }
   const nowIds = new Set(player.buildings.map((b) => b.type + '|' + b.x + '|' + b.y));        // a building of the last drawing that is gone (cut down, replaced): drawn invisible, only so that card-motion.js can fly a copy of it to the deck
   for (const old of Object.values(S.prevZoneData[zone] || {})) {

@@ -2,7 +2,7 @@
 // (`description` of the map view, `ability` of web/wall_maps/index.json); an icon is written between < >: <APPEAL:2>, <REPUTATION:1>, <CONSERVATION:1>, <MONEY:4>, <CLEVER>, <KIOSK-PAVILION>, <OBSERVATION-TOWER>, <GATE>, <PETTING>, <T1-BONUS> (map T1's top-left bonus space: discard a card for +1 strength), <HOLLYWOOD>, <NEG-STRENGTH:n> (the -n action strength), <RESTAURANT>, <INSTITUTE>, <HARBOR>, <MONEY-SMALL:n> (a smaller coin inside a sentence),
 // <RESCUE> (map 10's digging hex), <STORE> (map 11's hex), <BINDER> (map 12's hex), <STRENGTH:3> (the action strength icon). Self-contained: it brings its own style and
 // needs no other module, so both pages can use it.
-const HD = '/icons_hd/', V = '?v=hd20261118o';
+const HD = '/icons_256/', V = '?v=hd20261212a';
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const img = (file, cls = '') => `<img class="mti ${cls}" src="${HD}${file}${V}" alt="" decoding="sync">`;
 const num = (n, cls) => `<b class="mtn ${cls}">${esc(n)}</b>`;

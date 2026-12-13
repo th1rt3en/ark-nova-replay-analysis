@@ -1,6 +1,7 @@
 // [module] Renders one player's zoo: board, cards row, association strip, bonus panel.
 import { mapTextHtml } from './map_text.js';
 import { el, onColour, seatColor, seatRawColor, section } from './util.js';
+import { turnSeat } from './frames.js';
 import { ACTION_ICON, ACTION_NAMES, iconUrl, pic, pieceUrl } from './icons.js';
 import { FORK, MINIGAME, PLAY, S, SANDBOX } from './state.js';
 import { eyeButton } from './pov.js';
@@ -273,7 +274,7 @@ function previewBar(box, row) {
 
 export function renderZoo(st, seat) {
   const p = st.players[seat], who = S.replay.players[seat], map = S.replay.maps[seat];
-  const box = el('div', 'zoo seat' + seat + (st.active_player === seat && st.phase !== 'over' ? ' active' : ''));
+  const box = el('div', 'zoo seat' + seat + (turnSeat(st) === seat && st.phase !== 'over' ? ' active' : ''));
   box.dataset.zooSeat = seat;
   const tabbed = tabbedLayout();
   const h = el('h2', '');                        // the tab above the zoo: a dot in the player's colour, the name, the map

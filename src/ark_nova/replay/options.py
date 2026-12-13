@@ -264,7 +264,7 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
             e = next((e for e in pr.args.get("pending", []) if e.get("kind") == "take" and e.get("player", pr.player) == who
                       and bool(e.get("snap")) == bool(take["snap"])), None)
             if e is not None:
-                take.update(source=e.get("source"), is_snap=bool(e.get("snap")), small=bool(e.get("small")), range_only=bool(e.get("range_only")), reef=bool(e.get("reef")))
+                take.update(source=e.get("source"), origin=e.get("origin"), is_snap=bool(e.get("snap")), small=bool(e.get("small")), range_only=bool(e.get("range_only")), reef=bool(e.get("reef")))
         out["take"] = take
     if pr.kind == "choose_action_card":
         cards: dict[str, list[int]] = {}
@@ -286,7 +286,7 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
     elif pr.kind == "effects":
         pending = pr.args.get("pending", [])
         out["pending"] = [e.get("kind") for e in pending][:12]
-        out["effects"] = [{**{k: e[k] for k in ("kind", "res", "n", "source", "optional", "type", "category", "tile", "filter", "label", "cost", "continent", "reef", "t", "snap", "x", "area", "focus", "revealed", "keep_hand") if k in e and isinstance(e[k], (str, int, bool))},
+        out["effects"] = [{**{k: e[k] for k in ("kind", "res", "n", "source", "optional", "type", "category", "tile", "filter", "label", "cost", "continent", "reef", "t", "snap", "x", "area", "focus", "revealed", "keep_hand", "tag") if k in e and isinstance(e[k], (str, int, bool))},
                            **_revealed_cards(state, e),
                            **({"name": effect_name(e)} if effect_name(e) else {}),
                            **_bonus_entry(e), **_income_entry(state, e, who), **_place_entry(state, e, who),

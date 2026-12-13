@@ -30,5 +30,4 @@ export function showForkBeta() {
   back.addEventListener('mousedown', (e) => { if (e.target === back) done(); });
   document.addEventListener('keydown', onKey, true);
   document.body.append(back);
-  ok.focus();
 }

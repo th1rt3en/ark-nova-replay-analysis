@@ -5,7 +5,6 @@
 // changelog.md "Start page (park map)", "The park becomes a theme park: the Grand Loop".
 
 import { mountSoundCorner, parkSetting } from './park-sound.js?v=set1';
-import { paintEmuFamily } from './park-emu-walk.js?v=emu-walk2';
 import { CREEK_SRC, MOSSBANK_BASIN, MOSSBANK_CHANNEL, creeksideShrub, mossbankCreek, mossbankWater, weatheredJetty } from './park-mossbank.js?v=ground1';
 import { HEDGE_SRC, PARK_BUSHES, bushPlanting, companionPlantings, floweringHedge, wattleFoliage } from './park-planting.js?v=ground1';
 import { RENDERED } from './park-rendered.js?v=door1';
@@ -619,15 +618,16 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 map.innerHTML = scene(PARK);
 map.insertAdjacentHTML('beforebegin', `<svg id="map-ground" width="1920" height="1080" viewBox="0 0 1920 1080" aria-hidden="true">${groundScene(PARK)}</svg>`);
 /* loading: the ground (outback, meadow, hedge) shows as soon as it comes; the creek, the paths and every attraction are held back
-   and shown together once all their pictures are decoded (and the emu family is painted), at most after 12 s */
+   and shown together once all their pictures are decoded, at most after 12 s */
 const parkRest = map.querySelector('#park-rest'), parkRestGround = document.getElementById('park-rest-ground');
-let emuReady = null;
 const pictureReady = (h) => new Promise((ok) => { const im = new Image(); im.onload = im.onerror = () => ok(); im.src = h; if (im.decode) im.decode().then(ok, ok); });
 queueMicrotask(() => Promise.race([
   Promise.all([...new Set([...parkRest.querySelectorAll('image'), ...parkRestGround.querySelectorAll('image')].map((i) => i.getAttribute('href')).filter(Boolean))].map(pictureReady)
-    .concat(document.fonts ? document.fonts.ready : [], emuReady || [])),
+    .concat(document.fonts ? document.fonts.ready : [])),
   new Promise((ok) => setTimeout(ok, 12000)),
-]).then(() => { parkRest.classList.remove('loading'); parkRestGround.classList.remove('loading'); setTimeout(meadowPrefetch, 1500); }));
+]).then(() => { parkRest.classList.remove('loading'); parkRestGround.classList.remove('loading'); setTimeout(meadowPrefetch, 1500);
+  // Give the attractions a paint before requesting the emu family.
+  requestAnimationFrame(() => requestAnimationFrame(loadEmus)); }));
 
 /* the attractions that are not open yet (in progress, or no page yet): their sign is wrapped in hazard tape, the building and sign
    link nowhere and do not light up; hovering either says "Under construction". The production site adds its own list
@@ -799,10 +799,19 @@ function fitLabels() {
 }
 fitLabels(); if (document.fonts) document.fonts.ready.then(fitLabels);
 
-emuReady = paintEmuFamily(map.querySelector('#emuloop'), LOOP_D, still).catch(error => {
-  console.warn('Could not load the painted emu family.', error);
-  emuLoop();
-});
+async function loadEmus() {
+  const host = map.querySelector('#emuloop');
+  if (!host) return;
+  try {
+    const { paintEmuFamily } = await import('./park-emu-walk.js?v=plumage09b');
+    await paintEmuFamily(host, LOOP_D, still, () => ({
+      bounds: flightView(), zoom: Z, scale: BASE.k * Z * devicePixelRatio
+    }));
+  } catch (error) {
+    console.warn('Could not load the painted emu family.', error);
+    emuLoop();
+  }
+}
 // the pond birds: the rigged 3D pelican and mallards (js/park-pond-birds.js, three.js loaded only here; without WebGL
 // the pond has no birds)
 // the playground's roundabout, seesaw, tyre swing and spring riders move (js/park-playground-motion.js)
@@ -1033,8 +1042,4 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { panKeys.delete(e.key); });
 addEventListener('blur', () => panKeys.clear());
-/* near the window's edge the page uses smaller cursors (css/landing.css html.cur-edge) */
-const edgeCursor = (e) => document.documentElement.classList.toggle('cur-edge', e.clientX < 36 || e.clientY < 36 || e.clientX > innerWidth - 36 || e.clientY > innerHeight - 36);
-addEventListener('pointermove', edgeCursor, { passive: true });
-document.documentElement.addEventListener('pointerleave', () => document.documentElement.classList.remove('cur-edge'));
 if (still) map.pauseAnimations();

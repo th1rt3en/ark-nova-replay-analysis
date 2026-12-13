@@ -1,0 +1,8 @@
+{
+    "name": "park-emu-build",
+    "private": true,
+    "description": "Builds the park emu family images (web/assets/emu): see README.md",
+    "devDependencies": {
+        "playwright": "^1.50.0"
+    }
+}

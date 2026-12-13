@@ -37,5 +37,5 @@ Code: `replay/fork_export.py`, `storage/forks.py` (Memory / File / Gcs stores, a
 Tests: `tests/test_fork_export.py`.
 
 ## Thinking time
-`replay/view.py thinking_times_from_log`: when the stats table has no thinking time for a player, it is estimated from the log: BGA sends `updateReflexionTime` for a player when their turn ends, so the time
-since the previous such event belongs to that player. It replaces the "12:34" placeholder of the results table.
+`replay/view.py thinking_times_from_log`: when the stats table has no thinking time for a player, it is estimated from the log: BGA sends `updateReflexionTime` for the player whose turn BEGINS (`movePlayerIdForFireDlg` is the one who just moved), so the time
+since the previous such event belongs to the player of that previous event (checked on table 959809009: it had the two players swapped). It replaces the "12:34" placeholder of the results table.

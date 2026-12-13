@@ -64,7 +64,7 @@ const len = (x) => (x || []).length;
 // hand or the display changed: their flights sound) | 'step', n: the number of cards drawn (the largest growth of one player's hand + endgame hand), out: the largest number of cards that left one player's hand}
 export function stepKind(before, after) {
   const a = (before && before.players) || [], b = (after && after.players) || [];
-  let played = false, dealt = false, first = false, moved = false, n = 0, out = 0;
+  let played = false, dealt = false, first = false, moved = false, project = false, n = 0, out = 0;
   b.forEach((p, i) => {
     const q = a[i] || {}, grew = Math.max(0, len(p.hand) - len(q.hand)) + Math.max(0, len(p.endgame_hand) - len(q.endgame_hand));
     if (len(p.animals) > len(q.animals) || len(p.sponsors) > len(q.sponsors)) played = true;
@@ -73,9 +73,11 @@ export function stepKind(before, after) {
     out = Math.max(out, Math.max(0, len(q.hand) - len(p.hand)) + Math.max(0, len(q.endgame_hand) - len(p.endgame_hand)));
     if (len(q.hand) === 0 && len(p.hand) >= 8) { dealt = true; if (a.every((o) => len(o.hand) === 0)) first = true; }   // (a starting hand; the first one: nobody holds a card yet)
   });
-  if (!played && len((after && after.projects_in_play) || []) > len((before && before.projects_in_play) || []) && b.some((p, i) => len(p.hand) < len((a[i] || {}).hand))) played = true;          // (a conservation project played from the hand onto the association board: the same sound as any played card)
+  { const was = new Set((before && before.projects_in_play) || []);          // (a conservation project played onto the association board, from the hand or from the display: the same sound as any played card. A project that is new on the board counts, not a longer list: the project discarded to make room goes in the same step, so the list keeps its length (959809009 move 292))
+    const fresh = ((after && after.projects_in_play) || []).some((k) => !was.has(k));
+    if (!played && fresh && (b.some((p, i) => len(p.hand) < len((a[i] || {}).hand)) || JSON.stringify((before && before.display) || []) !== JSON.stringify((after && after.display) || []))) { played = true; project = true; } }
   if (JSON.stringify((before && before.display) || []) !== JSON.stringify((after && after.display) || [])) moved = true;
-  return { kind: first ? 'shuffle' : dealt ? 'deal' : played ? 'play' : n ? 'draw' : moved ? 'cards' : 'step', n, out };
+  return { kind: first ? 'shuffle' : dealt ? 'deal' : played ? 'play' : n ? 'draw' : moved ? 'cards' : 'step', n, out, project: project && played };          // (project: the play is a conservation project onto the board: its sound strikes when the card lands, card-motion.js `playProject`)
 }
 
 // The card flights of the step being shown (set by playStep, used by card-motion.js while it renders the step).
@@ -106,15 +108,23 @@ export function animTick(anim, name, ms, gain = 1, lead = 0) {
     sound(name, gain, 1, Math.max(0, wait));
   }, () => {});
 }
+// The card of a conservation project that is played flies to the association board (card-motion.js `playProject`): the play sound strikes when it lands (impact 220 ms into
+// play-card.mp3), not at the start of the step, where the old project that makes room leaves the board at once. Returns true when the sound of this step is meant to come with the flight.
+export function noteProject() {
+  if (!draws || !draws.project) return false;
+  draws.landing = true;
+  return true;
+}
 export function playStep(k = { kind: 'step', n: 0 }) {
   preloadSounds();
   if (motionOff()) { sound('step'); return; }                           // (animations off: only the step sound)
-  if (k.kind === 'play' || k.kind === 'step') sound(k.kind);
-  const lead = k.kind === 'shuffle' ? PRE_SHUFFLE_MS + SHUFFLES_MS + DEAL_PAUSE_MS : 0, d = { lead, flying: 0, any: 0 };
+  if (k.kind === 'step' || (k.kind === 'play' && !k.project)) sound(k.kind);          // (a project played onto the board: its card flies first, the sound comes with the landing, below)
+  const lead = k.kind === 'shuffle' ? PRE_SHUFFLE_MS + SHUFFLES_MS + DEAL_PAUSE_MS : 0, d = { lead, flying: 0, any: 0, project: k.kind === 'play' && !!k.project };
   if (k.kind === 'shuffle') requestAnimationFrame(() => requestAnimationFrame(playShuffle));          // (once the step is on screen, the lightbox of the draft closed: the same two frames after which the card animations start)
   draws = d;
   setTimeout(() => {                                                     // (after the step has been drawn: the drawn cards that did not fly get their hits on a plain beat)
     if (draws === d) draws = null;
+    if (k.kind === 'play' && k.project && !d.landing) sound('play');          // (the project's card did not fly after all: the sound at once)
     if (d.flying < k.n) drawBeat(k.n - d.flying, lead);
     else if (k.kind === 'cards' && !d.any) sound('step');                // (nothing flew after all: the swoosh)
   }, 0);

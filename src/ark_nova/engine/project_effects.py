@@ -167,7 +167,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
     p = state.players[action.player]
     k, a = e["kind"], action.args
     if k == "project_bonus":
-        bonuses.apply_bonus(state, p.seat, e["bonus"], map_space=True)
+        bonuses.apply_bonus(state, p.seat, e["bonus"], map_space=True, origin="project bonus")
     elif k == "release":
         if a.get("release") not in releasable(state, p.seat, e["tag"], e["slot"]):
             raise _fx().IllegalEffect("release an animal with the icon of the project and the size of the slot")
@@ -195,4 +195,6 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         found = search_deck(state.main_deck, ("tag", e["tag"]))
         if found:
             p.hand.append(found)
+            from ark_nova.engine import recorder
+            recorder.mark(state, "search")  # (a targeted draw: the board of its own line in the fork / sandbox / live play, so the card arrives with "draws ..." and the page plays the search, recorder.py)
     _fx()._done(state, i)

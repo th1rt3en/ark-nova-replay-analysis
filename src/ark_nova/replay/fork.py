@@ -327,7 +327,8 @@ def play(state_dict: dict, action_dict: dict, names: list[str]) -> dict:
 # the log names (the break token, a gain, the action card back to slot 1, the display refill); the lines are matched to those boards in order: a line of one of these kinds takes
 # the next board of its kind, any other line keeps the board before it (the first line: the position before the move). The last line is the step itself (the final board, the
 # next decision). A move with one line, or one whose lines cannot be matched, has no sub-steps: the page shows it as one step, as before.
-_LINE_TAGS = (("break", re.compile(r"\badvances (?:the )?break\b")), ("card_back", re.compile(r"\bplaces action card\b|\(finishing action\)")),
+_LINE_TAGS = (("search", re.compile(r"\bdraws\b.*(?:with the <SEARCH-|\(Map 8 effect\)|\((?:1st|2nd|last) worker bonus\))|\bdraws \d+ <\w+> card\b")),          # (a targeted draw: its own board, engine `recorder.mark(..., "search")`)
+              ("break", re.compile(r"\badvances (?:the )?break\b")), ("card_back", re.compile(r"\bplaces action card\b|\(finishing action\)")),
               ("refill", re.compile(r"\bdisplay is replenished\b")), ("build", re.compile(r"\bpays \d+ for building\b|\badds an? [\w-]+(?: enclosure)? for free\b")),
               ("xspend", re.compile(r"\bpays \d+ xtoken\b")), ("assoc", re.compile(r"\btakes a new (?:partner zoo|university)\b|\btakes <UNI")),
               ("sponsor", re.compile(r"\bpays \d+ to buy\b|^(?!.*\band places it\b).*\b(?:plays|buys)\b")), ("upgrade", re.compile(r"\bupgrades\b")),

@@ -145,3 +145,4 @@ export const S = {
   sbOpen: true,        // sandbox: the tools box is open
   sbMapList: null,     // sandbox: the list of maps offered
 };
+

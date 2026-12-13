@@ -95,7 +95,7 @@ def hire_worker(state, seat: int, where: str = "reserve") -> bool:
         hired = len(worker_tokens(p, "reserve")) + len(worker_tokens(p, "association_"))
         row = data.map_by_id(p.map_id)["association"]["workers"]
         if 2 <= hired <= 1 + len(row) and row[hired - 2]:
-            apply_bonus(state, seat, {row[hired - 2]["type"]: row[hired - 2]["value"]})
+            apply_bonus(state, seat, {row[hired - 2]["type"]: row[hired - 2]["value"]}, origin="association")
         return True
     if p.map_id == "11" and len(worker_tokens(p, "reserve")) + len(worker_tokens(p, "association_")) == 3:
         defer(state, {"kind": "upgrade", "player": seat, "optional": False, "source": "third worker (map 11, Caves)"})
@@ -106,6 +106,7 @@ def hire_worker(state, seat: int, where: str = "reserve") -> bool:
         found = search_deck(state.main_deck, ("person", None))
         if found:
             p.hand.append(found)
+            recorder.mark(state, "search")  # (a targeted draw: the board of its own line in the fork / sandbox / live play, so the card arrives with "draws ..." and the page plays the search, recorder.py)
     if len(supply) == 1:
         from ark_nova.engine import association
         _g()._gain(state, seat, conservation=association.map_bonus(p.map_id, "last_worker"))
@@ -208,12 +209,13 @@ def _wave(state) -> None:
         _g()._refill_display(state)
 
 
-def apply_bonus(state, seat: int, bonus: dict, income: bool = False, map_space: bool = False) -> None:
+def apply_bonus(state, seat: int, bonus: dict, income: bool = False, map_space: bool = False, origin: str | None = None) -> None:
     """A bonus of the map, the conservation track or a card (`{name: value}` as in the BGA logs and the map data). `map_space`: a bonus of the notepad
     (BGA's "map bonus space": chosen when a project is supported, or its income in a break); its free 2-space enclosure, snaps and cards are marked for the stats."""
     g = _g()
     p = state.players[seat]
     tag = {"map_space": True} if map_space else {}
+    org = {"origin": origin} if origin else {}           # (where a card take / snap came from, for the prompt's "(conservation bonus)"; none = a placement bonus. Text only, no rule reads it)
     for k, v in bonus.items():
         if k == "money":
             g._gain(state, seat, money=v)
@@ -243,7 +245,7 @@ def apply_bonus(state, seat: int, bonus: dict, income: bool = False, map_space: 
             defer(state, {"kind": "build", "source": "bonus", "type": "size-2", "rules": {}, "optional": True, "double": False, "player": seat, **tag})      # (optional wherever it comes from: income, a project bonus, the reward track)
         elif k == "take-in-range-or-deck":               # v cards (3 for the conservation bonus)
             for _ in range(int(v)):
-                defer(state, {"kind": "take", "source": "bonus", "optional": False, "player": seat, **tag})
+                defer(state, {"kind": "take", "source": "bonus", "optional": False, "player": seat, **tag, **org})
         elif k == "bonus-icon":                          # a token that adds one icon of your choice when you support a project (spent then)
             ids = [t.id for q in state.players for t in q.tokens]
             state.players[seat].tokens.append(Token(max(ids, default=0) + 1, "bonus-icon", "notepad"))
@@ -283,7 +285,7 @@ def apply_bonus(state, seat: int, bonus: dict, income: bool = False, map_space: 
         elif k == "bonus-increased-hand":                # hand size +1 (counted by breaks.hand_limit)
             ids = [t.id for q in state.players for t in q.tokens]
             state.players[seat].tokens.append(Token(max(ids, default=0) + 1, "bonus-increased-hand", "notepad"))
-            defer(state, {"kind": "take", "source": "bonus", "snap": True, "optional": False, "player": seat})      # (the bonus also gives one Snapping)
+            defer(state, {"kind": "take", "source": "bonus", "snap": True, "optional": False, "player": seat, **org})      # (the bonus also gives one Snapping)
         elif k == "size-3":                              # a free size 3 enclosure
             defer(state, {"kind": "build", "source": "bonus", "type": "size-3", "rules": {}, "optional": True, "double": False, "player": seat})
         elif k == "size-5":                              # a free size 5 enclosure (BDW2's notepad space)
@@ -299,7 +301,7 @@ def apply_bonus(state, seat: int, bonus: dict, income: bool = False, map_space: 
         elif k == "bonus-scoring-cards":                 # Adapt 3: draw 3 final scoring cards, then discard 3
             defer(state, {"kind": "adapt", "player": seat, "optional": False, "n": 3})
         elif k == "Snapping":
-            defer(state, {"kind": "take", "source": "bonus", "snap": True, "optional": False, "player": seat, **tag})
+            defer(state, {"kind": "take", "source": "bonus", "snap": True, "optional": False, "player": seat, **tag, **org})
         else:
             raise NotImplementedError(f"bonus {k!r} is not implemented yet")   # e.g. bonus-kiosk-pavilion, bonus-scoring-cards
 
@@ -468,7 +470,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         j = int(a["option"])
         if not 0 <= j <= len(opts):
             raise fx.IllegalEffect("no such bonus")
-        apply_bonus(state, p.seat, {"money": 5} if j == len(opts) else opts.pop(j))
+        apply_bonus(state, p.seat, {"money": 5} if j == len(opts) else opts.pop(j), origin="conservation bonus")
     elif k == "continent":
         from ark_nova.engine import map_rules
         c, j = a["continent"], int(a["pick"])
@@ -514,18 +516,19 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         j = int(a["rep_bonus"])
         if not 0 <= j < len(opts):
             raise fx.IllegalEffect("the bonus of 16 reputation has been taken")
-        apply_bonus(state, p.seat, opts.pop(j))
+        apply_bonus(state, p.seat, opts.pop(j), origin="reputation bonus")
     elif k == "species_bonus":
         from ark_nova.engine import map_rules
         bonus = dict(map_rules.SPECIES_BONUSES).get(a.get("gain"))
         if bonus is None:
             raise fx.IllegalEffect("choose 5 money, Snapping or Marketing")
-        apply_bonus(state, p.seat, bonus)
+        apply_bonus(state, p.seat, bonus, origin="species bonus")
     elif k == "search_sponsor":
         from ark_nova.engine.cards import search_deck
         found = None if e.get("nothing") else search_deck(state.main_deck, ("sponsor", None))          # (the replay harness: the log shows no draw, the card taken is one that no line shows)
         if found:
             p.hand.append(found)
+            recorder.mark(state, "search")  # (a targeted draw: the board of its own line in the fork / sandbox / live play, so the card arrives with "draws ..." and the page plays the search, recorder.py)
     elif k == "pbonus":
         if state.config.confirm_turns and e["bonus"].get("type") == "wave":      # (live: a Wave has no choice, so choosing it from several placement bonuses resolves it: one click, one warning)
             _wave(state)
@@ -555,7 +558,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         if cell not in archaeologist_cells(state, p):
             raise fx.IllegalEffect("choose a placement bonus that is not covered")
         for b in _board(p).bonuses[cell]:
-            _g().apply_placement_bonus(state, p.seat, b, at_once=True)
+            _g().apply_placement_bonus(state, p.seat, b, at_once=True, origin="Archaeologist")          # (the card take of a Draw bonus says "(Archaeologist)", owner 2026-12-12)
     elif k == "take_tile":
         from ark_nova.engine import association
         opt = {x: v for x, v in a.items() if x in ("partner", "university", "category")}

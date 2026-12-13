@@ -8,7 +8,7 @@ import { associationStrip, bonusPanel, slotGlyph } from './association.js';
 import { curState, orientParam, povParam } from './pov.js';
 import { cardMarks, cardName, orderedKeys } from './cards.js';
 import { ACTION_ICON, ICON_IDS, iconUrl, pic } from './icons.js';
-import { snapPickOpen, sponsorGated } from './action-bar.js';
+import { autoEffectAct, sharkActs, snapPickOpen, sponsorChoice, sponsorGated } from './action-bar.js';
 import { allRunTarget, markAutoRun, snapPrompt, snapWho, snapViewActive, cardSnapOpen, deadEffect, blockedBuild, optionalOnly, passAllOptional, forkActs, projectCancel, stepCancel, CARD_PICKS, GATED_PICKS, MAP_PICKS, promptSentence, incomeBarOn, takeAllowed, animalsChoicePending, bpickInfo, cardPickAct, pastStep, pickCardOf, refreshBar, turnButtons, speciesChoiceOpen, assocViewOf } from './action-bar.js';
 const FINISH_KINDS = new Set(['finish_animals', 'finish_build', 'finish_sponsors', 'finish_association']);          // (the end of a level II action: a Pass)
 import { parkChoice } from './park.js';
@@ -263,7 +263,7 @@ function confirmTokenSpend({ token, alt, name, text, fallback = null, maxGrow = 
     const title = (nm) => {
       head.textContent = '';
       const tok = el('img', 'irrtoken');
-      tok.src = '/icons_hd/' + token; tok.alt = alt;
+      tok.src = '/icons_256/' + token; tok.alt = alt;
       const line = el('span', 'irrtitle'); line.append('Spend ', tok, ` on ${nm}?`);
       head.append(line);
       return line;
@@ -448,9 +448,13 @@ export function forkBar() {
   if (pastStep()) return;
   startAutoPlace();                                                          // (a bar redrawn without the boards: the bonus's placement starts here too)                                                  // (a finished step: action-bar.js `doneBar` has drawn its text)
   const bar = $('actionbar'), cur = S.replay.steps[S.step], acts = cur.actions || [];
-  const DISCARDING = new Set(['pouch', 'endgame_discard', 'adapt', 'break_discard', 'digging']);          // effects that send the selected cards away: the selection is drawn as a trash mask, not as a check mark
+  const DISCARDING = new Set(['endgame_discard', 'adapt', 'break_discard']);          // effects that send the selected cards away: the selection is drawn as a trash mask, not as a check mark
   const effKinds = new Map((((cur.options && cur.options.effects) || [])).map((e) => [e.index, e.kind]));
   for (const a of acts) if (a.kind === 'choose_effect' && typeof a.args.card === 'string' && /^F\d{3}/.test(a.args.card) && !effKinds.has(a.args.index)) effKinds.set(a.args.index, 'endgame_discard');          // (the other seat's endgame discard beside this seat's take: only its moves say what it is)
+  for (const a of acts) if (a.kind === 'choose_effect' && !effKinds.has(a.args.index)) {          // (an effect of the other seat, e.g. the hand limit at a break: not among the options of the seat the step is shown for, its kind is in the engine's pending list; the selection is a trash mask, not a check mark; owner 2026-12-11)
+    const pe = (((((cur.engine_state || {}).prompt || {}).args || {}).pending) || [])[a.args.index];
+    if (pe && pe.kind) effKinds.set(a.args.index, pe.kind);
+  }
   const sunpick = S.snapMode === 'sun_money' || S.snapMode === 'sun_strength' || acts.some((a) => a.kind === 'choose_effect' && effKinds.get(a.args.index) === 'sell');          // Sunbathing (animal, sponsor, project ability: the effect `sell`; the Sponsors action card variant 3): the sun seal (parkposter.css), like Commercial Harbor
   document.body.classList.toggle('sunpick', sunpick);
   document.body.classList.toggle('storepick', S.pickOpen !== null && S.pickOpen !== undefined && effKinds.get(S.pickOpen) === 'store');          // Store (map 11): the card picked to be stored gets Sunbathing's seal with the store icon
@@ -459,6 +463,13 @@ export function forkBar() {
   document.body.classList.toggle('snappick', dispSel.some((k) => k && acts.some((a) => a.kind === 'take_cards' && a.args.card === k) && (!acts.some((a) => a.kind === 'take_cards' && a.args.card === k && a.args.mode !== 'snap') || (snapPickOpen() && cur.options && cur.options.take && cur.options.take.remaining !== undefined))));          // (the card is only snappable: the seal shows Snapping's icon, not the draw icon; owner 2026-12-09)          // a display card selected to be taken (Cards action, placement / reputation bonus, the break's takes): the orange seal with the draw icon (parkposter.css), not the green check
   const playing = acts.some((a) => a.kind === 'play_animal' || a.kind === 'play_sponsor' || (a.kind === 'association_task' && a.args.task === 'conservation' && a.args.project));
   document.body.classList.toggle('playpick', playing && !sunpick && !document.body.classList.contains('takepick'));          // a card picked to be played (an animal, a sponsor, a conservation project; hand or display): the draft's orange frame and star seal, not the green check (owner 2026-12-10)
+  const effPick = (kind) => acts.some((a) => a.kind === 'choose_effect' && (typeof a.args.card === 'string' || typeof a.args.hand === 'string' || typeof a.args.display === 'string') && effKinds.get(a.args.index) === kind);
+  document.body.classList.toggle('pouchpick', effPick('pouch'));          // (Pouch and Digging: the cards go away, but like Sunbathing they get the orange seal with the ability's icon, not the trash mask; owner 2026-12-12)
+  document.body.classList.toggle('diggingpick', effPick('digging'));
+  document.body.classList.toggle('glidepick', acts.some((a) => a.kind === 'choose_effect' && Array.isArray(a.args.cards) && effKinds.get(a.args.index) === 'glide'));          // (Glide: the cards picked get the seal with the Glide icon, parkposter.css; owner 2026-12-12)
+  document.body.classList.toggle('markpick', acts.some((a) => a.kind === 'choose_effect' && typeof a.args.card === 'string' && effKinds.get(a.args.index) === 'mark'));          // (Mark: the animal of the display picked to get the mark: the seal with the Mark icon, parkposter.css; owner 2026-12-12)
+  document.body.classList.toggle('sharkpick', sharkActs().length > 0);          // (Shark Attack: the animal picked to be eaten gets the seal with the Shark Attack icon, parkposter.css; owner 2026-12-12)
+  document.body.classList.toggle('marketpick', S.marketMode !== null && acts.some((a) => a.kind === 'choose_effect' && a.args.index === S.marketMode && typeof a.args.card === 'string'));          // (a sponsor of the hand picked for Marketing: the orange seal with the Marketing icon, parkposter.css; owner 2026-12-12)
   document.body.classList.toggle('discarding', !sunpick && acts.some((a) => a.kind === 'discard_cards' || (a.kind === 'choose_effect' && DISCARDING.has(effKinds.get(a.args.index)))));
   if (SANDBOX && S.replay.setup) { if (bar) sbSetupBar(bar); return; }          // the seat and the maps first
   if (SANDBOX && !sbReady()) {                                             // the empty spaces first
@@ -829,11 +840,13 @@ export function forkBar() {
   const s1Effs = ((cur.options && cur.options.effects) || []);
   const s1Acts = acts.filter((a) => a.kind === 'choose_effect' && typeof a.args.type === 'string' && s1Effs.some((e) => e.index === a.args.index && e.kind === 'slot1'));
   for (const a of s1Acts) S.forkClaimed.add(a);
+  let s1Open = false;                                                              // (the Clever view is open: it stands alone, see below)
   if (s1Acts.length) {                                                              // Clever: the player's action cards are shown in their order, click the one that goes to slot 1
     const p0 = s1Acts[0].player;
     const others = s1Effs.filter((e) => e.kind !== 'slot1' && !(e.kind === 'gain' && (e.res === 'money' || e.res === 'xtoken')) && !/^income_/.test(e.kind));
     const idx = S.slot1Mode !== null && S.slot1Mode !== undefined && s1Acts.some((a) => a.args.index === S.slot1Mode) ? S.slot1Mode : null;          // (opens only when the player clicks the Clever button, which shows the 2 money it costs)
     if (idx !== null) {
+      s1Open = true;
       const mine = s1Acts.filter((a) => a.args.index === idx);
       const skip = acts.find((a) => a.kind === 'skip_effect' && a.args.index === idx);
       if (skip) S.forkClaimed.add(skip);
@@ -855,6 +868,7 @@ export function forkBar() {
   }
   S.forkSolo = false;                                                                // (a prompt that stands alone: none of the other moves is listed beside it)
   if (freeBuild) S.forkSolo = true;                                                  // (the free building's view stands alone: Undo / Restart only)
+  if (s1Open) S.forkSolo = true;                                                     // (the Clever view has its own Pass: no second one for "pass all optional effects" beside it, owner 2026-12-12)
   for (const a of acts) if (a.kind === 'choose_effect' && (MAP_PICKS.has(effKinds.get(a.args.index)) || (effKinds.get(a.args.index) === 'expedition' && a.args.send !== undefined))) S.forkClaimed.add(a);       // (Cut Down / Enlarge / Reposition / Move in / Archaeologist: chosen on the map after the effect's button)
   const bp = bpickInfo();
   if (bp) bpickBar(bar, bp, cur, acts);
@@ -993,6 +1007,15 @@ export function forkBar() {
     bar.append(w, el('b', '', ' ' + text));
     S.forkSolo = true;
   };
+  const keepLine = () => {                                                          // the bar as it is, only the name and the prompt line stay (the other buttons wait while a card is selected)
+    const badge = bar.querySelector('.acbadge'), who = bar.querySelector('.who'), line = who && who.nextElementSibling;
+    if (!who || !line || line.tagName !== 'B') return false;
+    bar.replaceChildren();
+    if (badge) bar.append(badge);
+    bar.append(who, line);
+    S.forkSolo = true;
+    return true;
+  };
   const snapBar = (p) => {                                                          // the Snapping bonus, a card selected: the line of its view stays ("Snapping: ... must snap one card"), Confirm / Cancel are added (owner 2026-12-09)
     const badge = bar.querySelector('.acbadge');
     bar.replaceChildren();
@@ -1007,7 +1030,7 @@ export function forkBar() {
     return c;
   };
   if (chosen.length) {                                                              // one selected card: its moves (a single one is a confirm button)
-    const [k, mine] = chosen[0];
+    const k = chosen[0][0], mine = chosen[0][1].filter((a, i, all) => all.findIndex((b) => b.kind === a.kind && b.player === a.player && JSON.stringify(b.args) === JSON.stringify(a.args)) === i);          // (the same move listed twice, e.g. the take of two card hexes of one building pending at once: one move, one Confirm; owner 2026-12-11)
     const openEff = S.takeOpen !== null && S.takeOpen !== undefined && incomeBarOn(cur.options) ? ((cur.options.effects || []).find((e) => e.index === S.takeOpen) || null) : null;
     if (openEff && mine.every((a) => a.kind === 'take_cards')) return;          // the break's income take: the selected display card is confirmed in the take's own bar (action-bar.js `incomeBar`)
     const withEnc = mine.filter((a) => a.kind === 'play_animal' && 'x' in a.args);
@@ -1023,7 +1046,9 @@ export function forkBar() {
       if (mine.length === 1 && mine[0].kind === 'take_cards' && mine[0].args.mode === 'snap' && snapPickOpen() && cur.options && cur.options.take && cur.options.take.remaining !== undefined) ownBar(mine[0].player, 'must snap 1 card from the display');          // (the Cards action's Snap pick: the line stays the same with a card selected; owner 2026-12-11)
       else if (mine.length === 1 && mine[0].kind === 'take_cards' && mine[0].args.mode === 'snap' && (snapViewActive(cur.options) || cardSnapOpen(cur.options))) snapBar(mine[0].player);          // (a bonus's snap view, or an animal's Snapping opened with its button)
       else if (mine.length === 1 && mine[0].kind === 'take_cards' && mine[0].args.mode === 'range' && cur.options && cur.options.take && cur.options.take.remaining !== undefined) ownBar(mine[0].player, 'must take ' + cardName(k) + ' from reputation range');          // (the Cards action's take from the display range; owner 2026-12-11)
-      else if (mine.every((a) => a.kind === 'play_sponsor') && cur.options && cur.options.sponsors && S.sponsorPick === S.step) ownBar(mine[0].player, 'must play a sponsor from ' + (cur.options.sponsors.level >= 2 ? 'hand or display' : 'hand'));          // (the Sponsors pick: the line stays the same with a sponsor selected, only Confirm / Cancel are added; owner 2026-12-11)
+      else if (mine.length === 1 && mine[0].kind === 'take_cards' && cur.options && cur.options.take && cur.options.take.remaining === undefined && keepLine()) { /* (a card take of a bonus, a card selected: its line stays ("must take 1 card from deck or display (placement bonus)"), only Confirm / Cancel are added; owner 2026-12-11) */ }
+      else if (mine.every((a) => a.kind === 'play_sponsor') && cur.options && cur.options.sponsors && (S.sponsorPick === S.step || sponsorChoice(cur.options))) ownBar(mine[0].player, 'must play a sponsor from ' + (cur.options.sponsors.level >= 2 ? 'hand or display' : 'hand'));          // (the Sponsors pick: the line stays the same with a sponsor selected, only Confirm / Cancel are added; owner 2026-12-11)
+      else if (mine.length === 1 && keepLine()) { /* (any other card with one move: a sponsor of the Sponsors action's second play, a flock animal...: the line stays, only Confirm / Cancel are added; owner 2026-12-11) */ }
       else ownBar(mine[0].player, mine.length === 1 ? 'must confirm: ' + mine[0].text : 'must choose how to use ' + cardName(k));
       for (const a of mine) bar.append(btn(a, mine.length === 1 ? 'Confirm' : a.text, mine.length === 1));
       bar.append(cancelSel());
@@ -1056,7 +1081,7 @@ export function forkBar() {
       bar.replaceChildren();
       const whoS = el('span', 'who', seatName(p));
       whoS.style.color = seatText(p);
-      bar.append(whoS, el('b', '', ' must choose up to ' + max + ' animal' + (max === 1 ? '' : 's') + ' in reach on the display to shark attack (' + picked.length + '/' + max + ')'));
+      bar.append(whoS, el('b', '', ' must choose up to ' + max + ' animal' + (max === 1 ? '' : 's') + ' from display to eat (' + picked.length + '/' + max + ')'));
       S.forkSolo = true;                                                          // (only this choice: no generic Pass or other moves beside it)
     } else {                                                                          // Sunbathing / Glide: only this prompt is left, the other effects wait
       bar.replaceChildren();
@@ -1176,6 +1201,7 @@ export function forkBar() {
   // The end of a level II action (finish_animals / finish_build / finish_sponsors / finish_association) is the grey Pass, as on BGA; never a "Finish ..." button (owner 2026-12-10).
   const finishes = acts.filter((a) => FINISH_KINDS.has(a.kind) && !S.forkClaimed.has(a) && !committed && !S.forkSolo);
   for (const a of finishes) S.forkClaimed.add(a);
+  for (const a of acts) if (a.kind === 'choose_effect' && autoEffectAct(a, cur.options)) S.forkClaimed.add(a);          // (a bonus that is played by itself, action-bar.js `isAutoBonus`: never a leftover button; owner 2026-12-11)
   const rest = acts.filter((a) => a.kind !== 'skip_effect' && !S.forkClaimed.has(a) && !committed && !S.forkSolo);                           // the moves that no control of the bar stands for
   if (rest.length) {
     const holder = rest.length > 10 ? el('details', 'forkmore') : el('span', 'forkmore');
@@ -1519,11 +1545,15 @@ function bpickBar(bar, bp, cur, acts) {
       }
     } else {
       prompt = ' must choose a bonus for the ' + c + ' marker';
-      const kp = () => { const i = el('img', 'icon'); i.src = '/icons_hd/kiosk-pavilion-pair.webp'; i.alt = 'Kiosk / pavilion'; i.height = 32; return i; };          // (the pair of hexes with the slash, as in the map text)
+      const kp = () => { const i = el('img', 'icon'); i.src = '/icons_256/kiosk-pavilion-pair.webp'; i.alt = 'Kiosk / pavilion'; i.height = 32; return i; };          // (the pair of hexes with the slash, as in the map text)
       const bonuses = [[1, () => amountIcon('appeal', 2)], [0, () => amountIcon('reputation', 1)], [2, () => amountIcon('money', 4)], [3, () => ico('bonus:Clever', 'Clever')], [4, kp]];          // (shown in the order of the map text: appeal, reputation, money, Clever, kiosk / pavilion; `pick` is the engine's number: map_rules.CONTINENT_BONUSES)
       bonuses.forEach(([j, mk]) => {
         const act = bp.acts.find((a) => a.args.continent === c && a.args.pick === j);
-        const b = choice('', () => act && playFork(act));
+        const b = choice('', () => {
+          if (!act) return;
+          if (j === 3) S.autoOpen = { from: S.step, type: 'Clever', map: (curState().players[act.player] || {}).map_id };          // (Clever becomes an effect of its own: its view opens at once, no second click on a lone button; `autoOpenBonus`, action-bar.js. The kiosk / pavilion needs none: the bar shows the two pieces at once, a real choice)
+          playFork(act);
+        });
         b.append(mk() || String(j));
         b.disabled = !act || S.forkBusy;
         extra.push(b);
@@ -1548,7 +1578,11 @@ function bpickBar(bar, bp, cur, acts) {
     });
   } else if (bp.kind === 'archaeologist') {
     prompt = ' must choose a bonus (Archaeologist)';
-    for (const a of bp.acts.filter((x) => x.args.cell)) {
+    const sig = (a) => { const q = (eff.cells || []).find((r) => key(r.cell) === key(a.args.cell)); return JSON.stringify(((q && q.bonus) || []).map((bo) => [bo.type, bo.value])); };
+    const groups = new Map();          // (one button per bonus: hexes that pay the same are the same choice, which one is taken does not matter; owner 2026-12-12)
+    for (const a of bp.acts.filter((x) => x.args.cell)) { const g = sig(a); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(a); }
+    for (const [, same] of groups) {
+      const a = same[0], cells = same.map((x) => x.args.cell), hk = cells.map((x) => key(x)).join(';');
       const c = (eff.cells || []).find((q) => key(q.cell) === key(a.args.cell));
       const b = el('button', 'forkmove forkchoice');
       b.type = 'button'; b.disabled = S.forkBusy; b.style.setProperty('--pc', seatColor(p0));
@@ -1560,9 +1594,13 @@ function bpickBar(bar, bp, cur, acts) {
         else b.append(el('span', '', placementBonusName(bo)));
       }
       if (!b.childNodes.length) b.textContent = 'Hex ' + key(a.args.cell);
-      b.onmouseenter = () => { S.bpick.hover = a.args.cell; renderZoos(); };
-      b.onmouseleave = () => { S.bpick.hover = null; renderZoos(); };
-      b.onclick = () => playFork(a);
+      b.onmouseenter = () => { if (S.bpick.hover && S.bpick.hover.map((x) => key(x)).join(';') === hk) return; S.bpick.hover = cells; renderZoos(); };          // (only on a change: `renderZoos` rebuilds the bar, the new button under the pointer got its own mouseenter and the bar was rebuilt again and again, so a click never landed)
+      b.onmouseleave = () => { if (!S.bpick.hover) return; S.bpick.hover = null; renderZoos(); };
+      b.onclick = () => {          // the bonus that becomes an effect of its own (Shark Attack, Clever, Draw, Mark ...) opens that effect's view at once, as a placement bonus among several does (`autoOpenBonus`, action-bar.js): no second click on a lone button
+        const t = ((c && c.bonus) || []).map((bo) => bo.type).find(Boolean);
+        if (t) { S.autoOpen = { from: S.step, type: String(t), map: (curState().players[a.player] || {}).map_id }; if (t === 'kiosk') S.autoPlace = 'kiosk'; }
+        playFork(a);
+      };
       extra.push(b);
     }
   }
