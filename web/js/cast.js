@@ -1,7 +1,7 @@
-// [module] The caster view of a tournament game on the play page (docs/casting_plan.md 7.4): a spectator whose account may cast this game sees "Caster mode", types the
-// passphrase (POST /api/cast/<id>/unlock) and gets a cast session (kept in sessionStorage: closing the tab ends it, a reload keeps it). The page then drops the spectator
+// [module] The caster view of a tournament game on the play page (docs/casting_plan.md 7.4): a spectator whose account may cast this game finds a "Caster view" row in
+// the Control tab of the settings (gear), types the passphrase (POST /api/cast/<id>/unlock) and gets a cast session (kept in sessionStorage: closing the tab ends it, a reload keeps it). The page then drops the spectator
 // socket and opens a caster socket (`/ws/<id>?cast=1`, the cast ticket is its first message, renewed over the socket before it expires). Every pushed caster state holds
-// both seat views: the page draws the chosen side's view with the other player's own record put in, so both hands show; the side switch redraws every step. No action bar,
+// both seat views: the page draws the chosen side's view (both hands stay shown); the eyes next to the names switch the side and redraw every step. No action bar,
 // no decisions (the page stays a spectator: S.play.seat is null). State: S.cast (state.js). Everything is drawn as text.
 // The live cursor (7.5): a player's page of a tournament game sends its cursor over the seat socket while casters are in the view (at most every CURSOR_MS, only when it
 // moved): the position in the 1920-px layout and the card / action card / building under it. The Table object relays it to the casters only; the caster page draws the
@@ -12,6 +12,7 @@ import { render } from './main.js';
 import { pushLive } from './play.js';
 import { cardName } from './cards.js';
 import { buildMoveList, go } from './playback.js';
+import { settingsChip } from './settings.js';
 
 const C = S.cast, P = S.play;
 const RENEW_MS = 8 * 60 * 1000;                                              // (a cast ticket lasts 10 minutes)
@@ -243,76 +244,64 @@ function leave(why) {
   location.reload();                                                        // (back to the plain spectator view)
 }
 
-function unlockForm(box) {
+// The casting rows of the settings' Control tab (#castSettings, settings.js): no zone of their own on the page. A player of a tournament game reads that the cursor is
+// shared and who casts now; a spectator who may cast unlocks the caster view there; a caster turns the cursor on / off and leaves. The side is chosen with the eyes
+// next to the players' names (pov.js, event `castpov`), as in a replay.
+const row = (icon, label, ...rest) => { const r = el('div', 'setrow castrow'); r.append(settingsChip(icon), el('span', 'setlabel', label), ...rest); return r; };
+const value = (text) => el('span', 'setvalue', text);
+function button(text, onclick) { const b = el('button', 'castbtn', text); b.type = 'button'; b.onclick = onclick; return b; }
+
+function unlockRows() {
   const form = el('form', 'castunlock');
   const input = el('input');
   Object.assign(input, { type: 'password', autocomplete: 'off', placeholder: 'Passphrase', required: true, spellcheck: false });
   input.setAttribute('aria-label', 'Caster passphrase');
-  const go = el('button', 'turnbtn confirm', 'Open the caster view');
+  const go = el('button', 'castbtn', 'Open');
   go.type = 'submit';
-  const cancel = el('button', 'turnbtn', 'Cancel');
-  cancel.type = 'button';
-  cancel.onclick = () => drawBar();
-  const msg = el('span', 'forkerror');
-  form.append(input, go, cancel, msg);
+  form.append(input, go);
+  const msg = el('div', 'setrow castmsg');
+  msg.hidden = true;
   form.onsubmit = async (e) => {
     e.preventDefault();
-    msg.textContent = '';
+    msg.hidden = true;
     go.disabled = true;
     const r = await api('/unlock', 'POST', { passphrase: input.value }, null);
     input.value = '';
     go.disabled = false;
-    if (!r.ok) { msg.textContent = r.body.message || 'Refused.'; return; }
-    if (!(await enter(r.body.session))) msg.textContent = 'The caster view could not be opened.';
+    if (r.ok && (await enter(r.body.session))) return;
+    msg.textContent = r.ok ? 'The caster view could not be opened.' : r.body.message || 'Refused.';
+    msg.hidden = false;
   };
-  box.replaceChildren(form);
-  input.focus();
+  return [row('cast', 'Caster view', form), msg];
 }
 
-function drawBar() {                                                         // (its own card under the hidden info box of the Control pane, kept across renders)
-  let box = $('castbar');
-  if (!box) {
-    const info = $('forkinfo');
-    if (!info) return;
-    box = el('div', 'castbar');
-    box.id = 'castbar';
-    box.setAttribute('aria-live', 'polite');
-    info.after(box);
+function drawBar() {
+  const box = $('castSettings');
+  if (!box) return;
+  if (box.querySelector('.castunlock input') === document.activeElement) return;      // (someone is typing the passphrase: the rows stay)
+  const rows = [];
+  if (P.seat !== null && P.tournament) rows.push(row('cursor', 'Your cursor', value('Shared with the casters')));
+  if (P.casters.length && (P.seat !== null || C.on)) rows.push(row('cast', 'Casting now', value(P.casters.join(', '))));
+  if (C.can && !C.on) rows.push(...unlockRows());
+  if (C.on) {
+    const sw = el('input');
+    sw.type = 'checkbox';
+    sw.className = 'setswitch';
+    sw.checked = shown();
+    sw.id = 'castCursorSwitch';
+    sw.onchange = () => {
+      try { localStorage.setItem(CURSOR_KEY, sw.checked ? 'on' : 'off'); } catch (e) { /* no storage: this page only */ }
+      paintCursor(cursors[C.pov]);
+    };
+    const cur = el('label', 'setrow castrow');
+    cur.htmlFor = sw.id;
+    cur.append(settingsChip('cursor'), el('span', 'setlabel', "Player's cursor"), sw);
+    const out = button('Leave caster view', () => leave(''));
+    out.style.marginLeft = 'auto';
+    rows.push(cur, row('cast', 'Sides: the eyes by the names', out));
   }
-  box.replaceChildren();
-  if (P.seat !== null && P.tournament) box.append(el('span', 'castnote', 'Your cursor is shared with the casters of this match.'));
-  if (P.casters.length && (P.seat !== null || C.on)) box.append(el('span', 'castnow', 'Casting now: ' + P.casters.join(', ')));
-  if (!C.can && !C.on) return;
-  if (!C.on) {
-    const b = el('button', 'turnbtn', 'Caster mode');
-    b.type = 'button';
-    b.onclick = () => unlockForm(box);
-    box.append(b);
-    return;
-  }
-  box.append(el('b', 'castbadge', 'Caster view'));
-  for (const seat of [0, 1]) {
-    const name = S.replay.players[seat] ? S.replay.players[seat].name : 'Player ' + (seat + 1);
-    const b = el('button', 'turnbtn' + (C.pov === seat ? ' confirm' : ''), name);
-    b.type = 'button';
-    b.title = 'See the game as ' + name + ' sees it';
-    b.setAttribute('aria-pressed', String(C.pov === seat));
-    b.onclick = () => { if (C.pov !== seat) { C.pov = seat; redraw(); } };
-    box.append(b);
-  }
-  const cur = el('button', 'turnbtn', shown() ? 'Hide cursor' : 'Show cursor');
-  cur.type = 'button';
-  cur.title = "The chosen player's cursor, live";
-  cur.onclick = () => {
-    try { localStorage.setItem(CURSOR_KEY, shown() ? 'off' : 'on'); } catch (e) { /* no storage: this page only */ }
-    paintCursor(cursors[C.pov]);
-    drawBar();
-  };
-  box.append(cur);
-  const out = el('button', 'turnbtn', 'Leave caster mode');
-  out.type = 'button';
-  out.onclick = () => leave('');
-  box.append(out);
+  box.replaceChildren(...rows);
+  box.hidden = !rows.length;
 }
 
 // The play page calls this once it has booted: a seat only learns who casts (pushed `casters`), a spectator may be a caster.
@@ -334,3 +323,5 @@ export async function castBoot() {
 }
 
 export function castersPushed(names) { setCasters(names); }
+
+document.addEventListener('castpov', (e) => { if (C.on && (e.detail === 0 || e.detail === 1) && C.pov !== e.detail) { C.pov = e.detail; redraw(); } });

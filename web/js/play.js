@@ -474,9 +474,10 @@ export function playWaitingBar(bar) {
     bar.append(a);
   }
 }
-// The game menu, in the row of the round counter: concede, propose to abandon (and the settings that follow later).
+// The game menu, in the row of the round counter: concede, propose to abandon, the settings. A spectator gets it with the settings only (the gear of the control box is
+// hidden in a live game; the caster view of a tournament game is opened there, cast.js).
 export function gameMenu() {
-  if (P.seat === null || !['playing', 'waiting'].includes(P.status)) return null;
+  if (!['playing', 'waiting'].includes(P.status)) return null;
   const wrap = el('div', 'gamemenu'); wrap.id = 'gamemenu';
   const toggle = el('button', 'gamemenubtn', 'Game ▾');
   toggle.type = 'button'; toggle.title = 'Concede, propose to abandon…'; toggle.setAttribute('aria-haspopup', 'true'); toggle.setAttribute('aria-expanded', String(P.menuOpen));
@@ -490,11 +491,12 @@ export function gameMenu() {
     const r = await playApi('/concede', {});
     if (r.ok) { if (r.body.view) pushLive(r.body); P.status = 'conceded'; render(); playEndCheck(); } else renderForkMoves(r.body.message || 'could not concede');
   };
-  const alerts = alertToggle();                                          // (the boxes of the replay controls and of the game line are gone in a live game: their buttons live here)
-  alerts.className = 'gamemenuitem';
   const settings = el('button', 'gamemenuitem', 'Settings');
   settings.type = 'button'; settings.title = 'Settings (S)';
   settings.onclick = () => { P.menuOpen = false; list.hidden = true; const g = $('settings'); if (g) g.click(); };
+  if (P.seat === null) { toggle.title = 'Settings'; list.append(settings); wrap.append(toggle, list); return wrap; }
+  const alerts = alertToggle();                                          // (the boxes of the replay controls and of the game line are gone in a live game: their buttons live here)
+  alerts.className = 'gamemenuitem';
   list.append(alerts, settings, concede);
   if (P.clock && P.status === 'playing') {                               // time control: win on overtime
     const ot = el('button', 'gamemenuitem', 'End the game: opponent out of time');

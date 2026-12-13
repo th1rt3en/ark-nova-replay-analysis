@@ -7125,3 +7125,13 @@ BACKEND: the Table Durable Object relays the samples to the caster sockets only 
 ## 153. The caster's view of the moves before the page was opened
 
 When caster mode opens (`cast.js` `relabelPast`), the text steps of the earlier moves (spectator's words, one step per line) are replaced by one step per move with the record's full line (`GET /api/cast/<id>/log`, cards named: "X draws Science Museum from the deck"), the same as the moves pushed to the caster later; the move list is rebuilt and the page goes to the last step. Moves read through a gap after a reconnect keep the spectator's words.
+
+## 154. Casting controls in the settings; the sides by the eyes (replaces the #castbar card of 149 and the buttons of 151)
+
+Owner, 2026-12-13: every casting control lives in the settings (the gear menu), no zone of its own; the side is switched with the eye next to the player's name, as in a replay.
+- The `#castbar` card in the Control pane is gone. `settings.js` puts an empty `#castSettings` (`.setcast`, `display: contents`) at the end of the Control tab; `cast.js` `drawBar` fills it with ordinary setting rows (icon chips `cast` / `cursor`, exported `settingsChip`):
+  - a player of a tournament game: "Your cursor: Shared with the casters", "Casting now: <names>" (while casters watch);
+  - a spectator who may cast: "Caster view" with a passphrase field and Open; a refusal shows in red under it (`.castmsg`);
+  - a caster: "Player's cursor" (a switch, `localStorage` `cast.cursor`), "Sides: the eyes by the names" with "Leave caster view".
+- The play page's game menu ("Game ▾", next to the round counter) is now also shown to spectators, with only its Settings item: the gear of the control box is hidden in a live game, so this is how a spectator reaches the settings.
+- The eyes (`pov.js` `eyeButton`) appear on the play page while caster mode is on: the open eye is the chosen side, clicking the closed one sends `castpov` and `cast.js` draws that seat's view (dock, prompt). Both hands stay shown (the caster sees all), only the side changes.

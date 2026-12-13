@@ -2167,15 +2167,6 @@ body.viewer .movepill .buildrow .forkmove.skipcancel { margin-left: 8px; }
 body.viewer .movepill .forkmove.buildpc.bonuspc { position: relative; overflow: visible; }          /* (the additional pavilion / kiosk of Pavilion / Kiosk Build: the variant badge on its top-left corner, as on the action card buttons) */
 body.viewer .movepill .forkmove.buildpc .variant { position: absolute; left: -8px; top: -8px; width: 22px; height: 22px; max-width: none; max-height: none; border-radius: 50%; filter: none; box-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
 
-/* ---- the caster view of a tournament game (cast.js, changelog section 149): its card in the Control pane under the hidden info box ---- */
-body.viewer #castbar { margin: 0 0 10px; padding: 8px 12px; background: var(--paper); color: var(--ink); border: 4px solid var(--ink); border-radius: 20px; box-shadow: 0 6px 0 var(--ink); font: 600 16px/1.4 'Park Label', system-ui, sans-serif; }
-body.viewer #castbar:empty { display: none; }
-body.viewer #castbar button { margin: 2px 4px 2px 0; padding: 3px 12px; border: 3px solid var(--ink); border-radius: 999px; background: #fff; color: var(--ink); font: 700 15px 'Park Label', system-ui, sans-serif; }
-body.viewer #castbar button:hover, body.viewer #castbar button[aria-pressed="true"] { background: var(--gold); }
-body.viewer #castbar .castbadge { display: inline-block; margin-right: 6px; padding: 1px 10px; border: 3px solid var(--ink); border-radius: 999px; background: var(--gold); }
-body.viewer #castbar .castnow { display: block; margin-bottom: 4px; }
-body.viewer #castbar .castunlock input { width: 100%; box-sizing: border-box; margin-bottom: 4px; padding: 3px 8px; border: 3px solid var(--ink); border-radius: 10px; font: 600 15px 'Park Label', system-ui, sans-serif; }
-body.viewer #castbar .castunlock .forkerror { display: block; color: #A3262A; }
 /* 150: the live cursor of the chosen player on the caster page (cast.js): drawn in the 1920-px layout (it is zoomed with the body), never takes the mouse */
 .castcursor { position: absolute; z-index: 9000; width: 22px; height: 28px; pointer-events: none; transition: left 0.1s linear, top 0.1s linear; }
 .castcursor[hidden] { display: none; }
@@ -2183,5 +2174,12 @@ body.viewer #castbar .castunlock .forkerror { display: block; color: #A3262A; }
 .castcursor .castcursorlabel { position: absolute; left: 24px; top: 22px; white-space: nowrap; padding: 1px 8px; border: 2px solid var(--ink, #1F1A17); border-radius: 999px; background: #FFF8E6; color: var(--ink, #1F1A17); font: 600 14px 'Park Label', system-ui, sans-serif; }
 .castcursor .castcursorlabel:empty { display: none; }
 .casthl { outline: 4px solid var(--gold, #F2B705) !important; outline-offset: 2px; }
-body.viewer #castbar .castnote { display: block; margin-bottom: 4px; font-style: italic; }
 .castchatwarn { margin: 4px 0; padding: 2px 8px; border: 2px solid var(--ink, #1F1A17); border-radius: 10px; background: var(--gold, #F2B705); font: 600 13px 'Park Label', system-ui, sans-serif; }
+/* the casting rows of the settings' Control tab (cast.js `drawBar`, settings.js #castSettings; changelog 154): rows like the others, no zone of their own */
+body.viewer #settingsModal .setcast:not([hidden]) { display: contents; }
+body.viewer #settingsModal .castrow .setvalue { margin-left: auto; font: 700 18px 'Nunito Sans', system-ui, sans-serif; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.viewer #settingsModal .castbtn { flex: none; height: 48px; padding: 0 22px; cursor: var(--cur-hand); border: 4px solid var(--ink); border-radius: 999px; background: #FFF6DC; font: 700 19px/1 'Nunito Sans', system-ui, sans-serif; color: var(--ink); }
+body.viewer #settingsModal .castbtn:hover { background: var(--tc); }
+body.viewer #settingsModal .castunlock { display: flex; gap: 10px; margin-left: auto; }
+body.viewer #settingsModal .castunlock input { width: 260px; height: 48px; box-sizing: border-box; padding: 0 16px; border: 4px solid var(--ink); border-radius: 999px; background: #fff; font: 700 17px 'Nunito Sans', system-ui, sans-serif; }
+body.viewer #settingsModal .castmsg { height: auto; padding: 6px 0; border-top: 0; color: #A3262A; font: 700 17px 'Nunito Sans', system-ui, sans-serif; }
