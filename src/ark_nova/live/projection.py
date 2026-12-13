@@ -154,8 +154,8 @@ PLAYER_ONLY = ("decision",)                                                 # (t
 
 def caster_view(all_views: dict, label: str | None = None) -> dict:
     """The view of the casters of a tournament game (docs/casting_plan.md 7.1): both seat views as their players get them (with the lines of the move as each player
-    reads them), without what only a player uses, and the move's line in the third person (`label`, the record's full text). Stored as the role `caster`, which the Table
-    object pushes only to the caster sockets that showed a valid cast ticket."""
+    reads them), without what only a player uses (and the move's line in the third person, `label`, when given). Never stored: `LiveService.cast_view` makes it from
+    the two stored seat views, and the Table object makes the same for the caster sockets that showed a valid cast ticket (cloudflare/src/table.ts `casterState`)."""
     out: dict = {"seats": {r: {k: v for k, v in all_views[r].items() if k not in PLAYER_ONLY} for r in ("0", "1")}}
     if label:
         out["label"] = label

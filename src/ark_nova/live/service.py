@@ -5,6 +5,7 @@ views of both seats and of the spectators and the next decision are appended to 
 3.5); the keeper refuses a stale version, so two moves on the same state can never both get in. The state itself is a fold of the stored snapshot and actions, kept in a
 small cache; a cache that is behind is rebuilt from the keeper.
 """
+import collections
 import dataclasses
 import hashlib
 import hmac
@@ -40,6 +41,8 @@ ABANDON_COOLDOWN = int(os.environ.get("ABANDON_COOLDOWN_SECONDS", "600"))      #
 log = logging.getLogger(__name__)
 CACHE_GAMES = 64
 
+
+CAST_LOG_GAMES = 64                                                   # (the casters' logs kept in memory: one per game being cast)
 
 class NotStarted(LiveError):
     pass
@@ -109,7 +112,6 @@ class Cached:
     names: list
     eff: list = dataclasses.field(default_factory=list)      # the numbers of the effective steps (what an undo or a restart has not taken back)
     clock: dict | None = None                                # the time control's clocks (live/clock.py; None = a table without one)
-    cast: bool = False                                       # a tournament game: every move also stores the casters' view (role `caster`, projection.caster_view)
 
 
 def _ark360_description() -> str:
@@ -157,6 +159,7 @@ class LiveService:
         self._stat_cache: dict = {}                                 # gcs path -> the statistics of that record
         self._wrap_tried: dict = {}                                 # game id -> when a failed wrap-up was last tried again (see `_retry_wrap_up`)
         self._wrapping: set = set()                                 # the games whose wrap-up is running
+        self._cast_logs: collections.OrderedDict = collections.OrderedDict()   # game -> {upto, log}: the casters' log, read from the record step by step (`cast_log`)
         self.end_hooks: list = []                                   # f(game_id, kept, status, state) at every wrap-up of an ended table (tournaments/service.py); must be safe to call again
 
     # ---- creating and joining -----------------------------------------------------------------------------------------------------------
@@ -210,11 +213,9 @@ class LiveService:
                   **({"account_bound": True, "account_0": str(seat_accounts[0]), "account_1": str(seat_accounts[1])} if seat_accounts else {}),
                   **({"tournament": dict(tournament)} if tournament else {})}
         first = projection.views(state, {r: "The game starts" for r in projection.ROLES})
-        if tournament:
-            first["caster"] = projection.caster_view(first, "The game starts")
         self.keeper.init(table_id, config, self.engine_version, [token_hash(t) for t in tokens], views=first, snapshot={"engine": state.to_dict(), "eff": []},
                          registry_event={"status": "waiting", "n_actions": 0})
-        self._remember(table_id, Cached(0, state, [token_hash(t) for t in tokens], "waiting", [None, None], clock=clock0, cast=bool(tournament)))
+        self._remember(table_id, Cached(0, state, [token_hash(t) for t in tokens], "waiting", [None, None], clock=clock0))
         if seat_accounts:
             self._note_tables(table_id, [str(a) for a in seat_accounts], bool(rated))
         self.sync_registry(table_id)
@@ -355,23 +356,36 @@ class LiveService:
         return {"log": out}
 
     def cast_view(self, game_id: str) -> dict:
-        """The casters' stored view (both seats). Only `tournaments/cast.py` calls it, after checking the cast session."""
+        """The casters' view (both seats): made from the two stored seat views (no view of its own is stored, so a game nobody casts costs nothing more; the Table
+        object makes the same for its caster sockets). Only `tournaments/cast.py` calls it, after checking the cast session."""
         c = self._load(game_id)
-        out = self.keeper.view(game_id, "caster")
+        seats = {r: self.keeper.view(game_id, r) for r in ("0", "1")}
+        out = {"version": seats["0"].get("version"), "status": c.status, **projection.caster_view(seats)}
         if c.status == "waiting" and c.state.config.game_mode == ark360.MODE:             # (Ark360: the map is shown when the game starts, to the casters too)
             out = {**out, "seats": {r: {**item, "view": projection.hide_map(item["view"])} if isinstance(item.get("view"), dict) else item for r, item in out.get("seats", {}).items()}}
         return out
 
     def cast_log(self, game_id: str) -> dict:
-        """The game log for a caster's page opened in the middle of a game: each move's line in the third person and as each seat reads it."""
-        out = []
-        for row in self.keeper.record(game_id).get("steps") or []:
+        """The game log for a caster's page opened in the middle of a game: each move's line in the third person and as each seat reads it. Kept per game: a later
+        call reads only the steps after the last one it has (`record(since=)`), so the casters' reloads do not read the whole record again."""
+        kept = self._cast_logs.get(game_id) or {"upto": 0, "log": []}
+        rows = (self.keeper.record(game_id, since=kept["upto"]).get("steps") or []) if kept["upto"] else (self.keeper.record(game_id).get("steps") or [])
+        log, upto = list(kept["log"]), kept["upto"]
+        for row in rows:
+            n = int(row["n"])
+            if n <= upto:
+                continue
+            upto = n
             step = row.get("step") or {}
             labels = step.get("labels") or {}
             if step.get("label") or labels:
-                out.append({"version": int(row["n"]), "label": step.get("label") or labels.get("spectator") or "", "seats": {r: labels.get(r) or "" for r in ("0", "1")},
-                            "subs": {r: n for r, n in (step.get("sub_counts") or {}).items() if r in ("0", "1")}})
-        return {"log": out}
+                log.append({"version": n, "label": step.get("label") or labels.get("spectator") or "", "seats": {r: labels.get(r) or "" for r in ("0", "1")},
+                            "subs": {r: k for r, k in (step.get("sub_counts") or {}).items() if r in ("0", "1")}})
+        self._cast_logs[game_id] = {"upto": upto, "log": log}
+        self._cast_logs.move_to_end(game_id)
+        while len(self._cast_logs) > CAST_LOG_GAMES:
+            self._cast_logs.popitem(last=False)
+        return {"log": log}
 
     def cast_revoke(self, game_id: str, account_id: str) -> None:
         """Close the account's caster sockets on the table (a revoked registration or role)."""
@@ -497,8 +511,6 @@ class LiveService:
                 step.setdefault("sub_counts", {})[role] = len(extra["subs"])      # (a page opened later splits this viewer's log text the same way, `log`)
                 if over:                                                   # (the end of the game stays with the move's own step)
                     all_views[role]["sub_label"] = extra["sub_label"] + chr(10) + end
-        if b.cast:
-            all_views["caster"] = projection.caster_view(all_views, step["label"])
         result = self.keeper.append(
             game_id, b.version, request_id or uuid.uuid4().hex, {"player": act.player, "kind": act.kind, "args": act.args}, step, all_views,
             snapshot={"engine": new.to_dict(), "eff": eff} if n % SNAPSHOT_EVERY == 0 or over else None, status=end_status if over else None,
@@ -908,7 +920,7 @@ class LiveService:
                     del eff[-took:]
             else:
                 eff.append(n)
-        c = Cached(s["version"], state, [x["token_hash"] for x in s["seats"]], s["status"], [x["name"] for x in s["seats"]], eff, s["config"].get("clock"), bool(s["config"].get("tournament")))
+        c = Cached(s["version"], state, [x["token_hash"] for x in s["seats"]], s["status"], [x["name"] for x in s["seats"]], eff, s["config"].get("clock"))
         self._remember(game_id, c)
         return c
 

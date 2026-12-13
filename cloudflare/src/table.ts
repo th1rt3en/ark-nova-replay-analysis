@@ -14,33 +14,33 @@
 //   GET  /request?id= the version a request id was appended at (a retry after a lost answer asks this), 404 when it is not known
 //   POST /seat       {seat, name}                                                                            a player took a seat
 //   POST /status     {status, end_reason?, registry_event?}                                                  concede, abandon, error, ...
-//   GET  /record     every action and step (for the export to GCS)
+//   GET  /record?since=n  every action and step (for the export to GCS); with `since`, only those after version n (the casters' log, read step by step)
 //   GET  /registry, POST /registry/ack {up_to_seq}                                                           registry events BigQuery has not acknowledged
 //   POST /finalize   delete everything (after the export is confirmed)
 //   POST /cast-revoke {account}: close that account's caster sockets (its registration or role was taken back)
 // The WebSocket is `GET /ws?s=<seat token>` (no token: a spectator), or `GET /ws?cast=1` for a caster (docs/casting_plan.md 7.2): such a socket gets nothing until its
 // first message is a valid cast ticket ({type: "ticket", ticket}, never in the URL), is closed when it shows none within 5 s, and is closed before any send once its ticket
-// has expired (the page sends a fresh one over the socket). It gets the stored view `caster` (both seats). The seats and the casters get {type: "casters", names}: who is
-// in the caster view now.
-// The live cursor (docs/casting_plan.md 7.5): a seat's page sends {type: "cursor", x, y, t?: {k, id}} or {type: "cursor", off: true} while casters are in the view; the
-// object checks the shape (checkCursor), drops more than CURSOR_PER_SECOND a second per seat, and relays it only to the caster sockets as {type: "cursor", seat, ...}.
-// It is never stored.
+// has expired (the page sends a fresh one over the socket). It gets both seat views without their options (`casterState`, made from the stored rows "0" and "1" when
+// a caster socket is open: no view of its own is stored, so a game nobody casts costs nothing more). The seats and the casters get {type: "casters", names, watch}: who
+// is in the caster view now and which seats' cursors a caster follows (`watch` = [seat 0, seat 1]).
+// The live cursor (docs/casting_plan.md 7.5): a caster says whose cursor it follows ({type: "watch", seat: 0 | 1 | null}, also `watch` in its ticket message); a seat's
+// page sends only while its seat is followed, a few samples at a time ({type: "cursor", s: [{x, y, t?: {k, id}}, ...]} or {type: "cursor", off: true}); the object
+// drops a message nobody follows before reading it, checks the shape (checkCursor), drops more than CURSOR_PER_SECOND messages a second per seat, and relays it only to
+// the casters that follow that seat as {type: "cursor", seat, ...}. It is never stored. "ping" is answered without waking the object (setWebSocketAutoResponse).
 import { DurableObject } from "cloudflare:workers";
 import { sha256Hex, timingSafeEqual, verifyCastTicket } from "./auth";
 
 export const FINAL_STATUSES = ["finished", "conceded", "abandoned", "error"];
-const ROLES = ["0", "1", "spectator", "caster"];
+const ROLES = ["0", "1", "spectator"];
 const CAST_HELLO_MS = 5000;                                                      // a caster socket must show its ticket within this
 
 // The live cursor's fixed shape (security review S6): x / y in the 1920-px layout, a target from a fixed list of kinds with a short id.
 export const CURSOR_KINDS = ["hand", "display", "card", "action", "building"];
-const CURSOR_W = 1920, CURSOR_H = 8000, CURSOR_PER_SECOND = 20, CURSOR_BYTES = 1024;
+const CURSOR_W = 1920, CURSOR_H = 8000, CURSOR_PER_SECOND = 5, CURSOR_BYTES = 1024, CURSOR_BATCH = 5;
 const CURSOR_ID = /^[A-Za-z0-9_|.,:#-]{1,32}$/;
 
-export function checkCursor(m: any): Record<string, unknown> | null {
-    if (m?.type !== "cursor") return null;
-    if (m.off === true) return { off: true };
-    const { x, y } = m;
+function checkSample(m: any): Record<string, unknown> | null {
+    const { x, y } = m ?? {};
     if (typeof x !== "number" || typeof y !== "number" || !(x >= 0 && x <= CURSOR_W && y >= 0 && y <= CURSOR_H)) return null;
     const out: Record<string, unknown> = { x: Math.round(x), y: Math.round(y) };
     if (m.t !== undefined && m.t !== null) {
@@ -50,7 +50,16 @@ export function checkCursor(m: any): Record<string, unknown> | null {
     return out;
 }
 
-// At most CURSOR_PER_SECOND samples a second per seat; the rest are dropped.
+// {type: "cursor", off: true} or {type: "cursor", s: [1 to CURSOR_BATCH samples]}; anything else (one bad sample included) is null.
+export function checkCursor(m: any): Record<string, unknown> | null {
+    if (m?.type !== "cursor") return null;
+    if (m.off === true) return { off: true };
+    if (!Array.isArray(m.s) || !m.s.length || m.s.length > CURSOR_BATCH) return null;
+    const s = m.s.map(checkSample);
+    return s.every(Boolean) ? { s } : null;
+}
+
+// At most CURSOR_PER_SECOND messages a second per seat; the rest are dropped.
 export function cursorAllowed(rate: Map<string, { s: number; n: number }>, seat: string, nowMs: number): boolean {
     const sec = Math.floor(nowMs / 1000), r = rate.get(seat);
     if (r && r.s === sec && r.n >= CURSOR_PER_SECOND) return false;
@@ -58,8 +67,15 @@ export function cursorAllowed(rate: Map<string, { s: number; n: number }>, seat:
     return true;
 }
 
-type CastTag = { at: number; a: string | null; n: string | null; e: number };   // the attachment of a caster socket: opened at, account, name, ticket expiry (s)
+type CastTag = { at: number; a: string | null; n: string | null; e: number; w?: string | null };   // the attachment of a caster socket: opened at, account, name, ticket expiry (s), the seat whose cursor it follows
 const SNAPSHOT_EVERY = 25;
+
+// The seat a caster follows: "0" | "1" for 0 / 1 (number or text), null for null; anything else keeps `keep` (a ticket message without `watch`).
+function watchOf(v: unknown, keep: string | null | undefined): string | null {
+    if (v === null) return null;
+    if (v === 0 || v === 1 || v === "0" || v === "1") return String(v);
+    return keep ?? null;
+}
 
 class HttpError extends Error {
     constructor(public status: number, message: string, public extra: Record<string, unknown> = {}) {
@@ -76,6 +92,7 @@ export class Table extends DurableObject<Env> {
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         this.sql = ctx.storage.sql;
+        ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));   // (the pages' keep-alive: answered without waking the object)
         ctx.blockConcurrencyWhile(async () => this.createSchema());
     }
 
@@ -110,7 +127,7 @@ export class Table extends DurableObject<Env> {
                 case "GET /request": return this.requestResult(url.searchParams.get("id") ?? "");
                 case "POST /seat": return json(this.seat(body));
                 case "POST /status": return json(this.setStatus(body));
-                case "GET /record": return json(this.record());
+                case "GET /record": return json(this.record(Number(url.searchParams.get("since") ?? 0) || 0));
                 case "GET /registry": return json({ events: this.sql.exec("SELECT seq, payload FROM registry_events WHERE acked = 0 ORDER BY seq").toArray().map((r) => ({ seq: r.seq, event: JSON.parse(r.payload as string) })) });
                 case "POST /registry/ack": this.sql.exec("UPDATE registry_events SET acked = 1 WHERE seq <= ?", Number(body.up_to_seq)); return json({ ok: true });
                 case "POST /finalize": return json(await this.finalize());
@@ -244,12 +261,12 @@ export class Table extends DurableObject<Env> {
         return json({ version: row.version });
     }
 
-    private record() {
+    private record(since = 0) {
         const g = this.game();
         return {
             game: { config: JSON.parse(g.config), engine_version: g.engine_version, status: g.status, end_reason: g.end_reason, version: g.version, names: [g.name_0, g.name_1], created_at: g.created_at, ended_at: g.ended_at },
-            actions: this.sql.exec("SELECT n, action, request_id, at FROM actions ORDER BY n").toArray().map((r) => ({ n: r.n, action: JSON.parse(r.action as string), request_id: r.request_id, at: r.at })),
-            steps: this.sql.exec("SELECT n, step FROM steps ORDER BY n").toArray().map((r) => ({ n: r.n, step: JSON.parse(r.step as string) })),
+            actions: this.sql.exec("SELECT n, action, request_id, at FROM actions WHERE n > ? ORDER BY n", since).toArray().map((r) => ({ n: r.n, action: JSON.parse(r.action as string), request_id: r.request_id, at: r.at })),
+            steps: this.sql.exec("SELECT n, step FROM steps WHERE n > ? ORDER BY n", since).toArray().map((r) => ({ n: r.n, step: JSON.parse(r.step as string) })),
         };
     }
 
@@ -282,14 +299,25 @@ export class Table extends DurableObject<Env> {
         const pair = new WebSocketPair();
         this.ctx.acceptWebSocket(pair[1], [role]);
         pair[1].send(this.hello(role));
-        if (role !== "spectator" && this.casterNames().length) pair[1].send(JSON.stringify({ type: "casters", names: this.casterNames() }));
+        if (role !== "spectator" && this.casterNames().length) pair[1].send(this.castersMessage());
         return new Response(null, { status: 101, webSocket: pair[0] });
     }
 
     private hello(role: string): string {
         const g = this.game();
+        if (role === "caster") return this.casterState(g);
         const row = this.sql.exec("SELECT version, payload FROM views WHERE role = ?", role).toArray()[0];
         return JSON.stringify(row ? { type: "state", version: row.version, status: g.status, ...JSON.parse(row.payload as string) } : { type: "waiting", status: g.status, names: [g.name_0, g.name_1] });
+    }
+
+    // The casters' state: both seat views as their players get them, without the options (`decision`, what only the player uses; projection.caster_view on Cloud Run).
+    // Nothing before the game starts (an Ark360 map is hidden until then; the page reads /api/cast/<id>/view).
+    private casterState(g = this.game()): string {
+        const rows = new Map(this.sql.exec("SELECT role, version, payload FROM views WHERE role IN ('0', '1')").toArray().map((r) => [r.role as string, r]));
+        const r0 = rows.get("0"), r1 = rows.get("1");
+        if (g.status === "waiting" || !r0 || !r1) return JSON.stringify({ type: "waiting", status: g.status, names: [g.name_0, g.name_1] });
+        const seat = (r: Record<string, unknown>) => { const { decision: _, ...rest } = JSON.parse(r.payload as string); return rest; };
+        return JSON.stringify({ type: "state", version: r0.version, status: g.status, seats: { "0": seat(r0), "1": seat(r1) } });
     }
 
     private broadcast() {
@@ -298,9 +326,10 @@ export class Table extends DurableObject<Env> {
         for (const r of this.sql.exec("SELECT role, version, payload FROM views").toArray()) {
             views.set(r.role as string, JSON.stringify({ type: "state", version: r.version, status: g.status, ...JSON.parse(r.payload as string) }));
         }
+        let caster: string | null = null;
         for (const ws of this.liveSockets()) {
             const role = this.ctx.getTags(ws)[0];
-            const msg = views.get(role);
+            const msg = role === "caster" ? (caster ??= this.casterState(g)) : views.get(role);      // (made only when a caster socket is open)
             if (msg) ws.send(msg);
         }
     }
@@ -331,27 +360,49 @@ export class Table extends DurableObject<Env> {
         return [...seen.values()].sort();
     }
 
+    // The seats a caster with a valid ticket follows the cursor of: [seat 0, seat 1].
+    private watched(except?: WebSocket): boolean[] {
+        const now = Date.now(), out = [false, false];
+        for (const ws of this.ctx.getWebSockets("caster")) {
+            if (ws === except) continue;
+            const t = ws.deserializeAttachment() as CastTag | null;
+            if (t?.a && t.e * 1000 > now && (t.w === "0" || t.w === "1")) out[Number(t.w)] = true;
+        }
+        return out;
+    }
+
+    private castersMessage(except?: WebSocket): string {
+        return JSON.stringify({ type: "casters", names: this.casterNames(except), watch: this.watched(except) });
+    }
+
     private sendCasters(to?: WebSocket[], except?: WebSocket) {
-        const msg = JSON.stringify({ type: "casters", names: this.casterNames(except) });
+        const msg = this.castersMessage(except);
         for (const ws of to ?? this.liveSockets()) {
             if (ws === except || this.ctx.getTags(ws)[0] === "spectator") continue;  // (the spectators are not told who casts)
             try { ws.send(msg); } catch { /* closing */ }
         }
     }
 
-    private async castTicket(ws: WebSocket, ticket: unknown) {
+    private async castTicket(ws: WebSocket, ticket: unknown, watch: unknown) {
         const t = ws.deserializeAttachment() as CastTag;
         const g = this.game();
         if (FINAL_STATUSES.includes(g.status)) { ws.close(4004, "the table has ended"); return; }
         const who = await verifyCastTicket(this.env.INTERNAL_SECRET, ticket, String(JSON.parse(g.config).game_id ?? ""));
         if (!who || (t.a && t.a !== who.id)) { ws.close(4003, "not a valid cast ticket"); this.sendCasters(undefined, ws); return; }
-        const first = !t.a;
-        ws.serializeAttachment({ ...t, a: who.id, n: who.name, e: who.exp } satisfies CastTag);
+        const first = !t.a, w = watchOf(watch, t.w);
+        ws.serializeAttachment({ ...t, a: who.id, n: who.name, e: who.exp, w } satisfies CastTag);
         await this.armAlarm(who.exp * 1000 + 1000);
-        if (first) {
-            ws.send(this.hello("caster"));
-            this.sendCasters();
-        }
+        if (first) ws.send(this.hello("caster"));
+        if (first || w !== (t.w ?? null)) this.sendCasters();
+    }
+
+    // {type: "watch", seat}: the caster now follows that seat's cursor (null: none). The seats hear of it only when what is followed changes.
+    private castWatch(ws: WebSocket, seat: unknown) {
+        const t = ws.deserializeAttachment() as CastTag | null;
+        if (!t?.a || t.e * 1000 <= Date.now()) return;
+        const w = watchOf(seat, null), before = this.watched().join();
+        ws.serializeAttachment({ ...t, w } satisfies CastTag);
+        if (this.watched().join() !== before) this.sendCasters();
     }
 
     private castRevoke(body: any) {
@@ -394,30 +445,30 @@ export class Table extends DurableObject<Env> {
     }
 
     async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-        if (message === "ping") { ws.send("pong"); return; }                     // (the page keeps the socket alive with it)
+        if (message === "ping") { ws.send("pong"); return; }                     // (normally answered by the auto response without waking the object)
         const role = this.ctx.getTags(ws)[0];
         if (typeof message !== "string") return;
         if (role === "0" || role === "1") { if (message.length <= CURSOR_BYTES) this.cursor(role, message); return; }
         if (role !== "caster" || message.length > 2000) return;     // (a spectator sends nothing else)
         let msg: any;
         try { msg = JSON.parse(message); } catch { return; }
-        if (msg?.type === "ticket") await this.castTicket(ws, msg.ticket);
+        if (msg?.type === "ticket") await this.castTicket(ws, msg.ticket, msg.watch);
+        else if (msg?.type === "watch") this.castWatch(ws, msg.seat);
     }
 
     private cursor(seat: string, message: string) {
-        const now = Date.now();
-        if (!cursorAllowed(this.cursorRate, seat, now)) return;
+        const now = Date.now(), to: WebSocket[] = [];
+        for (const ws of this.ctx.getWebSockets("caster")) {                  // (only the casters with a valid ticket that follow this seat: never the other seat, never a spectator)
+            const t = ws.deserializeAttachment() as CastTag | null;
+            if (t?.a && t.e * 1000 > now && t.w === seat) to.push(ws);
+        }
+        if (!to.length || !cursorAllowed(this.cursorRate, seat, now)) return;    // (nobody follows it: dropped before it is read)
         let m: unknown;
         try { m = JSON.parse(message); } catch { return; }
         const c = checkCursor(m);
         if (!c) return;
-        let msg: string | null = null;
-        for (const ws of this.ctx.getWebSockets("caster")) {                  // (only the casters with a valid ticket: never the other seat, never a spectator)
-            const t = ws.deserializeAttachment() as CastTag | null;
-            if (!t?.a || t.e * 1000 <= now) continue;
-            msg ??= JSON.stringify({ type: "cursor", seat: Number(seat), ...c });
-            try { ws.send(msg); } catch { /* closing */ }
-        }
+        const msg = JSON.stringify({ type: "cursor", seat: Number(seat), ...c });
+        for (const ws of to) { try { ws.send(msg); } catch { /* closing */ } }
     }
 
     webSocketClose(ws: WebSocket, code: number): void {

@@ -373,7 +373,8 @@ This is nice to have, not required: package C8, built after C1 to C7.
 
 **What the player's page sends.** In a tournament match, the player's page sends cursor samples over its existing seat
 socket:
-- at most 10 a second, and only when the cursor moved;
+- only while a caster follows that seat (built: the caster page says whose cursor it follows, see Cost);
+- a sample every 0.1 s when the cursor moved, 3 samples to a message (built: about 3 messages a second);
 - the position in the 1920-px layout units the viewer is laid out in, so the zoom to the window does not matter;
 - a **semantic target** where there is one: the element under the cursor, for example "hand card A427", "display
   slot 3", "map hex (4, 2)", "action card Build".
@@ -387,18 +388,25 @@ target, so the caster sees what the player is looking at even where the layouts 
   over a card in your own hand, or over the card you are about to take, is information for the opponent.
 - The samples pass straight through: never in SQL, never in the record.
 - The object checks each sample before relaying it (security review S6): a fixed shape (numbers in the layout's
-  range, a target from a fixed list of kinds with a short id), at most 1 KB, at most 20 a second per seat (more are
-  dropped). The caster page draws the target as text, never as HTML: the samples come from a player's page, which a
+  range, a target from a fixed list of kinds with a short id), at most 1 KB, at most 5 messages of at most 5 samples a
+  second per seat (more are dropped). The caster page draws the target as text, never as HTML: the samples come from a player's page, which a
   player controls.
 - The caster page shows the cursor of the player whose view is selected, unless the caster hid it.
 
-**Cost.** About 10 small messages a second per player for the length of a game: some 70,000 per player for a 2-hour
-match. Incoming WebSocket messages are billed at 20 to 1 under the hibernation API (`acceptWebSocket`, which the Table
-object already uses), so the cost is small. Batch the samples, for example 5 per message every 0.5 s, if the bill or
-CPU says so; the caster page then plays them back smoothly.
+**Cost (built, 2026-12-13, changelog 156).** Every incoming WebSocket message wakes the Table object and is billed
+(20 to 1), so the samples are batched (3 per message, the caster page plays them back at the pace they were taken) and
+sent only for the seat a caster follows: the caster page sends `{type: "watch", seat}` (the chosen side; null while it
+hides the cursor; also `watch` in its ticket message), the `casters` message to the seats carries `watch: [seat 0,
+seat 1]`, a player's page sends only while its seat is followed, and the object drops a message nobody follows before
+reading it. So at most one player sends, about 3 messages a second while the mouse moves and none while it rests (it
+was 10 a second from both players while any caster was connected). The keep-alive "ping" of every page is answered by
+`setWebSocketAutoResponse` without waking the object.
 
-**Saving bandwidth.** A player's page sends nothing while no caster socket is open: the object tells the seats
-"casters on" or "casters off".
+**The caster view costs nothing while nobody casts.** No caster view is stored: the Table object makes it from the two
+seat views when a caster socket is open (`casterState`), and `GET /api/cast/{game}/view` makes it the same way
+(`LiveService.cast_view`). A stored view was about 24 KB a move (27 MB of writes in a 1,144-move test game, as much
+as the three other views together). The casters' log (`GET /api/cast/{game}/log`) is kept per game on Cloud Run and
+reads only the new steps (`GET /record?since=n`), not the whole record (6 MB at the end of that game) at every reload.
 
 ## 8. After the game
 
@@ -427,7 +435,7 @@ Progress: C1 built on the branch `casting` (2026-12-12): roles, audit log, admin
 C2 built (2026-12-12): tournaments, series, matches (`tournaments/`, migration 0007 `tournament_docs`), the match page, the admin page's Tournaments section, the result data at the wrap-up (most of C9: `GET /api/tournaments/{id}/results`).
 C3 built (2026-12-12): `tournaments/casters.py` (`CasterService`). Two changes from section 5: the registrations are documents of the kind `registration` (CR{n}) in `tournament_docs` (with a `ref_id` column), not a table of their own, and the approved casters are also listed in one "cap document" (the series, or the match on its own) so the limit of 4 is checked in one compare-and-set; the second-account hint only says that the caster's account is new (under 30 days): the sessions keep no address, so the same-network hint needs an address hash on the sessions first (not built). Pages `web/casting.html`, the admin page's Caster requests, the casters list of `match.html`.
 C4 built (2026-12-12): `tournaments/cast.py` (`CastService`) + `tournaments/caststore.py` (migration 0008: `cast_audit`, `cast_sessions`) + the word list `src/ark_nova/tournaments/eff_large_wordlist.txt` (in the package, not `data_manual/`, since the image only carries `src/`; 7775 words: `yo-yo` is left out because `yoyo` is in the list and the hyphens are dropped). Changes from section 6: the routes are `/api/cast/{game}/status|unlock|ticket` (not under `/api/games/`, so the `casting` gate and the site-wide limiter cover them too); a wrong passphrase answers `wrong_passphrase` with the tries left and a lock answers 423: both only reach an account that passed every check before the passphrase; an admin's clearing starts the count of 5 again; the caps are 20 failures per address and 30 per game in 15 minutes. The Caster mode button and the passphrase field on the table page come with C6.
-C5 built (2026-12-12): the caster view is a fourth stored view, role `caster` (`projection.caster_view`: both seat views as their players get them, with each seat's own lines of the move and without `decision`, plus the move's line in the third person, the record's `label`), written only for a tournament game (`Cached.cast`). The Table object (`cloudflare/src/table.ts`) takes `GET /ws?cast=1`, sends nothing until the first message `{type: "ticket", ticket}` passes `verifyCastTicket` (prefix `castws|`, the game id of the config), closes a socket without a ticket after 5 s (an alarm) and before any send once its ticket expired; `POST /cast-revoke {account}` closes an account's caster sockets (called when a registration stops being approved and when the caster role is revoked); `{type: "casters", names}` goes to the seats and the casters, not to the spectators. Changes from section 7: no `/cast/log` route on the object: Cloud Run reads the steps through the signed `/record` it already has (`LiveService.cast_log`), behind `GET /api/cast/{game}/view|log` with the cast session; the in-turn lines (`subs`) are each seat's own, so a caster who switches to a seat reads that player's wording.
+C5 built (2026-12-12): the caster view is a fourth stored view, role `caster` (`projection.caster_view`: both seat views as their players get them, with each seat's own lines of the move and without `decision`, plus the move's line in the third person, the record's `label`), written only for a tournament game (`Cached.cast`). (Since 2026-12-13 none is stored: the Table object and `LiveService.cast_view` compose it from the two seat views; section 7.5, Cost.) The Table object (`cloudflare/src/table.ts`) takes `GET /ws?cast=1`, sends nothing until the first message `{type: "ticket", ticket}` passes `verifyCastTicket` (prefix `castws|`, the game id of the config), closes a socket without a ticket after 5 s (an alarm) and before any send once its ticket expired; `POST /cast-revoke {account}` closes an account's caster sockets (called when a registration stops being approved and when the caster role is revoked); `{type: "casters", names}` goes to the seats and the casters, not to the spectators. Changes from section 7: no `/cast/log` route on the object: Cloud Run reads the steps through the signed `/record` it already has (`LiveService.cast_log`), behind `GET /api/cast/{game}/view|log` with the cast session; the in-turn lines (`subs`) are each seat's own, so a caster who switches to a seat reads that player's wording.
 C6 built (2026-12-12): `web/js/cast.js` (state `S.cast`), the `#castbar` card in the play page's Control pane (the info box is hidden on the play page), changelog section 149. The log is the chosen player's: their words and what they could not see hidden, built again at every switch of side, reload and gap after a lost connection (`rebuild` in `cast.js`, from the caster states the page saw and `GET /api/cast/{game}/log`; changelog 155, owner 2026-12-13).
 C7 built (2026-12-12): the Content-Security-Policy (no inline script, `connect-src` = the site and the live Workers) is set in `pages/_headers` for the play page and the tournament pages only (`/play`, `/casting`, `/match`, `/admin`), not site-wide: the other pages still have inline scripts; the play page's inline script moved to `web/js/play-page.js` for it (`tests/test_csp.py`). `scripts/cast_audit.py SEED MODE MW MAXMOVES` plays a random tournament game through `LiveService` + `FakeKeeper` and checks after every move that the caster view holds both seat views (minus `decision`), that no seat or spectator payload or line holds a card that role may not see and the caster view no card of a pile (a card public, or the seat's own, in the position before the move is allowed: a discarded card is named by its line), and that no other push carries `seats`; `tests/test_cast_audit.py` runs two short seeds. Known blind spot: a card drawn and discarded within one move is allowed only through the seat's own lines.
 C9 built (2026-12-12; the code came with C2): `tests/test_match_results.py` checks every field of a match result, each player's own map and turns (they can differ), the series' game numbers and score in `GET /api/tournaments/{id}/results`; the true tie and the concession are in `tests/test_matches.py`.

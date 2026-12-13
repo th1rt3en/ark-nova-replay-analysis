@@ -11,7 +11,7 @@ import time
 from ark_nova.live.keeper import AlreadyExists, Forbidden, NoSuchTable, StaleVersion, TableEnded
 
 FINAL = ("finished", "conceded", "abandoned", "error")
-ROLES = ("0", "1", "spectator", "caster")
+ROLES = ("0", "1", "spectator")                                 # (as the Table object: no caster view is stored)
 
 
 class _Table:
@@ -144,11 +144,12 @@ class FakeKeeper:
         self._get(table_id)
         self.revoked.append((table_id, account_id))
 
-    def record(self, table_id) -> dict:
+    def record(self, table_id, since=None) -> dict:
         t = self._get(table_id)
+        since = int(since or 0)
         return {"game": {"config": copy.deepcopy(t.config), "engine_version": t.engine_version, "status": t.status, "end_reason": t.end_reason, "version": t.version, "names": list(t.names)},
-                "actions": [{"n": n, "action": copy.deepcopy(a), "request_id": r} for n, a, r in t.actions],
-                "steps": [{"n": n, "step": copy.deepcopy(s)} for n, s in t.steps]}
+                "actions": [{"n": n, "action": copy.deepcopy(a), "request_id": r} for n, a, r in t.actions if n > since],
+                "steps": [{"n": n, "step": copy.deepcopy(s)} for n, s in t.steps if n > since]}
 
     def registry(self, table_id) -> list:
         return [{"seq": seq, "event": copy.deepcopy(e)} for seq, e, acked in self._get(table_id).registry if not acked]

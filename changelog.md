@@ -7143,3 +7143,11 @@ Owner, 2026-12-13: the caster's log has the wording and the hiding of the side c
 - `rebuild` runs when caster mode opens (also after a reload), at every switch of side (an eye) and when a pushed state skips versions (lost socket): then the log is read first, so no move is ever in a spectator's words. Ordinary pushes go through `pushLive` with the chosen seat's line and lines; the pushes are taken in order (a queue).
 - The side is kept over a reload (`sessionStorage` `cast.<id>.pov`). The lines are the player's own words: "You draw Lion from the deck" when that player's side is chosen.
 - `play.js` exports `playStep`.
+
+## 156. Casting without the quota bill
+
+Owner, 2026-12-13: "Optimize this so it doesn't eat all the gcp/cloudflare quota for a single casted game".
+- No stored caster view: the Table object composes the casters' state from the views "0" / "1" (`casterState`: both seats without `decision`, `{type: "waiting"}` before the game starts) only when a caster socket is open; `GET /api/cast/<id>/view` does the same on Cloud Run. The pushed caster state has no top-level `label` any more (cast.js never read it: each seat's `label` is in `seats`).
+- The cursor follows the watched seat only: the caster page sends `{type: "watch", seat}` when it opens (in the ticket message: `{type: "ticket", ticket, watch}`, also with every renewed ticket), when the side changes (an eye) and when the cursor is hidden (`seat: null`) or shown again. The `casters` message to the seats has `watch: [bool, bool]` (`S.play.watch`); a player's page sends only while `watch[seat]`.
+- Batched samples: a sample every 100 ms when the cursor moved by 3 px or reached another target, 3 to a message `{type: "cursor", s: [{x, y, t?}, ...]}` (sent as soon as the mouse rests); `{type: "cursor", off: true}` once when it leaves the page. The caster page plays a batch back at 100 ms a sample (a newer batch skips the rest of the old one). The object accepts 1-5 samples a message and 5 messages a second per seat.
+- "ping" is answered by the object's auto response (no wake); the casters' log on Cloud Run is cached per game and reads only the new steps (`/record?since=n`).

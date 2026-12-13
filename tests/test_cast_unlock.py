@@ -147,16 +147,16 @@ def test_both_cast_stores_count_and_lock_alike():
         assert s.get_session("th")["registration_id"] == "CR1" and s.get_session("nope") is None
 
 
-def test_a_tournament_game_stores_the_casters_view_and_only_a_cast_session_reads_it():
+def test_the_casters_view_is_made_from_the_seat_views_and_only_a_cast_session_reads_it():
     import random
     from test_live_service import _play
     w = Live()
     mid, gid, reg = w.started()
     _play(w.players_of(gid), 6, random.Random(2))
-    stored = w.keeper.view(gid, "caster")
-    assert set(stored["seats"]) == {"0", "1"} and all("decision" not in s and "view" in s for s in stored["seats"].values())
-    assert stored["seats"]["0"]["view"] == w.keeper.view(gid, "0")["view"] and stored["label"]
-    assert any(role == "caster" for t, role, _ in w.keeper.pushed if t == gid)
+    assert not any(role == "caster" for t, role, _ in w.keeper.pushed if t == gid)              # (nothing more is stored for a game being cast)
+    made = w.service.cast_view(gid)
+    assert set(made["seats"]) == {"0", "1"} and all("decision" not in s and "view" in s for s in made["seats"].values())
+    assert made["seats"]["0"]["view"] == w.keeper.view(gid, "0")["view"] and made["version"] == w.keeper.view(gid, "0")["version"]
     phrase = w.show(w.dave, reg).json()["passphrase"]
     out = w.unlock(w.dave, gid, phrase).json()
     h = {"X-Cast-Session": out["session"]}
@@ -164,6 +164,14 @@ def test_a_tournament_game_stores_the_casters_view_and_only_a_cast_session_reads
     assert v.status_code == 200 and v.json()["seats"]["1"]["view"] == w.keeper.view(gid, "1")["view"]
     log = w.dave.get(f"/api/cast/{gid}/log", headers=h).json()["log"]
     assert log and set(log[-1]["seats"]) == {"0", "1"} and log[-1]["label"]
+    _play(w.players_of(gid), 5, random.Random(4))                                              # the casters' log is kept: a later call reads only the new steps
+    calls = []
+    real = w.keeper.record
+    w.keeper.record = lambda t, since=None: calls.append(since) or real(t, since)
+    later = w.dave.get(f"/api/cast/{gid}/log", headers=h).json()["log"]
+    w.keeper.record = real
+    w.service._cast_logs.clear()
+    assert calls == [log[-1]["version"]] and later == w.service.cast_log(gid)["log"] and len(later) > len(log)
     for client, headers in ((w.dave, {}), (w.alice, h), (TestClient(w.app), h)):
         assert client.get(f"/api/cast/{gid}/view", headers=headers).status_code == 403
         assert client.get(f"/api/cast/{gid}/log", headers=headers).status_code == 403

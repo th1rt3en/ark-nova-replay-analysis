@@ -97,10 +97,10 @@ def audit(seed: int, mode: str = "random-mirrored", mw: bool = True, maxmoves: i
         moves += 1
         new = svc._cache[gid].state
         was_public = public(st)
-        stored = {r: keeper.view(gid, r) for r in ("0", "1", "spectator", "caster")}
-        cast = stored["caster"]
+        stored = {r: keeper.view(gid, r) for r in ("0", "1", "spectator")}
+        cast = svc.cast_view(gid)                                            # (made from the two seat views, as the Table object makes it)
         for r in ("0", "1"):
-            want = {k: v for k, v in stored[r].items() if k not in ("decision", "version")}
+            want = {k: v for k, v in stored[r].items() if k != "decision"}
             if cast.get("seats", {}).get(r) != want:
                 flag("caster seat differs from the seat's view", [step, r])
         if "decision" in json.dumps(cast) and any("decision" in x for x in cast.get("seats", {}).values()):
@@ -113,8 +113,8 @@ def audit(seed: int, mode: str = "random-mirrored", mw: bool = True, maxmoves: i
         if leak:
             flag("caster view shows a card of a pile", [step, a["kind"], sorted(leak)[:5]])
         for t, role, payload in keeper.pushed[pushed_from:]:
-            if t == gid and role != "caster" and "seats" in payload:
-                flag("a non-caster push carries the seats", [step, role])
+            if t == gid and (role == "caster" or "seats" in payload):
+                flag("a caster view is stored or pushed by the service", [step, role])
     return {"seed": seed, "mode": mode, "mw": mw, "moves": moves, "over": svc._cache[gid].state.phase is Phase.OVER, "problems": problems}
 
 
