@@ -7135,3 +7135,11 @@ Owner, 2026-12-13: every casting control lives in the settings (the gear menu), 
   - a caster: "Player's cursor" (a switch, `localStorage` `cast.cursor`), "Sides: the eyes by the names" with "Leave caster view".
 - The play page's game menu ("Game ▾", next to the round counter) is now also shown to spectators, with only its Settings item: the gear of the control box is hidden in a live game, so this is how a spectator reaches the settings.
 - The eyes (`pov.js` `eyeButton`) appear on the play page while caster mode is on: the open eye is the chosen side, clicking the closed one sends `castpov` and `cast.js` draws that seat's view (dock, prompt). Both hands stay shown (the caster sees all), only the side changes.
+
+## 155. The caster's log is the chosen player's (replaces 153)
+
+Owner, 2026-12-13: the caster's log has the wording and the hiding of the side chosen with the eyes, and changes at once with the side; a caster who joins mid-game, loses the connection or reloads still sees everything.
+- `cast.js` keeps every caster state the page saw (`seen`: version -> both seats) and the server's log of the game (`GET /api/cast/<id>/log`: each seat's line and line count per move). `rebuild` makes every step again for the chosen side: a move the page saw = that seat's lines one by one on that seat's boards (`liveLineSteps` with the seat's `subs`), its last step on the board with both hands; a move from before = text steps in that seat's words (`logLines`) on the board of now, as a player's page opened mid-game shows them. The page stays on the move it showed (or at the end).
+- `rebuild` runs when caster mode opens (also after a reload), at every switch of side (an eye) and when a pushed state skips versions (lost socket): then the log is read first, so no move is ever in a spectator's words. Ordinary pushes go through `pushLive` with the chosen seat's line and lines; the pushes are taken in order (a queue).
+- The side is kept over a reload (`sessionStorage` `cast.<id>.pov`). The lines are the player's own words: "You draw Lion from the deck" when that player's side is chosen.
+- `play.js` exports `playStep`.

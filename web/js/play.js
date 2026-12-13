@@ -125,7 +125,7 @@ async function playApi(path, body) {
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, body: data };
 }
-function playStep(p, index) {
+export function playStep(p, index) {
   return { index, move_id: null, label: p.label || (index === 0 ? 'The game starts' : ''), state: { ...p.view, main_deck_known: 0 }, engine: { source: 'engine', status: 'ok', detail: '' }, options: (p.decision && p.decision.options) || null,
            actor: null, label_pov: null, fork: false, actions: (p.decision && p.decision.actions) || [], version: p.version };
 }

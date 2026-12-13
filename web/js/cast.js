@@ -1,15 +1,18 @@
 // [module] The caster view of a tournament game on the play page (docs/casting_plan.md 7.4): a spectator whose account may cast this game finds a "Caster view" row in
 // the Control tab of the settings (gear), types the passphrase (POST /api/cast/<id>/unlock) and gets a cast session (kept in sessionStorage: closing the tab ends it, a reload keeps it). The page then drops the spectator
 // socket and opens a caster socket (`/ws/<id>?cast=1`, the cast ticket is its first message, renewed over the socket before it expires). Every pushed caster state holds
-// both seat views: the page draws the chosen side's view (both hands stay shown); the eyes next to the names switch the side and redraw every step. No action bar,
-// no decisions (the page stays a spectator: S.play.seat is null). State: S.cast (state.js). Everything is drawn as text.
+// both seat views: the page draws the chosen side's view (both hands stay shown); the eyes next to the names switch the side. The log is the chosen player's: their
+// words and what they could not see hidden (each seat's lines, kept for every move the page saw and read from GET /api/cast/<id>/log for the others), built again for
+// every switch of side, every reload and every gap after a lost connection (`rebuild`). No action bar, no decisions (the page stays a spectator: S.play.seat is null). State: S.cast (state.js). Everything is drawn as text.
 // The live cursor (7.5): a player's page of a tournament game sends its cursor over the seat socket while casters are in the view (at most every CURSOR_MS, only when it
 // moved): the position in the 1920-px layout and the card / action card / building under it. The Table object relays it to the casters only; the caster page draws the
 // cursor of the chosen side with a label and outlines the same thing on its own page (its layout may differ). A caster can hide it (localStorage `cast.cursor`).
 import { $, el, title } from './util.js';
 import { S } from './state.js';
 import { render } from './main.js';
-import { pushLive } from './play.js';
+import { playStep, pushLive } from './play.js';
+import { liveLineSteps, logLines } from './live-lines.js';
+import { stageBreaks } from './break-stages.js';
 import { cardName } from './cards.js';
 import { buildMoveList, go } from './playback.js';
 import { settingsChip } from './settings.js';
@@ -37,30 +40,82 @@ function merged(seats, pov) {
   return v;
 }
 
-function redraw() {
-  for (const st of S.replay.steps) {
-    const v = st.castSeats && merged(st.castSeats, C.pov);
-    if (v) st.state = { ...v, main_deck_known: 0 };
+// ---- the log of the chosen side ---------------------------------------------------------------------------------------------------------------
+const seen = new Map();                                                      // version -> the caster state of that move (both seats), for every move the page saw
+let logEntries = [];                                                         // GET /api/cast/<id>/log: [{version, label, seats: {0, 1}, subs: {0, 1}}], every move of the game
+let queue = Promise.resolve();                                               // (the pushes are taken one after the other: a gap waits for the log)
+
+async function loadLog() {
+  const r = await api('/log').catch(() => null);
+  if (r && r.ok && Array.isArray(r.body.log)) logEntries = r.body.log.filter((e) => e && typeof e.version === 'number');
+}
+// What the page of seat `pov` was sent for this move (its line, its lines one by one with its boards), without its decision.
+function item(m, pov) {
+  const s = (m.seats && m.seats[String(pov)]) || {};
+  return { version: m.version, status: m.status, label: s.label || '', view: s.view, subs: s.subs, sub_label: s.sub_label };
+}
+// A move the page saw: its lines on the seat's own boards, then the move's own step on the board with both hands.
+function stepsOf(m, pov, index) {
+  const p = item(m, pov), full = merged(m.seats, pov);
+  if (!p.view || !full) return [];
+  return liveLineSteps(p, playStep({ ...p, view: full }, index)).map((st) => ({ ...st, actions: [], options: null }));
+}
+// Every step again, for the chosen side, up to the version `upTo`: the moves the page saw with their boards, the others as text steps on the board of now (as a page
+// opened in the middle of a game shows them). The page stays on the move it showed, or goes to the end when it was there.
+function rebuild(upTo) {
+  const now = C.latest && merged(C.latest.seats, C.pov);
+  if (!now) return;
+  const pov = String(C.pov), out = [], byLog = new Map(logEntries.map((e) => [e.version, e]));
+  const versions = [...new Set([...byLog.keys(), ...seen.keys()])].filter((v) => v <= upTo).sort((x, y) => x - y);
+  for (const v of versions) {
+    if (seen.has(v)) { out.push(...stepsOf(seen.get(v), C.pov, out.length)); continue; }
+    const e = byLog.get(v), label = (e.seats && e.seats[pov]) || e.label;
+    if (!label) continue;
+    for (const x of logLines({ label, subs: (e.subs && e.subs[pov]) || 0 })) {
+      out.push({ ...playStep({ version: v, label: x.label, view: now }, out.length), label: x.label, log_only: true, options: null, actions: [], ...(x.subNext ? { subNext: true } : {}) });
+    }
   }
+  if (!out.length) out.push(playStep({ version: upTo, label: '', view: now }, 0));
+  out.forEach((st, i) => { st.index = i; });
+  const was = S.replay.steps[S.step], atEnd = !was || S.step >= S.replay.steps.length - 1;
+  S.replay.steps.splice(0, S.replay.steps.length, ...out);
+  stageBreaks(S.replay);
+  buildMoveList();
+  const jump = $('jump');
+  if (jump) jump.max = out.length - 1;
+  let to = out.length - 1;
+  if (!atEnd && was && typeof was.version === 'number') { const k = out.findLastIndex((st) => st.version === was.version); if (k >= 0) to = k; }
+  go(to);
+}
+
+function redraw() {
   S.pov = C.pov;
   S.dockSel = { seat: C.pov, kind: 'hand' };
   S.dockHidden = false;
+  rebuild(P.version);
   render();
   drawBar();
   paintCursor(cursors[C.pov]);
 }
 
-// A caster state (pushed or read): becomes the push of a spectator, drawn from the chosen side.
-function castPush(m) {
+// A caster state (pushed or read): the chosen seat's push (its line and its boards), then its last step gets the board with both hands. A version that skips some (the
+// socket was lost, the page polls) reads the log and builds every step again first, so no move shows in a spectator's words.
+async function castPushNow(m) {
   if (!m || !m.seats || typeof m.version !== 'number') return;
+  seen.set(m.version, m);
+  if (m.version <= P.version) return;
   C.latest = m;
-  const view = merged(m.seats, C.pov);
-  if (!view) return;
-  const before = S.replay.steps.length;
-  pushLive({ version: m.version, status: m.status, label: m.label, view });
-  for (let i = before; i < S.replay.steps.length; i++) S.replay.steps[i].castSeats = m.seats;
+  if (m.version > P.version + 1) {
+    await loadLog();
+    rebuild(m.version - 1);
+    P.version = m.version - 1;
+  }
+  pushLive(item(m, C.pov));
+  const full = merged(m.seats, C.pov), last = S.replay.steps[S.replay.steps.length - 1];
+  if (full && last && last.version === m.version) { last.state = { ...full, main_deck_known: 0 }; render(); }
   paintCursor(cursors[C.pov]);                                              // (the page was drawn again: outline the target again)
 }
+function castPush(m) { queue = queue.then(() => castPushNow(m)).catch(() => {}); return queue; }
 
 // ---- the live cursor ---------------------------------------------------------------------------------------------------------------------------
 // The thing under a player's cursor, in words both pages know: a card (in the hand dock, the shared area or elsewhere), an action card, a building.
@@ -139,30 +194,6 @@ function cursorPushed(m) {
   if (m.seat === C.pov) paintCursor(m);
 }
 
-// The moves before the page was opened are text steps in the spectator's words (play.js `playLoad`). A caster reads them in full (GET /api/cast/<id>/log: the line of
-// the record, cards named), one step per move like the moves pushed later.
-async function relabelPast() {
-  const r = await api('/log').catch(() => null);
-  if (!r || !r.ok || !Array.isArray(r.body.log)) return;
-  const full = new Map(r.body.log.filter((e) => e && typeof e.label === 'string' && e.label && typeof e.version === 'number').map((e) => [e.version, e.label]));
-  const out = [], done = new Set();
-  for (const st of S.replay.steps) {
-    if (!st.log_only || !full.has(st.version)) { out.push(st); continue; }
-    if (done.has(st.version)) continue;                                     // (the other lines of that move: one step now)
-    done.add(st.version);
-    const step = { ...st, label: full.get(st.version), label_pov: null };
-    delete step.subNext;
-    out.push(step);
-  }
-  if (!done.size) return;
-  out.forEach((st, i) => { st.index = i; });
-  S.replay.steps.splice(0, S.replay.steps.length, ...out);
-  buildMoveList();
-  const jump = $('jump');
-  if (jump) jump.max = out.length - 1;
-  go(out.length - 1);
-}
-
 function setCasters(names) {
   P.casters = Array.isArray(names) ? names.filter((n) => typeof n === 'string') : [];
   drawBar();
@@ -225,19 +256,21 @@ async function enter(session) {
   if (P.poll) { clearInterval(P.poll); P.poll = null; }
   C.on = true;
   document.body.classList.add('castpage');
-  for (const st of S.replay.steps) st.castSeats = r.body.seats;            // (the moves before: text steps on the board of now)
   const chat = $('chatroot'), form = chat && chat.querySelector('.chatform');
   if (form && !chat.querySelector('.castchatwarn')) chat.insertBefore(el('p', 'castchatwarn', 'The players read this chat: say nothing about the hidden cards.'), form);
-  await relabelPast();
-  if (r.body.version > P.version) castPush(r.body);
-  redraw();
+  try { const v = sessionStorage.getItem(key() + '.pov'); if (v === '0' || v === '1') C.pov = Number(v); } catch (e) { /* no storage */ }
+  seen.set(r.body.version, r.body);
+  C.latest = r.body;
+  P.version = r.body.version;
+  await loadLog();
+  redraw();                                                                 // (every step again in the chosen player's words: the spectator's steps are gone)
   connect();
   return true;
 }
 
 function leave(why) {
   C.on = false;
-  try { sessionStorage.removeItem(key()); } catch (e) { /* none */ }
+  try { sessionStorage.removeItem(key()); sessionStorage.removeItem(key() + '.pov'); } catch (e) { /* none */ }
   if (C.socket) { C.socket.onclose = null; try { C.socket.close(); } catch (e) { /* closed */ } }
   clearInterval(C.refresh);
   if (why) alert(why);
@@ -324,4 +357,9 @@ export async function castBoot() {
 
 export function castersPushed(names) { setCasters(names); }
 
-document.addEventListener('castpov', (e) => { if (C.on && (e.detail === 0 || e.detail === 1) && C.pov !== e.detail) { C.pov = e.detail; redraw(); } });
+document.addEventListener('castpov', (e) => {
+  if (!C.on || (e.detail !== 0 && e.detail !== 1) || C.pov === e.detail) return;
+  C.pov = e.detail;
+  try { sessionStorage.setItem(key() + '.pov', String(C.pov)); } catch (err) { /* no storage */ }        // (a reload keeps the side)
+  redraw();
+});
