@@ -1,5 +1,6 @@
 // [module] Right column per player: tracker (score, appeal, income, reputation...), break track, bonus tokens.
 import { $, el, seatColor } from './util.js';
+import { turnSeat } from './frames.js';
 import { FORK, PLAY, S, SHOW_ELO, table } from './state.js';
 import { hides, seatOrder } from './pov.js';
 import { motionOff } from './motion.js';
@@ -209,12 +210,12 @@ export function sidePanel(st) {
   headerStats(st, flash);
   seatOrder().forEach((seat) => {                                   // (the spectated player's box first: above)
     const p = st.players[seat];
-    const box = el('div', 'pp' + (st.active_player === seat && st.phase !== 'over' ? ' active' : ''));
+    const box = el('div', 'pp' + (turnSeat(st) === seat && st.phase !== 'over' ? ' active' : ''));
     box.dataset.seat = String(seat);                                  // (card-motion.js flies cards to and from the box of a seat)
     box.style.setProperty('--pc', seatColor(seat));
     if (isLight(seatColor(seat))) box.classList.add('light');
     { const tone = chipTone(seatColor(seat)); if (tone) box.classList.add(tone); }
-    const head = el('div', 'pphead' + (st.active_player === seat && st.phase !== 'over' ? ' on' : ''));          // (`on`: the player whose turn it is; the box's `.active` draws the ring, parkposter.css)
+    const head = el('div', 'pphead' + (turnSeat(st) === seat && st.phase !== 'over' ? ' on' : ''));          // (`on`: the player whose turn it is; the box's `.active` draws the ring, parkposter.css)
     const pl = S.replay.players[seat];
     const name = el('a', 'ppname');
     squeezeName(name, pl.name);

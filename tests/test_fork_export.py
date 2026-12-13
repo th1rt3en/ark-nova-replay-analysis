@@ -141,7 +141,7 @@ def test_thinking_time_is_estimated_from_the_times_of_the_log():
     def packet(t, *players):
         return {"time": str(t), "data": [{"type": "updateReflexionTime", "args": {"player_id": p, "delta": "58", "max": "180"}} for p in players]}
     raw = {"data": {"logs": [{"time": "1000", "data": []}, packet(1030, 7), packet(1100, 8), packet(1190, 7)]}}
-    assert thinking_times_from_log(raw) == {"7": 30 + 90, "8": 70}              # (the time since the previous end of a turn belongs to the player whose turn ended)
+    assert thinking_times_from_log(raw) == {"8": 30 + 90, "7": 70}              # (the event names the player whose turn BEGINS: the time since the previous event belongs to the player of that previous event, the first one to the other player)
     assert thinking_times_from_log({}) == {} and thinking_times_from_log({"data": {"logs": []}}) == {}
 
 

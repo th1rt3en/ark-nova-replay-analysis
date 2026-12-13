@@ -50,6 +50,7 @@ function countStats(raw) {
     onDonations: 0, onRange: 0, drawn: 0, fromRange: 0, bonusDraws: 0, snapped: 0, discarded: 0, animals: 0, sponsors: 0, released: 0, workers: 1, projects: 0, partners: 0, universities: 0, donations: 0,
     reputation: 0, breaks: 0, advances: 0, manualSnaps: 0, projectSnaps: 0, freeTwos: 0, clever: 0, enclosures: 0, kiosks: 0, pavilions: 0, unique: 0 });
   const P = [blank(), blank()], chose = [false, false];
+  let started = false;                        // the first action card chosen by anybody: every draw before it is the starting hand (8 cards, 9 on Map 14: the 8 + its sponsor), which is not counted as drawn from the deck
   // the cards a reveal-and-keep or fetch effect puts into a hand count as drawn from the deck, only the kept ones (the revealed ones that go back are neither drawn nor discarded):
   // Hunter / Scuba Dive / Scavenging keep one, Perception keeps `m`, Sprint keeps all it draws, Assertion / Dominance / Horse Whisperer fetch one card (a project, or the discard pile), the targeted draws take one
   const keptDraw = (ty, log, a) => {
@@ -116,13 +117,13 @@ function countStats(raw) {
       if (ty === 'playerConcedeGame' && s !== null) conceded = s;
       if (s === null) continue;
       const p = P[s];
-      const kept = keptDraw(ty, log, a); p.drawn += kept;                     // (a draw counted here is not counted again by the plain deck draw below, whatever its wording)
+      const kept = keptDraw(ty, log, a); if (started) p.drawn += kept;                     // (a draw counted here is not counted again by the plain deck draw below, whatever its wording)
       if (ty === 'moveProjects' && log.includes('plays a new conservation project')) { const q = seatOf(a.player_id), cs = Array.isArray(a.cards) ? a.cards : a.cards && typeof a.cards === 'object' ? Object.values(a.cards) : []; if (q !== null && cs.length) newProj[q] = String(cs[0].id || cs[0].card_id || ''); }
       if (ty === 'takeBonus' && a.source === 'Map 9 effect' && a.bonus_desc && a.bonus_desc.args && a.bonus_desc.args.bonus_type === 'kiosk-pavilion') { const q = seatOf(a.player_id); if (q !== null) map9[q] += Number(a.bonus_desc.args.bonus_n) || 1; }          // Map 9 (Geographical Zoo): the free kiosk / pavilion reward
       if (ty === 'hypnosis') { const on = seatOf(a.player_id2); if (on !== null) hyp = { by: s, on }; }          // Hypnosis: the player uses an action card of the other player (BGA does not always log it chosen), which goes back into the other player's row: the next cleanup that names the other player
       if (ty === 'chooseActionCard' && hyp && hyp.by === s) hyp.chosen = true;
       if (ty === 'actionCardCleanup' && log.includes('finishing action') && hyp && hyp.on === s) { const by = hyp.by; if (!hyp.chosen) P[by].xPass += 1; chose[by] = false; cards[by] = 0; sel[by] = null; hyp = null; continue; }          // (not a turn of the other player; a card put back unused gives the hypnotiser an X token: a pass, as in the engine)
-      if (ty === 'chooseActionCard') { sel[s] = null; newProj[s] = null; bmpSlots[s] = 0; map9[s] = 0; if (first === null) first = s; const k = String(a.action_card_type || '').toLowerCase(); if (k in p.act) p.act[k] += 1; chose[s] = true; }
+      if (ty === 'chooseActionCard') { started = true; sel[s] = null; newProj[s] = null; bmpSlots[s] = 0; map9[s] = 0; if (first === null) first = s; const k = String(a.action_card_type || '').toLowerCase(); if (k in p.act) p.act[k] += 1; chose[s] = true; }
       else if (ty === 'actionCardCleanup' && log.includes('(Clever effect)')) p.clever += 1;                  // one resolved Clever = one action card moved by it, whatever its source (sponsor, bonus, animal, project ...)
       else if (ty === 'actionCardCleanup' && log.includes('finishing action')) { cards[s] = 0; sel[s] = null; if (!normal) p.turns += 1; if (!chose[s]) p.xPass += 1; chose[s] = false; }
       else if (ty === 'getBonuses') {
@@ -164,7 +165,7 @@ function countStats(raw) {
         const m = Number(a.bonuses && a.bonuses.money) || 0, r = seatOf(a.player_id2); if (m > 0) { p.spentOther += m; if (r !== null) P[r].money += m; }
       } else if (ty === 'donation') { const m = (a.bonuses && a.bonuses.money) || 0; p.donations += 1; p.onDonations += Math.abs(m); }
       else if (ty === 'drawCards' && !kept && log.startsWith('${player_name} draws ${n} card(s) from the deck')) {
-        const n = Number(a.n) || 0; p.drawn += n;
+        const n = Number(a.n) || 0; if (started) p.drawn += n;
         if (projDraw[s] > 0) { p.bonusDraws += Math.min(n, projDraw[s]); projDraw[s] = Math.max(0, projDraw[s] - n); }
       }
       else if (ty === 'sponsorMagnet') p.fromRange += (a.cards || []).length || 1;      // Sponsor / Sea animal magnet: a card taken from the display counts as drawn from range
@@ -502,7 +503,7 @@ function keDrawNew(g, e, x, cy, sz) {
     else if (T === 'reptile-house') ic(iconUrl('r9c11'), sz * 1.3, sz * 1.3, SPEC);
     else if (T === 'small-aquarium' || T === 'large-aquarium') { ic(iconUrl('r8c14'), sz * 1.1, sz * 1.25, SPEC); num(T === 'small-aquarium' ? 2 : 5, -sz * .112, `stroke:#0a3a58;stroke-width:${sz * .075}px;paint-order:stroke;stroke-linejoin:round`); }   // 2 / 5 in the water, dark-blue outline
     else if (T === 'kiosk') ic(iconUrl('r7c3'), sz * 1.05, sz * .91, 'filter:brightness(.655)');   // the sharp approved hexagon, white turned grey
-    else if (T === 'pavilion') ic('/bonus/pavilion.webp?v=' + HD_VERSION, sz * 1.05, sz * .91);
+    else if (T === 'pavilion') ic('/icons_256/bonus/pavilion.webp?v=' + HD_VERSION, sz * 1.05, sz * .91);
   }
   else if (e.type === 'money') { moneyTile(g, x, cy, sz * .9); g.lastChild.style.strokeWidth = sz * .9 / 48 * 3.5; num(e.value, cy + sz * .26, sz * .66); }
   else if (e.type === 'conceal') g.append(binderSvg(x, cy, sz / 82));

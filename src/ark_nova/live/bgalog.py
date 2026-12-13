@@ -30,6 +30,13 @@ def card(key: str) -> str:
     return re.sub(r"(^|[\s-])(\w)", lambda m: m.group(1) + m.group(2).upper(), str(name).lower())
 
 
+def variant_name(v) -> str:
+    """The name of an action card variant, "sponsors2" -> "Money Sponsors" (the replay's words, replay/view.py `_action_card_names`; owner 2026-12-13: the log read "sponsors2")."""
+    v = str(v or "?")
+    names = {f"{c['category']}{c['variant']}": str(c["name"]).replace("Pavillion", "Pavilion") for c in data._load("action_cards")}
+    return names.get(v.lower()) or (f"{v[:-1].capitalize()} {v[-1]}" if v[-1:].isdigit() else v)
+
+
 def names_of(keys) -> str:
     return ", ".join(card(k) for k in keys)
 
@@ -92,6 +99,47 @@ def _worker_line(L, who: str, source: str) -> None:
     L.add(f"{who} gains a new Association worker ({source})", None, f"You gain a new Association worker ({source})")
 
 
+def _deal_lines(old: GameState, new: GameState, L, names: list) -> None:
+    """The starting hands, in the words of the replay (owner 2026-12-13; replay/view.py `_split_keep_and_draw`, web/js/frames.js `barLabel`): one line for both players,
+    "A and B draw 8 cards and 2 endgame cards" (with different counts "A draws ..., B draws ..."), the cards as counts for everybody. Map 14's person sponsor, searched out of
+    the deck and public, is a line of its own per player, as BGA's "X draws Spokesperson with <SPONSOR-PERSON> (Map 14 effect)". The deal is the step after which every hand
+    holds cards while none did before (the last draft keep, the map choice, ... whatever move the engine deals after)."""
+    if len(old.players) != 2 or any(p.hand or p.endgame_hand for p in old.players) or not all(p.hand for p in new.players):
+        return
+    nm = lambda i: names[i] if 0 <= i < len(names) else f"Player {i + 1}"
+    counts, persons = [], []
+    for seat, p in enumerate(new.players):
+        extra = p.hand[-1] if p.map_id == "14" and len(p.hand) > 8 else None          # (engine/game.py `deal_cards`: the person sponsor goes last into the hand)
+        counts.append((len(p.hand) - (1 if extra else 0), len(p.endgame_hand)))
+        if extra:
+            persons.append((seat, extra))
+    words = lambda n, m: f"{n} card{'' if n == 1 else 's'}" + (f" and {m} endgame card{'' if m == 1 else 's'}" if m else "")
+    if counts[0] == counts[1]:
+        L.add(f"{nm(0)} and {nm(1)} draw {words(*counts[0])}")
+    else:
+        L.add(f"{nm(0)} draws {words(*counts[0])}, {nm(1)} draws {words(*counts[1])}")
+    for seat, key in persons:
+        L.add(f"{nm(seat)} draws {card(key)} with <SPONSOR-PERSON> (Map 14 effect)")
+
+
+def _map14_worker_draw(old: GameState, new: GameState, seat: int, L, who: str) -> None:
+    """Map 14: a hired worker brings the first person sponsor of the deck (engine/bonuses.py `hire_worker`): a line of its own in BGA's words, right after the worker's line
+    ("X draws Y from the deck (1st worker bonus)"; public, a search). The page plays the targeted draw for it (card-motion-plan.js TARGETED)."""
+    p0, p1 = old.players[seat], new.players[seat]
+    if p1.map_id != "14" or not _hired(old, new, seat):
+        return
+    from ark_nova.engine import bonuses
+    n = len(bonuses.worker_tokens(p1, "reserve")) + len(bonuses.worker_tokens(p1, "association_"))
+    nth = {2: "1st", 3: "2nd", 4: "last"}.get(n)
+    got = [k for k in _hand_change(old, new, seat)[0] if str(data.cards_by_key().get(k, {}).get("type", "")).lower() == "sponsor" or k.startswith("S")]
+    if not nth or not got:
+        return
+    L.add(f"{who} draws {card(got[-1])} from the deck ({nth} worker bonus)")
+    at = next((i for i, item in enumerate(L.items) if "Association worker" in (item[2] or "")), None)
+    if at is not None:
+        L.items.insert(at + 1, L.items.pop())                                # (right after the worker's line: the order the engine draws in)
+
+
 def _hired(old: GameState, new: GameState, seat: int) -> bool:
     """A worker was hired in this step (one fewer in the supply)."""
     from ark_nova.engine import bonuses
@@ -128,6 +176,8 @@ def _placement_gains(old: GameState, seat: int, a: dict) -> dict:
     pending = (old.prompt.args.get("pending") if old.prompt is not None else None) or []
     mult = 2 if any(e.get("kind") == "build" and e.get("double") and a["type"] in e.get("types", [e.get("type")]) for e in pending) else 1
     gains = gains * mult
+    if "S221" in p.sponsors and any(c in board_of(p).border and any(board_of(p).bonuses.get(c, [])) for c in cells):
+        return {}                                                         # (Archaeologist: with its extra bonus the building's own one is an effect of its own too, paid when chosen: engine/game.py `_put_building`)
     if len(gains) != 1:
         return {}
     b = gains[0]
@@ -262,6 +312,8 @@ def _build(old: GameState, act: Action, new: GameState, names: list):
             if src:
                 _worker_line(L, who, src)
                 L.items.insert(1 if len(L.items) > 1 else 0, L.items.pop())          # (right after the step's own line: before "places action card ... (finishing action)")
+        _deal_lines(old, new, L, names)
+        _map14_worker_draw(old, new, act.player, L, who)
         for ag in getattr(new, "auto_gains", ()):                           # a sponsor that pays at once when an icon enters a zoo (the Money sponsors): a line of its own
             v, owner = ag["gain"], ag["seat"]
             words = _gain_words({"money": v.get("money", 0), "appeal": v.get("appeal", 0), "reputation": v.get("reputation", 0), "conservation": v.get("conservation", 0), "x_tokens": v.get("xtoken", 0)})
@@ -355,11 +407,15 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
     if k in ("study_ready", "study_unready"):
         L.add(f"{who} is ready to start" if k == "study_ready" else f"{who} is not ready yet")
         return
-    if k == "draft_pick":
-        L.secret(f"{who} picks {a.get('variant')} (action card draft)", f"{who} chooses action cards (action card draft)")
+    if k == "draft_pick":                                                    # the replay's words (replay/view.py `_draft_text`): the card names, what was offered, which round
+        d = old.draft or {}
+        offers = (d.get("offers") or [[], []])[seat] if seat in (0, 1) else []
+        rnd = "first" if d.get("stage") == "pick1" else "second"
+        L.secret(f"{who} picks {variant_name(a.get('variant'))}" + (f" from {', '.join(variant_name(v) for v in offers)}" if offers else "") + f" (action card draft, {rnd} pick)",
+                 f"{who} chooses action cards (action card draft)")
         return
     if k == "draft_keep":
-        L.secret(f"{who} keeps {' and '.join(map(str, a.get('keep', [])))} (action card draft)", f"{who} chooses action cards (action card draft)")
+        L.secret(f"{who} keeps {' and '.join(variant_name(v) for v in a.get('keep', []))}", f"{who} chooses action cards (action card draft)")
         return
     if k == "initial_discard":
         cards = list(a.get("cards", []))
@@ -499,7 +555,7 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         from ark_nova.engine import association
         b = dict(association.notepad_bonuses(old, old.players[seat])).get(a.get("bonus")) or {}
         if b and b.get("type") in association.PAID_AT_ONCE and _gain_words(delta):          # paid with the choice (association._finish_project), named as the break's income names the bonus spaces (owner 2026-12-09: BGA's "map bonus space" is not wanted)
-            L.add(f"{who} gains {' and '.join(_gain_words(delta))} (Bonus)", None, f"You gain {' and '.join(_gain_words(delta))} (Bonus)")
+            L.add(f"{who} gains {' and '.join(_gain_words(delta))} (project bonus)", None, f"You gain {' and '.join(_gain_words(delta))} (project bonus)")
         else:
             what = _bonus_words(b) if b else f"bonus {a.get('bonus')}"
             L.add(f"{who} unlocks the {what} bonus", None, f"You unlock the {what} bonus")
@@ -717,6 +773,13 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
             _worker_line(L, who, f"{nth} partner zoo")
         if _gain_words(delta):
             L.add(f"{who} gains {' and '.join(_gain_words(delta))} (association)")
+    elif kind == "archaeologist":                                           # the Archaeologist's placement bonus (owner 2026-12-12): what it pays, with the card as the source, like any other gain
+        if _hired(old, new, seat):
+            _worker_line(L, who, "Archaeologist")
+        if _gain_words(delta):
+            L.add(f"{who} gains {' and '.join(_gain_words(delta))} (Archaeologist)", None, f"You gain {' and '.join(_gain_words(delta))} (Archaeologist)")
+        elif not _hired(old, new, seat) and _nothing_changed(old, new):
+            L.quiet = True                                                  # (a bonus that becomes its own effect (Clever, a card draw, Shark Attack ...): that effect logs itself)
     elif kind == "pbonus" and _hired(old, new, seat):                         # a placement bonus that is a worker
         _worker_line(L, who, "placement bonus")
         if _gain_words(delta):
@@ -850,6 +913,14 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
             L.secret(f"{who} digs {names_of(gone)} from their hand", f"{who} digs a card from their hand", f"You dig {names_of(gone)} from your hand")
             if drawn:
                 L.secret(f"{who} draws {names_of(drawn)} from the deck", f"{who} draws {n_cards(len(drawn))} from the deck", f"You draw {names_of(drawn)} from the deck")
+    elif kind == "search_sponsor":                                          # maps 8 / 8a: the first sponsor of the deck (public, as BGA's "(Map 8 effect)")
+        got = _hand_change(old, new, seat)[0]
+        L.add(f"{who} draws {names_of(got) if got else 'no card'} from the deck (Map 8 effect)")
+    elif kind == "tutor":                                                   # a project's Tutor (P134-P139): the first card of a species from the deck; which card is secret ("draws 1 <BIRD> card", BGA's words)
+        got = _hand_change(old, new, seat)[0]
+        tag = str(e.get("tag", ""))
+        icon = "SEAANIMAL" if tag in ("seaAnimal", "marine") else tag.upper()
+        L.secret(f"{who} draws {names_of(got) if got else 'no card'} with the <SEARCH-{icon}> effect", f"{who} draws {len(got)} <{icon}> card", f"You draw {names_of(got) if got else 'no card'} with the <SEARCH-{icon}> effect")
     elif kind == "search_category":
         got = _hand_change(old, new, seat)[0]
         cat = str(e.get("category", ""))

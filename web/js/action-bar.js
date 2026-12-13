@@ -14,7 +14,7 @@ import { saveFork } from './forksave.js';
 import { render } from './main.js';
 import { atEnd, atStart, go, stepBy } from './playback.js';
 import { frameKind } from './frames.js';
-import { passBusy } from './bar-pass.js';
+import { onPassEnd, passBusy } from './bar-pass.js';
 import { centerNav, clearReveal, forkReveal, lbHeld, noteLightbox, openFx, revealAt, showReveal } from './reveal.js';
 import { showPlayed } from './zoo.js';
 
@@ -175,7 +175,8 @@ function historyBar(bar) {
 // so its steps all carry its own turn and player; the step that confirmed the turn before carries this turn's numbers and is its start (the card chosen next can be taken back to it).
 function turnTargets(turn, active) {
   const at = S.step;
-  const same = (k) => k >= S.forkAt && S.replay.steps[k].state.turn === turn && S.replay.steps[k].state.active_player === active;          // (never back into the history of a fork: the game it was forked from)
+  const round = S.replay.steps[at].state.round;
+  const same = (k) => k >= S.forkAt && S.replay.steps[k].state.turn === turn && S.replay.steps[k].state.active_player === active && S.replay.steps[k].state.round === round;          // (never back into the history of a fork: the game it was forked from; never back into the break before the turn, owner 2026-12-11: the break's steps carry the same turn and, for its second income, the same player, only the round tells them apart)
   const irrev = (k) => !!S.replay.steps[k].irreversible;
   const prev = (k) => { k--; while (k >= S.forkAt && S.replay.steps[k].sub) k--; return k; };          // (the step of the move before: the lines of a move, fork.js `expandSubSteps`, are not moves)
   if (at <= S.forkAt || irrev(at) || !same(prev(at))) return { undo: null, restart: null };
@@ -526,7 +527,7 @@ function skipView(bar, cards, fa, hyp) {
 }
 
 // taking cards: what it is for, and the button to draw from the deck; the display cards that can be taken are the ones not greyed out
-const SOURCE_TEXT = { bonus: 'placement bonus', 'reputation track': 'reputation track', association4: 'association', map13: 'map bonus' };
+const SOURCE_TEXT = { bonus: 'placement bonus', 'reputation track': 'reputation bonus', association4: 'association', map13: 'map bonus' };          // (a bonus that is not a placement bonus has its own words in `origin`: conservation bonus, reputation bonus (16), project bonus, association, species bonus; owner 2026-12-11)
 // the action card of the running action with its strength, as in front of BGA's prompt: the action icon, then the strength icon of the log (BGA's black tag with the serrated edge)
 function actionBadge(st) {
   const ca = st.current_action || {};
@@ -639,14 +640,10 @@ function associationBar(bar, o) {
 }
 // the Sponsors action (owner 2026-12-11, every mode): first the choice "must break or play sponsors" with two buttons, Play a sponsor (always shown; the not-doable
 // style `.off` without a sponsor that can be played) and Break for <money> (the mug of the break counter, as a vector: the picture is 96 x 108 px). Play a sponsor opens
-// the pick (`S.sponsorPick` = the step): only then are the sponsors of the hand / display lit and clickable (`sponsorGated`), with Cancel back to the choice. A card
+// the pick (`S.sponsorPick` = the step); the sponsors of the hand / display are clickable in the choice too (a click = Play a sponsor + that card), with Cancel back to the choice. A card
 // clicked in the pick is confirmed as before (fork.js). After a sponsor was played (level II: another one) the cards are clickable at once, as before.
 export const sponsorChoice = (o) => !!(o && o.sponsors && o.sponsors.can_break && !o.sponsors.played);
-export const sponsorGated = () => {
-  if (!FORK || !S.replay) return false;
-  const cur = S.replay.steps[S.step];
-  return !!cur && sponsorChoice(cur.options) && S.sponsorPick !== S.step;
-};
+export const sponsorGated = () => false;          // (owner 2026-12-11, later: no gate any more: the sponsors that can be played are lit and clickable already in the choice, like on BGA; a click is the same as Play a sponsor + that card. The callers stay)
 const MUG_PATH = 'M15.1 107.7C15.0 107.5 14.8 107.0 14.5 106.7C13.7 105.8 11.0 101.6 10.0 99.6C9.8 99.1 9.3 98.3 9.0 97.7C8.0 96.2 6.0 92.1 5.5 90.6C4.2 86.9 3.2 82.7 2.4 77.8C2.3 77.4 2.2 76.4 2.1 75.6C2.1 74.7 1.9 73.6 1.9 72.9C1.8 72.3 1.7 71.1 1.6 70.3C1.5 69.5 1.4 68.3 1.4 67.7C1.1 65.0 1.0 56.0 1.0 43.8C1.1 34.2 1.1 31.0 1.2 30.7C1.6 29.9 -1.2 30.0 38.8 30.0C77.4 30.0 76.0 30.0 76.3 30.5C76.4 30.6 76.5 31.2 76.5 31.9C76.6 33.0 76.6 33.1 76.9 33.3C77.3 33.6 77.4 33.6 78.5 33.6C80.1 33.6 82.9 33.8 84.0 34.1C85.0 34.3 86.9 34.9 87.7 35.3C88.7 35.8 90.6 37.3 91.3 38.0C92.4 39.2 93.4 40.7 93.9 42.1C94.6 43.8 94.6 43.8 94.8 45.4C95.1 47.5 95.1 63.8 94.8 65.8C94.7 66.5 94.6 67.5 94.5 68.1C94.4 69.3 93.3 73.4 92.8 74.8C91.9 77.1 90.3 79.6 88.9 81.1C88.0 82.1 86.5 83.4 85.1 84.3C83.0 85.6 78.6 87.0 76.2 87.0C75.1 87.0 74.5 87.4 74.3 88.4C74.1 89.4 72.7 92.6 71.1 95.8C69.4 99.1 68.5 100.7 67.2 102.6C66.8 103.1 66.2 104.0 65.8 104.6C65.4 105.2 64.8 106.1 64.4 106.5C64.0 107.0 63.6 107.5 63.6 107.7L63.5 108.0L39.3 108.0L15.2 108.0L15.1 107.7ZM78.0 76.9C80.5 76.1 82.0 74.7 83.3 71.9C84.1 70.3 84.5 68.9 85.0 65.8C85.3 63.7 85.3 63.3 85.3 58.2C85.3 51.9 85.2 46.7 85.0 46.2C84.8 45.5 84.5 45.0 84.0 44.6C83.0 43.7 80.9 43.2 78.7 43.3C77.3 43.3 76.9 43.5 76.6 44.0C76.6 44.1 76.5 48.1 76.4 55.1C76.4 65.7 76.3 69.6 76.0 74.0C75.9 76.0 75.9 76.3 76.1 76.6C76.3 76.9 76.6 77.1 77.0 77.1C77.0 77.1 77.5 77.0 78.0 76.9Z';
 let mugIds = 0;
 function breakMug() {                                                             // the break counter's mug (r3c14: its steam as the picture, the cup as a vector so it stays sharp), 32 px high like the counter's
@@ -724,6 +721,19 @@ export function snapViewActive(o) {
   }
   return !!(S.autoBack && S.autoBack.snap && S.autoBack.step === S.step);
 }
+// A take that the player's "Draw from deck" button of the effect list made (Excavation Site: two card bonuses, a building over several bonuses, a project's bonus) is shown in its own view
+// ("must take 1 card from deck or display (placement bonus)", no other effect buttons) until it is resolved; then the list comes back with the bonuses left (owner 2026-12-12: the click
+// kept "must choose an effect" with both buttons). Read from the steps: one draw bonus fewer than the step before and a take of a bonus now. A take nobody clicked (a conservation
+// or reputation bonus among other effects) keeps its button among the others.
+const isDrawBonus = (e) => (e.kind === 'pbonus' || e.kind === 'project_bonus') && e.bonus && e.bonus.type === 'take-in-range-or-deck';
+function chosenTake(o) {
+  const t = o.take;
+  if (!t || t.remaining !== undefined || t.is_snap || t.source !== 'bonus' || t.origin || S.step < 1) return false;
+  const prev = (S.replay.steps[S.step - 1] || {}).options;
+  if (!prev) return false;
+  const before = (prev.effects || []).filter(isDrawBonus).length, now = (o.effects || []).filter(isDrawBonus).length;
+  return before > 0 && now === before - 1;
+}
 function takeBar(bar, o, seat) {
   const t = o.take;
   let text;
@@ -739,10 +749,11 @@ function takeBar(bar, o, seat) {
     bar.append(el('b', '', ' must draw cards (' + got + '/' + (got + t.remaining) + ')'));          // (owner 2026-12-11: the cards drawn so far of those that can be drawn; the buttons say the rest)
     const pic = (src, cls) => { const i = el('img', 'spic' + (cls ? ' ' + cls : '')); i.src = src; i.alt = ''; i.draggable = false; return i; };
     const drawIc = () => pic(iconUrl(ICON_IDS['bonus:take-in-range-or-deck']));
-    if (t.snapping && snapActs.length) {
+    const live = FORK && !pastStep();                                       // moves to play: the buttons come from them; replay / a finished step show the same buttons from the step's take options, not clickable
+    if (t.snapping && (live ? snapActs.length > 0 : (t.snap || []).length > 0 && (t.snaps_left === undefined || t.snaps_left > 0))) {
       const b = el('span', 'abtn deckbtn spbtn keepcase');
       b.append(pic(iconUrl(ICON_IDS['bonus:Snapping'])), el('b', '', 'Snap'));
-      if (FORK) {
+      if (live) {
         for (const a of snapActs) S.forkClaimed.add(a);
         b.classList.add('choosable');
         b.onclick = () => { if (S.forkBusy) return; S.snapPick = S.step; S.forkDockStep = -1; render(); };
@@ -750,32 +761,33 @@ function takeBar(bar, o, seat) {
       bar.append(b);
     }
     const deckActs = t.deck ? forkActs((a) => a.kind === 'take_cards' && a.args.mode === 'deck') : [];
-    if (deckActs.length) {
-      const counts = deckActs.map((a) => a.args.count || 1), mx = Math.max(...counts);
+    const most = Math.min(t.deck || 0, t.remaining || 0);
+    const counts = live ? deckActs.map((a) => a.args.count || 1) : most < 1 ? [] : t.all_at_once || most < 2 ? [most] : [1, most];
+    if (counts.length) {
+      const mx = Math.max(...counts);
       for (const a of deckActs) S.forkClaimed.add(a);
       if (counts.includes(1) && mx > 1) {
         const b1 = el('span', 'abtn deckbtn spbtn keepcase');
         b1.append(drawIc(), el('b', '', 'Draw 1 from deck'));
-        bindActs(b1, [deckActs[counts.indexOf(1)]]);
+        bindActs(b1, live ? [deckActs[counts.indexOf(1)]] : []);
         bar.append(b1);
       }
-      const all = deckActs[counts.indexOf(mx)];
+      const all = live ? deckActs[counts.indexOf(mx)] : null;
       const b2 = el('span', 'abtn deckbtn spbtn keepcase');
-      b2.append(mx > 1 ? pic('/icons_hd/take-all-fan.webp?v=' + HD_VERSION, 'spfan') : drawIc(), el('b', '', mx > 1 ? 'Draw all from deck' : 'Draw 1 from deck'));
-      bindActs(b2, [all]);
+      b2.append(mx > 1 ? pic('/icons_256/take-all-fan.webp?v=' + HD_VERSION, 'spfan') : drawIc(), el('b', '', mx > 1 ? 'Draw all from deck' : 'Draw 1 from deck'));
+      bindActs(b2, all ? [all] : []);
       bar.append(b2);
     }
     return;
   }
   else {
-    const src = t.srcLabel || (t.source ? (SOURCE_TEXT[t.source] || (/^[ASPF]\d{3}$/.test(t.source) ? cardName(t.source) : t.source)) : '');          // (`srcLabel`: the income bar's name of the source)
-    const eff = t.index !== undefined ? (o.effects || []).find((e) => e.index === t.index) : (o.effects || []).find((e) => e.kind === 'take' && (e.source || '') === (t.source || '')), from = [t.deck && !t.range_only ? 'deck' : '', t.range.length ? 'display in reputation range' : ''].filter(Boolean).join(' or ');
-    text = ' ' + (skippable(eff) ? 'may' : 'must') + ' ' + (t.is_snap ? 'snap 1 card from the display' + (t.small ? ' (a small animal)' : '') : 'take 1 card from ' + (from || 'display in reputation range')) + (src ? ' (' + src + ')' : '');
+    const src = t.srcLabel || t.origin || (t.source ? (SOURCE_TEXT[t.source] || (/^[ASPF]\d{3}$/.test(t.source) ? cardName(t.source) : t.source)) : '');          // (`srcLabel`: the income bar's name of the source)
+    const eff = t.index !== undefined ? (o.effects || []).find((e) => e.index === t.index) : (o.effects || []).find((e) => e.kind === 'take' && (e.source || '') === (t.source || '')), from = [t.deck && !t.range_only ? 'deck' : '', t.range.length ? 'display' : ''].filter(Boolean).join(' or ');
+    text = ' ' + (skippable(eff) ? 'may' : 'must') + ' ' + (t.is_snap ? 'snap 1 card from the display' + (t.small ? ' (a small animal)' : '') : 'take 1 card from ' + (from || 'display')) + (src ? ' (' + src + ')' : '');
   }
   bar.append(el('b', '', text));
   if (t.deck && !t.range_only) {
     const b = el('span', 'abtn deckbtn');
-    if (t.reef && ICON_IDS.reef) { const ri = el('img', 'icon'); ri.decoding = 'sync'; ri.src = iconUrl(ICON_IDS.reef); ri.alt = 'Reef'; ri.height = 28; b.append(ri, el('b', '', ':')); }          // (a Reef Dweller effect: the coral icon)
     const deckActs = forkActs((a) => a.kind === 'take_cards' && a.args.mode === 'deck');
     const counts = deckActs.map((a) => a.args.count || 1);
     if (!t.all_at_once && t.deck > 1 && deckActs.length > 1) {       // (owner, 2026-11-25: two buttons, "draw 1" and "draw all", each does what it says; no menu of 1 / 2 / 3)
@@ -790,7 +802,12 @@ function takeBar(bar, o, seat) {
       bar.append(b2);
       return;
     }
-    b.append(el('b', '', t.all_at_once && t.deck > 1 ? 'Draw ' + t.deck + ' cards from deck' : t.deck > 1 ? 'Draw 1 to ' + t.deck + ' cards from deck' : 'Draw one card from deck'));
+    if (t.deck > 1) b.append(el('b', '', t.all_at_once ? 'Draw ' + t.deck + ' cards from deck' : 'Draw 1 to ' + t.deck + ' cards from deck'));
+    else {          // (one card: the draw icon and "Draw from deck", the same on every prompt, the Reef Dweller's too, and as in the opened income take; owner 2026-12-11)
+      const di = el('img', 'icon'); di.decoding = 'sync'; di.src = iconUrl(ICON_IDS['bonus:take-in-range-or-deck']); di.alt = ''; di.height = 28;
+      b.classList.add('keepcase');
+      b.append(di, el('b', '', 'Draw from deck'));
+    }
     bindActs(b, deckActs);
     bar.append(b);
   }
@@ -813,20 +830,26 @@ const WAVE_LOOK = () => window.__waveLook || 'crop';                         // 
 // The picture of an association tile in a button: every university tile at the same scale. The sprite of the species university (and of every science one) is smaller than the
 // other tiles' (121 x 86 against 137 x 104): the same height for all blew it up (owner 2026-12-10). The button keeps its height (44 px of picture box); a partner zoo is 44 px high.
 function tilePic(key) {
-  const id = ICON_IDS[key] || ICON_IDS['bonus:Fac'], h = /^fac-/.test(key) ? Math.round(440 * (S.iconSizes[id] || [137, 104])[1] / 104) / 10 : 44;
-  const i = el('img', 'icon'); i.decoding = 'sync'; i.src = /^fac-/.test(key) ? iconUrl(id) : iconUrl(id).replace('.webp', '_plain.webp'); i.alt = key; i.height = h;       // (a partner zoo button keeps the plain sprite: the board's thicker outline looked heavy at 44 px)
-  if (h < 44) i.style.margin = ((44 - h) / 2) + 'px 0';
+  const id = ICON_IDS[key] || ICON_IDS['bonus:Fac'], fac = /^fac-/.test(key);
+  const i = el('img', 'icon'); i.decoding = 'sync'; i.src = fac ? iconUrl(id) : iconUrl(id).replace('.webp', '_plain.webp'); i.alt = key; i.height = 44;       // (a partner zoo button keeps the plain sprite: the board's thicker outline is too heavy at this size)
+  const [, h0] = S.iconSizes[id] || (id === ICON_IDS['fac-generic'] || /^r8c[1-57]$/.test(id) ? [121, 86] : [137, 104]);
+  if (fac && h0 > 90) {          // every university at the scale of the species ones (owner 2026-12-11: 44 px for their 86 sprite pixels). The 137 x 104 sprites (Reputation + hand, the two sciences...) hold the same building (about 121 x 87) inside a transparent margin with a shadow: drawn at the same scale, the margin is pulled back so the buttons are as large as the species buttons
+    const k = 44 / 86;
+    i.height = Math.round(h0 * k * 10) / 10;
+    const top = 5 * k, left = 6 * k;          // (the building's box in the sprite: x 6-127, y 5-92; the layout box is made exactly the species picture's 121 x 86 at this scale: 61.9 x 44)
+    i.style.margin = (-top).toFixed(2) + 'px ' + (-(137 * k - 121 * k - left)).toFixed(2) + 'px ' + (-(i.height - 44 - top)).toFixed(2) + 'px ' + (-left).toFixed(2) + 'px';
+  }
   return i;
 }
 function bonusPic(type, value, h = 30) {
   const put = (s, tag, a, text) => { const n = svg(tag, a); if (text !== undefined) n.textContent = text; s.append(n); return n; };
   if (type === 'adapt') {                                                    // (the Adapt 1 artwork without its "1x 1x" labels: the picture from y 322 down, 1350 x 843)
     const s = svg('svg', { viewBox: '0 322 1350 843', height: h, width: h * 1350 / 843, class: 'icon bonuspic' });
-    put(s, 'image', { href: '/icons_hd/adapt-1.webp?v=' + HD_VERSION, x: 0, y: 0, width: 1350, height: 1165 });
+    put(s, 'image', { href: '/icons_256/adapt-1.webp?v=' + HD_VERSION, x: 0, y: 0, width: 1350, height: 1165 });
     return s;
   }
   if (type === 'Scavenging') { const i = el('img', 'icon'); i.decoding = 'sync'; i.src = iconUrl(ICON_IDS['bonus:Scavenging']); i.alt = ''; i.height = h; return i; }          // (the plain icon: the amount is in the name, "Scavenging 3")
-  const look = WAVE_LOOK(), src = '/icons_hd/wave.webp?v=' + HD_VERSION, blue = '#3668b0';
+  const look = WAVE_LOOK(), src = '/icons_256/wave.webp?v=' + HD_VERSION, blue = '#3668b0';
   if (look === 'fit') {                                                      // the whole banner, small (38 x 13)
     const s = svg('svg', { viewBox: '0 0 100 34', height: h * 0.5, width: h * 1.25, class: 'icon bonuspic' });
     put(s, 'image', { href: src, x: 0, y: 0, width: 100, height: 33.6, preserveAspectRatio: 'none' });
@@ -848,16 +871,24 @@ const isAnimalEffect = (e) => !!e && /^A\d/.test(String(e.source || ''));
 const plainName = (n) => (n ? String(n).replace(/^(Snapping|Sprint) 1$/, '$1') : n);          // (an animal's Snapping and Sprint of 1 are just "Snapping" / "Sprint"; Hunter, Perception, Scuba Dive and Scavenging keep their number: owner 2026-12-10)
 const isSponsorEffect = (e) => !!e && /^S\d/.test(String(e.source || ''));          // (a sponsor's effect: grey like an animal's)
 // The plain icon in front of an animal ability's name (owner 2026-12-10, the icons of the mock: Adapt, Clever, Constriction, Pilfering, Hypnosis, Venom, Determination, Cut Down, Extra Shift, Hunter, Perception, Scuba Dive,
-// Sprint = the card draw, Mark, Monkey Gang = the primate magnifier, Pouch, Shark Attack, Sunbathing, Scavenging). The Full-throated button and the gains (Inventive's X token) already show their icon; Multiplier,
+// Sprint = the card draw (the Draw from deck icon, r6c13), Mark, Monkey Gang = the primate magnifier, Pouch, Shark Attack, Sunbathing, Scavenging). The Full-throated button and the gains (Inventive's X token) already show their icon; Multiplier,
 // Peacocking and Posturing have no button (the token / the building is placed on the board).
-const ANIMAL_ICON = { adapt: 'r10c15', slot1: 'r6c6', constrict: 'r2c9', pilfer: 'r2c11', hypnosis: 'r2c10', venom: 'r2c12', cut_down: 'r4c1', extra_shift: 'r4c6', mark: 'r3c3', pouch: 'r7c11', shark: 'r5c1', sell: 'r7c12', scavenge: 'r4c10' };
-const ANIMAL_ABILITY_ICON = [[/^Sprint/, 'r6c11'], [/^Monkey Gang/, 'r2c6'], [/^Determination/, 'r6c7'], [/^Scavenging/, 'r4c10']];
+const ANIMAL_ICON = { adapt: 'r10c15', slot1: 'r6c6', constrict: 'r2c9', pilfer: 'r2c11', hypnosis: 'r2c10', venom: 'r2c12', cut_down: 'r4c1', extra_shift: 'r4c6', mark: 'r3c3', pouch: 'r7c11', shark: 'r5c1', sell: 'r7c12', scavenge: 'r4c10', digging: 'r4c2', marketing: 'r7c6' };          // (digging: the Digging icon of the placement bonus, marketing: the one of the sponsors' Marketing button (SPONSOR_ICON); owner 2026-12-13)
+const ANIMAL_ABILITY_ICON = [[/^Sprint/, 'r6c13'], [/^Monkey Gang/, 'r2c6'], [/^Determination/, 'r6c7'], [/^Scavenging/, 'r4c10']];
 const scavName = (e) => e.name || ((e.x || 1) > 1 ? 'Scavenging ' + e.x : 'Scavenging');          // (an animal's Scavenging keeps its number: "Scavenging 3", effect_name of replay/options.py)
 const ANIMAL_REVEAL_ICON = [[/^Hunter/, 'r7c7'], [/^Perception/, 'r7c10'], [/^Scuba Dive/, 'r4c3']];
 function animalIcon(e) {
   if (!isAnimalEffect(e)) return null;
   const by = (list) => (list.find(([re]) => re.test(String(e.name || ''))) || [])[1];
   const id = e.kind === 'ability' ? by(ANIMAL_ABILITY_ICON) : e.kind === 'reveal' ? by(ANIMAL_REVEAL_ICON) : ANIMAL_ICON[e.kind];
+  if (e.kind === 'glide') {          // Glide: our own icon (a manta ray on the frame of the other ability icons, icons_hd/glide.webp; owner 2026-12-12)
+    const g = el('img', 'icon'); g.decoding = 'sync'; g.src = '/icons_256/glide.webp?v=' + HD_VERSION; g.alt = ''; g.height = 28;
+    return g;
+  }
+  if (e.kind === 'jumping') {        // Jumping: our own icon (an ibex leaping, on the frame of the other ability icons, icons_hd/jumping.webp; owner 2026-12-12)
+    const j = el('img', 'icon'); j.decoding = 'sync'; j.src = '/icons_256/jumping.webp?v=' + HD_VERSION; j.alt = ''; j.height = 28;
+    return j;
+  }
   if (!id) return null;
   const i = el('img', 'icon'); i.decoding = 'sync'; i.src = iconUrl(id); i.alt = ''; i.height = 28;
   return i;
@@ -869,6 +900,10 @@ function sponsorIcon(e) {
   let id = SPONSOR_ICON[e.kind];
   if (e.kind === 'reveal') id = (ANIMAL_REVEAL_ICON.find(([re]) => re.test(String(e.name || ''))) || [])[1];
   if (e.kind === 'expedition') id = e.option === 'send' ? 'r4c14' : 'r4c3';
+  if (e.kind === 'archaeologist') {          // the empty yellow pentagon, the generic placement bonus symbol (owner 2026-12-12; the border a little slimmer than icons_hd/pentagon.webp)
+    const p = el('img', 'icon'); p.decoding = 'sync'; p.src = '/icons_256/pentagon-slim.webp?v=' + HD_VERSION; p.alt = ''; p.height = 28;
+    return p;
+  }
   if (!id) return null;
   const i = el('img', 'icon'); i.decoding = 'sync'; i.src = iconUrl(id); i.alt = ''; i.height = 28;
   return i;
@@ -937,8 +972,9 @@ function deadSkip(o) {
   return acts.length && acts.every((a) => a.kind === 'skip_effect' && dead.has(a.args.index)) ? acts[0] : null;
 }
 let autoTimer = 0;
-function scheduleAuto() { clearTimeout(autoTimer); autoTimer = setTimeout(tickAuto, 150); }
+function scheduleAuto() { queued = S.step; clearTimeout(autoTimer); autoTimer = setTimeout(tickAuto, 150); }          // (`queued`: `release` of the single-button rule must not show the bar meanwhile; owner 2026-12-11, the X tokens of Excavation Site flashed the bar between them)
 async function tickAuto() {
+  queued = -1;                                                                 // (set again by `scheduleAuto` while the move still waits)
   if (!FORK || S.step !== S.replay.steps.length - 1) { release(); return; }
   const o = S.replay.steps[S.step].options;
   if (!o || o.prompt !== 'effects') { S.autoChain = false; release(); return; }
@@ -960,10 +996,12 @@ async function tickAuto() {
   const before = S.step;
   if (e.kind !== 'gain_worker') S.autoChain = true;
   firing = before;
+  { const len = S.replay.steps.length, group = S.replay.steps[before].allGroup || Math.random(); if (before > floorStep()) S.soleRun = { len, group, from: before }; }          // (a bonus taken by itself is no decision: with the step it follows (and the other automatic bonuses after it) it is ONE run, so Undo does not stop on the X token / money steps; owner 2026-12-12. Marked by markAutoRun once committed; a declined warning drops it, playFork)
   await playFork(act);
   if (S.step === before && !S.forkBusy) { S.autoHold = before; S.autoChain = false; refreshBar(); }          // (the player said no to the warning: the button comes back)
 }
 const AUTOMATIC_GAINS = new Set(['money', 'xtoken']);
+export const autoEffectAct = (a, o) => !!o && (o.effects || []).some((e) => e.index === a.args.index && isAutoBonus(e, o));          // (the move of an effect that resolves by itself: fork.js claims it)
 // the option of an effect with several buttons (Marine Research Expedition: "send" a person sponsor away, or "scuba" Scuba Dive 3)
 const effectOption = (a, e) => (e.option === 'send' ? a.args.send !== undefined : e.option === 'scuba' ? !!a.args.scuba : true);
 // the marketing placement bonus of the step (a Marketing token to take) and the Marketing effect that can be used now, when there is such a bonus; else null
@@ -1111,6 +1149,22 @@ async function takeAllMoney(seat) {
     }
   } finally { S.incomeAllRun = false; holdAuto = false; autoplayOff(); render(); }
 }
+// The last income of the break is a money income (the others were taken by hand: "All" with one income left is no choice): it is taken by itself, once per step (`S.autoOne`; after Undo
+// `S.autoHold` nothing fires and the button stays), as one run with the move before it (one Undo takes both back), owner 2026-12-12. Not for an income that asks something.
+let lastIncTimer = 0;
+function scheduleLastIncome(seat) { clearTimeout(lastIncTimer); lastIncTimer = setTimeout(() => tickLastIncome(seat), 60); }
+function tickLastIncome(seat) {
+  const step = S.step, o = (S.replay.steps[step] || {}).options;
+  const e = o && incomeBarOn(o) && o.seat === seat ? moneyIncomes(o)[0] : null;
+  const only = !!e && moneyIncomes(o).length === 1 && (o.effects || []).filter((x) => !/^income_/.test(x.kind) || x === e).length === 1;
+  if (!FORK || step !== S.replay.steps.length - 1 || S.autoHold === step || S.autoOne === step || S.incomeAllRun || !only) { queued = -1; release(); return; }
+  if (S.forkBusy || passBusy() || S.placement || (S.takeOpen !== null && S.takeOpen !== undefined)) { scheduleLastIncome(seat); return; }
+  S.autoOne = step; firing = step; queued = -1;
+  const len = S.replay.steps.length, group = S.replay.steps[step].allGroup || Math.random();
+  playFork(incomeAct(e));
+  if (!S.forkBusy) { autoplayOff(); return; }
+  if (step > floorStep()) S.soleRun = { len, group, from: step };          // (the step it follows and the income form ONE run, markAutoRun joins them)
+}
 function allIncomeButton(moneys, seat, mapId) {
   const wrap = el('span', 'abtn incbtn incsplit');
   const main = el('button', 'incall');
@@ -1220,10 +1274,11 @@ function incomeBar(bar, st, o, seat) {
     }
     const icon = incomeIcon(e);
     if (icon) { const src = incomeSource(e, mapId); b.replaceChildren(...(src === 'Bonus' ? [icon] : [icon, el('b', '', src)])); }          // (the common bonuses, Snapping and the size-2 enclosure, are icon only: owner 2026-12-05)
-    b.classList.add('incbtn');
+    b.classList.add('incbtn', 'incomebtn');          // (`incomebtn`: the break income buttons stay light grey, every other effect button is blue, owner 2026-12-12)
     bar.append(b); buttoned.push(e);
   }
   if (moneys.length) { bar.append(allIncomeButton(moneys, seat, mapId)); buttoned.push(...moneys); }          // (the rightmost income button, before Undo / Restart)
+  if (FORK && moneys.length === 1 && buttoned.length === 1 && !S.incomeAllRun) { queued = S.step; autoplayOn(); scheduleLastIncome(seat); }          // (the last income left is a money income: nothing to choose, it is taken by itself; owner 2026-12-12)
   let undo, can;                                                                  // the income list's Undo: the last income taken in this player's break (none taken, or a deck draw since: greyed out); Restart as in a take's menu
   if (takeBackLocal()) { const run = allRunStart(S.step), prev = run === null ? prevMain(S.step) : prevMain(run); can = incomeStart(seat, S.step) < S.step; undo = () => { if (!can) return; S.takeOpen = null; takeBack(prev); }; }          // (a run of "All" is taken back as a whole)
   else {
@@ -1362,8 +1417,8 @@ function effectButton(e) {
     if (ai) b.append(el('b', '', 'Pay'), ai, el('b', '', ':'), ci);
     else if (e.cost > 0) b.append(el('b', '', 'Pay ' + e.cost + ' money:'), ci);
     else b.append(ci, ...(isAnimalEffect(e) ? [el('b', '', 'Clever')] : []));          // (an animal's Clever: the icon and its name)
-  } else if (e.kind === 'search_category' && SEARCH_ICON[e.category]) {        // a targeted search: "Find a {species}" with the species' search icon
-    const [label, id] = SEARCH_ICON[e.category];
+  } else if (SEARCH_ICON[searchCategory(e)]) {        // a targeted search: "Find a {species}" with the species' search icon (a category university; a Management Plan project: its `tag`, owner 2026-12-13)
+    const [label, id] = SEARCH_ICON[searchCategory(e)];
     const i = el('img', 'icon'); i.decoding = 'sync'; i.src = iconUrl(id); i.alt = ''; i.height = 28;
     b.append(el('b', '', 'Find a ' + label.toLowerCase()), i);
   } else if (pbName && e.bonus && amountIcon(e.bonus.type, e.bonus.value)) {            // money / X-token / reputation / appeal: "Gain" + the icon with the amount
@@ -1374,7 +1429,7 @@ function effectButton(e) {
     else if (id) { const i = el('img', 'icon'); i.decoding = 'sync'; i.src = iconUrl(id); i.alt = ''; i.height = 28; b.append(i); }
     const upg = e.bonus && e.bonus.type === 'upgrade-card';
     if (upg) b.classList.add('incbtn');                                  // (the upgrade of a placement bonus, map 11: grey like the other effect buttons and just "Upgrade"; owner 2026-12-09)
-    b.append(el('b', '', upg ? 'Upgrade' : pbName));
+    b.append(el('b', '', upg ? 'Upgrade' : e.bonus && e.bonus.type === 'take-in-range-or-deck' ? 'Draw from deck' : pbName));
   } else if ((e.kind === 'wave' || e.kind === 'shark') && e.source === 'map14') {          // the placement bonus of map 14 that is its own effect: the same button (icon + name) as when it is one of several bonuses
     const id = ICON_IDS['bonus:' + (e.kind === 'wave' ? 'wave' : 'shark-attack')];
     if (e.kind === 'wave') b.append(bonusPic('wave'));
@@ -1468,6 +1523,11 @@ function effectButton(e) {
   const aicon = animalIcon(e);
   if (aicon && !b.querySelector('img, svg')) b.prepend(aicon);          // (the buttons that already carry a picture of their own keep it)
   if (isPlacementEffect(e) || isAnimalEffect(e) || isSponsorEffect(e) || (e.kind === 'project_bonus' && e.bonus && ['size-2', 'Snapping'].includes(e.bonus.type))) b.classList.add('incbtn');          // (a project's size-2 / Snapping bonus too: owner 2026-12-09)
+  if ((e.kind === 'pbonus' || e.kind === 'project_bonus') && e.bonus && e.bonus.type === 'take-in-range-or-deck') { b.classList.remove('incbtn'); b.classList.add('keepcase'); }          // (a card take among several bonuses: the button of the normal take prompt, "Draw from deck" as written; owner 2026-12-11)
+  if (FORK && e.kind === 'marketing' && isPlacementEffect(e) && !isAnimalEffect(e) && !isSponsorEffect(e)) {          // the Marketing placement bonus: the icon in front and blue like the other placement bonuses' buttons (owner 2026-12-12); a Marketing of an animal / sponsor keeps its grey look
+    b.classList.remove('incbtn'); b.classList.add('keepcase');
+    if (ICON_IDS['bonus:bonus-sponsor'] && !b.querySelector('img.icon')) { const mi = el('img', 'icon'); mi.decoding = 'sync'; mi.src = iconUrl(ICON_IDS['bonus:bonus-sponsor']); mi.alt = ''; mi.height = 28; b.prepend(mi); }
+  }
   if (e.kind === 'project_bonus' && e.bonus && e.bonus.type === 'size-2') b.classList.add('keepcase');          // ("Standard enclosure (size-2)" as written, not title-cased)          // (placement bonuses: BGA's light grey with blue text, the Cancel / Pass / income look; owner 2026-12-05 / 06)
   return b;
 }
@@ -1491,16 +1551,21 @@ function autoOpenBonus(o, btnOf) {
   const group = Math.random();                                                 // (the click and the choice in the view are ONE decision for Undo: the `allGroup` run of the break's "All", `markAutoRun`)
   for (let k = ao.from + 1; k <= S.step; k++) S.replay.steps[k].allGroup = group;
   S.autoBack = { step: S.step, from: ao.from, group };
-  setTimeout(() => { if (S.step === S.autoBack.step && !S.forkBusy) b.onclick(new MouseEvent('click')); }, 0);
+  queueMicrotask(() => { if (S.step === S.autoBack.step && !S.forkBusy) b.onclick(new MouseEvent('click')); });          // (before the page is painted: the bar of this step, with the lone button, is never shown; owner 2026-12-12. Not hidden with `autoplay`: that shows the last log line in its place, which flashed the line of an earlier step)
 }
 // One decision left (owner 2026-12-06): when the effects bar of the player's newest step has exactly ONE button to click (Undo / Restart and the free actions beside the bar,
 // the Harbor's sell and the Unstore button, do not count; a Pass or a second effect does), it is clicked by itself: a choice opens (Store, Digging, Clever, Upgrade ...) or its one move is played
 // (a reputation / appeal / conservation gain, a Wave ...; a move that cannot be taken back still asks first). Placement bonuses that resolve by themselves go first. Not in a
 // break (the income keeps its buttons). Once per step (`S.autoOne`): a choice closed again with Cancel / Back shows the button; after Undo / Take back (`S.autoHold`) nothing fires.
 // The effects whose move draws or reveals cards, takes from the display or changes it: never clicked by themselves, even as the only decision (owner 2026-12-07)
+const searchCategory = (e) => e.kind === 'search_category' ? e.category : e.kind === 'tutor' ? (e.tag === 'seaAnimal' ? 'marine' : e.tag) : '';          // (the species a targeted search looks for)
 const DRAW_KINDS = new Set(['assertion', 'reveal', 'wave', 'shark', 'take', 'scavenge', 'adapt', 'search_discard', 'search_sponsor', 'search_category', 'tutor', 'ability_draw', 'ability', 'digging', 'magnet', 'expedition', 'waza', 'pilfer']);
 const DRAW_BONUSES = new Set(['take-in-range-or-deck', 'wave', 'shark-attack', 'Scavenging', 'adapt', 'Digging', 'digging-plain', 'Snapping']);
-const drawsOrShows = (e) => !!e && (DRAW_KINDS.has(e.kind) || ((e.kind === 'pbonus' || e.kind === 'project_bonus') && !!e.bonus && DRAW_BONUSES.has(String(e.bonus.type))));
+const drawsOrShows = (e) => !!e && !opensOnly(e) && (DRAW_KINDS.has(e.kind) || ((e.kind === 'pbonus' || e.kind === 'project_bonus') && !!e.bonus && DRAW_BONUSES.has(String(e.bonus.type))));
+// The buttons whose click only opens their own view (nothing is drawn or shown yet: the card is taken / snapped there by its own click): a card bonus's "Draw from deck", a Snapping
+// bonus, an animal's Snapping. As the LAST button left they open by themselves like any lone button (owner 2026-12-12: "the last button should already be its own step", e.g.
+// Excavation Site's second card bonus once the first card was taken); the take itself still waits for its click.
+const opensOnly = (e) => ((e.kind === 'pbonus' || e.kind === 'project_bonus') && !!e.bonus && ['take-in-range-or-deck', 'Snapping'].includes(String(e.bonus.type))) || (e.kind === 'take' && !!e.snap);
 let soleTimer = 0;
 // A move that is played by itself (a lone forced effect, a placement bonus without a choice) is decided when the bar is drawn, before the page is painted: the bar is not
 // shown for that step at all (body class `autoplay`: the bar's last pass line stays, the prompt and its buttons are hidden) until the next step's bar is drawn. Owner 2026-12-07.
@@ -1508,13 +1573,28 @@ let firing = -1;                                                             // 
 export const autoplayOn = () => document.body.classList.add('autoplay');
 export const autoplayOff = () => { firing = -1; document.body.classList.remove('autoplay'); };
 let holdAuto = false;                                                        // the All income button is taking the incomes one after the other: the bar stays hidden between them (owner 2026-12-07)
-const release = () => { if (!holdAuto && !(firing === S.step && S.forkBusy)) autoplayOff(); };          // (nothing is played by itself here: the bar is shown, except while the automatic move of this step is on its way)
+let queued = -1;                                                             // the step whose automatic move is waiting (`scheduleAuto`: for the line-by-line pass, a move still in flight): the bar stays hidden for it too
+const release = () => { if (!holdAuto && !(firing === S.step && S.forkBusy) && queued !== S.step) autoplayOff(); };          // (nothing is played by itself here: the bar is shown, except while the automatic move of this step is on its way)
 function scheduleSole(btnOf) { clearTimeout(soleTimer); soleTimer = setTimeout(() => tickSole(btnOf), 60); }
+// The single-button rule is decided at the moment the bar would be seen (owner 2026-12-12: "the lone button flashes, then is resolved"; one rule for every effect, no list of cases):
+// when the effects bar is drawn (a microtask, before the paint) and when the move's lines have passed (bar-pass.js `onPassEnd`, the bar comes back in that same task). With a
+// target, the bar is hidden (`autoplay`) and, unless something is still busy, the button is clicked at once: a choice opens (its view is drawn before the paint, `tickSole` shows
+// the bar again) or its move is played with the bar still hidden. Only when busy (a move in flight, the lines still passing, a placement) the 60 ms tick waits for it.
+let soleBtns = null;                                                         // (the buttons of the effects bar drawn last: for the end of the lines' pass)
+function soleNow(btnOf) {
+  soleBtns = btnOf;
+  const t = soleTarget(btnOf);
+  if (t) autoplayOn();
+  if (t && !S.forkBusy && !passBusy() && !S.placement) { clearTimeout(soleTimer); tickSole(btnOf); return; }
+  scheduleSole(btnOf);
+}
+onPassEnd(() => { if (FORK && soleBtns && [...soleBtns.values()].some((b) => b.isConnected)) soleNow(soleBtns); });
 // the one button the rule clicks now, or null (busy states aside: the move of the step before, the bar's pass, a placement). Looked at with the bar shown: while the pass
 // or an automatic move hides it (body classes `barpass` / `autoplay`) its buttons would count as hidden.
 function soleTarget(btnOf) {
   const step = S.step, bar = $('actionbar');
-  if (!FORK || !bar || step !== S.replay.steps.length - 1 || S.autoHold === step || S.autoOne === step) return null;
+  if (!FORK || !bar || step !== S.replay.steps.length - 1 || S.autoOne === step) return null;
+  const held = S.autoHold === step;                                            // (after Undo / a declined warning: nothing is PLAYED by itself, but a button that only opens its view still opens it, see below)
   const o = (S.replay.steps[step] || {}).options;
   if (!o || o.prompt !== 'effects' || o.in_break) return null;
   if ((o.effects || []).some((x) => isAutoBonus(x, o)) || S.autoOpen || (S.autoBack && S.autoBack.step === step)) return null;
@@ -1526,6 +1606,7 @@ function soleTarget(btnOf) {
   hid.forEach((c) => cl.add(c));
   if (decisions.length !== 1 || ![...btnOf.values()].includes(decisions[0])) return null;
   const eff = [...btnOf.entries()].find(([, b]) => b === decisions[0])[0];
+  if (held && !MAP_PICKS.has(eff.kind)) return null;          // (Undo back to this step: a lone button that plays a move waits for its click; one that only opens the choice on the map / among the bonuses (the conservation bonus at 5 / 8, Cut Down ...) opens it again, never a lone "5 Bonus" button; owner 2026-12-12)
   if (drawsOrShows(eff)) return null;          // (a safety net, owner 2026-12-07: a move that draws, reveals or takes cards, or changes the display, always waits for its own click)
   return decisions[0];
 }
@@ -1677,6 +1758,7 @@ function genericBar(bar, st, o, seat) {
       bar.append(who);
       const buttoned = [];
       const seen = new Set();
+      const btnOf = new Map();                                                  // (effect -> its button: the lone-button rule, `soleTarget`)
       for (const e of o.effects || []) {
         let b = null;
         if (snaps.includes(e)) {
@@ -1687,9 +1769,10 @@ function genericBar(bar, st, o, seat) {
           b.append(i, el('b', '', plainName(e.name) || 'Snapping'));
           b.onclick = () => { if (S.forkBusy) return; S.takeOpen = e.index; S.forkDockStep = -1; render(); };
         } else b = effectButton(e);
-        if (b) { bar.append(b); buttoned.push(e); }
+        if (b) { bar.append(b); buttoned.push(e); btnOf.set(e, b); }
       }
       who.after(el('b', '', buttoned.length && buttoned.every(skippable) ? ' may resolve an effect' : ' must choose an effect'));
+      if (FORK && !o.in_break) queueMicrotask(() => soleNow(btnOf));          // (the Snapping button as the last one left opens by itself, owner 2026-12-12)
       return;
     }
     if (o.prompt === 'cards_take') bar.append(actionBadge(st));
@@ -1697,6 +1780,7 @@ function genericBar(bar, st, o, seat) {
     takeBar(bar, o, seat);
     let others = 0;
     const focusOn = FORK && (o.effects || []).some((x) => x.focus);
+    if (FORK && chosenTake(o)) { for (const a of forkActs((x) => x.kind === 'choose_effect' || x.kind === 'skip_effect')) S.forkClaimed.add(a); return; }          // (the take of a "Draw from deck" button just clicked: its own view, the other bonuses wait; owner 2026-12-12)
     if (FORK) for (const e of o.effects || []) { if (focusOn && !e.focus) continue; const b = effectButton(e); if (b) { bar.append(b); others++; } }          // (the other effects of the step are buttons too, not a list of sentences)
     if (others) { const t0 = who.nextElementSibling; if (t0 && t0.tagName === 'B') t0.textContent = ' must choose an effect'; }          // (other effects beside the take: the general prompt, so the bar keeps one line; the take's own sentence comes with its choice)
     return;
@@ -1747,7 +1831,7 @@ function genericBar(bar, st, o, seat) {
   }
   if (!Object.keys(o.kinds).length) bar.append(el('span', 'abtn gen off', 'nothing to choose'));
   if (effectsOnly && bar.querySelector('.abtn')) who.after(el('b', '', (o.effects || []).length && (o.effects || []).every((x) => /^income_/.test(x.kind)) ? ' must select income bonus'
-    : FORK && buttoned.length === 1 && buttoned[0].kind === 'threshold2' ? ' must choose to gain a worker or an upgrade'          // (2 conservation: the worker and upgrade pentagons)
+    : FORK && buttoned.length === 1 && buttoned[0].kind === 'threshold2' ? ' must choose to gain a worker or an upgrade (2 conservation bonus)'          // (owner 2026-12-12: names the source; 2 conservation: the worker and upgrade pentagons)
     : buttoned.length && buttoned.every(skippable) ? ' may resolve an effect' : ' must choose an effect'));       // (an effect without a prompt of its own, or several waiting)
   const back = effectsOnly ? assocBack() : null;                                   // (the effect of a species university: Cancel = back to the species choice)
   if (back && back.species !== null && back.species !== undefined && canStepBack() && bar.querySelector('.abtn')) {
@@ -1758,7 +1842,7 @@ function genericBar(bar, st, o, seat) {
   }
   if (FORK) autoOpenBonus(o, btnOf);
   if (FORK && ((o.effects || []).some((x) => isAutoBonus(x, o)) || deadSkip(o))) { autoplayOn(); scheduleAuto(); }
-  if (FORK && effectsOnly && !o.in_break) queueMicrotask(() => { if (soleTarget(btnOf)) autoplayOn(); scheduleSole(btnOf); });          // (after forkBar has added its buttons, before the page is painted)
+  if (FORK && effectsOnly && !o.in_break) queueMicrotask(() => soleNow(btnOf));          // (after forkBar has added its buttons, before the page is painted)
   if (effectsOnly && !bar.querySelector('.abtn') && !shown) bar.hidden = true;                // only automatic gains are pending: nothing for the player to do
 }
 

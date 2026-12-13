@@ -45,8 +45,10 @@ export const HD_ICON = {
   r6c1: 'tile-bonus-ignore-conditions.webp', r6c2: 'tile-bonus-increased-hand.webp', r6c5: 'tile-bonus-sponsor-gray.webp', r5c15: 'tile-bonus-extra-shift.webp',
   r5c16: 'tile-bonus-icon.webp', r6c3: 'tile-bonus-kiosk-pavilion.webp', r6c4: 'tile-bonus-scoring-cards.webp',
 };
-export const HD_VERSION = 'hd20261208a';          // (money.webp cut to the square on 2026-12-08: a new version so browsers load it)
-export const iconUrl = (id) => HD_ICON[id] ? '/icons_hd/' + HD_ICON[id] + '?v=' + HD_VERSION : '/icons/' + id + '.webp?v=art20261210';
+export const HD_VERSION = 'hd20261212a';          // (money.webp cut to the square on 2026-12-08: a new version so browsers load it)
+// The page loads the 256 px copies (web/icons_256, scripts/build_icons_256.py; owner 2026-12-12), not the full-size files of web/icons_hd; the vector (.svg) pictures stay in icons_hd.
+export const hdUrl = (file) => (file.endsWith('.svg') ? '/icons_hd/' : '/icons_256/') + file + '?v=' + HD_VERSION;
+export const iconUrl = (id) => HD_ICON[id] ? hdUrl(HD_ICON[id]) : '/icons/' + id + '.webp?v=art20261210';
 export function moneyTile(root, cx, cy, size) {
   const id = 'mt' + (S.clipCount += 1), r = size * 0.24;
   const clip = svg('clipPath', { id });

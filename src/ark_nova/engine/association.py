@@ -626,7 +626,7 @@ def space_bonuses(state, p, kind: str, k: int) -> None:
             elif t in ("Worker", "add-worker"):
                 _space_pay(state, p, label, worker=True)
             else:
-                bonuses.apply_bonus(state, p.seat, {t: v})
+                bonuses.apply_bonus(state, p.seat, {t: v}, origin="association")
         return
     if p.map_id not in SET_MAPS:
         if k == 2:
@@ -728,7 +728,7 @@ def _finish_project(state, p, j) -> None:
         p.flags["bonus_used"] = p.flags.get("bonus_used", 0) | (1 << j)
         bonus = {b["type"]: b["value"]}
         if b["type"] in PAID_AT_ONCE:                              # a bonus without a decision (5 / 12 money, 3 X tokens, conservation) is paid with the choice, as on BGA ("X gains 5 (map bonus space)" comes first)
-            bonuses.apply_bonus(state, p.seat, bonus, map_space=True)
+            bonuses.apply_bonus(state, p.seat, bonus, map_space=True, origin="project bonus")
             bonus = None
     card = project(pr["key"], state.config.marine_worlds)
     pending = project_effects.slot_effects(state, p.seat, pr["key"], card, pr["slot"], bonus) + pr["place"]

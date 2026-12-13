@@ -423,8 +423,15 @@ def _split_keep_and_draw(mv: Move, step: dict, before: dict | None, names: dict[
     order with the sponsor (`merge_group` "person<seat>", never merged with the deal; the replay plays them on by itself after the deal, playback.js `personChain`)."""
     keeps = [e for e in mv.events if e.type == "updateInitialActionCardsKeep"]
     draws = [e for e in mv.events if e.type == "pDrawCards" and e.player]
-    if len(keeps) != 1 or not draws or before is None or "draft" not in step["state"] or len(pids) != 2:
+    if not draws or len(pids) != 2:
         return None
+    if keeps:
+        if len(keeps) != 1 or before is None or "draft" not in step["state"]:
+            return None
+    else:                                                              # a game without the action card draft (owner 2026-12-13, table 961596191): the deal is the first move; the same
+        if step["state"].get("phase") != "setup" or any(p.get("hand") for p in ((before or {}).get("players") or [])):          # per-player steps, without the keep step
+            return None
+        before = _before_deal(step["state"], pids)
     cards = {str(pid): [0, 0] for pid in pids}                       # per player: [starting cards, endgame cards]
     for e in draws:
         if str(e.player) in cards and isinstance(e.args, dict):
@@ -433,6 +440,8 @@ def _split_keep_and_draw(mv: Move, step: dict, before: dict | None, names: dict[
         return None
 
     def keep_label(pov) -> str:
+        if not keeps:
+            return ""
         t = _draft_text(keeps[0], names)
         if pov is not None and str(keeps[0].player) != str(pov):
             t = f"{names.get(str(keeps[0].player), 'A player')} chooses action cards (action card draft)"
@@ -450,7 +459,7 @@ def _split_keep_and_draw(mv: Move, step: dict, before: dict | None, names: dict[
     keep_text = keep_label(None)
     lp = [keep_label(pid) for pid in pids]
     first = {**step, "label": keep_text, "label_pov": [t if t != keep_text else None for t in lp] if any(t != keep_text for t in lp) else None,
-             "state": {**copy.deepcopy(before), "draft": step["state"]["draft"]}, "options": None, "actor": None, "_obj": step.get("_obj") if not any(found_keys.values()) else None}          # (the engine state of the deal, so that a fork can start from the keep and the first draw too; not with Lagoon's person sponsors)
+             "state": {**copy.deepcopy(before), "draft": step["state"].get("draft")}, "options": None, "actor": None, "_obj": step.get("_obj") if not any(found_keys.values()) else None}          # (the engine state of the deal, so that a fork can start from the keep and the first draw too; not with Lagoon's person sponsors)
 
     def without(st: dict, seats: list) -> dict:                       # the final state with the hands of `seats` still as before, and the person sponsors of the others not drawn yet
         out = copy.deepcopy(st)
@@ -496,7 +505,7 @@ def _split_keep_and_draw(mv: Move, step: dict, before: dict | None, names: dict[
     deal_state = strip(final, persons)                                 # both deals, no person sponsor yet
     middle = {**step, "label": draw_label(pids[0]), "label_pov": None, "state": mid_state, "options": None, "actor": None, "_obj": step.get("_obj") if not persons else None, "log_only": True, "merge_group": "deal"}
     last = {**step, "label": draw_label(pids[1]), "label_pov": None, "state": deal_state if persons else final, "log_only": True, "merge_group": "deal"}
-    out = [first, middle, last]
+    out = [first, middle, last] if keeps else [middle, last]
     if persons:
         last.update(options=None, actor=None, _obj=None)
     for i, seat in enumerate(persons):                                 # Lagoon: the person sponsors, one step per player, the last one has the step's own state
@@ -504,6 +513,22 @@ def _split_keep_and_draw(mv: Move, step: dict, before: dict | None, names: dict[
         text = " · ".join(_event_text(e, names) for e in targeted[str(pids[seat])])
         out.append({**step, "label": text, "label_pov": None, "state": st, "log_only": True, "merge_group": f"person{seat}",
                     **({} if i == len(persons) - 1 else {"options": None, "actor": None, "_obj": None})})
+    return out
+
+
+def _before_deal(final: dict, pids: list) -> dict:
+    """The state just before the starting hands of a game without the action card draft (the deal is the log's first move, so no step has it): the final state with the hands,
+    endgame cards and offers empty and the dealt cards back on top of their decks, in the order they were dealt (seat order, `parser/setup.py`)."""
+    out = copy.deepcopy(final)
+    main, eg = [], []
+    for seat in range(len(pids)):
+        pl = out["players"][seat]
+        main += list(pl.get("hand") or [])
+        eg += list(pl.get("endgame_hand") or [])
+        pl["hand"], pl["endgame_hand"], pl["initial_offer"] = [], [], []
+    out["main_deck"] = main + list(out.get("main_deck") or [])
+    out["endgame_deck"] = eg + list(out.get("endgame_deck") or [])
+    out["main_deck_size"], out["endgame_deck_size"] = len(out["main_deck"]), len(out["endgame_deck"])
     return out
 
 
@@ -654,6 +679,18 @@ def endgame_appeal_lines(state: GameState) -> list:
         return [sorted([x for x in out[s] if x[1]], key=lambda x: (-x[1], x[0])) for s in seats]
     except Exception:
         return [[] for _ in seats]
+
+
+def _log_endgame_hands(state: GameState, logged: GameState | None) -> GameState:
+    """The engine state with the endgame cards in hand as the log has them at this step. The engine resolves the scoring card discard at 10 conservation as soon as
+    it gains the points, and the harness adds the logged discards there (959809009: the engine discards both cards with move 278's draw, the log at moves 284 / 285),
+    so the cards left the hands, with their animation, several steps too early. Only the view: the engine state kept for a fork is unchanged."""
+    if logged is None or all(p.endgame_hand == q.endgame_hand for p, q in zip(state.players, logged.players)):
+        return state
+    out = copy.deepcopy(state)
+    for p, q in zip(out.players, logged.players):
+        p.endgame_hand = list(q.endgame_hand)
+    return out
 
 
 def state_view(state: GameState) -> dict:
@@ -1233,18 +1270,24 @@ def _endgame_unscored(steps: list, player_names: list, marine_worlds: bool) -> N
 
 
 def thinking_times_from_log(raw_log: dict) -> dict:
-    """Each player's thinking time in seconds, estimated from the packet times: BGA sends `updateReflexionTime` for a player when their turn ends, so the time since the
-    previous such event (the end of the other player's turn, or the start of the game) is spent by that player. {player id as text: seconds}; {} when the log has no events."""
+    """Each player's thinking time in seconds, estimated from the packet times: BGA sends `updateReflexionTime` for the player whose turn BEGINS (the one who just moved is
+    `movePlayerIdForFireDlg`), so the time since the previous such event is spent by the player of THAT previous event (the first interval, from the start of the game, by the player
+    who moved at the first event). {player id as text: seconds}; {} when the log has no events."""
     try:
         packets = raw_log["data"]["logs"]
-        events = sorted((int(p["time"]), str(e["args"]["player_id"])) for p in packets for e in p.get("data") or [] if e.get("type") == "updateReflexionTime")
+        events = sorted((int(p["time"]), str(e["args"]["player_id"]), e.get("movePlayerIdForFireDlg")) for p in packets for e in p.get("data") or [] if e.get("type") == "updateReflexionTime")
         last = int(packets[0]["time"])
     except (KeyError, TypeError, ValueError, IndexError):
         return {}
     total: dict = {}
-    for t, pid in events:
-        total[pid] = total.get(pid, 0) + max(0, t - last)
-        last = t
+    others = [e[1] for e in events if e[1] != events[0][1]]
+    owner = str(events[0][2]) if events and events[0][2] is not None else (others[0] if others else None)          # (who spends the time before the first event: the one who moved then, else the other player)
+    for t, pid, mover in events:
+        if owner is None and mover is not None:
+            owner = str(mover)
+        if owner is not None:
+            total[owner] = total.get(owner, 0) + max(0, t - last)
+        last, owner = t, pid
     return total
 
 
@@ -1337,11 +1380,13 @@ def build_replay_view(raw_log: dict, record: TableRecord, with_states: bool = Fa
             logged = views[:]
             engine_vals: dict = {}
             engine_break: dict = {}
+            log_states = rep.substates.get(mv.index, []) + [final]
+            log_at = (lambda i: log_states[i]) if len(log_states) == len(views) else (lambda i: final if i == len(views) - 1 else None)
             for i, (_, start) in enumerate(g[1:]):                            # sub-step i ends where the next effect starts
                 before = me.state_before(start) if len(g) == len(views) else None
                 if before is not None:
-                    views[i], source[i] = state_view(before), "engine"
-            views[-1], source[-1] = state_view(me.end), "engine"
+                    views[i], source[i] = state_view(_log_endgame_hands(before, log_at(i))), "engine"
+            views[-1], source[-1] = state_view(_log_endgame_hands(me.end, log_at(len(views) - 1))), "engine"
             objs[-1] = me.end
             for i, (_, start) in enumerate(g[1:]):
                 if len(g) == len(views) and source[i] == "engine":

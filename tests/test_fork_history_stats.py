@@ -34,15 +34,15 @@ def _last_engine_state(states):
     return next(s for s in reversed(states) if s is not None)
 
 
-# The numbers of web/js/results.js `countStats` on this log (checked once against the engine on all sample logs; the engine must keep counting them the same)
+# The numbers of web/js/results.js `countStats` on this log (checked once against the engine on all sample logs; the engine must keep counting them the same)  (drawn without the starting hand: 22 / 21 before 11 December 2026)
 TABLE_953650099 = [
     {"turns": 27, "act": {"build": 4, "animals": 6, "cards": 4, "association": 7, "sponsors": 7}, "xPass": 1, "xGained": 11, "xUsed": 11, "money": 158, "spentOther": 0, "animals": 10,
      "sponsors": 4, "released": 2, "projects": 5, "partners": 1, "universities": 2, "reputation": 0, "breaks": 3, "income": 102, "kioskIncome": 14, "onAnimals": 127, "onBuildings": 38,
-     "onDonations": 0, "onRange": 5, "drawn": 22, "fromRange": 4, "bonusDraws": 0, "snapped": 5, "manualSnaps": 0, "projectSnaps": 3, "discarded": 7, "workers": 4, "donations": 0,
+     "onDonations": 0, "onRange": 5, "drawn": 14, "fromRange": 4, "bonusDraws": 0, "snapped": 5, "manualSnaps": 0, "projectSnaps": 3, "discarded": 7, "workers": 4, "donations": 0,
      "advances": 18, "freeTwos": 3, "clever": 3, "enclosures": 8, "kiosks": 1, "pavilions": 4, "unique": 1},
     {"turns": 27, "act": {"build": 3, "animals": 5, "cards": 4, "association": 6, "sponsors": 9}, "xPass": 0, "xGained": 6, "xUsed": 6, "money": 135, "spentOther": 17, "animals": 8,
      "sponsors": 9, "released": 2, "projects": 4, "partners": 3, "universities": 3, "reputation": 0, "breaks": 1, "income": 63, "kioskIncome": 0, "onAnimals": 108, "onBuildings": 20,
-     "onDonations": 2, "onRange": 5, "drawn": 21, "fromRange": 4, "bonusDraws": 0, "snapped": 7, "manualSnaps": 2, "projectSnaps": 4, "discarded": 5, "workers": 4, "donations": 1,
+     "onDonations": 2, "onRange": 5, "drawn": 13, "fromRange": 4, "bonusDraws": 0, "snapped": 7, "manualSnaps": 2, "projectSnaps": 4, "discarded": 5, "workers": 4, "donations": 1,
      "advances": 26, "freeTwos": 3, "clever": 5, "enclosures": 6, "kiosks": 0, "pavilions": 0, "unique": 2}]
 
 

@@ -188,7 +188,6 @@ def deal_cards(state: GameState) -> None:
                 p.hand.append(found)
     for p in state.players:                       # the whole hand (8 cards, 9 with a Map 14 sponsor) is offered for the discard
         p.initial_offer = list(p.hand)
-        gamestats.count(state, p.seat, "drawn", len(p.hand))            # (the replay's table counts the initial deal as drawn from the deck)
 
 
 def start_initial_discard(state: GameState) -> None:
@@ -868,8 +867,9 @@ def _player_rules(p) -> dict:
 PLACEMENT_VIA_BONUSES = ("bonus-sponsor", "Worker", "upgrade-card", "Partner-Zoo", "appeal", "Fac")
 
 
-def apply_placement_bonus(state: GameState, seat: int, b: dict, at_once: bool = False) -> None:
-    """The effect of one placement bonus that is gained (covered by a building, or chosen with the Archeologist)."""
+def apply_placement_bonus(state: GameState, seat: int, b: dict, at_once: bool = False, origin: str | None = None) -> None:
+    """The effect of one placement bonus that is gained (covered by a building, or chosen with the Archeologist). `origin`: the words of a card take's source in the
+    prompt ("Archaeologist"; none = "placement bonus"), text only (bonuses.py `apply_bonus` has the same key)."""
     _gain(state, seat, money=b["value"] if b["type"] == "money" else 0, x_tokens=b["value"] if b["type"] == "xtoken" else 0,
           reputation=b["value"] if b["type"] == "reputation" else 0)
     if b["type"] == "extra-shift" or (b["type"] == "Worker" and state.players[seat].map_id == "11"):      # Extra Shift takes a worker back from the association board (the hex of map 11, 13 of 13 in the logs, and custom maps). `Worker` on map 11 is the old name of the hex; the notepad Worker hires
@@ -910,7 +910,7 @@ def apply_placement_bonus(state: GameState, seat: int, b: dict, at_once: bool = 
         bonuses.defer(state, {"kind": "store", "source": "map11", "optional": True, "player": seat})
     if b["type"] == "take-in-range-or-deck":                        # a card from the deck or the reputation range: must be taken, BGA offers no Pass (owner 2026-12-10, BGA screenshot of 960926490);
         for _ in range(b["value"]):                                 # a replay may still pass it (946201490 turn 30 logs no card after the bonus)
-            bonuses.defer(state, {"kind": "take", "source": "bonus", "optional": not played(state.config), "player": seat})
+            bonuses.defer(state, {"kind": "take", "source": "bonus", "optional": not played(state.config), "player": seat, **({"origin": origin} if origin else {})})
     elif b["type"] == "Clever" and (state.current_action is None or state.current_action.get("type") == "break"):     # a free enclosure of the income covers it: at once (also a building placed by an effect after the action: 755745398 turn 21)
         bonuses.defer(state, {"kind": "slot1", "source": "bonus", "optional": True, "cost": 0, "player": seat})
     elif b["type"] == "Clever" and state.current_action is not None:   # any action card may go to slot 1 at the end of the action

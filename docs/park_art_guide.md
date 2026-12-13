@@ -37,7 +37,9 @@ right the first time.
 
 1. **Do not 3D-render park art.** The software renderer in `scripts/park_render/r3d.py` makes smooth, plasticky blobs.
    - The owner rejected rendered trees outright ("virtual molten futuristic"). Only the pond birds are 3D (WebGL), because
-     they turn through 360° while moving; nothing else is.
+     they turn through 360° while moving; nothing else is. The one other exception is the emu family (`web/assets/emu/`): it
+     also turns through 360° while walking, so its 96 views come from a painted-texture model rendered by
+     `scripts/park_render/emu/` (build and sources: its `README.md`), not from `r3d.py`.
    - Paint in 2D with scripts (Python + numpy + Pillow, or canvas / SVG in headless Chromium), as described in section 3.
 2. If you are not sure what the owner means, ask before building. Ask whether a change is for one mode or all modes (the
    owner usually wants all).

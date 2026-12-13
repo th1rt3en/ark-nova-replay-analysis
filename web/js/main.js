@@ -29,7 +29,7 @@ import { forkLink, moveAddress } from './forksave.js';
 import { initPlay } from './play.js';
 import './thin-numbers.js';
 import './bpreview.js';
-import { frameKind, frameState, frameText, shortDraw } from './frames.js';
+import { frameKind, frameState, frameText, shortDraw, syncTurnRing } from './frames.js';
 import { resultsAvailable, syncResults } from './results.js';
 import { initFullscreen } from './fullscreen.js';
 
@@ -145,6 +145,7 @@ function renderBoards(picking) {
     if ($('dock')) redraw($('dock'), () => renderDock(st)); else renderDock(st);
     S.lastBoard = { st, pov: S.pov, orient: S.orient, zoos: S.zooLayout + S.zooTab };
   } else actionBar(st);                                           // (renderShared draws the bar too: the next frame of the same step shows another bar on the same boards)
+  syncTurnRing(st);                                               // (whose turn: can change between two frames of the same step, frames.js)
   if (FORK) {
     const prev = S.step > 0 ? S.replay.steps[S.step - 1].state : null;          // the hand that just changed (a card found by a search...) is the one the dock shows
     if (prev && S.dockHandStep !== S.step) {
@@ -259,7 +260,7 @@ function init() {
     const fb = $('fork');
     if (fb) fb.onclick = () => { if (S.replay.steps[S.step].fork) { const url = forkLink({ move: moveAddress(S.step), seed: nextForkSeed(), pov: S.pov, orient: S.orient, source: params.get('source'), fork: S.replay.fork_replay && S.step > S.replay.fork_replay.step ? S.replay.fork_replay.id : null }); window.open(url + '&new=1', '_blank'); } };       // (`new=1`: the fork page shows its Beta notice, forkbeta.js; forksave.js: the short address; the fork takes the next seed number; a step of an exported fork's own moves is forked from its record, the steps before it are the original game's)
   }
-  const [h1, h2, hr] = PLAY ? [S.replay.steps.length - 1, 0] : FORK && S.forkRestored ? ((h) => [Math.max(h[0], S.forkAt), h[0] < S.forkAt ? 0 : h[1]])(stepOfHash(location.hash)) : FORK || MINIGAME ? [S.forkAt, 0] : stepOfHash(location.hash);          // (a fork whose moves came back from the tab's storage opens on the move of its address, forksave.js)          // (a fork opens on its own first step: the game before it is its history)
+  const [h1, h2, hr] = PLAY || (S.replay.fork_replay && !FORK && !MINIGAME && !location.hash) ? [S.replay.steps.length - 1, 0] : FORK && S.forkRestored ? ((h) => [Math.max(h[0], S.forkAt), h[0] < S.forkAt ? 0 : h[1]])(stepOfHash(location.hash)) : FORK || MINIGAME ? [S.forkAt, 0] : stepOfHash(location.hash);          // (a fork whose moves came back from the tab's storage opens on the move of its address, forksave.js)          // (a fork opens on its own first step: the game before it is its history)
   if (loadProgress) loadProgress.done();
   $('loading').hidden = true;
   $('app').hidden = false;

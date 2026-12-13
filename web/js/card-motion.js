@@ -12,7 +12,7 @@ import { snakeSafe } from './nosnake.js';
 import { createWave } from './wave.js';
 import { runShark } from './shark-motion.js';
 import { motionOff, motionQuery } from './motion.js';
-import { openingLead, noteCard, noteBack, cardTick, animTick } from './step-sound.js';
+import { openingLead, noteCard, noteBack, cardTick, animTick, noteProject } from './step-sound.js';
 import { captureActionMotion, runActionMotion } from './action-motion.js';
 import { captureAssoc, runAssoc } from './assoc-motion.js';
 
@@ -182,6 +182,14 @@ const soundAt = (a, name, ms, gain = 1, lead = 0) => { animSounds.set(a, [...(an
 const sounded = (kind, a) => { if (kind && noteCard(kind)) cardFlights.set(a, kind); return a; };
 const drawn = (yes, a) => sounded(yes ? 'draw' : null, a);
 function finish(a, fn) { a.finished.then(fn, () => {}); }
+// The tray's frame clips its row while its width is animated. The clip goes when the LAST such animation ends, finished or cancelled: before, each one put back the overflow it had found
+// and a cancelled one never did, so two overlapping widenings (or one cut short by the next move) left the frame clipped for good, and the orange seal of a picked card lost its top.
+function clipFrame(frame, a) {
+  frame.dataset.clips = String((+frame.dataset.clips || 0) + 1);
+  frame.style.overflow = 'hidden';
+  const done = () => { const n = Math.max(0, (+frame.dataset.clips || 0) - 1); frame.dataset.clips = String(n); if (!n) frame.style.overflow = ''; };
+  a.finished.then(done, done);
+}
 // The invisible deck: one fixed point, the centre of the header row (the move bar), for every card dealt and every card discarded in the floating tray.
 function deckPoint() {
   const r = document.querySelector('.movebar')?.getBoundingClientRect();
@@ -730,18 +738,23 @@ function runPlayed(old, st) {
     if (closed) chipCount(p.seat, old.before.players[p.seat], 1, delay + ms * .9, true);
   }
   const leaving = {};
-  for (const [i, p] of (old.gone || []).entries()) {         // a card leaves the played cards (release, expedition) while the drawer is closed: it comes out of the chip and glides to the invisible deck
-    if (playedMode() !== 'drawer' || S.drawerSeats[p.seat]) continue;
-    const chip = drawerChip(p.seat), image = snakeSafe(info(p.key).image);
-    if (!chip || !image) continue;
-    const r = chip.getBoundingClientRect(), w = r.width * .7, from = { x: r.left + r.width / 2, y: r.top + r.height / 2, w, h: w * 503 / 360, angle: 0, image };
-    const d = deckPoint(), dx = d.x - from.x, dy = d.y - from.y, ms = Math.min(1100, Math.max(800, 380 + Math.hypot(dx, dy) / sc * .5)), delay = i * 140;
-    const e = ghost(from);
-    const frames = [{ transform: tr(0, 0, 0, .6), opacity: 0 }, { transform: tr(0, 0, 0, 1), opacity: 1, offset: .1 }, { transform: tr(dx * .12, dy * .12 - 8 * sc, 4, 1), opacity: 1, offset: .2 }, { transform: tr(dx * .9, dy * .9, -5, .55), opacity: .85, offset: .85 }, { transform: tr(dx, dy, 0, .45), opacity: 0 }];
-    finish(animate(e, frames, ms, delay, 'cubic-bezier(.35,.05,.55,1)'), () => e.remove());
-    bubbleTrail(from, d, ms, delay, sc);
+  for (const [i, p] of (old.gone || []).entries()) {         // a card leaves the played cards (release, expedition) and glides to the invisible deck (no discard sound). Where it starts: its own place in the open played cards (the drawer open, or the piles of the board), else the "Cards N" chip of a closed drawer, else the round button of the played cards in the tray
+    const image = snakeSafe(info(p.key).image), shown = old.piles.find((g) => g.seat === p.seat && g.key === p.key), closed = playedMode() === 'drawer' && !S.drawerSeats[p.seat];
+    let from = null;
+    if (shown && !closed) from = { ...shown, angle: 0, image: shown.image || image };
+    else {
+      const anchor = closed ? drawerChip(p.seat) : playedMode() === 'tray' ? document.querySelector('#dock .traydisc[data-kind="played"][data-seat="' + p.seat + '"]') : null;
+      if (!anchor || !image) continue;
+      const r = anchor.getBoundingClientRect(), w = r.width * .7;
+      from = { x: r.left + r.width / 2, y: r.top + r.height / 2, w, h: w * 503 / 360, angle: 0, image };
+    }
+    if (!from.image) continue;
+    const d = deckPoint(), dx = d.x - from.x, dy = d.y - from.y, tilt = i % 2 ? -9 : 9, ms = Math.min(800, Math.max(560, 320 + Math.hypot(dx, dy) / sc * .45)), delay = i * 100;          // (the flight of any other discard, without its sound)
+    const e = ghost(from), start = shown && !closed ? { transform: tr(0, 0, 0, 1), opacity: 1 } : { transform: tr(0, 0, 0, .6), opacity: 0 };
+    const frames = [start, { transform: tr(0, 6 * sc, 0, 1), opacity: 1, offset: .22 }, { transform: tr(dx, dy, tilt, .5), opacity: 1, offset: .92 }, { transform: tr(dx, dy, tilt, .5), opacity: 0 }];
+    finish(animate(e, frames, ms, delay, 'ease-in-out'), () => e.remove());
     leaving[p.seat] = (leaving[p.seat] || 0) + 1;
-    chipCount(p.seat, old.before.players[p.seat], -leaving[p.seat], delay, true);
+    if (closed) chipCount(p.seat, old.before.players[p.seat], -leaving[p.seat], delay, true);
     longest = Math.max(longest, delay + ms);
   }
   if (longest) {
@@ -749,7 +762,7 @@ function runPlayed(old, st) {
     // no separate 260 ms adjustment, no intermediate card-size write or second pile rebuild.
     for (const block of document.querySelectorAll('#zoos .played[data-played-seat]')) {
       const seat = Number(block.dataset.playedSeat);
-      if (!old.plays.some((p) => p.seat === seat)) continue;
+      if (!old.plays.some((p) => p.seat === seat) && !(old.gone || []).some((p) => p.seat === seat)) continue;          // (the cards that stay close the gap of a card that came or went)
       for (const node of block.querySelectorAll('.card[data-key]')) {
         const from = old.piles.find((g) => g.seat === seat && g.key === node.dataset.key);
         if (!from) continue;
@@ -980,11 +993,11 @@ function run(plan, old, targets) {
     }
     const frame = document.querySelector('#dock .trayframe'), to = frameWidth(), real = flights.filter(Boolean);
     if (frame && old.frameW && to && Math.abs(to - old.frameW) >= 2 && (outgoing.length || real.length)) {
-      const start = outgoing.length ? Math.max(0, hold - 250) : Math.min(...real.map((f) => f.delay)), end = outgoing.length ? start + 320 : Math.max(...real.map((f) => f.delay + f.duration)), was = frame.style.overflow;
-      frame.style.overflow = 'hidden';
+      const start = outgoing.length ? Math.max(0, hold - 250) : Math.min(...real.map((f) => f.delay)), end = outgoing.length ? start + 320 : Math.max(...real.map((f) => f.delay + f.duration));
       const w = animate(frame, [{ width: old.frameW + 'px' }, { width: to + 'px' }], Math.max(200, end - start), start, 'ease-in-out');
+      clipFrame(frame, w);
       pinRow(frame, old.frameW, w);
-      finish(w, () => { frame.style.overflow = was; w.cancel(); });
+      finish(w, () => w.cancel());
     }
   }
   (plan.projects || []).forEach((p, i) => playProject(p, i, (p.source === 'display' ? old.display : old.hand).find((c) => c.key === p.key)));
@@ -998,7 +1011,9 @@ function playProject(p, i, g, emerge = false) {
   const T = Math.min(1500, Math.max(650, 650 * Math.hypot(dx, dy) / sc / 850)), delay = i * 200;
   const e = ghost(g), N = 40;
   const flight = Array.from({ length: N + 1 }, (_, n) => { const t = n / N, u = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2; return { offset: t, transform: tr(dx * u, dy * u, g.angle * (1 - u), 1 + (k - 1) * u), opacity: emerge && t < .2 ? t / .2 : 1 }; });          // (ease in and out: it leaves the hand softly and settles on the spot)
-  finish(animate(e, flight, T, delay, 'linear'), () => {});
+  const flying = animate(e, flight, T, delay, 'linear');
+  finish(flying, () => {});
+  if (noteProject()) soundAt(flying, 'play', T, 1, 220);          // (the play sound strikes as the card lands: impact 220 ms into play-card.mp3; step-sound.js `noteProject`)
   // the flip: the card turns edge-on around its middle (200 ms), then the strip unfolds from its middle (220 ms)
   const t0 = delay + T;
   landings.set(String(p.key).split('_')[0], shift + t0 + 440);
@@ -1019,11 +1034,10 @@ function playProject(p, i, g, emerge = false) {
 function openWith(f, from) {
   const frame = document.querySelector('#dock .trayframe'), to = frameWidth();
   if (!frame || !from || !to || Math.abs(to - from) < 2 || S.handMode !== 'tray') return;
-  const was = frame.style.overflow;
-  frame.style.overflow = 'hidden';
   const a = animate(frame, [{ width: from + 'px' }, { width: to + 'px' }], f.duration, f.delay, f.ease);
+  clipFrame(frame, a);
   pinRow(frame, from, a);
-  finish(a, () => { frame.style.overflow = was; a.cancel(); });
+  finish(a, () => a.cancel());
 }
 // While the frame's width is animated, the row of cards inside it already has its new, wider layout. The row is centred in the frame (parkposter.css `.handtray .cards`), so a frame that is
 // still narrower than the row let the row overflow on both sides: every card stood half the added width to the left (the first one cut off at the frame's left edge) and drifted back

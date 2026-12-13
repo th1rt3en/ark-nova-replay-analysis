@@ -76,3 +76,13 @@ _ext/
 rc[0-9]*.tar
 rc[0-9]*.md5
 *.bundle
+
+# scripts/park_render/emu (the park emu build, its README): installed packages and what the steps write
+scripts/park_render/emu/node_modules/
+scripts/park_render/emu/final/
+scripts/park_render/emu/geometry.bin
+scripts/park_render/emu/depth.gz
+scripts/park_render/emu/bend.gz
+scripts/park_render/emu/cards.json
+scripts/park_render/emu/locks.png
+scripts/park_render/emu/locks.webp

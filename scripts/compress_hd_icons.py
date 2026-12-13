@@ -8,7 +8,7 @@ lossless, about 80 % smaller and not different to the eye at the sizes the pictu
 
 Needs Pillow. `--check` prints the largest per-pixel difference of each picture (premultiplied RGB, 0-255) and writes nothing.
 The pictures of `ELSEWHERE` (pavilion, hollywood) go to the files named there, not to icons_hd; `ARCHIVE_ONLY` ones are skipped.
-When a picture changes: replace its original in assets_src/icons_hd_lossless/, run this. build_hd_tiles.py writes the lossless tiles into the
+When a picture changes: replace its original in assets_src/icons_hd_lossless/, run this, then scripts/build_icons_256.py (the 256 px copies in web/icons_256/ that the page actually loads). build_hd_tiles.py writes the lossless tiles into the
 originals' folder (--out), build_library_tiles.py reads the compressed icons (the drawer shows them small).
 """
 from __future__ import annotations

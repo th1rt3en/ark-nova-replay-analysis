@@ -23,7 +23,7 @@ _FROM_ACTION = {"animals": "animals", "sponsors": "sponsors", "association": "pr
 # `replay/from_record.post_stats` gives them the table's names):
 # - `income`: money gained during a break; `kiosk_income`: the kiosks' part of it;
 # - `spent_animals` / `spent_buildings` / `spent_donations` / `spent_range` (the folder number paid for a card of the display): parts of `money_spent`;
-# - `drawn`: cards that came into the hand from the deck, the discard pile or the unused base projects (kept after a reveal, searched, the start of the game),
+# - `drawn`: cards that came into the hand from the deck, the discard pile or the unused base projects (kept after a reveal, searched; not the starting hand: 8 cards, 9 on Map 14),
 #   not from the display, another hand or the player's own storage; `from_range`: taken from the display within the reputation range (also Sponsor / Animal
 #   magnets); `snapped`: snapped from the display, `manual_snaps` the ones of the Cards action, `project_snaps` the ones of a map's bonus space; `bonus_draws`:
 #   the cards of T1's bonus space (a card from the deck or the range); `discarded`: discarded from the hand by the Cards action, in a break, by Glide, and the

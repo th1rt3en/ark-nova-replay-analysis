@@ -10,6 +10,8 @@ import { goFree } from './playback.js';
 
 const BASE_MS = 1000;                                                        // one line at 1x
 let run = null;
+const enders = [];                                                           // (called when the last line is done, before the bar is painted again: action-bar.js `soleNow`)
+export const onPassEnd = (fn) => { enders.push(fn); };
 
 export const passBusy = () => !!run;
 export function stopPass() {
@@ -34,7 +36,7 @@ export function passSteps(from, to) {
   const next = () => {
     if (!run) return;
     if (S.step !== run.at) { stopPass(); return; }                         // (the viewer went elsewhere)
-    if (run.k >= lines.length) { const end = run.at !== to; stopPass(); if (end) goFree(to, 0, true); return; }
+    if (run.k >= lines.length) { const end = run.at !== to; stopPass(); if (end) goFree(to, 0, true); for (const f of enders) f(); return; }
     const [l, s, i] = lines[run.k++];
     if (i !== S.step) { run.at = i; goFree(i, 0, true); }                   // (a move's sub-steps: the board walks with its lines, fork.js `expandSubSteps`)
     box.replaceChildren(labelNode(shortDraw(l), s));

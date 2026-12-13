@@ -12,7 +12,7 @@
 // (the engine keeps a pending decision attached to every line of a move: a break, a run of effects).
 import { FORK, PLAY, SANDBOX, S } from './state.js';
 import { labelOf, povState } from './pov.js';
-import { actionBar, draftOpen, prioritySeat, turnEnds } from './action-bar.js';
+import { actionBar, draftOpen, pastStep, prioritySeat, turnEnds } from './action-bar.js';
 import { revealAt } from './reveal.js';
 
 let cache = new Map(), cachePov = null, cacheReplay = null;
@@ -189,4 +189,38 @@ function frameStateRaw() {
     }
   }
   return base;
+}
+
+// Whose turn it is on the frame on show (the ring of the player box `.pp.active` / `.pphead.on`, the zoo's `.active`; owner 2026-12-11): the turn passes to the other player
+// at the frame that says "Y must choose an action card", not before and not after. `active_player` alone switches too early: the step that puts the action card back on
+// slot 1 ("X places action card ... (finishing action)") already carries the next player.
+// - The frame on show asks for the choice of an action card (the step's `options.prompt` 'choose_action_card'): its seat. In a replay that is the 'decision' frame (the
+//   start of a turn, framesOf: on the last step of the run, after the display refill); in a fork / the sandbox / live play the bar shows the decision with the step text
+//   ('both'), except on a fork's history and its finished steps (their bar is the step text only).
+// - Otherwise a replay step's `turn_context.seat` (the log's turn owner: the finishing step and the refill stay with the player who acted); a step without it (played by
+//   the engine) that raised the turn number and changed the player still belongs to the player before (`turnEnds`).
+// - Neutral phases (setup, break): `active_player`, as before.
+export function turnSeat(st) {
+  if (!st) return null;
+  const steps = S.replay && S.replay.steps, i = S.step, s = steps && steps[i];
+  if (!s) return st.active_player;
+  const turnPhase = (x) => x.phase === 'turn' || x.phase === 'final_turns';
+  const o = s.options, k = frameKind();
+  const decisionShown = k === 'decision' || (k === 'both' && !pastStep(i) && !(FORK && !PLAY && !SANDBOX && i < (S.forkAt || 0)));
+  if (o && o.prompt === 'choose_action_card' && o.seat != null && turnPhase(st) && decisionShown) return o.seat;
+  const tc = st.turn_context;
+  if (tc && turnPhase(tc) && tc.seat != null && turnPhase(st)) return tc.seat;
+  if (!tc && i > 0 && turnEnds(i)) return steps[i - 1].state.active_player;
+  return st.active_player;
+}
+// The ring on the boards already drawn: main.js `render` does not draw the boards again for the next frame of the same step (same position), so the ring of the
+// decision frame "Y must choose an action card" is set here, on every render (the player boxes `.pp[data-seat]` with their `.pphead`, the zoos `.zoo[data-zoo-seat]`).
+export function syncTurnRing(st) {
+  const seat = st && st.phase !== 'over' ? turnSeat(st) : null;
+  for (const box of document.querySelectorAll('.pp[data-seat]')) {
+    const on = Number(box.dataset.seat) === seat;
+    box.classList.toggle('active', on);
+    box.querySelector('.pphead')?.classList.toggle('on', on);
+  }
+  for (const z of document.querySelectorAll('.zoo[data-zoo-seat]')) z.classList.toggle('active', Number(z.dataset.zooSeat) === seat);
 }
