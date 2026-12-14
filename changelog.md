@@ -7456,3 +7456,62 @@ Left to right: the pinball, the upright, The Daily Grab, the Emu Derby, the slot
 - `action-bar.js` `effectButton` + `marketingPair`: a marketing placement bonus (`pbonus` of type `bonus-sponsor`) is the only Marketing button of the bar, with the marketing icon; a Marketing effect that waits beside it has no button of its own. A click opens the choice of the sponsor at once: on the Marketing that waits, else the bonus is taken and the choice opens with the next step (`S.autoMarket`, `fork.js`). Before, the bonus's button only turned the bonus into a second "Marketing" button.
 - `fork.js` Marketing choice: the bar holds only "must choose a sponsor from their hand to market", Confirm, Pass and Cancel (back to the other effects); the hand opens with the sponsors that cannot be played greyed (`dock.js`, as before).
 - `action-bar.js` + `fork.js` `S.autoReveal`: choosing Scuba Dive 3 on the Marine Research Expedition plays the reveal it leaves at once (with the warning that revealing cannot be taken back); it took a second click on a second "Scuba Dive 3".
+
+## 149. The caster view of a tournament game (play page)
+
+The play page of a tournament game (`play.html?game=E12`, opened without a seat) has a card of its own in the Control pane, `#castbar` (`web/js/cast.js`, styles at the end of `parkposter.css`: the paper card of the sidebar with the pill buttons of the info box), placed right after the hidden `#forkinfo`:
+- For a logged-in account that may cast this game (`GET /api/cast/<id>/status` says `can_unlock`): a "Caster mode" button. It opens a form in the card: a password field (no autocomplete), "Open the caster view", "Cancel" and the refusal text in red below. Nobody else sees the card.
+- Once unlocked: a gold "Caster view" badge, one button per player (their names; the chosen side is gold, `aria-pressed`) and "Leave caster mode" (the page reloads as a plain spectator). The board, the dock and the hand are drawn from the chosen player's view, with the other player's own record put in, so both hands show; the dock opens on the chosen player's hand. Switching the side redraws every step at once. The top bar keeps its "Watching: ..." text; there is no action bar and no decision.
+- The session survives a reload of the tab (sessionStorage), not a new tab.
+- The players of the game (and the casters) get a "Casting now: A, B" line in the same card while casters are in the caster view; spectators do not.
+
+BACKEND: `GET /api/cast/<id>/status`, `POST /api/cast/<id>/unlock {passphrase}`, `POST /api/cast/<id>/ticket` (header `X-Cast-Session`), `GET /api/cast/<id>/view`, the Worker socket `/ws/<id>?cast=1` whose first message is `{type: "ticket", ticket}`; pushed `{type: "state", version, status, seats: {"0": {view, label, subs, sub_label}, "1": ...}, label}` and `{type: "casters", names}`.
+
+
+## 150. Play page script in a file; Content-Security-Policy
+
+The inline script of `web/play.html` is now `web/js/play-page.js` (a classic script, same code, loaded with `<script src="/js/play-page.js"></script>`). `pages/_headers` sets a Content-Security-Policy on `/play`, `/casting`, `/match` and `/admin` (no inline script or `on...=` handler there; styles may stay inline; `connect-src` lists the live Workers). Do not add inline scripts to these pages (`tests/test_csp.py` fails).
+
+## 151. The players' cursor on the caster view (tournament games)
+
+In a tournament game (`GET /api/games/<id>` answers `tournament: true`) the players' pages share their cursor with the casters (`web/js/cast.js`):
+- A player's Control pane says "Your cursor is shared with the casters of this match." (`#castbar .castnote`); the match page says the same to its players (`#cursornote`).
+- While casters are in the view (the pushed `casters` list is not empty) the player's page sends `{type: "cursor", x, y, t}` over its seat socket, at most every 100 ms and only when the mouse moved; x / y are in the 1920-px layout (client position + scroll, divided by the body zoom); `t` is the thing under the cursor: `{k: "hand" | "display" | "card", id: <card key>}` (a `data-key` inside `#dock`, inside `#shared`, elsewhere), `{k: "action", id: <action type>}` (`data-action-type`), `{k: "building", id: <data-bid>}`. Leaving the window sends `{type: "cursor", off: true}`.
+- The caster page draws the chosen side's cursor: `#castcursor` (a gold arrow, absolutely placed in the zoomed body, moved with a 0.1 s transition) with a label in words ("Hand: Expert on Europe", "Action card: Animals"), set as text, and outlines the same thing on its own page (`.casthl`, a gold outline) since its layout may differ (tray / fan, dock open or not). The other side's samples are kept and drawn when the caster switches sides. A "Hide cursor" / "Show cursor" button in the card, kept in `localStorage` (`cast.cursor`).
+- In caster mode the Chat tab has a gold reminder above the input: "The players read this chat: say nothing about the hidden cards." (`.castchatwarn`).
+
+BACKEND: the Table Durable Object relays the samples to the caster sockets only (never the other seat or spectators), after a fixed-shape check (`checkCursor`) and at most 20 a second per seat (`cursorAllowed`); nothing is stored.
+
+## 152. The end screen of a tournament match's true tie
+
+`EndStats.render` takes `tieToSecond`: when the scores are equal and nobody conceded, the second player (seat 1) is named the winner ("<name> wins", the crown on their side) with the note "A tie on points: in a tournament match the player who went second wins". The play page passes `S.play.tournament` (from `GET /api/games/<id>`, read for every viewer now), `web/end.html` passes `tie_to_second` of `GET /api/games/<id>/result` (the registry's config keeps the table's `tournament`).
+
+## 153. The caster's view of the moves before the page was opened
+
+When caster mode opens (`cast.js` `relabelPast`), the text steps of the earlier moves (spectator's words, one step per line) are replaced by one step per move with the record's full line (`GET /api/cast/<id>/log`, cards named: "X draws Science Museum from the deck"), the same as the moves pushed to the caster later; the move list is rebuilt and the page goes to the last step. Moves read through a gap after a reconnect keep the spectator's words.
+
+## 154. Casting controls in the settings; the sides by the eyes (replaces the #castbar card of 149 and the buttons of 151)
+
+Owner, 2026-12-13: every casting control lives in the settings (the gear menu), no zone of its own; the side is switched with the eye next to the player's name, as in a replay.
+- The `#castbar` card in the Control pane is gone. `settings.js` puts an empty `#castSettings` (`.setcast`, `display: contents`) at the end of the Control tab; `cast.js` `drawBar` fills it with ordinary setting rows (icon chips `cast` / `cursor`, exported `settingsChip`):
+  - a player of a tournament game: "Your cursor: Shared with the casters", "Casting now: <names>" (while casters watch);
+  - a spectator who may cast: "Caster view" with a passphrase field and Open; a refusal shows in red under it (`.castmsg`);
+  - a caster: "Player's cursor" (a switch, `localStorage` `cast.cursor`), "Sides: the eyes by the names" with "Leave caster view".
+- The play page's game menu ("Game ▾", next to the round counter) is now also shown to spectators, with only its Settings item: the gear of the control box is hidden in a live game, so this is how a spectator reaches the settings.
+- The eyes (`pov.js` `eyeButton`) appear on the play page while caster mode is on: the open eye is the chosen side, clicking the closed one sends `castpov` and `cast.js` draws that seat's view (dock, prompt). Both hands stay shown (the caster sees all), only the side changes.
+
+## 155. The caster's log is the chosen player's (replaces 153)
+
+Owner, 2026-12-13: the caster's log has the wording and the hiding of the side chosen with the eyes, and changes at once with the side; a caster who joins mid-game, loses the connection or reloads still sees everything.
+- `cast.js` keeps every caster state the page saw (`seen`: version -> both seats) and the server's log of the game (`GET /api/cast/<id>/log`: each seat's line and line count per move). `rebuild` makes every step again for the chosen side: a move the page saw = that seat's lines one by one on that seat's boards (`liveLineSteps` with the seat's `subs`), its last step on the board with both hands; a move from before = text steps in that seat's words (`logLines`) on the board of now, as a player's page opened mid-game shows them. The page stays on the move it showed (or at the end).
+- `rebuild` runs when caster mode opens (also after a reload), at every switch of side (an eye) and when a pushed state skips versions (lost socket): then the log is read first, so no move is ever in a spectator's words. Ordinary pushes go through `pushLive` with the chosen seat's line and lines; the pushes are taken in order (a queue).
+- The side is kept over a reload (`sessionStorage` `cast.<id>.pov`). The lines are the player's own words: "You draw Lion from the deck" when that player's side is chosen.
+- `play.js` exports `playStep`.
+
+## 156. Casting without the quota bill
+
+Owner, 2026-12-13: "Optimize this so it doesn't eat all the gcp/cloudflare quota for a single casted game".
+- No stored caster view: the Table object composes the casters' state from the views "0" / "1" (`casterState`: both seats without `decision`, `{type: "waiting"}` before the game starts) only when a caster socket is open; `GET /api/cast/<id>/view` does the same on Cloud Run. The pushed caster state has no top-level `label` any more (cast.js never read it: each seat's `label` is in `seats`).
+- The cursor follows the watched seat only: the caster page sends `{type: "watch", seat}` when it opens (in the ticket message: `{type: "ticket", ticket, watch}`, also with every renewed ticket), when the side changes (an eye) and when the cursor is hidden (`seat: null`) or shown again. The `casters` message to the seats has `watch: [bool, bool]` (`S.play.watch`); a player's page sends only while `watch[seat]`.
+- Batched samples: a sample every 100 ms when the cursor moved by 3 px or reached another target, 3 to a message `{type: "cursor", s: [{x, y, t?}, ...]}` (sent as soon as the mouse rests); `{type: "cursor", off: true}` once when it leaves the page. The caster page plays a batch back at 100 ms a sample (a newer batch skips the rest of the old one). The object accepts 1-5 samples a message and 5 messages a second per seat.
+- "ping" is answered by the object's auto response (no wake); the casters' log on Cloud Run is cached per game and reads only the new steps (`/record?since=n`).

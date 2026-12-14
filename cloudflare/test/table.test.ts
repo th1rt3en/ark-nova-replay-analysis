@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { sha256Hex, sign } from "../src/auth";
+import { hmacHex, sha256Hex, sign } from "../src/auth";
+import { checkCursor, cursorAllowed } from "../src/table";
 
 let counter = 0;
 const newTable = () => env.TABLE.get(env.TABLE.idFromName("T" + ++counter + "-" + Math.random()));
@@ -127,6 +128,8 @@ describe("the Table Durable Object", () => {
         expect(rec.game).toMatchObject({ status: "conceded", end_reason: "Ann conceded", version: 1, names: ["Ann", null] });
         expect(rec.actions).toHaveLength(1);
         expect(rec.steps[0].step.label).toBe("step 1");
+        expect((await call(stub, "GET", "/record?since=1")).body).toMatchObject({ actions: [], steps: [] });     // (the casters' log reads only the steps it lacks)
+        expect((await call(stub, "GET", "/record?since=0")).body.steps).toHaveLength(1);
         const reg = (await call(stub, "GET", "/registry")).body.events;
         expect(reg).toHaveLength(1);
         await call(stub, "POST", "/registry/ack", { up_to_seq: reg[0].seq });
@@ -177,4 +180,124 @@ describe("the Worker", () => {
         expect((await fetchWorker("/ws/12", { headers: { Upgrade: "websocket" } })).status).toBe(404);
         expect((await fetchWorker("/healthz")).status).toBe(200);
     });
+});
+
+describe("the caster sockets (docs/casting_plan.md 7.2)", () => {
+    const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const ticket = async (a: string, n: string, g: string, e: number, prefix = "castws|") => { const p = b64({ a, n, g, e }); return p + "." + (await hmacHex("test-secret", prefix + p)); };
+    const soon = () => Math.floor(Date.now() / 1000) + 600;
+    async function castTable() {
+        const stub = newTable();
+        await call(stub, "POST", "/init", { config: { game_id: "E77", tournament: { match_id: "TM1" } }, engine_version: "1", seats: [{ token_hash: await sha256Hex("s0") }, { token_hash: await sha256Hex("s1") }], views: views(0) });
+        return stub;
+    }
+    const open = async (stub: DurableObjectStub, q: string) => {
+        const ws = (await stub.fetch("http://table/ws" + q, { headers: { Upgrade: "websocket" } })).webSocket!;
+        const inbox: any[] = [], closed: number[] = [];
+        ws.accept();
+        ws.addEventListener("message", (e: MessageEvent) => { if (e.data !== "pong") inbox.push(JSON.parse(e.data as string)); });
+        ws.addEventListener("close", (e: CloseEvent) => { closed.push(e.code); });
+        return { ws, inbox, closed };
+    };
+    const tick = () => new Promise((r) => setTimeout(r, 60));
+
+    it("sends a caster nothing before a valid ticket, then both seats, and tells the seats who casts", async () => {
+        const stub = await castTable();
+        const early = await open(stub, "?cast=1");                                               // (before the game starts: no state, the map of an Ark360 game is hidden)
+        early.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P7", "Fay", "E77", soon()) }));
+        await tick();
+        expect(early.inbox[0]).toMatchObject({ type: "waiting" });
+        early.ws.close();
+        await call(stub, "POST", "/status", { status: "playing" });
+        const seat = await open(stub, "?s=s0"), spectator = await open(stub, ""), caster = await open(stub, "?cast=1");
+        await call(stub, "POST", "/append", move(0, "r1"));
+        await tick();
+        expect(caster.inbox).toEqual([]);                                                       // (no ticket yet: nothing)
+        caster.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P5", "Dave", "E77", soon()) }));
+        await tick();
+        expect(caster.inbox[0]).toEqual({ type: "state", version: 1, status: "playing", seats: { "0": { view: { for: 0, n: 1 } }, "1": { view: { for: 1, n: 1 } } } });   // (made from the seat views, without the options)
+        expect(seat.inbox.at(-1)).toEqual({ type: "casters", names: ["Dave"], watch: [false, false] });
+        expect(spectator.inbox.some((m) => m.type === "casters")).toBe(false);
+        await call(stub, "POST", "/append", move(1, "r2"));
+        await tick();
+        expect(caster.inbox.at(-1)).toMatchObject({ type: "state", version: 2, seats: { "0": { view: { n: 2 } } } });
+        expect(caster.inbox.at(-1).seats["0"].decision).toBeUndefined();
+        expect(spectator.inbox.at(-1).seats).toBeUndefined();
+        expect((await call(stub, "POST", "/cast-revoke", { account: "P5" })).body.closed).toBe(1);
+        await tick();
+        expect(caster.closed).toEqual([4003]);
+        expect(seat.inbox.at(-1)).toEqual({ type: "casters", names: [], watch: [false, false] });
+    });
+
+    it("closes a caster socket with a lobby ticket, another game's ticket or an expired one", async () => {
+        const stub = await castTable();
+        await call(stub, "POST", "/status", { status: "playing" });
+        const lobby = await open(stub, "?cast=1"), other = await open(stub, "?cast=1");
+        lobby.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P5", "Dave", "E77", soon(), "lobbyws|") }));
+        other.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P5", "Dave", "E78", soon()) }));
+        await tick();
+        expect(lobby.closed).toEqual([4003]);
+        expect(other.closed).toEqual([4003]);
+        const short = await open(stub, "?cast=1");
+        short.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P6", "Erin", "E77", Math.floor(Date.now() / 1000) + 1) }));
+        await tick();
+        expect(short.inbox[0].type).toBe("state");
+        await new Promise((r) => setTimeout(r, 2100));
+        await call(stub, "POST", "/append", move(0, "r1"));           // (checked before the send: the expired ticket closes the socket)
+        await tick();
+        expect(short.closed).toEqual([4001]);
+        expect(short.inbox.filter((m) => m.type === "state").length).toBe(1);                   // (it also got the casters list when it opened)
+    });
+
+    it("relays a seat's cursor only to the casters that follow it, and tells the seats whether they are followed", async () => {
+        const stub = await castTable();
+        const s0 = await open(stub, "?s=s0"), s1 = await open(stub, "?s=s1"), spectator = await open(stub, ""), caster = await open(stub, "?cast=1"), other = await open(stub, "?cast=1"), late = await open(stub, "?cast=1");
+        const sample = (x: number, y: number) => JSON.stringify({ type: "cursor", s: [{ x, y }] });
+        s0.ws.send(sample(10, 20));                                                              // (no caster with a ticket yet: nobody gets it)
+        caster.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P5", "Dave", "E77", soon()), watch: 0 }));
+        other.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P6", "Erin", "E77", soon()) }));   // (follows nobody)
+        await tick();
+        const cursors = (b: { inbox: any[] }) => b.inbox.filter((m) => m.type === "cursor");
+        expect(cursors(caster)).toEqual([]);
+        expect(s0.inbox.at(-1)).toMatchObject({ type: "casters", watch: [true, false] });
+        expect(s1.inbox.at(-1)).toMatchObject({ type: "casters", watch: [true, false] });
+        s0.ws.send(JSON.stringify({ type: "cursor", s: [{ x: 100.4, y: 200.6, t: { k: "hand", id: "A427" } }, { x: 110, y: 210 }] }));
+        s1.ws.send(sample(5, 5));                                                                // (seat 1 is not followed: dropped)
+        s0.ws.send(JSON.stringify({ type: "cursor", s: [{ x: 1, y: 1 }], pad: "x".repeat(1100) }));   // (over 1 KB)
+        spectator.ws.send(sample(7, 7));                                                         // (a spectator's is ignored)
+        await tick();
+        expect(cursors(caster)).toEqual([{ type: "cursor", seat: 0, s: [{ x: 100, y: 201, t: { k: "hand", id: "A427" } }, { x: 110, y: 210 }] }]);
+        for (const b of [s0, s1, spectator, other, late]) expect(cursors(b)).toEqual([]);      // (never a seat, a spectator, a caster that follows another seat or none)
+        caster.ws.send(JSON.stringify({ type: "watch", seat: 1 }));
+        await tick();
+        expect(s0.inbox.at(-1)).toMatchObject({ type: "casters", watch: [false, true] });
+        s0.ws.send(sample(9, 9));
+        s1.ws.send(JSON.stringify({ type: "cursor", off: true }));
+        await tick();
+        expect(cursors(caster).slice(1)).toEqual([{ type: "cursor", seat: 1, off: true }]);
+        const n = s0.inbox.length;
+        caster.ws.send(JSON.stringify({ type: "watch", seat: 1 }));                              // (nothing changed: the seats are not told again)
+        await tick();
+        expect(s0.inbox.length).toBe(n);
+    });
+
+    it("checks the shape of a cursor message", () => {
+        expect(checkCursor({ type: "cursor", off: true })).toEqual({ off: true });
+        expect(checkCursor({ type: "cursor", s: [{ x: 1.2, y: 3 }] })).toEqual({ s: [{ x: 1, y: 3 }] });
+        for (const bad of [{ type: "cursor", x: 5, y: 5 }, { type: "cursor", s: [] }, { type: "cursor", s: Array(6).fill({ x: 1, y: 1 }) },
+                           { type: "cursor", s: [{ x: 1, y: 1 }, { x: -1, y: 5 }] }, { type: "cursor", s: [{ x: 5, y: "5" }] }, { type: "cursor", s: [{ x: 5, y: 5, t: { k: "html", id: "x" } }] },
+                           { type: "cursor", s: [{ x: 5, y: 5, t: { k: "hand", id: "<img src=x>" } }] }, { type: "cursor", s: [{ x: 5e9, y: 5 }] }, { type: "move", s: [{ x: 1, y: 1 }] }]) {
+            expect(checkCursor(bad)).toBeNull();
+        }
+    });
+
+    it("takes at most 5 cursor messages a second per seat", () => {
+        const rate = new Map<string, { s: number; n: number }>();
+        const took = (seat: string, ms: number) => cursorAllowed(rate, seat, ms);
+        expect(Array.from({ length: 12 }, (_, i) => took("0", 5000 + i)).filter(Boolean).length).toBe(5);
+        expect(took("1", 5100)).toBe(true);                                                     // (each seat has its own count)
+        expect(took("0", 5999)).toBe(false);
+        expect(took("0", 6000)).toBe(true);                                                     // (a new second)
+    
+});
 });

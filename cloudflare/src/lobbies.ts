@@ -35,7 +35,7 @@ export class LobbyError extends Error {
     constructor(message: string, public status = 409, public code = "lobby") { super(message); }
 }
 
-export const OPS = ["create", "list", "get", "join", "leave", "kick", "invite", "cancel_invite", "answer", "inbox", "online", "begin_start", "finish_start", "abort_start", "notify"];
+export const OPS = ["create", "list", "get", "join", "leave", "kick", "invite", "cancel_invite", "answer", "inbox", "online", "begin_start", "finish_start", "abort_start", "notify", "tell"];
 const SWEEP_MS = 30_000;                   // while a lobby is open the object wakes this often to close the lobbies whose host left
 
 /** What a socket of a page says about itself: who (a visitor has no account) and the topics it wants to hear about (`list`, `lobby:L3`, `chat:E7`; `inbox` is its account's own). */
@@ -184,14 +184,22 @@ export class Lobbies extends DurableObject<Env> {
             leave: (x) => this.leave(x.account), kick: (x) => this.kick(x.account, x.lobby_id, x.target_id), invite: (x) => this.invite(x.account, x.lobby_id, x.username, x.seat),
             cancel_invite: (x) => this.cancelInvite(x.account, x.lobby_id, x.invite_id), answer: (x) => this.answer(x.account, x.invite_id, x.accept), inbox: (x) => this.inbox(x.account),
             online: (x) => this.online(x.account, x.q ?? ""), begin_start: (x) => this.beginStart(x.account, x.lobby_id), finish_start: (x) => this.finishStart(x.lobby_id, x.game_id, x.tokens),
-            abort_start: (x) => this.abortStart(x.lobby_id), notify: (x) => this.notify(x.topic),
+            abort_start: (x) => this.abortStart(x.lobby_id), notify: (x) => this.notify(x.topic), tell: (x) => this.tellOp(x.account_id, x.notice),
         };
         const anonymousOk = op === "list" || op === "get";                                    // (anybody may look: `account` is null for a visitor who is not logged in)
-        if (op !== "finish_start" && op !== "abort_start" && op !== "notify" && !(a.account && typeof a.account.id === "string" && typeof a.account.username === "string") && !(anonymousOk && !a.account)) throw new LobbyError("send {account}", 422, "bad_request");
+        if (op !== "finish_start" && op !== "abort_start" && op !== "notify" && op !== "tell" && !(a.account && typeof a.account.id === "string" && typeof a.account.username === "string") && !(anonymousOk && !a.account)) throw new LobbyError("send {account}", 422, "bad_request");
         const before = JSON.stringify([...this.lobbies.values()]) + this.next;
         const out = m[op](a);
         if (JSON.stringify([...this.lobbies.values()]) + this.next !== before) this.dirty = true;
         return out;
+    }
+
+    /** A one-shot notice for one account from Cloud Run (role changes, tournament matches): the page gets it with its next `inbox` (and its socket is poked). */
+    private tellOp(accountId: unknown, notice: unknown): any {
+        if (typeof accountId !== "string" || !accountId || accountId.length > 40 || !notice || typeof notice !== "object" || Array.isArray(notice) || typeof (notice as any).type !== "string" || JSON.stringify(notice).length > 2000)
+            throw new LobbyError("send {account_id, notice: {type, ...}} (at most 2000 bytes)", 422, "bad_request");
+        this.tell(accountId, notice as Record<string, unknown>);
+        return { ok: true };
     }
 
     /** Somebody else's page wants the topic's sockets woken (Cloud Run tells it that a chat message was written). */

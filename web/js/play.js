@@ -17,6 +17,7 @@ import { chatTab } from './sidebar.js';
 import { expandLagoonDeal } from './lagoon-deal.js';
 import { expandMapReveal, mapRevealLabels } from './map-reveal.js';
 import { showEngineEnd } from './endshow.js';
+import { castBoot, castersPushed } from './cast.js';
 
 const P = S.play;
 
@@ -124,7 +125,7 @@ async function playApi(path, body) {
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, body: data };
 }
-function playStep(p, index) {
+export function playStep(p, index) {
   return { index, move_id: null, label: p.label || (index === 0 ? 'The game starts' : ''), state: { ...p.view, main_deck_known: 0 }, engine: { source: 'engine', status: 'ok', detail: '' }, options: (p.decision && p.decision.options) || null,
            actor: null, label_pov: null, fork: false, actions: (p.decision && p.decision.actions) || [], version: p.version };
 }
@@ -242,6 +243,7 @@ function playMessage(m) {
   else if (m.type === 'state') pushLive(m);
   else if (m.type === 'lobby') { (m.names || []).forEach((n, i) => { if (n) S.replay.players[i].name = n; }); if (m.status) P.status = m.status; playHeadline(); render(); if (P.status === 'playing') onStarted(); }
   else if (m.type === 'status') { P.status = m.status; render(); playEndCheck(); if (P.status === 'playing') onStarted(); }
+  else if (m.type === 'casters') castersPushed(m.names, m.watch);                  // (a tournament game: who is in the caster view now, cast.js)
 }
 export async function playConnect() {
   let base = '';
@@ -284,7 +286,7 @@ function showGameEnd(end) {
   const conceded = end.conceded === 0 || end.conceded === 1;
   const w = end.winner === 0 || end.winner === 1 ? end.winner : null;
   try {
-    EndStats.render($('endstats'), { names, scores: end.scores || [], winner: end.winner, conceded: conceded ? end.conceded : null, status: end.abandoned ? 'abandoned' : conceded ? 'conceded' : 'finished', reason: end.reason, stats: end.stats });
+    EndStats.render($('endstats'), { names, scores: end.scores || [], winner: end.winner, conceded: conceded ? end.conceded : null, status: end.abandoned ? 'abandoned' : conceded ? 'conceded' : 'finished', reason: end.reason, stats: end.stats, tieToSecond: P.tournament || !!end.tieToSecond });
   } catch (err) { console.error('end screen', err); return; }                // (not marked as shown: the next check draws it again)
   P.endShown = true;
   const bar = $('endbar');
@@ -310,7 +312,7 @@ async function endFromResult() {
     if (r && r.ok) {
       const d = await r.json();
       if (d.status === 'abandoned') { showGameEnd({ abandoned: true, scores: [], winner: null }); if (P.endShown) return; }
-      else if (d.stats && d.result) { showGameEnd({ scores: d.result.scores || [], winner: d.result.winner, conceded: d.result.conceded, reason: d.result.reason || (/overtime/.test(d.end_reason || '') ? 'overtime' : undefined), stats: d.stats.players }); if (P.endShown) return; }
+      else if (d.stats && d.result) { showGameEnd({ tieToSecond: !!d.tie_to_second, scores: d.result.scores || [], winner: d.result.winner, conceded: d.result.conceded, reason: d.result.reason || (/overtime/.test(d.end_reason || '') ? 'overtime' : undefined), stats: d.stats.players }); if (P.endShown) return; }
     }
     await new Promise((ok) => setTimeout(ok, 1000));
   }
@@ -472,9 +474,10 @@ export function playWaitingBar(bar) {
     bar.append(a);
   }
 }
-// The game menu, in the row of the round counter: concede, propose to abandon (and the settings that follow later).
+// The game menu, in the row of the round counter: concede, propose to abandon, the settings. A spectator gets it with the settings only (the gear of the control box is
+// hidden in a live game; the caster view of a tournament game is opened there, cast.js).
 export function gameMenu() {
-  if (P.seat === null || !['playing', 'waiting'].includes(P.status)) return null;
+  if (!['playing', 'waiting'].includes(P.status)) return null;
   const wrap = el('div', 'gamemenu'); wrap.id = 'gamemenu';
   const toggle = el('button', 'gamemenubtn', 'Game ▾');
   toggle.type = 'button'; toggle.title = 'Concede, propose to abandon…'; toggle.setAttribute('aria-haspopup', 'true'); toggle.setAttribute('aria-expanded', String(P.menuOpen));
@@ -488,11 +491,12 @@ export function gameMenu() {
     const r = await playApi('/concede', {});
     if (r.ok) { if (r.body.view) pushLive(r.body); P.status = 'conceded'; render(); playEndCheck(); } else renderForkMoves(r.body.message || 'could not concede');
   };
-  const alerts = alertToggle();                                          // (the boxes of the replay controls and of the game line are gone in a live game: their buttons live here)
-  alerts.className = 'gamemenuitem';
   const settings = el('button', 'gamemenuitem', 'Settings');
   settings.type = 'button'; settings.title = 'Settings (S)';
   settings.onclick = () => { P.menuOpen = false; list.hidden = true; const g = $('settings'); if (g) g.click(); };
+  if (P.seat === null) { toggle.title = 'Settings'; list.append(settings); wrap.append(toggle, list); return wrap; }
+  const alerts = alertToggle();                                          // (the boxes of the replay controls and of the game line are gone in a live game: their buttons live here)
+  alerts.className = 'gamemenuitem';
   list.append(alerts, settings, concede);
   if (P.clock && P.status === 'playing') {                               // time control: win on overtime
     const ot = el('button', 'gamemenuitem', 'End the game: opponent out of time');
@@ -553,5 +557,6 @@ export function initPlay() {
   document.body.classList.add('forkpage', 'playpage');
   renderAbandon();
   playConnect();
+  castBoot();                                                                    // (a tournament game: the casters, cast.js)
   setInterval(tickClocks, 500);
 }

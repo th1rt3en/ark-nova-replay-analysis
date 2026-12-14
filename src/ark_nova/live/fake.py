@@ -11,7 +11,7 @@ import time
 from ark_nova.live.keeper import AlreadyExists, Forbidden, NoSuchTable, StaleVersion, TableEnded
 
 FINAL = ("finished", "conceded", "abandoned", "error")
-ROLES = ("0", "1", "spectator")
+ROLES = ("0", "1", "spectator")                                 # (as the Table object: no caster view is stored)
 
 
 class _Table:
@@ -33,6 +33,7 @@ class FakeKeeper:
         self.tables: dict[str, _Table] = {}
         self.counter = 0
         self.pushed: list = []               # (table_id, role, payload), in order
+        self.revoked: list = []              # (table_id, account_id) whose caster sockets were closed
         self._lock = threading.Lock()        # (the real object runs one thing at a time)
 
     # ---- the counter ----
@@ -138,11 +139,17 @@ class FakeKeeper:
                 t.registry.append([len(t.registry) + 1, copy.deepcopy(registry_event), False])
             return status
 
-    def record(self, table_id) -> dict:
+    def cast_revoke(self, table_id, account_id) -> None:
+        """The Durable Object closes the caster sockets of the account (tests read `revoked`)."""
+        self._get(table_id)
+        self.revoked.append((table_id, account_id))
+
+    def record(self, table_id, since=None) -> dict:
         t = self._get(table_id)
+        since = int(since or 0)
         return {"game": {"config": copy.deepcopy(t.config), "engine_version": t.engine_version, "status": t.status, "end_reason": t.end_reason, "version": t.version, "names": list(t.names)},
-                "actions": [{"n": n, "action": copy.deepcopy(a), "request_id": r} for n, a, r in t.actions],
-                "steps": [{"n": n, "step": copy.deepcopy(s)} for n, s in t.steps]}
+                "actions": [{"n": n, "action": copy.deepcopy(a), "request_id": r} for n, a, r in t.actions if n > since],
+                "steps": [{"n": n, "step": copy.deepcopy(s)} for n, s in t.steps if n > since]}
 
     def registry(self, table_id) -> list:
         return [{"seq": seq, "event": copy.deepcopy(e)} for seq, e, acked in self._get(table_id).registry if not acked]

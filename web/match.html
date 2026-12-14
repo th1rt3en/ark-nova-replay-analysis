@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/brand/favicon.ico" sizes="any">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<title>Tournament match - Park Nova</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/css/lobbies.css">
+<link rel="stylesheet" href="/css/park-fonts.css">
+<link rel="stylesheet" href="/css/poster-page.css">
+<link rel="stylesheet" href="/css/poster-content.css">
+</head>
+<body class="landing poster m-editor">
+<p class="small"><a href="/">&larr; Park Nova</a></p>
+<main class="lobbies">
+<h1 id="title">Tournament match</h1>
+<p class="muted" id="sub"></p>
+<p class="msg" id="msg" role="alert"></p>
+
+<section id="box" hidden>
+  <h2 id="players"></h2>
+  <p id="seriesline" class="muted"></p>
+  <p id="status"></p>
+  <p id="settings" class="muted small"></p>
+
+  <h2>Time</h2>
+  <p id="time"></p>
+  <form id="timeform" class="row" hidden>
+    <input type="datetime-local" id="when">
+    <button type="submit" class="go" id="propose">Propose this time</button>
+    <button type="button" id="cleartime">No time</button>
+  </form>
+  <p><button type="button" class="go" id="confirm" hidden>Confirm this time</button></p>
+  <p class="muted small">Every time needs the confirmation of both players. A missed time changes nothing: the match can be played whenever you are both here.</p>
+
+  <section id="playbox" hidden>
+    <h2>Play</h2>
+    <p class="muted small">This match is <b>rated</b>. Your cursor is shared with the casters of this match. Do not watch the broadcast of your own match.</p>
+    <p id="readyline"></p>
+    <p><button type="button" class="go" id="ready">I am ready</button></p>
+  </section>
+  <p id="gameline"></p>
+  <div id="result"></div>
+
+  <section id="castbox" hidden>
+    <h2>Casters</h2>
+    <ul id="casters"></ul>
+    <p class="muted small">Who signed up to cast this match. Only the players, the casters and the admins see this list.</p>
+    <p id="cursornote" class="small" hidden>Your cursor is shared with the casters of this match while they watch.</p>
+  </section>
+</section>
+</main>
+<script type="module" src="/js/match.js"></script>
+<script type="module" src="/js/account.js"></script>
+<script type="module" src="/js/notify.js"></script>
+</body>
+</html>

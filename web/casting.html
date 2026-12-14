@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/brand/favicon.ico" sizes="any">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<title>Casting - Park Nova</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/css/lobbies.css">
+<link rel="stylesheet" href="/css/park-fonts.css">
+<link rel="stylesheet" href="/css/poster-page.css">
+<link rel="stylesheet" href="/css/poster-content.css">
+</head>
+<body class="landing poster m-editor">
+<p class="small"><a href="/">&larr; Park Nova</a></p>
+<main class="lobbies">
+<h1>Casting</h1>
+<div id="login" hidden class="banner"><span>Log in with a caster account.</span><button type="button" class="go" id="loginbtn">Log in / Sign up</button></div>
+<p id="denied" hidden class="muted">This page is for accounts with the caster role. An admin grants it.</p>
+<p class="msg" id="msg" role="alert"></p>
+
+<section id="boardbox" hidden>
+  <p class="muted small">Ask to cast a tournament match or a whole series. An admin approves the request; at most <span id="max">4</span> casters per match. Times are in your own time zone.</p>
+  <div id="board">Loading&hellip;</div>
+</section>
+</main>
+<script type="module" src="/js/casting.js"></script>
+<script type="module" src="/js/account.js"></script>
+<script type="module" src="/js/notify.js"></script>
+</body>
+</html>

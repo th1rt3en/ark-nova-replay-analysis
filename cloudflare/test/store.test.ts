@@ -197,3 +197,77 @@ describe("saved maps", () => {
         expect((await make("u3", "Again")).body.result.id).not.toBe(id);                             // (an id is not used twice)
     });
 });
+
+describe("roles", () => {
+    it("grants, keeps the last admin, revokes and grants again", async () => {
+        const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+        expect(await res("role.grant", { account_id: "r1", role: "admin", by: "script", at: "2026-12-12T10:00:00" })).toBe(true);
+        expect(await res("role.grant", { account_id: "r1", role: "admin", by: "script", at: "2026-12-12T10:01:00" })).toBe(false);
+        expect(await res("role.revoke", { account_id: "r1", role: "admin", by: "r1", at: "t" })).toBe("last_admin");
+        expect(await res("role.revoke", { account_id: "r2", role: "admin", by: "r1", at: "t" })).toBe("absent");
+        await res("role.grant", { account_id: "r2", role: "admin", by: "r1", at: "2026-12-12T10:02:00" });
+        await res("role.grant", { account_id: "r2", role: "caster", by: "r1", at: "2026-12-12T10:03:00" });
+        expect(await res("role.revoke", { account_id: "r1", role: "admin", by: "r2", at: "2026-12-12T10:04:00" })).toBe("revoked");
+        expect(await res("role.of", { account_id: "r1" })).toEqual([]);
+        expect(await res("role.of", { account_id: "r2" })).toEqual(["admin", "caster"]);
+        expect(await res("role.revoke", { account_id: "r2", role: "admin", by: "r2", at: "t" })).toBe("last_admin");
+        expect(await res("role.grant", { account_id: "r1", role: "admin", by: "r2", at: "2026-12-12T10:05:00" })).toBe(true);
+        expect((await res("role.holders", {})).map((h: any) => [h.account_id, h.role])).toEqual([["r2", "admin"], ["r1", "admin"], ["r2", "caster"]]);
+    });
+
+    it("keeps the audit log newest first", async () => {
+        await op("audit.add", { at: "2026-12-12T11:00:00", actor_id: "script", action: "grant", target_id: "r1", detail: '{"role":"admin"}' });
+        await op("audit.add", { at: "2026-12-12T11:01:00", actor_id: "r1", action: "grant", target_id: "r2", detail: '{"role":"caster"}' });
+        const rows = (await op("audit.list", { limit: 2 })).body.result;
+        expect(rows.map((r: any) => r.target_id)).toEqual(["r2", "r1"]);
+    });
+});
+
+describe("tournament documents", () => {
+    it("numbers ids per kind, refuses a stale write and lists by tournament and by player", async () => {
+        const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+        expect([await res("tdoc.next_id", { kind: "match" }), await res("tdoc.next_id", { kind: "match" }), await res("tdoc.next_id", { kind: "tournament" })]).toEqual(["TM1", "TM2", "TR1"]);
+        expect((await op("tdoc.next_id", { kind: "lobby" })).status).toBe(422);
+        const doc = (status: string) => ({ kind: "match", id: "TM1", data: JSON.stringify({ status }), tournament_id: "TR1", account_a: "P1", account_b: "P2", status, at: "t" });
+        expect(await res("tdoc.put", { ...doc("open"), expected: 0 })).toBe(1);
+        expect(await res("tdoc.put", { ...doc("again"), expected: 0 })).toBeNull();
+        expect(await res("tdoc.put", { ...doc("started"), expected: 1 })).toBe(2);
+        expect(await res("tdoc.put", { ...doc("late"), expected: 1 })).toBeNull();
+        expect(await res("tdoc.get", { kind: "match", id: "TM1" })).toEqual({ data: '{"status":"started"}', version: 2 });
+        expect((await res("tdoc.list", { kind: "match", account: "P2", limit: 10 })).length).toBe(1);
+        expect(await res("tdoc.list", { kind: "match", tournament_id: "TR9", limit: 10 })).toEqual([]);
+    });
+
+    it("lists the registrations of a match by ref_id and status", async () => {
+        const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+        expect(await res("tdoc.next_id", { kind: "registration" })).toBe("CR1");
+        const reg = (id: string, ref: string, status: string) => ({ kind: "registration", id, data: JSON.stringify({ id, status }), tournament_id: "TR1", account_a: "P5", ref_id: ref, status, at: "t", expected: 0 });
+        await res("tdoc.put", reg("CR1", "TM1", "pending"));
+        await res("tdoc.put", reg("CR2", "TM1", "approved"));
+        await res("tdoc.put", reg("CR3", "TS1", "pending"));
+        expect((await res("tdoc.list", { kind: "registration", ref_id: "TM1", limit: 10 })).length).toBe(2);
+        expect((await res("tdoc.list", { kind: "registration", status: "pending", limit: 10 })).map((r: any) => JSON.parse(r.data).id)).toEqual(["CR1", "CR3"]);
+        expect((await res("tdoc.list", { kind: "registration", ref_id: "TM1", status: "approved", limit: 10 })).length).toBe(1);
+    });
+});
+
+describe("cast audit and sessions", () => {
+    it("counts failures, keeps the latest lock row and the sessions", async () => {
+        const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+        const row = (at: string, account_id: string, outcome: string, addr_hash = "h1") => res("cast.audit_add", { at, account_id, game_id: "E1", addr_hash, outcome, reason: "passphrase" });
+        await row("2026-12-12T10:00:00+00:00", "P1", "fail");
+        await row("2026-12-12T10:05:00+00:00", "P1", "fail");
+        await row("2026-12-12T10:06:00+00:00", "P2", "fail", "h2");
+        expect(await res("cast.count", { since: "2026-12-12T10:01:00+00:00", outcome: "fail", account_id: "P1", game_id: "E1" })).toBe(1);
+        expect(await res("cast.count", { since: "2026-12-12T09:00:00+00:00", outcome: "fail", addr_hash: "h2" })).toBe(1);
+        expect(await res("cast.lock_state", { account_id: "P1", game_id: "E1" })).toBeNull();
+        await row("2026-12-12T10:07:00+00:00", "P1", "locked");
+        await row("2026-12-12T10:08:00+00:00", "P1", "cleared");
+        expect(await res("cast.lock_state", { account_id: "P1", game_id: "E1" })).toEqual({ outcome: "cleared", at: "2026-12-12T10:08:00+00:00" });
+        expect((await res("cast.audit_list", { game_id: "E1", limit: 2 })).map((r: any) => r.outcome)).toEqual(["cleared", "locked"]);
+        await res("cast.session_add", { token_hash: "th", account_id: "P1", game_id: "E1", registration_id: "CR1", at: "t" });
+        await res("cast.session_add", { token_hash: "th", account_id: "P1", game_id: "E1", registration_id: "CR1", at: "t" });   // (a repeat after a lost answer changes nothing)
+        expect((await res("cast.session_get", { token_hash: "th" })).registration_id).toBe("CR1");
+        expect(await res("cast.session_get", { token_hash: "nope" })).toBeNull();
+    });
+});

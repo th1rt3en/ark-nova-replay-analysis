@@ -203,6 +203,29 @@ class PageFiles(StaticFiles):
         return await super().get_response(path, scope)
 
 
+def _tournament_docs(st: Settings, accounts):
+    """Where the tournament documents are kept: next to the accounts (D1 through the Worker, or the dev server's SQLite file), else in memory (tests)."""
+    from ark_nova.tournaments.store import MemoryDocs, SqliteDocs
+    store = accounts.store
+    if type(store).__name__ == "D1AccountStore":
+        from ark_nova.tournaments.d1 import D1Docs
+        return D1Docs(store.c)
+    if type(store).__name__ == "SqliteStore" and st.accounts_db:
+        return SqliteDocs(st.accounts_db)
+    return MemoryDocs()
+
+
+def _cast_store(st: Settings, accounts):
+    """The unlock audit and the cast sessions, next to the tournament documents."""
+    from ark_nova.tournaments.caststore import D1CastStore, MemoryCastStore, SqliteCastStore
+    store = accounts.store
+    if type(store).__name__ == "D1AccountStore":
+        return D1CastStore(store.c)
+    if type(store).__name__ == "SqliteStore" and st.accounts_db:
+        return SqliteCastStore(st.accounts_db)
+    return MemoryCastStore()
+
+
 def create_app(settings: Settings | None = None, index: TableIndex | None = None, logs: LogStore | None = None, live=None, minigames=None, accounts=None, contributions=None, fork_store=None) -> FastAPI:
     app = FastAPI(title="Ark Nova replay")
     app.state.settings = settings or Settings.from_env()
@@ -226,7 +249,10 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     app.middleware("http")(rate_limit_middleware)
     app.add_middleware(BodyLimitMiddleware)                                    # (added last, so it runs first: the bytes that arrive are counted, whatever the headers say)
     # Features switched off (DISABLED_FEATURES): their public routes answer "coming soon". The replay and the fork stay; the internal routes (the daily rollover) keep working.
-    gated = {"live": ("/api/games", "/api/live", "/api/lobbies", "/api/chat"), "accounts": ("/api/auth", "/api/players", "/api/leaderboard", "/api/maps"), "minigames": ("/api/minigames",), "sandbox": ("/api/sandbox",)}
+    gated = {"live": ("/api/games", "/api/live", "/api/lobbies", "/api/chat"), "accounts": ("/api/auth", "/api/players", "/api/leaderboard", "/api/maps", "/api/admin/roles", "/api/admin/audit"), "minigames": ("/api/minigames",), "sandbox": ("/api/sandbox",)}
+    gated["casting"] = ("/api/tournaments", "/api/series", "/api/matches", "/api/casting", "/api/cast/")             # (the tournaments need the live games and the accounts too: off with any of the three)
+    for needs in ("live", "accounts"):
+        gated[needs] = gated[needs] + gated["casting"]
     blocked = tuple(path for name, paths in gated.items() if name in st.disabled_features for path in paths)
     fork_off = "fork" in st.disabled_features                                  # (owner 2026-12-07: the fork off on production; the replay stays)
     if blocked or fork_off:
@@ -255,10 +281,16 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         add_routes(app, live, st.live_keeper_url.replace("https://", "wss://").replace("http://", "ws://") if st.live_keeper_url else "")
     app.state.live = live
     app.state.accounts = accounts
+    app.state.roles = None
     if accounts is not None:
+        from ark_nova.accounts.roles import RoleService
         from ark_nova.api.accounts import add_routes as add_account_routes
         from ark_nova.api.accounts import turnstile_verifier
-        add_account_routes(app, accounts, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()], st.turnstile_site_key, turnstile_verifier(st.turnstile_secret) if st.turnstile_secret and st.turnstile_site_key else None)
+        from ark_nova.api.admin import add_routes as add_admin_routes
+        origins = [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()]
+        app.state.roles = RoleService(accounts.store)                              # (the notices to the admins are wired with the lobbies below, when they exist)
+        add_account_routes(app, accounts, origins, st.turnstile_site_key, turnstile_verifier(st.turnstile_secret) if st.turnstile_secret and st.turnstile_site_key else None, roles=app.state.roles)
+        add_admin_routes(app, accounts, app.state.roles, origins)
     app.state.maps = None
     if accounts is not None:                                                        # the maps made in the map editor, saved per account
         from ark_nova.accounts.maps import MapService
@@ -273,6 +305,15 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         app.state.lobbies = LobbyService(live, HttpLobbies(st.live_keeper_url, st.internal_secret) if keeper_on else MemoryLobbies(),
                                          ws_url=st.live_keeper_url.replace("https://", "wss://").replace("http://", "ws://").rstrip("/") + "/lobbies-ws" if keeper_on else None, secret=st.internal_secret if keeper_on else None, maps=app.state.maps)       # (the pages' push socket: the Worker's /lobbies-ws)
         add_lobby_routes(app, app.state.lobbies, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()])
+        app.state.roles.notify = app.state.lobbies.tell                            # (a role change is told to every admin: the one-shot notices of the pages)
+        from ark_nova.api.tournaments import add_routes as add_tournament_routes
+        from ark_nova.tournaments.service import MatchService
+        from ark_nova.tournaments.casters import CasterService
+        app.state.matches = MatchService(_tournament_docs(st, accounts), accounts.store, app.state.roles, live=live, notify=app.state.lobbies.tell)
+        app.state.casters = CasterService(app.state.matches)
+        from ark_nova.tournaments.cast import CastService
+        app.state.cast = CastService(app.state.casters, _cast_store(st, accounts), secret=st.internal_secret or None)
+        add_tournament_routes(app, accounts, app.state.matches, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()], casters=app.state.casters, cast=app.state.cast)
     if live is not None:                                                            # the chat of the tables (and, with the accounts, of the lobbies)
         from ark_nova.api.chat import add_routes as add_chat_routes
         from ark_nova.live.chat import ChatService, HttpChat, MemoryChat

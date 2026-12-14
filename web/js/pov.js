@@ -64,9 +64,11 @@ export function refreshLabels() {                                  // the move l
 
 // The point of view is set by the eye next to each player's name in the info box (side-panel.js): exactly one eye is open, S.pov = 0 / 1 = the game as that player saw it. Opening the closed eye
 // closes the other one (there is no way to see both hands at once); the open eye cannot be closed. (S.pov = null only in a live game, where the server decides what a seat sees.)
-export const eyeOpen = (seat) => seesAll() || S.pov === seat;          // (a fork / the sandbox shows both hands: both eyes are open, whatever S.pov is)
-export const eyeLocked = (seat) => seesAll() || S.pov === seat;                    // (an open eye: clicking it does nothing)
+const casting = () => PLAY && S.cast.on;                                  // (the caster view of a tournament game: the eyes choose the side, cast.js)
+export const eyeOpen = (seat) => (casting() ? S.pov === seat : seesAll() || S.pov === seat);          // (a fork / the sandbox shows both hands: both eyes are open, whatever S.pov is)
+export const eyeLocked = (seat) => (casting() ? S.pov === seat : seesAll() || S.pov === seat);        // (an open eye: clicking it does nothing)
 export function toggleEye(seat) {
+  if (casting()) { if (S.pov !== seat) document.dispatchEvent(new CustomEvent('castpov', { detail: seat })); return; }       // (cast.js draws that seat's view)
   if (seesAll() || S.pov === seat) return;
   S.pov = seat;
   applyPov();
@@ -112,7 +114,7 @@ function applyPov() {
 
 // The eye of a player sits in the tab above the player's zoo (zoo.js).
 export function eyeButton(seat) {                                          // open eye = this player's cards are shown; exactly one eye is open, opening the other closes it
-  if (PLAY || MINIGAME) return document.createTextNode('');                     // (a live game: no eyes, the server decides what a seat sees)
+  if ((PLAY && !S.cast.on) || MINIGAME) return document.createTextNode('');     // (a live game: no eyes, the server decides what a seat sees; a caster has both seats' views: the eyes switch, cast.js)
   const open = eyeOpen(seat), locked = eyeLocked(seat), nm = S.replay.players[seat].name;
   const b = el('button', 'poveye' + (open ? '' : ' closed') + (locked ? ' only' : ''));
   b.type = 'button';

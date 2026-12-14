@@ -2210,3 +2210,19 @@ body.viewer .board .placebtn.cancelbtn circle { fill: #db2421; }
 body.viewer .board .placebtn.cancelbtn .glyph { stroke: #fff; }
 body.viewer .board .placebtn, body.viewer .board .placebtn * { cursor: var(--cur-hand); }
 body.viewer .board .placebtn.okbtn.off, body.viewer .board .placebtn.okbtn.off * { cursor: var(--cur-arrow); }
+/* 150: the live cursor of the chosen player on the caster page (cast.js): drawn in the 1920-px layout (it is zoomed with the body), never takes the mouse */
+.castcursor { position: absolute; z-index: 9000; width: 22px; height: 28px; pointer-events: none; transition: left 0.1s linear, top 0.1s linear; }
+.castcursor[hidden] { display: none; }
+.castcursor i { position: absolute; left: 0; top: 0; width: 22px; height: 28px; background: var(--gold, #F2B705); border: 0; clip-path: polygon(0 0, 100% 72%, 55% 70%, 75% 100%, 60% 100%, 42% 74%, 0 100%); filter: drop-shadow(0 0 1px #1F1A17) drop-shadow(0 0 1px #1F1A17); }
+.castcursor .castcursorlabel { position: absolute; left: 24px; top: 22px; white-space: nowrap; padding: 1px 8px; border: 2px solid var(--ink, #1F1A17); border-radius: 999px; background: #FFF8E6; color: var(--ink, #1F1A17); font: 600 14px 'Park Label', system-ui, sans-serif; }
+.castcursor .castcursorlabel:empty { display: none; }
+.casthl { outline: 4px solid var(--gold, #F2B705) !important; outline-offset: 2px; }
+.castchatwarn { margin: 4px 0; padding: 2px 8px; border: 2px solid var(--ink, #1F1A17); border-radius: 10px; background: var(--gold, #F2B705); font: 600 13px 'Park Label', system-ui, sans-serif; }
+/* the casting rows of the settings' Control tab (cast.js `drawBar`, settings.js #castSettings; changelog 154): rows like the others, no zone of their own */
+body.viewer #settingsModal .setcast:not([hidden]) { display: contents; }
+body.viewer #settingsModal .castrow .setvalue { margin-left: auto; font: 700 18px 'Nunito Sans', system-ui, sans-serif; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.viewer #settingsModal .castbtn { flex: none; height: 48px; padding: 0 22px; cursor: var(--cur-hand); border: 4px solid var(--ink); border-radius: 999px; background: #FFF6DC; font: 700 19px/1 'Nunito Sans', system-ui, sans-serif; color: var(--ink); }
+body.viewer #settingsModal .castbtn:hover { background: var(--tc); }
+body.viewer #settingsModal .castunlock { display: flex; gap: 10px; margin-left: auto; }
+body.viewer #settingsModal .castunlock input { width: 260px; height: 48px; box-sizing: border-box; padding: 0 16px; border: 4px solid var(--ink); border-radius: 999px; background: #fff; font: 700 17px 'Nunito Sans', system-ui, sans-serif; }
+body.viewer #settingsModal .castmsg { height: auto; padding: 6px 0; border-top: 0; color: #A3262A; font: 700 17px 'Nunito Sans', system-ui, sans-serif; }

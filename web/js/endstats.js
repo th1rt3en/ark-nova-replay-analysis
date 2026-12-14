@@ -1,5 +1,5 @@
 // The end of a live game: the score cards, the sources of the points and the comparison of the two players.
-// `EndStats.render(box, { names, scores, winner, conceded, status, stats })` fills `box`; `stats` = [one dict per player] of the engine (engine/gamestats.py).
+// `EndStats.render(box, { names, scores, winner, conceded, status, stats, tieToSecond })` fills `box`; `stats` = [one dict per player] of the engine (engine/gamestats.py).
 // Used by the end page (end.html) and by the play page, where it replaces the player boards when the game ends (play.js).
 (function () {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -10,13 +10,16 @@
   function scoreCards(box, d) {
     const { names, scores, winner, conceded, status, reason } = d;
     const abandoned = status === 'abandoned';
-    const tie = !abandoned && (winner === null || winner === undefined) && scores.length === 2 && scores[0] === scores[1];
-    const win = winner === 0 || winner === 1 ? winner : null;
+    const even = !abandoned && (winner === null || winner === undefined) && scores.length === 2 && scores[0] === scores[1];
+    const second = even && !!d.tieToSecond;                                 // (a tournament match: a true tie is won by the player who went second, seat 1)
+    const tie = even && !second;
+    const win = second ? 1 : winner === 0 || winner === 1 ? winner : null;
     const head = el('div', 'esresult');
     head.append(el('h2', 'eshead', abandoned ? 'Game abandoned' : tie ? "It's a tie" : win === null ? 'Game over' : names[win] + ' wins'));
     head.append(el('div', 'esnote', abandoned ? 'Both players agreed to abandon the game: there is no winner.'
       : reason === 'overtime' && (conceded === 0 || conceded === 1) ? 'Won on overtime: ' + names[conceded] + "'s clock ran out · the scores are those of the position"
-      : (conceded === 0 || conceded === 1) ? names[conceded] + ' conceded · the scores are those of the position when they gave up' : 'The game ended normally'));
+      : (conceded === 0 || conceded === 1) ? names[conceded] + ' conceded · the scores are those of the position when they gave up'
+      : second ? 'A tie on points: in a tournament match the player who went second wins' : 'The game ended normally'));
     box.append(head);
     const board = el('div', 'esboard');
     for (const i of [0, 1]) {

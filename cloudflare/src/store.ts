@@ -137,6 +137,77 @@ const OPS: Record<string, Op> = {
         return out.meta.changes > 0 ? first(db, "SELECT * FROM custom_maps WHERE id = ?", str(a.id)) : null;
     },
     "cmap.delete": async (db, a) => (await db.prepare("DELETE FROM custom_maps WHERE id = ? AND account_id = ?").bind(str(a.id), str(a.account_id)).run()).meta.changes > 0,
+    // ---- roles (migrations/0006_roles.sql): a revoked role keeps its row (revoked_at set); the last admin cannot be revoked, checked in the statement that revokes
+    "role.of": async (db, a) => (await db.prepare("SELECT role FROM account_roles WHERE account_id = ? AND revoked_at = '' ORDER BY role").bind(str(a.account_id)).all<{ role: string }>()).results.map((r) => r.role),
+    "role.holders": async (db) => (await db.prepare("SELECT account_id, role, granted_by, granted_at FROM account_roles WHERE revoked_at = '' ORDER BY role, granted_at, account_id").all()).results,
+    "role.grant": async (db, a) => (await db.prepare("INSERT INTO account_roles (account_id, role, granted_by, granted_at) VALUES (?, ?, ?, ?) ON CONFLICT (account_id, role) DO UPDATE SET granted_by = excluded.granted_by, granted_at = excluded.granted_at, revoked_at = '', revoked_by = '' WHERE revoked_at != ''")
+        .bind(str(a.account_id), str(a.role), str(a.by), str(a.at)).run()).meta.changes > 0,
+    "role.revoke": async (db, a) => {
+        const acct = str(a.account_id), role = str(a.role);
+        const out = await db.prepare("UPDATE account_roles SET revoked_at = ?, revoked_by = ? WHERE account_id = ? AND role = ? AND revoked_at = '' AND (role != 'admin' OR (SELECT COUNT(*) FROM account_roles WHERE role = 'admin' AND revoked_at = '') > 1)")
+            .bind(str(a.at), str(a.by), acct, role).run();
+        if (out.meta.changes > 0) return "revoked";
+        return (await first(db, "SELECT 1 AS x FROM account_roles WHERE account_id = ? AND role = ? AND revoked_at = ''", acct, role)) ? "last_admin" : "absent";
+    },
+    "audit.add": async (db, a) => {
+        await db.prepare("INSERT INTO admin_audit (at, actor_id, action, target_id, detail) VALUES (?, ?, ?, ?, ?)").bind(str(a.at), str(a.actor_id), str(a.action), str(a.target_id ?? ""), str(a.detail ?? "{}")).run();
+        return null;
+    },
+    "audit.list": async (db, a) => (await db.prepare("SELECT id, at, actor_id, action, target_id, detail FROM admin_audit ORDER BY id DESC LIMIT ?").bind(Math.min(500, num(a.limit))).all()).results,
+    // ---- tournament documents (migrations/0007_tournaments.sql): a write names the version it replaces (0 = new), so two writes at once cannot both win
+    "tdoc.next_id": async (db, a) => {
+        const kind = str(a.kind), prefix = ({ tournament: "TR", series: "TS", match: "TM", registration: "CR" } as Record<string, string>)[kind];
+        if (!prefix) throw new Error("unknown kind");
+        const row = await db.prepare("INSERT INTO counters (name, value) VALUES (?, 1) ON CONFLICT(name) DO UPDATE SET value = value + 1 RETURNING value").bind("tdoc_" + kind).first<{ value: number }>();
+        return prefix + row!.value;
+    },
+    "tdoc.get": (db, a) => first(db, "SELECT data, version FROM tournament_docs WHERE kind = ? AND id = ?", str(a.kind), str(a.id)),
+    "tdoc.put": async (db, a) => {
+        const expected = num(a.expected), at = str(a.at);
+        const cols = [str(a.tournament_id ?? ""), str(a.account_a ?? ""), str(a.account_b ?? ""), str(a.status ?? ""), str(a.ref_id ?? "")];
+        const out = expected === 0
+            ? await db.prepare("INSERT OR IGNORE INTO tournament_docs (kind, id, tournament_id, account_a, account_b, status, ref_id, version, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)")
+                .bind(str(a.kind), str(a.id), ...cols, str(a.data), at, at).run()
+            : await db.prepare("UPDATE tournament_docs SET tournament_id = ?, account_a = ?, account_b = ?, status = ?, ref_id = ?, version = version + 1, data = ?, updated_at = ? WHERE kind = ? AND id = ? AND version = ?")
+                .bind(...cols, str(a.data), at, str(a.kind), str(a.id), expected).run();
+        return out.meta.changes > 0 ? expected + 1 : null;
+    },
+    "tdoc.list": async (db, a) => {
+        let sql = "SELECT data, version FROM tournament_docs WHERE kind = ?";
+        const args: unknown[] = [str(a.kind)];
+        if (a.tournament_id != null) { sql += " AND tournament_id = ?"; args.push(str(a.tournament_id)); }
+        if (a.ref_id != null) { sql += " AND ref_id = ?"; args.push(str(a.ref_id)); }
+        if (a.status != null) { sql += " AND status = ?"; args.push(str(a.status)); }
+        if (a.account != null) { sql += " AND (account_a = ? OR account_b = ?)"; args.push(str(a.account), str(a.account)); }
+        return (await db.prepare(sql + " ORDER BY rowid LIMIT ?").bind(...args, Math.min(1000, num(a.limit ?? 500))).all()).results;
+    },
+    // ---- the caster view's unlocking (migrations/0008_cast.sql)
+    "cast.audit_add": async (db, a) => {
+        await db.prepare("INSERT INTO cast_audit (at, account_id, game_id, addr_hash, outcome, reason) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind(str(a.at), str(a.account_id ?? ""), str(a.game_id ?? ""), str(a.addr_hash ?? ""), str(a.outcome), str(a.reason ?? "")).run();
+        return null;
+    },
+    "cast.count": async (db, a) => {
+        let sql = "SELECT COUNT(*) AS n FROM cast_audit WHERE at >= ? AND outcome = ?";
+        const args: unknown[] = [str(a.since), str(a.outcome)];
+        for (const col of ["account_id", "game_id", "addr_hash"]) if (a[col] != null) { sql += ` AND ${col} = ?`; args.push(str(a[col])); }
+        return (await db.prepare(sql).bind(...args).first<{ n: number }>())!.n;
+    },
+    "cast.lock_state": (db, a) => first(db, "SELECT outcome, at FROM cast_audit WHERE account_id = ? AND game_id = ? AND outcome IN ('locked', 'cleared') ORDER BY id DESC LIMIT 1",
+        str(a.account_id), str(a.game_id)),
+    "cast.audit_list": async (db, a) => {
+        const limit = Math.min(500, num(a.limit ?? 200));
+        const q = a.game_id != null
+            ? db.prepare("SELECT id, at, account_id, game_id, addr_hash, outcome, reason FROM cast_audit WHERE game_id = ? ORDER BY id DESC LIMIT ?").bind(str(a.game_id), limit)
+            : db.prepare("SELECT id, at, account_id, game_id, addr_hash, outcome, reason FROM cast_audit ORDER BY id DESC LIMIT ?").bind(limit);
+        return (await q.all()).results;
+    },
+    "cast.session_add": async (db, a) => {
+        await db.prepare("INSERT OR IGNORE INTO cast_sessions (token_hash, account_id, game_id, registration_id, created_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(str(a.token_hash), str(a.account_id), str(a.game_id), str(a.registration_id), str(a.at)).run();
+        return null;
+    },
+    "cast.session_get": (db, a) => first(db, "SELECT token_hash, account_id, game_id, registration_id, created_at FROM cast_sessions WHERE token_hash = ?", str(a.token_hash)),
     // ---- mini games
     "mg.get_puzzle": (db, a) => first(db, "SELECT * FROM minigame_puzzles WHERE game_key = ? AND day = ?", str(a.game_key), str(a.day)),
     "mg.create_puzzle": async (db, a) => {

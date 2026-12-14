@@ -69,6 +69,7 @@ function knobSlider(values, current, label, onPick, format = (v) => v + 'x') {
 }
 // the little icon chip in front of every setting (css `.setico`): a drawn glyph on a pastel tile
 const ICONS = {
+  cast: ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7', '#f2c46d'], cursor: ['M5 3l14 8.5-6.2 1.3L9.5 19z', '#c9b6ef'],
   people: ['M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.3 3.3 0 0 1 0 6.4M18 14.3c2.2.6 3.5 2.7 3.5 5.7', '#b9dc9c'], snake: ['M3 17c2.5 0 3.5-1.5 3.5-3.5S5 10 7.5 8.5 12 8 12 10.5s-2 4.5.5 5.5 4-1 4-3-2-3 0-4.5 3.5-.5 4 1', '#c9b8e8'],
   keys: ['M3 7h18v10H3zM7 10.5h.01M10.5 10.5h.01M14 10.5h.01M17.5 10.5h.01M8 14h8', '#9fc3ee'], music: ['M4 15v-3a8 8 0 0 1 16 0v3M4 15h3v5H4zM17 15h3v5h-3z', '#f4a6a0'], mvol: ['M6 20v-6M6 10V4M12 20v-9M12 7V4M18 20v-4M18 12V4M4 14h4M10 7h4M16 16h4', '#f2d36b'],
   speed: ['M4 5l8 7-8 7zM12 5l8 7-8 7z', '#e58b6b'], log: ['M5 4h14v16H5zM8 8.5h8M8 12h8M8 15.5h5', '#f3c98b'], order: ['M7 4v16M4 17l3 3 3-3M13 6h7M13 11h5M13 16h3', '#b8d98f'], anim: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM10 8.5l5.5 3.5-5.5 3.5z', '#7fc3dd'], stopwatch: ['M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4.5l3 1.8M9.5 2h5M12 2v3', '#F4B63F'], time: ['M3 12h18M6 8v8M12 6v12M18 9v6', '#8fd09a'], shield: ['M12 2.5L19.5 4.5 18.3 8.2 21 10.5C21 16.5 16.5 20 12 21.5 7.5 20 3 16.5 3 10.5L5.7 8.2 4.5 4.5z', '#cdb8e8'], actions: ['M8 3h11v18H8zM8 7H4.5M8 12H4.5M8 17H4.5M12 8h4M12 12h4', '#d98ee0'],
@@ -79,6 +80,7 @@ const ICONS = {
   statue: ['M4 20h16M7 20V10M12 20V10M17 20V10M4 10h16L12 4z', '#cdb8e8'], panda: ['M12 20.5c4.4 0 7.5-2.8 7.5-6.3S16.4 8.5 12 8.5s-7.5 2.2-7.5 5.7 3.1 6.3 7.5 6.3zM5.8 10.2A2.7 2.7 0 1 1 9 7.2M18.2 10.2A2.7 2.7 0 1 0 15 7.2', '#e4e0d4', '<ellipse cx="8.8" cy="13.5" rx="1.7" ry="2.2" transform="rotate(18 8.8 13.5)"/><ellipse cx="15.2" cy="13.5" rx="1.7" ry="2.2" transform="rotate(-18 15.2 13.5)"/><ellipse cx="12" cy="16.8" rx="1.3" ry="0.9"/>'],
 };
 const chip = (k) => { const [d, c, extra = ''] = ICONS[k], i = el('i', 'setico ico-' + k); i.style.background = c; i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/>' + (extra ? '<g fill="#17262B" stroke="none">' + extra + '</g>' : '') + '</svg>'; return i; };
+export const settingsChip = (k) => chip(k);                              // (cast.js builds its rows of the Control tab with it)
 export function setupSettings() {
   const st = read();
   S.previewBuilding = st.bpreview !== false;                              // default: on
@@ -343,8 +345,9 @@ export function setupSettings() {
   osel.onchange = () => { S.logOrder = { ...S.logOrder, [placeKey()]: osel.value === 'newest' ? 'newest' : 'oldest' }; save(); placeLog(); };
   logRow.append(el('span', 'setlabel', 'Log'), dropdown(lsel));
   orderRow.append(el('span', 'setlabel', 'Log order'), dropdown(osel));
+  const castBox = el('div', 'setcast'); castBox.id = 'castSettings'; castBox.hidden = true;          // the casting rows of a tournament game (cast.js `drawBar`: the players' note, the caster's unlock / cursor / leave), empty elsewhere
   const tabs = el('div', 'settabs'); tabs.setAttribute('role', 'tablist');       // Control | Board | Cards | Sound: the rows are grouped on four tabs; the one last used stays open while the page is open
-  const panels = [['Control', [[animRow, 'anim'], [animationRow, 'stopwatch'], [egRow, 'shield'], [tlRow, 'time'], [speedRow, 'speed'], [logRow, 'log'], [orderRow, 'order']]], ['Board', [[zooRow, 'boards'], [bswRow, 'swap'], [modeRow, 'hand'], [playedRow, 'played'], [asRow, 'actions'], [pvRow, 'lens'], [ebRow, 'frame']]], ['Cards', [[handRow, 'played'], [dcRow, 'discount'], [statueRow, 'statue'], [snakeRow, 'panda']]], ['Sound', [[volRow, 'sound'], [musicRow, 'music'], [mvolRow, 'mvol'], [stepRow, 'note'], [sndRow, 'paw']]]].map(([name, rows], i) => {
+  const panels = [['Control', [[animRow, 'anim'], [animationRow, 'stopwatch'], [egRow, 'shield'], [tlRow, 'time'], [speedRow, 'speed'], [logRow, 'log'], [orderRow, 'order'], [castBox, null]]], ['Board', [[zooRow, 'boards'], [bswRow, 'swap'], [modeRow, 'hand'], [playedRow, 'played'], [asRow, 'actions'], [pvRow, 'lens'], [ebRow, 'frame']]], ['Cards', [[handRow, 'played'], [dcRow, 'discount'], [statueRow, 'statue'], [snakeRow, 'panda']]], ['Sound', [[volRow, 'sound'], [musicRow, 'music'], [mvolRow, 'mvol'], [stepRow, 'note'], [sndRow, 'paw']]]].map(([name, rows], i) => {
     const pn = el('div', 'setpanel'); pn.setAttribute('role', 'tabpanel'); for (const [r, k] of rows) { if (k) r.prepend(chip(k)); pn.append(r); }
     const b = el('button', 'settab', name); b.type = 'button'; b.setAttribute('role', 'tab');
     b.onclick = () => showTab(i);

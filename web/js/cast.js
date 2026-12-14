@@ -1,0 +1,383 @@
+// [module] The caster view of a tournament game on the play page (docs/casting_plan.md 7.4): a spectator whose account may cast this game finds a "Caster view" row in
+// the Control tab of the settings (gear), types the passphrase (POST /api/cast/<id>/unlock) and gets a cast session (kept in sessionStorage: closing the tab ends it, a reload keeps it). The page then drops the spectator
+// socket and opens a caster socket (`/ws/<id>?cast=1`, the cast ticket is its first message, renewed over the socket before it expires). Every pushed caster state holds
+// both seat views: the page draws the chosen side's view (both hands stay shown); the eyes next to the names switch the side. The log is the chosen player's: their
+// words and what they could not see hidden (each seat's lines, kept for every move the page saw and read from GET /api/cast/<id>/log for the others), built again for
+// every switch of side, every reload and every gap after a lost connection (`rebuild`). No action bar, no decisions (the page stays a spectator: S.play.seat is null). State: S.cast (state.js). Everything is drawn as text.
+// The live cursor (7.5): a caster page tells the Table object whose cursor it follows ({type: "watch", seat}: the chosen side, null while the cursor is hidden); a
+// player's page sends its cursor over the seat socket only while its seat is followed (pushed `casters` message, `watch`): a sample every SAMPLE_MS when it moved by
+// MOVE_PX or reached another target, BATCH samples to a message (so a few messages a second): the position in the 1920-px layout and the card / action card / building
+// under it. The Table object relays it to the casters that follow that seat; the caster page plays a batch back at the pace it was taken, draws the cursor with a label
+// and outlines the same thing on its own page (its layout may differ). A caster can hide it (localStorage `cast.cursor`, which also stops the player's page sending).
+import { $, el, title } from './util.js';
+import { S } from './state.js';
+import { render } from './main.js';
+import { playStep, pushLive } from './play.js';
+import { liveLineSteps, logLines } from './live-lines.js';
+import { stageBreaks } from './break-stages.js';
+import { cardName } from './cards.js';
+import { buildMoveList, go } from './playback.js';
+import { settingsChip } from './settings.js';
+
+const C = S.cast, P = S.play;
+const RENEW_MS = 8 * 60 * 1000;                                              // (a cast ticket lasts 10 minutes)
+const key = () => 'cast.' + P.id;
+const SAMPLE_MS = 100, BATCH = 3, MOVE_PX = 3, CURSOR_KEY = 'cast.cursor', CURSOR_ID = /^[A-Za-z0-9_|.,:#-]{1,32}$/;
+const DESIGN_W = 1920, DESIGN_H = 8000;                                      // (the Table object refuses a sample outside these)
+
+async function api(path, method = 'GET', body, session = C.session) {
+  const headers = { 'Content-Type': 'application/json', ...(session ? { 'X-Cast-Session': session } : {}) };
+  const res = await fetch('/api/cast/' + encodeURIComponent(P.id) + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+  return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
+}
+
+const clone = (x) => JSON.parse(JSON.stringify(x));
+// The view to draw for the side `pov`: that seat's view (its prompt, its hidden choices), with the other seat's player record taken from that seat's own view (its hand,
+// its endgame cards, what only it knows).
+function merged(seats, pov) {
+  const mine = seats && seats[String(pov)], theirs = seats && seats[String(1 - pov)];
+  if (!mine || !mine.view) return null;
+  const v = clone(mine.view);
+  if (theirs && theirs.view && Array.isArray(theirs.view.players) && Array.isArray(v.players) && theirs.view.players[1 - pov]) v.players[1 - pov] = clone(theirs.view.players[1 - pov]);
+  return v;
+}
+
+// ---- the log of the chosen side ---------------------------------------------------------------------------------------------------------------
+const seen = new Map();                                                      // version -> the caster state of that move (both seats), for every move the page saw
+let logEntries = [];                                                         // GET /api/cast/<id>/log: [{version, label, seats: {0, 1}, subs: {0, 1}}], every move of the game
+let queue = Promise.resolve();                                               // (the pushes are taken one after the other: a gap waits for the log)
+
+async function loadLog() {
+  const r = await api('/log').catch(() => null);
+  if (r && r.ok && Array.isArray(r.body.log)) logEntries = r.body.log.filter((e) => e && typeof e.version === 'number');
+}
+// What the page of seat `pov` was sent for this move (its line, its lines one by one with its boards), without its decision.
+function item(m, pov) {
+  const s = (m.seats && m.seats[String(pov)]) || {};
+  return { version: m.version, status: m.status, label: s.label || '', view: s.view, subs: s.subs, sub_label: s.sub_label };
+}
+// A move the page saw: its lines on the seat's own boards, then the move's own step on the board with both hands.
+function stepsOf(m, pov, index) {
+  const p = item(m, pov), full = merged(m.seats, pov);
+  if (!p.view || !full) return [];
+  return liveLineSteps(p, playStep({ ...p, view: full }, index)).map((st) => ({ ...st, actions: [], options: null }));
+}
+// Every step again, for the chosen side, up to the version `upTo`: the moves the page saw with their boards, the others as text steps on the board of now (as a page
+// opened in the middle of a game shows them). The page stays on the move it showed, or goes to the end when it was there.
+function rebuild(upTo) {
+  const now = C.latest && merged(C.latest.seats, C.pov);
+  if (!now) return;
+  const pov = String(C.pov), out = [], byLog = new Map(logEntries.map((e) => [e.version, e]));
+  const versions = [...new Set([...byLog.keys(), ...seen.keys()])].filter((v) => v <= upTo).sort((x, y) => x - y);
+  for (const v of versions) {
+    if (seen.has(v)) { out.push(...stepsOf(seen.get(v), C.pov, out.length)); continue; }
+    const e = byLog.get(v), label = (e.seats && e.seats[pov]) || e.label;
+    if (!label) continue;
+    for (const x of logLines({ label, subs: (e.subs && e.subs[pov]) || 0 })) {
+      out.push({ ...playStep({ version: v, label: x.label, view: now }, out.length), label: x.label, log_only: true, options: null, actions: [], ...(x.subNext ? { subNext: true } : {}) });
+    }
+  }
+  if (!out.length) out.push(playStep({ version: upTo, label: '', view: now }, 0));
+  out.forEach((st, i) => { st.index = i; });
+  const was = S.replay.steps[S.step], atEnd = !was || S.step >= S.replay.steps.length - 1;
+  S.replay.steps.splice(0, S.replay.steps.length, ...out);
+  stageBreaks(S.replay);
+  buildMoveList();
+  const jump = $('jump');
+  if (jump) jump.max = out.length - 1;
+  let to = out.length - 1;
+  if (!atEnd && was && typeof was.version === 'number') { const k = out.findLastIndex((st) => st.version === was.version); if (k >= 0) to = k; }
+  go(to);
+}
+
+function redraw() {
+  S.pov = C.pov;
+  S.dockSel = { seat: C.pov, kind: 'hand' };
+  S.dockHidden = false;
+  rebuild(P.version);
+  render();
+  drawBar();
+  paintCursor(cursors[C.pov]);
+}
+
+// A caster state (pushed or read): the chosen seat's push (its line and its boards), then its last step gets the board with both hands. A version that skips some (the
+// socket was lost, the page polls) reads the log and builds every step again first, so no move shows in a spectator's words.
+async function castPushNow(m) {
+  if (!m || !m.seats || typeof m.version !== 'number') return;
+  seen.set(m.version, m);
+  if (m.version <= P.version) return;
+  C.latest = m;
+  if (m.version > P.version + 1) {
+    await loadLog();
+    rebuild(m.version - 1);
+    P.version = m.version - 1;
+  }
+  pushLive(item(m, C.pov));
+  const full = merged(m.seats, C.pov), last = S.replay.steps[S.replay.steps.length - 1];
+  if (full && last && last.version === m.version) { last.state = { ...full, main_deck_known: 0 }; render(); }
+  paintCursor(cursors[C.pov]);                                              // (the page was drawn again: outline the target again)
+}
+function castPush(m) { queue = queue.then(() => castPushNow(m)).catch(() => {}); return queue; }
+
+// ---- the live cursor ---------------------------------------------------------------------------------------------------------------------------
+// The thing under a player's cursor, in words both pages know: a card (in the hand dock, the shared area or elsewhere), an action card, a building.
+function targetOf(node) {
+  const e = node && node.closest ? node.closest('[data-key],[data-action-type],[data-bid]') : null;
+  if (!e) return null;
+  const t = e.dataset.key ? { k: e.closest('#dock') ? 'hand' : e.closest('#shared') ? 'display' : 'card', id: e.dataset.key }
+    : e.dataset.actionType ? { k: 'action', id: e.dataset.actionType } : { k: 'building', id: e.getAttribute('data-bid') || '' };
+  return CURSOR_ID.test(t.id) ? t : null;
+}
+
+let pending = null, last = null, batch = [], timer = null, offSent = true;
+const sending = () => P.seat !== null && P.tournament && !!P.watch[P.seat] && P.socket && P.socket.readyState === 1;
+function send(m) { try { P.socket.send(JSON.stringify({ type: 'cursor', ...m })); } catch (e) { /* closing */ } }
+const sameTarget = (a, b) => (!a && !b) || (a && b && a.k === b.k && a.id === b.id);
+// Every SAMPLE_MS: the newest position joins the batch if it moved enough; a full batch, or one that has waited BATCH steps, is sent.
+function tick() {
+  timer = null;
+  if (!sending()) { pending = null; batch = []; return; }
+  const p = pending;
+  pending = null;
+  if (p && (!last || Math.abs(p.x - last.x) >= MOVE_PX || Math.abs(p.y - last.y) >= MOVE_PX || !sameTarget(p.t, last.t))) { batch.push(p); last = p; }
+  if (batch.length && (batch.length >= BATCH || !p)) { send({ s: batch }); batch = []; offSent = false; }
+  if (batch.length || p) timer = setTimeout(tick, SAMPLE_MS);
+}
+function onMove(e) {
+  if (!sending()) return;
+  const z = S.scaled ? S.scale : 1;
+  const x = Math.round(Math.min(DESIGN_W, Math.max(0, (e.clientX + window.scrollX) / z))), y = Math.round((e.clientY + window.scrollY) / z);
+  if (!(y >= 0 && y <= DESIGN_H)) return;
+  const t = targetOf(e.target);
+  pending = t ? { x, y, t } : { x, y };
+  if (!timer) timer = setTimeout(tick, SAMPLE_MS);
+}
+function startSending() {
+  document.addEventListener('mousemove', onMove, { passive: true });
+  document.documentElement.addEventListener('mouseleave', () => {
+    pending = null; batch = []; last = null;
+    if (sending() && !offSent) { send({ off: true }); offSent = true; }
+  });
+}
+
+const cursors = {};                                                          // seat -> its last sample (the caster page)
+let outlined = null;
+const shown = () => { try { return localStorage.getItem(CURSOR_KEY) !== 'off'; } catch (e) { return true; } };
+function labelOf(t) {
+  if (t.k === 'action') return 'Action card: ' + title(t.id);
+  if (t.k === 'building') return title(t.id.split('|')[0].replace(/_/g, ' '));
+  let name = t.id;
+  try { name = cardName(t.id) || t.id; } catch (e) { /* not a card we know */ }
+  return (t.k === 'hand' ? 'Hand: ' : t.k === 'display' ? 'Display: ' : '') + name;
+}
+function findTarget(t, seat) {
+  const q = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/["\\]/g, ''));
+  if (t.k === 'action') return document.querySelector('[data-action-type="' + q(t.id) + '"][data-action-seat="' + seat + '"]:not(.cm-action-shell)');
+  if (t.k === 'building') return document.querySelector('[data-bid="' + q(t.id) + '"][data-bseat="' + seat + '"]');
+  const scope = (t.k === 'hand' ? $('dock') : t.k === 'display' ? $('shared') : null) || document;
+  return scope.querySelector('[data-key="' + q(t.id) + '"]');
+}
+function paintCursor(m) {
+  if (!C.on) return;
+  let dot = $('castcursor');
+  if (!dot) {
+    dot = el('div', 'castcursor');
+    dot.id = 'castcursor';
+    dot.setAttribute('aria-hidden', 'true');
+    dot.append(el('i'), el('span', 'castcursorlabel'));
+    document.body.append(dot);
+  }
+  if (outlined) { outlined.classList.remove('casthl'); outlined = null; }
+  if (!m || m.off || !shown()) { dot.hidden = true; return; }
+  dot.hidden = false;
+  dot.style.left = m.x + 'px';
+  dot.style.top = m.y + 'px';
+  dot.lastChild.textContent = m.t ? labelOf(m.t) : '';                     // (text: a sample comes from a player's page)
+  const node = m.t ? findTarget(m.t, m.seat) : null;
+  if (node) { node.classList.add('casthl'); outlined = node; }
+}
+const playing = {};                                                          // seat -> the timers playing its last batch back
+function cursorPushed(m) {
+  if (m.seat !== 0 && m.seat !== 1) return;
+  (playing[m.seat] || []).forEach(clearTimeout);                            // (a newer batch: the rest of the old one is skipped)
+  const show = (c) => { cursors[m.seat] = c; if (m.seat === C.pov) paintCursor(c); };
+  if (m.off || !Array.isArray(m.s)) { playing[m.seat] = []; show({ seat: m.seat, off: true }); return; }
+  playing[m.seat] = m.s.map((c, i) => setTimeout(() => show({ ...c, seat: m.seat }), i * SAMPLE_MS));
+}
+
+// Whose cursor this caster page follows: the chosen side, none while the cursor is hidden. Told to the Table object (it relays only that seat's cursor here).
+const watchSeat = () => (C.on && shown() ? C.pov : null);
+function sendWatch() { if (C.socket && C.socket.readyState === 1) { try { C.socket.send(JSON.stringify({ type: 'watch', seat: watchSeat() })); } catch (e) { /* closing */ } } }
+
+function setCasters(names, watch) {
+  P.casters = Array.isArray(names) ? names.filter((n) => typeof n === 'string') : [];
+  if (Array.isArray(watch)) P.watch = [watch[0] === true, watch[1] === true];
+  drawBar();
+}
+
+async function ticket() {
+  const r = await api('/ticket', 'POST', {}).catch(() => null);
+  if (r && r.status === 403) { leave('The caster view was taken back.'); return null; }
+  return r && r.ok ? r.body.ticket : null;                                  // (any other failure: try again later)
+}
+
+async function connect() {
+  let base = '';
+  try { base = (await (await fetch('/api/live/config')).json()).ws_base || ''; } catch (e) { /* no config: poll */ }
+  if (!base) {                                                              // (no socket server: ask every 2 seconds, the session is checked every time)
+    C.refresh = setInterval(async () => {
+      const r = await api('/view');
+      if (!r.ok) { if (r.status === 403) leave('The caster view was taken back.'); return; }
+      if (r.body.version > P.version) castPush(r.body);
+    }, 2000);
+    return;
+  }
+  const open = async () => {
+    const t = await ticket();
+    if (!C.on) return;
+    if (!t) { setTimeout(open, 5000); return; }
+    const ws = new WebSocket(base + '/ws/' + encodeURIComponent(P.id) + '?cast=1');
+    C.socket = ws;
+    let ping = null;
+    ws.onopen = () => { ws.send(JSON.stringify({ type: 'ticket', ticket: t, watch: watchSeat() })); ping = setInterval(() => { try { ws.send('ping'); } catch (e) { /* closed */ } }, 25000); };
+    ws.onmessage = (e) => {
+      if (e.data === 'pong') return;
+      let m;
+      try { m = JSON.parse(e.data); } catch (err) { return; }
+      if (m.type === 'state') castPush(m);
+      else if (m.type === 'casters') setCasters(m.names, m.watch);
+      else if (m.type === 'cursor') cursorPushed(m);
+      else if (m.type === 'status') { P.status = m.status; render(); }
+    };
+    ws.onclose = (e) => {
+      clearInterval(ping);
+      if (!C.on) return;
+      if (e.code === 4003) { leave('The caster view was taken back.'); return; }
+      if (['playing', 'waiting'].includes(P.status)) setTimeout(open, 3000);
+    };
+  };
+  await open();
+  C.refresh = setInterval(async () => {                                     // a fresh ticket before the old one expires (the object closes a socket whose ticket has expired)
+    const t = await ticket();
+    if (t && C.socket && C.socket.readyState === 1) C.socket.send(JSON.stringify({ type: 'ticket', ticket: t, watch: watchSeat() }));
+  }, RENEW_MS);
+}
+
+async function enter(session) {
+  C.session = session;
+  const r = await api('/view');
+  if (!r.ok) { C.session = null; try { sessionStorage.removeItem(key()); } catch (e) { /* none */ } return false; }
+  try { sessionStorage.setItem(key(), session); } catch (e) { /* no storage: the tab keeps it in memory */ }
+  if (P.socket) { P.socket.onclose = null; try { P.socket.close(); } catch (e) { /* closed */ } P.socket = null; }
+  if (P.poll) { clearInterval(P.poll); P.poll = null; }
+  C.on = true;
+  document.body.classList.add('castpage');
+  const chat = $('chatroot'), form = chat && chat.querySelector('.chatform');
+  if (form && !chat.querySelector('.castchatwarn')) chat.insertBefore(el('p', 'castchatwarn', 'The players read this chat: say nothing about the hidden cards.'), form);
+  try { const v = sessionStorage.getItem(key() + '.pov'); if (v === '0' || v === '1') C.pov = Number(v); } catch (e) { /* no storage */ }
+  seen.set(r.body.version, r.body);
+  C.latest = r.body;
+  P.version = r.body.version;
+  await loadLog();
+  redraw();                                                                 // (every step again in the chosen player's words: the spectator's steps are gone)
+  connect();
+  return true;
+}
+
+function leave(why) {
+  C.on = false;
+  try { sessionStorage.removeItem(key()); sessionStorage.removeItem(key() + '.pov'); } catch (e) { /* none */ }
+  if (C.socket) { C.socket.onclose = null; try { C.socket.close(); } catch (e) { /* closed */ } }
+  clearInterval(C.refresh);
+  if (why) alert(why);
+  location.reload();                                                        // (back to the plain spectator view)
+}
+
+// The casting rows of the settings' Control tab (#castSettings, settings.js): no zone of their own on the page. A player of a tournament game reads that the cursor is
+// shared and who casts now; a spectator who may cast unlocks the caster view there; a caster turns the cursor on / off and leaves. The side is chosen with the eyes
+// next to the players' names (pov.js, event `castpov`), as in a replay.
+const row = (icon, label, ...rest) => { const r = el('div', 'setrow castrow'); r.append(settingsChip(icon), el('span', 'setlabel', label), ...rest); return r; };
+const value = (text) => el('span', 'setvalue', text);
+function button(text, onclick) { const b = el('button', 'castbtn', text); b.type = 'button'; b.onclick = onclick; return b; }
+
+function unlockRows() {
+  const form = el('form', 'castunlock');
+  const input = el('input');
+  Object.assign(input, { type: 'password', autocomplete: 'off', placeholder: 'Passphrase', required: true, spellcheck: false });
+  input.setAttribute('aria-label', 'Caster passphrase');
+  const go = el('button', 'castbtn', 'Open');
+  go.type = 'submit';
+  form.append(input, go);
+  const msg = el('div', 'setrow castmsg');
+  msg.hidden = true;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    msg.hidden = true;
+    go.disabled = true;
+    const r = await api('/unlock', 'POST', { passphrase: input.value }, null);
+    input.value = '';
+    go.disabled = false;
+    if (r.ok && (await enter(r.body.session))) return;
+    msg.textContent = r.ok ? 'The caster view could not be opened.' : r.body.message || 'Refused.';
+    msg.hidden = false;
+  };
+  return [row('cast', 'Caster view', form), msg];
+}
+
+function drawBar() {
+  const box = $('castSettings');
+  if (!box) return;
+  if (box.querySelector('.castunlock input') === document.activeElement) return;      // (someone is typing the passphrase: the rows stay)
+  const rows = [];
+  if (P.seat !== null && P.tournament) rows.push(row('cursor', 'Your cursor', value('Shared with the casters')));
+  if (P.casters.length && (P.seat !== null || C.on)) rows.push(row('cast', 'Casting now', value(P.casters.join(', '))));
+  if (C.can && !C.on) rows.push(...unlockRows());
+  if (C.on) {
+    const sw = el('input');
+    sw.type = 'checkbox';
+    sw.className = 'setswitch';
+    sw.checked = shown();
+    sw.id = 'castCursorSwitch';
+    sw.onchange = () => {
+      try { localStorage.setItem(CURSOR_KEY, sw.checked ? 'on' : 'off'); } catch (e) { /* no storage: this page only */ }
+      sendWatch();                                                          // (hidden: the player's page stops sending)
+      paintCursor(cursors[C.pov]);
+    };
+    const cur = el('label', 'setrow castrow');
+    cur.htmlFor = sw.id;
+    cur.append(settingsChip('cursor'), el('span', 'setlabel', "Player's cursor"), sw);
+    const out = button('Leave caster view', () => leave(''));
+    out.style.marginLeft = 'auto';
+    rows.push(cur, row('cast', 'Sides: the eyes by the names', out));
+  }
+  box.replaceChildren(...rows);
+  box.hidden = !rows.length;
+}
+
+// The play page calls this once it has booted: a seat only learns who casts (pushed `casters`), a spectator may be a caster.
+export async function castBoot() {
+  drawBar();
+  const lobby = await fetch('/api/games/' + encodeURIComponent(P.id), { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  P.tournament = !!(lobby && lobby.tournament);                             // (a tournament game: a player's cursor goes to the casters; a true tie is the second player's win)
+  if (P.seat !== null) {
+    if (P.tournament) startSending();
+    drawBar();
+    return;
+  }
+  let stored = null;
+  try { stored = sessionStorage.getItem(key()); } catch (e) { /* no storage */ }
+  if (stored && (await enter(stored))) return;
+  const r = await api('/status').catch(() => null);
+  C.can = !!(r && r.ok && r.body.can_unlock);
+  drawBar();
+}
+
+export function castersPushed(names, watch) { setCasters(names, watch); }
+
+document.addEventListener('castpov', (e) => {
+  if (!C.on || (e.detail !== 0 && e.detail !== 1) || C.pov === e.detail) return;
+  C.pov = e.detail;
+  try { sessionStorage.setItem(key() + '.pov', String(C.pov)); } catch (err) { /* no storage */ }        // (a reload keeps the side)
+  sendWatch();
+  redraw();
+});
