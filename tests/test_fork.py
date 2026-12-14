@@ -85,7 +85,8 @@ def test_the_opening_can_be_forked_from_the_end_of_the_draft_to_the_first_turn(c
     steps = body["steps"]
     last_setup = max(i for i, s in enumerate(steps) if s["state"]["phase"] == "setup")
     deal = next((i for i, s in enumerate(steps[:last_setup + 1]) if "draws" in s["label"] and "endgame card" in s["label"]), None)
-    if deal is None or not body.get("setup_steps"):
+    draft = any("action card draft" in s["label"] for s in steps[:last_setup + 1])     # (a game without the draft also has the "draws 8 cards and 2 endgame cards" lines since 2026-12-13)
+    if deal is None or not body.get("setup_steps") or not draft:
         pytest.skip("this log has no action card draft to fork from")
     assert all(steps[i]["fork"] for i in range(deal, last_setup + 2))                # (the deal, the discards, the first display: each is a position with a decision waiting)
     first = client.post(f"/api/tables/{client.tid}/fork", json={"step": deal}).json()
