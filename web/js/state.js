@@ -23,6 +23,7 @@ export const S = {
           casters: [], watch: [false, false], tournament: false },     // casters: the names of the casters in the caster view now, watch: the seats whose cursor a caster follows (a tournament game: pushed to the seats and the casters, cast.js)
   cast: { can: false, on: false, session: null, pov: 0, socket: null, refresh: null, latest: null },     // the caster view of a tournament game (cast.js): can = the account may unlock it; on = unlocked; session = the cast session token (sessionStorage); pov = the seat whose view is the base; latest = the newest pushed caster message
   forkBusy: false,
+  wantHash: null,    // replay: {hash, step} a move typed into the address while only the quick view (the draft and the first moves) was there; the full replay goes to it if the viewer is still on `step`
   // Placing a building in a fork: { seat, type, extra, x, y, rot } - the piece is chosen in the move panel, a click on a hex of the zoo sets its anchor, the two buttons round
   // the building turn it, green / red tells whether that placement is legal, the check mark places it. null while no building is being placed.
   placement: null,

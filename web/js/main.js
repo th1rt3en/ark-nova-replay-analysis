@@ -265,7 +265,8 @@ function init() {
   $('loading').hidden = true;
   $('app').hidden = false;
   go(Number.isFinite(h1) ? h1 : 0, Number.isFinite(h2) ? h2 : 0);
-  if (hr) { S.wantResults = true; render(); }                              // (an address one step past the last: open the results as soon as they are available)
+  if (hr) { S.wantResults = true; render(); }
+  if (!FORK && !PLAY && !MINIGAME && !SANDBOX) addEventListener('hashchange', followHash);   // (a move number typed into the address of an open replay)                              // (an address one step past the last: open the results as soon as they are available)
   if (needsChoice()) askSpectated();                                        // (a replay opened for the first time: whom to spectate)
 }
 // The first answer holds the draft and the starting hand only (`partial`): the viewer is already usable; the whole replay (the engine plays the game, some 20 s) replaces it when it
@@ -284,11 +285,29 @@ function loadRest() {
     applyTimeline();                                                        // (the timeline appears with the full replay)
     S.lastBoard = null;
     note.remove();
-    go(step, phase);
+    const want = S.wantHash; S.wantHash = null;
+    if (want && S.step === want.step) { const [s, f, r] = stepOfHash(want.hash); go(s, f); if (r) { S.wantResults = true; render(); } }   // (the move of the address, unless the viewer moved meanwhile)
+    else go(step, phase);
   }).catch((err) => {
     note.textContent = 'The rest of the game could not be loaded: ' + err.message;
     note.style.background = '#b3261e';
   });
+}
+// A move number typed into the address of an open replay (`#123`, `#123.2`): go there (the address is rewritten by `go`, which fires no hashchange). Past the
+// quick view while the rest is loading: that move once the rest is there.
+function followHash() {
+  if (!S.replay || location.hash === '#' + moveHash(S.step, S.phase, S.results)) return;
+  const [s, f, r] = stepOfHash(location.hash), asked = location.hash;
+  go(s, f);
+  if (S.replay.partial) S.wantHash = { hash: asked, step: S.step };
+  if (r) { S.wantResults = true; render(); }
+}
+// The address asks for a move at or past the last move of the quick view (the draft and the first moves; its last move may be cut short)
+function pastQuick(data) {
+  const want = parseInt(String(location.hash).replace(/^#/, ''), 10);
+  if (!Number.isFinite(want)) return false;
+  const top = Math.max(-1, ...(data.steps || []).map((s) => Number(s.move_id)).filter(Number.isFinite));
+  return want >= top;
 }
 // start: the old file ended with these two statements inside its function
 let loadProgress = null;                                                 // (the progress circle of the loading box, progress.js)
@@ -300,8 +319,12 @@ function boot() {
     ? Progress.start($('loading'), { key: FORK ? 'fork' : 'replay', title: FORK ? 'Loading the fork' : 'Loading the table and its log', expected: FORK ? 5000 : 9000,
                                      stages: [[0, 'Looking up the table'], [0.08, 'Reading the log'], [0.25, 'Replaying the game with the engine'], [0.8, 'Building the steps']] })
     : null;
-  fetchReplay().then((data) => {
+  fetchReplay().then(async (data) => {
     if (!data) return;
+    if (data.partial && pastQuick(data)) {                                  // (a link to a move the quick view does not have: the loading box stays until the whole game is there)
+      if (loadProgress) loadProgress.stage('Replaying the game up to move ' + parseInt(location.hash.slice(1), 10));
+      data = await fetchFullReplay();
+    }
     S.replay = stageBreaks(data);
     if (loadProgress) loadProgress.stage('Preparing the board');
     return Promise.all([
