@@ -14,7 +14,7 @@ import { CHOICE_KEYS, parkChoice } from './park.js';          // (the keys: park
 import { liveLineSteps, logLines } from './live-lines.js';
 import { mountChat } from './chat.js';
 import { chatTab } from './sidebar.js';
-import { expandLagoonDeal } from './lagoon-deal.js';
+import { expandLagoonDeal, personStep } from './lagoon-deal.js';
 import { expandMapReveal, mapRevealLabels } from './map-reveal.js';
 import { showEngineEnd } from './endshow.js';
 import { castBoot, castersPushed } from './cast.js';
@@ -171,26 +171,35 @@ function learnReveal(view) {
 }
 // A view more than one version ahead (the page polls every 2 seconds without a socket, or a socket came back after a gap): the moves in between are only in the server's
 // log. They come in first as text steps (like the moves before the page was opened, `playLoad`), so the log shows every move of the other player (owner, 2026-11-25:
-// the bot's appeal gains, snaps and draws were missing). Views that arrive while the log is read wait; only the newest is kept.
+// the bot's appeal gains, snaps and draws were missing). Views that arrive while the log is read wait; only the newest is kept, and the gap is filled up to that one: the moves
+// between the first view and the newest (the first view's own move included) were lost before (2026-12-14). A log asked for before the newest view came may not hold its moves
+// yet, so it is asked for again (3 reads at most).
 async function fillGap(p) {
   if (P.filling) { if (!P.pendingPush || p.version > P.pendingPush.version) P.pendingPush = p; return; }
   P.filling = true;
   const from = P.version;
+  let target = p, log = null;
   try {
-    const r = await playApi('/log' + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
-    const lines = r.ok && Array.isArray(r.body.log) ? r.body.log.filter((e) => e && typeof e.label === 'string' && e.version > from && e.version < p.version) : [];
+    for (let tries = 0; tries < 3; tries++) {
+      const r = await playApi('/log' + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
+      if (r.ok && Array.isArray(r.body.log)) log = r.body.log;
+      if (!P.pendingPush || P.pendingPush.version <= target.version) break;          // (no newer view came while reading: this log is recent enough)
+      target = P.pendingPush; P.pendingPush = null;                                   // (a newer view came: fill up to it, with a log read after it came)
+    }
+    const lines = log ? log.filter((e) => e && typeof e.label === 'string' && e.version > from && e.version < target.version) : [];
     for (const e of lines) {
       for (const { label, subNext } of (mapRevealLabels(e.label) ? mapRevealLabels(e.label).map((label) => ({ label, subNext: false })) : logLines(e))) {
         // (built like the text steps of `playLoad`: a step object and a state object of its own; copies of the last step shared its state and the move list folded them away)
-        const st = { ...playStep(p, S.replay.steps.length), label, label_pov: mapRevealLabels(e.label) ? null : e.label_pov || null, log_only: true, options: null, actions: [], version: e.version, ...(subNext ? { subNext: true } : {}) };
+        const st = { ...playStep(target, S.replay.steps.length), label, label_pov: mapRevealLabels(e.label) ? null : e.label_pov || null, log_only: true, options: null, actions: [], version: e.version, ...(subNext ? { subNext: true } : {}) };
         S.replay.steps.push(st);
       }
     }
   } catch (e) { /* no log: the newest view still comes in */ }
   P.filling = false;
-  const next = P.pendingPush && P.pendingPush.version > p.version ? P.pendingPush : p;
+  const next = P.pendingPush && P.pendingPush.version > target.version ? P.pendingPush : target;
   P.pendingPush = null;
-  pushLive({ ...next, gapFilled: true });
+  if (next !== target) { pushLive({ ...target, gapFilled: true }); pushLive(next); }          // (a view newer still came during the last read: it gets a gap fill of its own)
+  else pushLive({ ...next, gapFilled: true });
 }
 // What the viewer has selected for a decision (cards, draft picks, an open menu or mode, a building being placed). Going to another step clears it (playback.js `go`); in live
 // play the other player's move must not: when both decide at once (the initial discard, the draft, the discards of a break) the viewer keeps the selection as long as the new
@@ -434,7 +443,7 @@ export async function playLive(action) {
     const ask = await playApi('/preview', { version: last.version, action: { player: action.player, kind: action.kind, args: action.args } });
     if (!ask.ok) throw new Error(ask.status === 409 ? 'Another move got in first: look at the new position.' : ask.body.message || 'that move cannot be played');
     if (!(await confirmTokens(ask.body))) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played)
-    if (ask.body.irreversible) {
+    if (ask.body.irreversible && !S.irrRun) {          // (S.irrRun: the rest of a "Draw all from deck" run of a bonus's cards, asked once for the first card; action-bar.js `drawAllBonusCards`)
       S.forkBusy = false;
       const ok = await warnIrreversible(ask.body.reason);
       if (!ok) { S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played, action-bar.js `tickSole` / fork.js `t1Bar` keep nothing for it)
@@ -463,6 +472,7 @@ export function playWaitingBar(bar) {
   else if (P.status === 'waiting') text = 'Waiting for the other player to join…';
   else if (pr && pr.kind === 'study') text = 'Studying the map. Waiting for ' + [0, 1].filter((s) => !((st.study || {}).ready || [])[s] && s !== P.seat).map(name).join(' and ') + '. Time left: ';
   else if (P.seat === null) text = 'Watching: ' + (toAct.length ? toAct.map(name).join(' and ') : pr ? name(pr.player) : '…') + ' to play';
+  else if (personStep(S.replay.steps[S.step + 1] || {})) text = String(S.replay.steps[S.step].label || '').split('\n').filter((l) => l.trim()).pop().replace(/<[A-Z-]+>/g, '').trim();          // (the Lagoon deal is still being shown, step by step: the bar tells that line, not who the game waits for)
   else text = 'Waiting for ' + (toAct.length ? toAct.filter((s) => s !== P.seat).map(name).join(' and ') : pr && pr.player !== P.seat ? name(pr.player) : 'the other player') + '…';
   bar.append(el('b', '', text));
   if (S.forkError) bar.append(el('span', 'forkerror', S.forkError));        // (a refused proposal to abandon, a concession...: the player who waits has no other place to read it)

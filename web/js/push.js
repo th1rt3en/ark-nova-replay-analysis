@@ -27,7 +27,7 @@ function connect() {
 async function open(gen) {
   const asked = announced;
   let cfg = null;
-  try { cfg = await fetch('/api/lobbies/socket', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)); } catch (e) { /* offline */ }
+  try { cfg = await fetch('/api/lobbies/socket', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : r.status === 404 ? {} : null)); } catch (e) { /* offline */ }          // (404: this server has no lobby push (live play or accounts off, e.g. the local dev server): treated as "no push", the page stops asking instead of asking every 30 s; owner 2026-12-16)
   if (gen !== generation) return;                                  // (given up meanwhile: the new generation opens its own socket)
   if (announced !== asked) { timer = setTimeout(connect, 0); return; }        // (the account changed while the ticket was fetched: fetch it again, once per change)
   if (!cfg || !cfg.url) { if (cfg) unavailable = true; else timer = setTimeout(connect, retry = Math.min(retry * 2, 30000)); return; }       // (no push on this server: the pages poll)

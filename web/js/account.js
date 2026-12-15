@@ -24,20 +24,32 @@ function renderBar() {
   if (account) {
     const me = el('a', { className: 'acctname', href: '/profile.html?id=' + encodeURIComponent(account.id), title: 'Your profile' }, account.username);
     bar.append(me, el('span', { className: 'muted small acctrating' }, ` rating ${account.rating}`));
-    if (!document.body.classList.contains('landing-start')) bar.append(el('a', { className: 'small acctmaps', href: '/my_maps.html', title: 'The maps you made in the Drawing Board' }, 'My maps'));
     const out = el('button', { type: 'button', className: 'linkbtn' }, 'Log out');
     out.onclick = async () => { await call('logout', {}).catch(() => {}); account = null; window.arkAccount = null; renderBar(); document.dispatchEvent(new CustomEvent('account-changed', { detail: null })); };
     bar.append(out);
   } else {
-    const b = el('button', { type: 'button' }, 'Log in / Sign up');
+    const b = el('button', { type: 'button', ariaLabel: 'Log in / Sign up' }, 'Log in / Sign up');
     b.onclick = () => open('login');
     bar.append(b);
   }
 }
 
+// the two pictures of the eye button of a password field: the password is hidden (click to show it) / shown (click to hide it)
+const EYE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>';
 function field(label, props) {
   const input = el('input', { className: 'acctinput', ...props });
-  return { input, row: el('label', { className: 'acctfield' }, label, input) };
+  if (props.type !== 'password') return { input, row: el('label', { className: 'acctfield' }, label, input) };
+  const eye = el('button', { type: 'button', className: 'acctpweye', tabIndex: -1, ariaLabel: 'Show password' });
+  eye.innerHTML = EYE;
+  eye.onclick = () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    eye.innerHTML = show ? EYE_OFF : EYE;
+    eye.ariaLabel = show ? 'Hide password' : 'Show password';
+    input.focus();
+  };
+  return { input, row: el('label', { className: 'acctfield' }, label, el('span', { className: 'acctpw' }, input, eye)) };
 }
 
 function open(view) {

@@ -79,7 +79,7 @@ passphrase.
 
 **Bootstrap.** The first admin is written straight into D1 with `npx wrangler d1 execute` (`scripts/grant_role.py
 ACCOUNT ROLE [--revoke]` wraps it), which needs the Cloudflare account, not a web route. There is **no** HTTP route
-that grants a role with `INTERNAL_SECRET`: that secret is typed into `stats.html` by people, so a route taking it would
+that grants a role with `INTERNAL_SECRET`: that secret is typed into `site-stats.html` by people, so a route taking it would
 let anyone who knows the stats secret make themselves admin, then caster (security review S2). Every grant after
 that is made by an admin account in the page.
 
@@ -91,7 +91,7 @@ that is made by an admin account in the page.
 - Every role grant notifies all admins (a notice and the audit tab), so one admin cannot quietly make a caster.
 - Role changes are written to an audit table (`admin_audit`: who, what, when).
 
-**Page.** `web/admin.html` (not linked, like `stats.html`) with four tabs: Roles, Tournaments, Matches, Caster requests.
+**Page.** `web/admin.html` (not linked, like `site-stats.html`) with four tabs: Roles, Tournaments, Matches, Caster requests.
 
 ## 4. Tournament matches
 
@@ -465,7 +465,7 @@ A review of this plan against the code (develop at 5046bb0). The fixes are writt
 | # | Severity | Problem | Fix |
 |---|---|---|---|
 | S1 | High | Admins are often players. An admin playing a match could approve a second account of their own as its caster (or grant it the role) and see the opponent's hand. | An admin who plays a match or series has no admin rights over it (section 4.2); every role grant notifies all admins (section 3); the approval shows a second-account warning (section 5). |
-| S2 | High | The bootstrap planned a web route taking `INTERNAL_SECRET`. That secret is typed into `stats.html` by people, so anyone who knows it could make themselves admin. | No web route grants roles by secret; the first admin is written with `wrangler d1 execute` (section 3). |
+| S2 | High | The bootstrap planned a web route taking `INTERNAL_SECRET`. That secret is typed into `site-stats.html` by people, so anyone who knows it could make themselves admin. | No web route grants roles by secret; the first admin is written with `wrangler d1 execute` (section 3). |
 | S3 | High | Admin and caster accounts are protected by a password only. One guessed or reused admin password gives everything. | Not fixed: two-factor login is not required (owner decision, 2026-12-12). Listed under what stays. |
 | S4 | Medium | The plan said a lost revoke message takes effect within 10 minutes, but the ticket is only checked when the socket opens: an open caster socket would stay open for the rest of the game. | The object keeps each socket's ticket expiry and closes expired sockets before every send; the page refreshes the ticket over the socket (section 7.2). |
 | S5 | Medium | The passphrase sat in plain text in D1 from the start of the game until it was shown, and D1's backups and Time Travel keep old rows for 30 days. | The passphrase is made when the caster presses Show; only its hash is ever stored (section 6). |

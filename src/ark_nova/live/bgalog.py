@@ -201,6 +201,15 @@ def _source(old: GameState, act: Action) -> str:
     return str(src or "").replace("_", " ")
 
 
+REP_BONUS = " (reputation bonus)"          # the source of every reward of the reputation track (5 upgrade, 8 worker, 10 / 13 card, 11 / 14 conservation, 12 / 15 X token, beyond 15 appeal, 16 bonus), owner 2026-12-13
+
+
+def _from_rep_track(old: GameState, kind: str) -> bool:
+    """The effect that is being resolved is a reward of the reputation track (a take has no index in its move: the first pending take of that source)."""
+    pending = (old.prompt.args.get("pending") if old.prompt is not None else None) or []
+    return any(e.get("kind") == kind and e.get("source") in ("reputation track", "maxing out reputation") for e in pending)
+
+
 def _effect(old: GameState, act: Action) -> dict:
     pending = (old.prompt.args.get("pending") if old.prompt is not None else None) or []
     i = act.args.get("index", -1)
@@ -452,7 +461,9 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         c = p0.action_cards[slot]
         if x:
             L.add(f"{who} pays {x} xtoken for increasing card strength")
-        L.add(f"{who} chooses action card {ACTION_NAMES.get(c.type, c.type)}{LEVEL.get(c.level, '')} with strength {slot + 1 + x}")
+        ca = new.current_action or {}
+        strength = ca["strength"] if ca.get("type") == c.type and isinstance(ca.get("strength"), int) else slot + 1 + x          # (the engine's strength: map 12's binders, map T1's discard and the X tokens included; was slot + X only, 791369985 / 963140897 forks said "strength 3" for a 5)
+        L.add(f"{who} chooses action card {ACTION_NAMES.get(c.type, c.type)}{LEVEL.get(c.level, '')} with strength {strength}")
         got = _gain_words(delta)                                             # what the card gives at once (Animals II at strength 5: 1 reputation)
         if got:
             L.add(f"{who} gains {' and '.join(got)} ({ACTION_NAMES.get(c.type, c.type)}{LEVEL.get(c.level, '')})", None, f"You gain {' and '.join(got)} ({ACTION_NAMES.get(c.type, c.type)}{LEVEL.get(c.level, '')})")
@@ -527,10 +538,12 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         mode = a.get("mode")
         if mode == "deck":
             drawn, _ = _hand_change(old, new, seat)
-            L.secret(f"{who} draws {names_of(drawn)} from the deck", f"{who} draws {n_cards(len(drawn))} from the deck", f"You draw {names_of(drawn)} from the deck")
+            sx = REP_BONUS if _from_rep_track(old, "take") else ""
+            L.secret(f"{who} draws {names_of(drawn)} from the deck{sx}", f"{who} draws {n_cards(len(drawn))} from the deck{sx}", f"You draw {names_of(drawn)} from the deck{sx}")
         else:
             c = a.get("card", "?")
-            L.add(f"{who} snaps {card(c)} from the display" if mode == "snap" else f"{who} takes {card(c)} from reputation range")          # (BGA: "... in reputation range from the display"; our words, owner 2026-12-11)
+            sx = REP_BONUS if _from_rep_track(old, "take") else ""
+            L.add((f"{who} snaps {card(c)} from the display" if mode == "snap" else f"{who} takes {card(c)} from reputation range") + sx)          # (BGA: "... in reputation range from the display"; our words, owner 2026-12-11)
             _display_refill(old, new, L)
     elif k == "discard_cards":
         cards = list(a.get("cards", []))
@@ -561,7 +574,10 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
             L.add(f"{who} unlocks the {what} bonus", None, f"You unlock the {what} bonus")
     elif k == "skip_effect":
         e = _effect(old, act)
-        if e.get("kind") == "search_discard" and not e.get("optional"):          # Horse Whisperer with no Petting Zoo animal in the discard pile
+        if e.get("kind") == "rep_bonus" and _gain_words(delta):                 # 16 reputation, the 1 appeal taken instead of the bonus (the engine's skip pays it): BGA's source words (owner 2026-12-15: the appeal had no line)
+            g = ' and '.join(_gain_words(delta))
+            L.add(f"{who} gains {g} (maxing out reputation)", None, f"You gain {g} (maxing out reputation)")
+        elif e.get("kind") == "search_discard" and not e.get("optional"):          # Horse Whisperer with no Petting Zoo animal in the discard pile
             L.secret(f"{who} couldn't take a petting zoo animal from the discard because there weren't any", f"{who} couldn't take a petting zoo animal from the discard because there weren't any",
                      "You didn't keep a petting zoo from the discard because there weren't any")
         else:
@@ -622,12 +638,27 @@ def _association(old: GameState, act: Action, new: GameState, L: Lines, who: str
         L.fallback(old, act, new)
 
 
+
+def _bonus_tile_words(bonus: dict) -> str:
+    """A bonus tile (the conservation track's 5 / 8, the 16 reputation space) in the log's words: "5 money" (the viewer draws the money icon) or <BONUS:type_value>
+    (the viewer draws the bonus's pentagon, web/js/log-labels.js); a type with odd characters keeps its words."""
+    from ark_nova.replay.options import placement_bonus_name
+    def word(t_, v_):
+        if t_ == "money":
+            return f"{v_} money"
+        if re.fullmatch(r"[A-Za-z0-9-]+", str(t_)):
+            return f"<BONUS:{t_}_{v_ if isinstance(v_, int) else 0}>"
+        return placement_bonus_name({"type": t_, "value": v_}).replace("Placement bonus: ", "")
+    return ", ".join(word(t_, v_) for t_, v_ in (bonus or {}).items()) or "bonus"
+
 def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str, delta: dict) -> None:
     a = act.args
     e = _effect(old, act)
     kind = e.get("kind")
     src = _source(old, act)
-    if kind == "gain" and e.get("label"):
+    if kind == "gain" and e.get("source") == "reputation track":
+        src = "reputation bonus"                                            # (the track's X token / conservation / appeal beyond 15)
+    elif kind == "gain" and e.get("label"):
         src = str(e["label"]).capitalize()                                  # an ability's gain: "(Pack)", not the card that has it
     sfx = f" ({src})" if src else ""
     seat = act.player
@@ -726,7 +757,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
             L.secret(f"{who} keeps {names_of(kept)} and discards {names_of(rest)}", f"{who} keeps {names_of(kept)}", f"You keep {names_of(kept)} and discard {names_of(rest)}")
     elif kind in ("upgrade", "threshold2") and isinstance(a.get("upgrade"), str):
         c = next((c for c in new.players[seat].action_cards if c.type == a["upgrade"]), None)
-        L.add(f"{who} upgrades {ACTION_NAMES.get(a['upgrade'], a['upgrade'])}{LEVEL.get(c.level, 'II') if c else 'II'}")
+        L.add(f"{who} upgrades {ACTION_NAMES.get(a['upgrade'], a['upgrade'])}{LEVEL.get(c.level, 'II') if c else 'II'}" + (REP_BONUS if e.get("source") == "reputation track" else ""))
     elif kind == "threshold2" and a.get("hire"):
         _worker_line(L, who, "conservation bonus")                     # (the choice of the 2 conservation space; before 2026-12-09 it was worded as the reputation track's)
     elif kind == "slot1":
@@ -742,14 +773,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         opts = list((old.conservation_options or {}).get(str(e.get("t"))) or [])
         j = int(a["option"])
         bonus = {"money": 5} if j == len(opts) else (opts[j] if 0 <= j < len(opts) else {})
-        def _bonus_word(t_, v_):
-            # the viewer draws "5 money" as the money icon and <BONUS:type_value> as the bonus's pentagon (web/js/log-labels.js); a type with odd characters keeps its words
-            if t_ == "money":
-                return f"{v_} money"
-            if re.fullmatch(r"[A-Za-z0-9-]+", str(t_)):
-                return f"<BONUS:{t_}_{v_ if isinstance(v_, int) else 0}>"
-            return placement_bonus_name({"type": t_, "value": v_}).replace("Placement bonus: ", "")
-        label = ", ".join(_bonus_word(t_, v_) for t_, v_ in bonus.items()) or "bonus"
+        label = _bonus_tile_words(bonus)
         at = f" at {e.get('t')} conservation" if e.get("t") else ""          # ("8 conservation": the viewer shows the amount as the conservation points icon, like "5 money")
         L.add(f"{who} chooses {label} as a bonus{at}", None, f"You choose {label} as a bonus{at}")
         if _gain_words(delta):
@@ -784,6 +808,11 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         _worker_line(L, who, "placement bonus")
         if _gain_words(delta):
             L.add(f"{who} gains {' and '.join(_gain_words(delta))} (placement bonus)")
+    elif kind == "rep_bonus" and a.get("rep_bonus") is not None:             # the bonus tile of the 16 reputation space, named like the conservation track's bonus tiles (owner 2026-12-16; was the engine's "rep bonus")
+        opts = list((old.conservation_options or {}).get("99") or [])
+        j = int(a["rep_bonus"])
+        label = _bonus_tile_words(opts[j] if 0 <= j < len(opts) else {})
+        L.add(f"{who} gains {label} (maxing out reputation)", None, f"You gain {label} (maxing out reputation)")
     elif kind in ("pbonus", "project_bonus", "take_tile", "rep_bonus") and _gain_words(delta):
         label = {"pbonus": "placement bonus", "project_bonus": "project bonus", "take_tile": "association", "rep_bonus": "reputation bonus"}[kind]
         L.add(f"{who} gains {' and '.join(_gain_words(delta))} ({label})")

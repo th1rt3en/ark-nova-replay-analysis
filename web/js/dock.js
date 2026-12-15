@@ -142,6 +142,7 @@ function autoSeat(st) {
   if (!FORK || SANDBOX || PLAY || MINIGAME || !S.replay || !st) return;                 // (while the turn waits for its Confirm the first action is the turn's player's: the seat that played it keeps its hand open)
   const step = S.replay.steps[S.step], first = step && (step.actions || [])[0], a = first && Number.isInteger(first.player) ? first.player : null;       // (the seat that has the moves to make: it changes when a turn is confirmed)
   if (a === null || S.dockActive === a) return;
+  if (S.dockHold === S.step && S.dockSel && S.dockSel.seat !== a) return;          // (another player's hand just got a card and stays open while it arrives: forkBar opens the chooser's hand afterwards)
   S.dockActive = a;
   if (st.players[a]) S.dockSel = { seat: a, kind: 'hand' };
 }

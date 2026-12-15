@@ -899,7 +899,7 @@ def engine_draft(parsed: ParsedLog, config: GameConfig, seed: SeedSpec, seats: l
                 want = rounds[s][2][2]
                 if set(want) != set(d["offers"][s]):
                     extra = [v for v in want if v not in d["offers"][s]]
-                    if len(extra) != 1 or len(want) != len(d["offers"][s]) + 1:
+                    if len(extra) != 1 or len(want) != len(d["offers"][s]) - (d["auto"][s] is not None) + 1:          # (the engine's own 4th variant, a random one, does not count: the log's replaces it)
                         return {}, {}
                     if d["auto"][s] is not None:
                         d["pool"].append(d["auto"][s])

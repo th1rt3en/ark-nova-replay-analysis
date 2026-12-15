@@ -229,6 +229,9 @@ def test_a_custom_map_game_is_played_on_the_hosts_saved_map():
     from test_custom_map import editor_export
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")
+    off = alice.post("/api/lobbies", json={"game_mode": "custom-map"})
+    assert off.status_code == 422 and off.json()["status"] == "bad_mode" and "custom-map" not in off.json()["message"]       # (off until the saved maps are released: refused like an unknown mode)
+    w.app.state.lobbies.custom_maps = True
     assert alice.post("/api/lobbies", json={"game_mode": "custom-map"}).status_code == 404                  # no map chosen
     saved = alice.post("/api/maps", json={"name": "Alice's zoo", "data": editor_export()}).json()
     assert saved["id"] == "M1" and bob.get("/api/maps").json()["maps"] == []                               # (the maps are private)

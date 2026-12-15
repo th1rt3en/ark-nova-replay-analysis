@@ -9,7 +9,7 @@
 //   /presence                         -> a page's anonymous heartbeat (the Presence Durable Object, src/presence.ts); Cloud Run is not involved
 //   /presence/view                    -> a replay page was opened (table, players), for the statistics page
 //   /internal/presence/online         -> the count now and its history, signed by Cloud Run
-//   /internal/presence/stats|import   -> the replays watched (web/stats.html) / the backfill from Cloud Run's request logs, signed
+//   /internal/presence/stats|import   -> the replays watched (web/site-stats.html) / the backfill from Cloud Run's request logs, signed
 //   /api/*                            -> Cloud Run
 import { verify, verifyTicket } from "./auth";
 export { Table } from "./table";

@@ -35,7 +35,8 @@ export function expandLagoonDeal(before, steps) {
     const seats = state.players.map((p, i) => i).filter((i) => String(state.players[i].map_id) === '14' && state.players[i].hand.length === HAND + 1);
     const names = (S.replay && S.replay.players) || [];
     const quiet = { actions: [], options: null, engine_state: undefined, fork: false, irreversible: false };          // (what only the last step keeps)
-    out.push({ ...step, ...quiet, state: strip(state, seats) });
+    const own = (t) => (typeof t === 'string' ? t.split('\n').filter((l) => !/\(Map 14 effect\)/.test(l)).join('\n') : t);          // (the person lines are the steps below: the log shows each once)
+    out.push({ ...step, ...quiet, label: own(step.label), label_pov: own(step.label_pov), state: strip(state, seats) });
     seats.forEach((seat, n) => {
       const last = n === seats.length - 1, key = state.players[seat].found_person || state.players[seat].hand.at(-1);      // (found_person: the live projection hides the other player's hand but the found sponsor is public)
       const who = (names[seat] && names[seat].name) || 'A player';
@@ -45,4 +46,27 @@ export function expandLagoonDeal(before, steps) {
     prev = state;
   }
   return out;
+}
+
+// A move whose lines come one by one (fork: `expandSubSteps`, live play: `liveLineSteps`) already has the draws as lines of its own: the keep, "A and B draw 8 cards and 2 endgame
+// cards", "A draws Spokesperson (Map 14 effect)" ... The boards of those lines are the position before the move, so the hands would appear only with the last line. This gives the line
+// of the 8 cards the hands without the sponsors and each person line the hands with the sponsors up to that player (the same boards `expandLagoonDeal` makes), and splits nothing:
+// the move's last line is the step itself and keeps everything (legal actions, options). `before`: the state the first of `steps` follows. The same array comes back.
+export function lagoonDealBoards(before, steps) {
+  let prev = before;
+  steps.forEach((step, i) => {
+    const state = step.state;
+    if (step.sub || !dealt(prev, state)) { prev = state; return; }
+    prev = state;
+    const seats = state.players.map((p, k) => k).filter((k) => String(state.players[k].map_id) === '14' && state.players[k].hand.length === HAND + 1);
+    let from = i;
+    while (from > 0 && steps[from - 1].sub) from--;
+    let n = 0;
+    for (let k = from; k < i; k++) {
+      const sub = steps[k], keep = sub.state && sub.state.main_deck_known;
+      if (/\bdraws? \d+ cards?\b/.test(String(sub.label))) sub.state = { ...strip(state, seats), main_deck_known: keep };
+      else if (/\(Map 14 effect\)/.test(String(sub.label))) sub.state = { ...strip(state, seats.slice(++n)), main_deck_known: keep };
+    }
+  });
+  return steps;
 }

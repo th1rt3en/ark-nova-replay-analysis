@@ -632,7 +632,7 @@ queueMicrotask(() => Promise.race([
 /* the attractions that are not open yet (in progress, or no page yet): their sign is wrapped in hazard tape, the building and sign
    link nowhere and do not light up; hovering either says "Under construction". The production site adds its own list
    (window.ARK_COMING_SOON, scripts/deploy_pages.py) */
-const NOT_BUILT = ['custom', 'sandbox', 'research', 'pubs', 'editor'];
+const NOT_BUILT = ['sandbox', 'research', 'pubs', 'editor'];
 const off = (id) => NOT_BUILT.includes(id) || (window.ARK_COMING_SOON || []).includes(id);
 
 /* hover lights the building and its sign; one click on either opens the attraction. The Observation Tower first asks for the BGA table (a small field by its sign). */

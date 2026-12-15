@@ -58,6 +58,11 @@ dialog.acctdlg::backdrop { background: rgba(0, 0, 0, .55); }
 .accthead h2 { margin: 0; font-size: 1.15rem; }
 .acctform { display: flex; flex-direction: column; gap: .7rem; margin: .8rem 0 0; }
 .acctfield { display: flex; flex-direction: column; gap: .2rem; font-size: .9rem; }
+.acctpw { position: relative; display: flex; }
+.acctpw .acctinput { flex: 1; min-width: 0; padding-right: 2.7rem; }
+.acctpweye { all: unset; box-sizing: border-box; position: absolute; right: .3rem; top: 50%; transform: translateY(-50%); width: 2.2rem; height: 2.2rem; display: grid; place-items: center; border-radius: 8px; cursor: var(--cur-hand); color: inherit; opacity: .65; }
+.acctpweye:hover { opacity: 1; background: rgba(23, 38, 43, .1); }
+.acctpweye:focus-visible { opacity: 1; outline: 3px solid var(--gold, #E9A81B); outline-offset: 1px; }
 .acctinput { font: inherit; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; }
 .acctmsg { margin: .8rem 0 0; padding: .6rem .8rem; border: 1px solid var(--err); border-radius: 6px; color: var(--err); }
 .acctchoice { display: flex; flex-direction: column; gap: .4rem; }

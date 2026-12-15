@@ -133,6 +133,14 @@ function renderBoards(picking) {
     forkBar();
     return;
   }
+  if (FORK && S.step > 0) {                                        // the hand that just changed (a card found by a search...) is the one the dock shows: chosen before the boards are drawn, so the card motion follows that hand
+    const prev = S.replay.steps[S.step - 1].state;
+    if (S.dockHandStep !== S.step) {
+      S.dockHandStep = S.step;
+      const seat = st.players.findIndex((p, i) => prev.players[i] && p.hand.join() !== prev.players[i].hand.join() && p.hand.length > prev.players[i].hand.length);      // (a hand that grew)
+      if (seat >= 0 && (!PLAY || seat === S.play.seat) && (S.dockSel.seat !== seat || S.dockSel.kind !== 'hand' || S.dockHidden)) { S.dockSel = { seat, kind: 'hand' }; S.dockHidden = false; S.dockHold = S.step; }
+    }
+  }
   // The boards are drawn again only when the position changed: the next frame of the same step (the step text, then the decision) has the same boards, and drawing ~100 pictures again
   // made the whole page flicker with every frame. A fork / sandbox / live game draws every time (what is selected or clicked changes the boards).
   const same = !FORK && !SANDBOX && S.lastBoard && S.lastBoard.st === st && S.lastBoard.pov === S.pov && S.lastBoard.orient === S.orient && S.lastBoard.zoos === S.zooLayout + S.zooTab;
@@ -147,12 +155,6 @@ function renderBoards(picking) {
   } else actionBar(st);                                           // (renderShared draws the bar too: the next frame of the same step shows another bar on the same boards)
   syncTurnRing(st);                                               // (whose turn: can change between two frames of the same step, frames.js)
   if (FORK) {
-    const prev = S.step > 0 ? S.replay.steps[S.step - 1].state : null;          // the hand that just changed (a card found by a search...) is the one the dock shows
-    if (prev && S.dockHandStep !== S.step) {
-      S.dockHandStep = S.step;
-      const seat = st.players.findIndex((p, i) => p.hand.join() !== prev.players[i].hand.join() && p.hand.length > prev.players[i].hand.length);      // (a hand that grew)
-      if (seat >= 0 && (!PLAY || seat === S.play.seat) && (S.dockSel.seat !== seat || S.dockSel.kind !== 'hand' || S.dockHidden)) { S.dockSel = { seat, kind: 'hand' }; S.dockHidden = false; renderDock(st); }
-    }
     forkBar(); renderForkMoves();
     if (SANDBOX) renderSandboxTools(st);
   }
@@ -339,7 +341,7 @@ function boot() {
       init();
       warmLabelIcons();                                                     // (the pictures of the step texts are decoded before a step needs them: no icon arrives after its text)
       startPresence();                                                      // (an anonymous heartbeat while the tab is on show: how many people are on the site)
-      if (!FORK && !MINIGAME) recordView(table, (S.replay.players || []).map((p) => p && p.name));       // (a replay watched: the table and its players, for the statistics page web/stats.html)
+      if (!FORK && !MINIGAME) recordView(table, (S.replay.players || []).map((p) => p && p.name));       // (a replay watched: the table and its players, for the statistics page web/site-stats.html)
       if (data.partial) loadRest();
     });
   }).catch((err) => {

@@ -162,7 +162,7 @@ def test_determination_and_action_x_give_a_second_action():
     while s.prompt.kind == "effects":
         s = apply(s, Action(0, "skip_effect", {"index": 0}))
     s = apply(s, Action(0, "finish_animals", {})) if s.prompt.kind == "animals_play" else s
-    assert s.prompt.kind == "choose_action_card" and s.prompt.player == 0 and "animals" not in s.prompt.args["only"]
+    assert s.prompt.kind == "choose_action_card" and s.prompt.player == 0 and "animals" in s.prompt.args["only"]          # (any action card, the one just used too: owner 2026-12-13)
     acts = legal_actions(s)                                                             # Determination: can be skipped, and any action can be put back for an X token
     assert any(a.kind == "skip_extra" for a in acts) and any(a.kind == "skip_action" for a in acts)
     x = s.players[0].x_tokens
@@ -175,6 +175,25 @@ def test_determination_and_action_x_give_a_second_action():
     assert not any(a.kind == "skip_action" for a in legal_actions(s))                   # Action: X cannot be put back for an X token
     s = apply(s, Action(0, "skip_extra", {}))
     assert s.active_player == 1 and s.prompt.kind == "choose_action_card" and "only" not in s.prompt.args
+
+
+def test_determination_can_take_the_action_card_just_used():
+    """Determination (Golden / Bald Eagle) may take any action card, the Animals card just used too (BGA 962579393: Golden Eagle, then Animals at strength 5
+    with X tokens, New Zealand Fur Seal; owner 2026-12-13). The fork offered every card but Animals."""
+    import dataclasses
+    for eagle in ("A505", "A509"):
+        s = _zoo(eagle, hand=("A401",))
+        s.config = dataclasses.replace(s.config, confirm_turns=True)
+        s.players[0].x_tokens = 4
+        s = _play(_start(s), eagle)
+        while s.prompt.kind == "effects":
+            s = apply(s, Action(0, "skip_effect", {"index": 0}))
+        s = apply(s, Action(0, "finish_animals", {})) if s.prompt.kind == "animals_play" else s
+        assert s.prompt.kind == "choose_action_card", s.prompt.kind
+        animals = [a for a in legal_actions(s) if a.kind == "choose_action_card" and a.args["type"] == "animals"]
+        assert animals, eagle
+        t = apply(s, animals[-1])
+        assert t.prompt.kind == "animals_play" and any(a.kind == "play_animal" and a.args["card"] == "A401" for a in legal_actions(t)), eagle
 
 
 def test_reef_dwellers_trigger_when_another_animal_enters_the_aquarium():
@@ -794,6 +813,8 @@ def _must_play_state(money, slot=5):
             c.level = 2
     p.reputation, p.hand, p.money = 9, [], money
     s.display = ["S220", "S209", "S231", "S206", "A439", "S274"]
+    from ark_nova.engine import turns
+    s.checkpoint = turns.make_checkpoint(s)                                      # (the turn starts here, as in a live game: Undo / Restart can reach it; without a checkpoint the action could be ended, `animals_action.legal`)
     return s
 
 
@@ -813,6 +834,7 @@ def test_the_animals_action_must_play_an_animal():
     other = next(a for a in acts if a.kind == "take_cards" and a.args.get("card") == "S220")          # (another card: allowed, but then nothing can be played and the action cannot end)
     s4 = apply(s2, other)
     assert not any(a.kind in ("play_animal", "finish_animals") for a in legal_actions(s4))
+    assert {"undo_last", "restart_turn"} <= {a.kind for a in legal_actions(s4)}          # (the way out: the turn is taken back)
 
 
 def test_the_animals_action_below_strength_5_needs_a_playable_animal_now():
@@ -862,7 +884,7 @@ def test_reputation_track_gains_are_buttons_in_a_game_played_in_the_page():
         p.reputation, p.conservation, p.x_tokens, p.appeal = 10, 10, 0, 20
         s.prompt = Prompt(kind="effects", player=0, args={"pending": []})
         game._gain(s, 0, reputation=7)                                           # 11 .. 15 and 2 points beyond
-        pend = [e for e in s.prompt.args["pending"] if e.get("label") == "Reputation"]
+        pend = [e for e in s.prompt.args["pending"] if e.get("label") == "Reputation bonus"]
         if played_here:
             assert sorted((e["res"], e["n"]) for e in pend) == [("appeal", 2), ("conservation", 1), ("conservation", 1), ("xtoken", 1), ("xtoken", 1)]
             assert (p.conservation, p.x_tokens, p.appeal) == (10, 0, 20)

@@ -206,7 +206,7 @@ def effects_for(state, seat: int, key: str, name: str, value) -> list:
     elif name in ("Sea Animal Magnet", "Sponsor Magnet"):          # an effect of its own (a button in live play): the player takes the cards when they like, the display may change before (806066122 turn 22)
         return [{"kind": "magnet", "source": key, "name": name, "optional": False}]
     elif name == "Determination":
-        g.add_extra(state, {"types": [t for t in ACTION_TYPES if t != state.current_action["type"]], "optional": False})
+        g.add_extra(state, {"types": list(ACTION_TYPES), "optional": False})          # (any action card, the one just used too: 962579393, Golden Eagle then Animals; owner 2026-12-13)
     elif name.startswith("Action: "):
         g.add_extra(state, {"types": [_ACTION_OF[name[8:]]], "optional": True})
     elif name == "Camouflage":
@@ -223,8 +223,8 @@ def activate(state, seat: int, key: str, name: str, value) -> list:
     if name not in DEFERRED and name != "Determination":
         return []
     g = _g()
-    if name == "Determination":                                  # (the peaceful Hypnosis: a second action of another action card of the player)
-        g.add_extra(state, {"types": [t for t in ACTION_TYPES if t != state.current_action["type"]], "optional": False})
+    if name == "Determination":                                  # (the peaceful Hypnosis: a second action of any action card of the player)
+        g.add_extra(state, {"types": list(ACTION_TYPES), "optional": False})          # (any action card, the one just used too: 962579393, Golden Eagle then Animals; owner 2026-12-13)
         return []
     if name == "Sprint":
         _draw(state, seat, int(value))
