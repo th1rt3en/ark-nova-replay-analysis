@@ -232,3 +232,27 @@ Sources:
   - cluster (or partition) `all_games_stat_raw` by `table_id`: a lookup then costs about 10 MB, and the copy's refresh gets cheaper too;
   - query the raw table with the view's logic and the filter inside;
   - refresh the copy more often (each refresh reads ≈640 MB).
+
+**The view's SQL (read 2026-12-16), and what it means for a lookup filtered first.**
+- **What the view does:**
+  - `latest_players`: one row per (`table_id`, `player_id`), the newest `processed_at`.
+  - A self-join on the same `table_id` adds the opponents' ids and Elo.
+  - `final` keeps one raw row per (`table_id`, `player_id`): `ORDER BY processed_at DESC, elo DESC`, after the window columns are computed.
+- **Filtering first gives the same answer for every column the app reads**, because all of it stays inside one table: `map`, `is_mw`, `elo`, `thinking_time`, `pre/post_match_elo`, `pre_match_arena_rating`. Two exceptions:
+  - The inner join drops a player with no opponent (a one-player table). The app refuses tables that do not have 2 players anyway.
+  - `last_x_games` (`ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY table_id DESC)`) ranks a player's games across all tables. Filtering first would change it, and the app does not read it.
+- **The equivalent lookup:**
+
+  ```sql
+  SELECT table_id, player_id, Map AS map, is_mw, elo, `Thinking time` AS thinking_time, pre_match_elo, post_match_elo, pre_match_arena_rating
+  FROM `ark_nova.all_games_stat_raw` WHERE table_id = @id
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY table_id, player_id ORDER BY processed_at DESC, elo DESC) = 1
+  ```
+
+  - On the raw table as it is now, it still reads those whole columns, probably several hundred MB, so it is no real saving on its own.
+  - On a raw table partitioned by `table_id`, it reads one partition: 10 MB.
+- **Two view columns count the duplicates.** Their window functions run before the final dedupe:
+  - `total_breaks` (`SUM(...) OVER (PARTITION BY table_id)`) adds up every copy of a row, so a table stored twice shows twice the breaks;
+  - `last_x_games` counts duplicate rows as games.
+
+  `end_game_triggered` (`LOGICAL_OR`) is not affected. The fix is to compute them over `latest`-deduplicated rows, as `latest_players` does.
