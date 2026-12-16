@@ -19,6 +19,10 @@ class IdTaken(Exception):
     pass
 
 
+class EmailTaken(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class Account:
     id: str                                  # "89107474" (a BGA player id) or "P12"
@@ -34,6 +38,9 @@ class Account:
     rated_games: int = 0
     rated_wins: int = 0
     deleted_at: str = ""
+    email: str = ""                          # as typed (or Google's); "" only for an account made before email accounts (docs/email_sso_plan.md)
+    email_lower: str = ""                    # the lookup key, unique among the accounts that have one
+    email_confirmed_at: str = ""             # "" = not confirmed: the account cannot log in yet (D4)
 
 
 @dataclass(frozen=True)
@@ -99,7 +106,39 @@ class AccountStore(Protocol):
         """{id, username, rating, rated_games, rated_wins} of the accounts with at least `min_games` rated games, best first (not the deleted ones)."""
 
     def delete_account(self, account_id: str, at: str) -> None:
-        """Anonymizes the account: it is called "Deleted player", has no password and no sessions; its ratings and results stay."""
+        """Anonymizes the account: it is called "Deleted player", has no password, no email, no sessions, no linked Google account and no email links; its ratings and results stay."""
+
+    # ---- email and other ways to log in (docs/email_sso_plan.md, migration 0009)
+    def by_email(self, email_lower: str) -> Optional[Account]: ...
+
+    def set_email(self, account_id: str, email: str, email_lower: str, confirmed_at: str) -> None:
+        """Replaces the account's email (confirmed at `confirmed_at`, "" = not yet). Raises EmailTaken when another account has it."""
+
+    def confirm_email(self, account_id: str, email_lower: str, at: str) -> bool:
+        """Marks the email confirmed, only while it is still `email_lower` (a link to an address that was changed since does nothing). True when it is confirmed now."""
+
+    def identity(self, provider: str, subject: str) -> Optional[dict]:
+        """{provider, subject, account_id, email, created_at} of a linked outside account (Google's `sub`), or None."""
+
+    def identities_of(self, account_id: str) -> list[dict]: ...
+
+    def add_identity(self, provider: str, subject: str, account_id: str, email: str, at: str) -> bool:
+        """Links an outside account; False when that subject is linked already or the account already has one of that provider (nothing changes)."""
+
+    def delete_identity(self, account_id: str, provider: str) -> bool: ...
+
+    def add_email_token(self, token_hash: str, account_id: str, purpose: str, email: str, created_at: str, expires_at: str) -> None:
+        """Keeps a link sent by email (`purpose` "confirm" / "reset" / "email"); the unused links of the same account and purpose stop working."""
+
+    def use_email_token(self, token_hash: str, purpose: str, at: str) -> Optional[dict]:
+        """Uses a link once: its row {account_id, purpose, email, ...} when it exists, has that purpose, is unused and has not expired at `at`; None otherwise (then nothing changes)."""
+
+    def count_email_tokens(self, account_id: str, purpose: str, since: str) -> int:
+        """Links of that purpose sent to the account since `since` (the limit on emails)."""
+
+    def purge_unconfirmed(self, before: str, account_id: Optional[str] = None) -> int:
+        """Deletes for good the accounts whose email was never confirmed and that were made before `before` (their name and email are free again), with their sessions and links
+        (only `account_id` when given). Returns how many."""
 
     # ---- saved maps (maps made in the map editor, `accounts/maps.py`): at most MAX_MAPS per account, each with a name and an id `M{n}`
     def maps_of(self, account_id: str) -> list[dict]:
@@ -148,11 +187,15 @@ class MemoryStore:
         self._m = 0
         self._roles: dict[tuple, dict] = {}                               # (account id, role) -> the row, revoked ones too
         self._audit: list[dict] = []
+        self._identities: dict[tuple, dict] = {}                          # (provider, subject) -> the row
+        self._tokens: dict[str, dict] = {}
 
     def create_account(self, account, bga_id):
         with self._lock:
             if account.username_lower in self._by_name:
                 raise UsernameTaken(account.username)
+            if account.email_lower and any(a.email_lower == account.email_lower for a in self._accounts.values()):
+                raise EmailTaken(account.email)
             if bga_id is not None and bga_id in self._accounts:
                 raise IdTaken(bga_id)
             if bga_id is None:
@@ -255,8 +298,84 @@ class MemoryStore:
                 return
             self._by_name.pop(acc.username_lower, None)
             self._by_name["deleted:" + account_id] = account_id
-            self._accounts[account_id] = replace(acc, username="Deleted player", username_lower="deleted:" + account_id, password_hash="", recovery_hash="", deleted_at=at)
+            self._accounts[account_id] = replace(acc, username="Deleted player", username_lower="deleted:" + account_id, password_hash="", recovery_hash="", deleted_at=at,
+                                                 email="", email_lower="", email_confirmed_at="")
             self._sessions = {k: v for k, v in self._sessions.items() if v.account_id != account_id}
+            self._identities = {k: v for k, v in self._identities.items() if v["account_id"] != account_id}
+            self._tokens = {k: v for k, v in self._tokens.items() if v["account_id"] != account_id}
+
+    def by_email(self, email_lower):
+        with self._lock:
+            return next((a for a in self._accounts.values() if email_lower and a.email_lower == email_lower), None)
+
+    def set_email(self, account_id, email, email_lower, confirmed_at):
+        with self._lock:
+            if email_lower and any(a.email_lower == email_lower and a.id != account_id for a in self._accounts.values()):
+                raise EmailTaken(email)
+            self._accounts[account_id] = replace(self._accounts[account_id], email=email, email_lower=email_lower, email_confirmed_at=confirmed_at)
+
+    def confirm_email(self, account_id, email_lower, at):
+        with self._lock:
+            acc = self._accounts.get(account_id)
+            if acc is None or not email_lower or acc.email_lower != email_lower:
+                return False
+            if not acc.email_confirmed_at:
+                self._accounts[account_id] = replace(acc, email_confirmed_at=at)
+            return True
+
+    def identity(self, provider, subject):
+        with self._lock:
+            r = self._identities.get((provider, subject))
+            return dict(r) if r else None
+
+    def identities_of(self, account_id):
+        with self._lock:
+            return sorted((dict(r) for r in self._identities.values() if r["account_id"] == account_id), key=lambda r: r["provider"])
+
+    def add_identity(self, provider, subject, account_id, email, at):
+        with self._lock:
+            if (provider, subject) in self._identities or any(r["account_id"] == account_id and r["provider"] == provider for r in self._identities.values()):
+                return False
+            self._identities[(provider, subject)] = {"provider": provider, "subject": subject, "account_id": account_id, "email": email, "created_at": at}
+            return True
+
+    def delete_identity(self, account_id, provider):
+        with self._lock:
+            keys = [k for k, r in self._identities.items() if r["account_id"] == account_id and r["provider"] == provider]
+            for k in keys:
+                del self._identities[k]
+            return bool(keys)
+
+    def add_email_token(self, token_hash, account_id, purpose, email, created_at, expires_at):
+        with self._lock:
+            for r in self._tokens.values():
+                if r["account_id"] == account_id and r["purpose"] == purpose and not r["used_at"]:
+                    r["used_at"] = created_at
+            self._tokens[token_hash] = {"token_hash": token_hash, "account_id": account_id, "purpose": purpose, "email": email, "created_at": created_at, "expires_at": expires_at, "used_at": ""}
+
+    def use_email_token(self, token_hash, purpose, at):
+        with self._lock:
+            r = self._tokens.get(token_hash)
+            if r is None or r["purpose"] != purpose or r["used_at"] or r["expires_at"] <= at:
+                return None
+            r["used_at"] = at
+            return dict(r)
+
+    def count_email_tokens(self, account_id, purpose, since):
+        with self._lock:
+            return sum(1 for r in self._tokens.values() if r["account_id"] == account_id and r["purpose"] == purpose and r["created_at"] >= since)
+
+    def purge_unconfirmed(self, before, account_id=None):
+        with self._lock:
+            gone = [a.id for a in self._accounts.values() if not a.email_confirmed_at and not a.deleted_at and a.created_at < before and account_id in (None, a.id)]
+            for i in gone:
+                acc = self._accounts.pop(i)
+                self._by_name.pop(acc.username_lower, None)
+            ids = set(gone)
+            self._sessions = {k: v for k, v in self._sessions.items() if v.account_id not in ids}
+            self._tokens = {k: v for k, v in self._tokens.items() if v["account_id"] not in ids}
+            self._identities = {k: v for k, v in self._identities.items() if v["account_id"] not in ids}
+            return len(gone)
 
     def maps_of(self, account_id):
         with self._lock:
@@ -344,10 +463,17 @@ CREATE INDEX IF NOT EXISTS account_tables_by_account ON account_tables (account_
 CREATE TABLE IF NOT EXISTS account_roles (account_id TEXT NOT NULL, role TEXT NOT NULL, granted_by TEXT NOT NULL, granted_at TEXT NOT NULL, revoked_at TEXT NOT NULL DEFAULT '',
     revoked_by TEXT NOT NULL DEFAULT '', PRIMARY KEY (account_id, role));
 CREATE INDEX IF NOT EXISTS account_roles_by_role ON account_roles (role, revoked_at);
+CREATE TABLE IF NOT EXISTS auth_identities (provider TEXT NOT NULL, subject TEXT NOT NULL, account_id TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+    PRIMARY KEY (provider, subject));
+CREATE UNIQUE INDEX IF NOT EXISTS auth_identities_account ON auth_identities (account_id, provider);
+CREATE TABLE IF NOT EXISTS email_tokens (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, purpose TEXT NOT NULL, email TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+    used_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS email_tokens_account ON email_tokens (account_id, purpose, created_at);
 CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, target_id TEXT NOT NULL DEFAULT '',
     detail TEXT NOT NULL DEFAULT '{}');
 """
-FIELDS = ("id", "id_source", "username", "username_lower", "password_hash", "recovery_hash", "created_at", "last_login_at", "bga_elo_seed", "rating", "rated_games", "rated_wins", "deleted_at")
+FIELDS = ("id", "id_source", "username", "username_lower", "password_hash", "recovery_hash", "created_at", "last_login_at", "bga_elo_seed", "rating", "rated_games", "rated_wins", "deleted_at",
+          "email", "email_lower", "email_confirmed_at")
 
 
 class SqliteStore:
@@ -357,10 +483,12 @@ class SqliteStore:
         self._lock = threading.Lock()
         with self._lock:
             self._db.executescript(SCHEMA)
-            try:                                                  # a file made before the accounts could be deleted
-                self._db.execute("ALTER TABLE accounts ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''")
-            except sqlite3.OperationalError:
-                pass
+            for col in ("deleted_at", "email", "email_lower", "email_confirmed_at"):         # a file made before these columns
+                try:
+                    self._db.execute(f"ALTER TABLE accounts ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+                except sqlite3.OperationalError:
+                    pass
+            self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS accounts_email ON accounts (email_lower) WHERE email_lower != ''")
 
     @staticmethod
     def _acc(r) -> Account:
@@ -380,7 +508,10 @@ class SqliteStore:
                     acc = replace(account, id=new_id, id_source="bga" if bga_id is not None else "new")
                     self._db.execute(f"INSERT INTO accounts ({', '.join(FIELDS)}) VALUES ({', '.join('?' * len(FIELDS))})", tuple(getattr(acc, f) for f in FIELDS))
                     return acc
-            except sqlite3.IntegrityError:
+            except sqlite3.IntegrityError as e:
+                taken = self._db.execute("SELECT 1 FROM accounts WHERE username_lower = ?", (account.username_lower,)).fetchone()     # the name first, as MemoryStore and D1 say
+                if "email_lower" in str(e) and not taken:
+                    raise EmailTaken(account.email)
                 raise UsernameTaken(account.username)
 
     def by_id(self, account_id):
@@ -489,8 +620,74 @@ class SqliteStore:
 
     def delete_account(self, account_id, at):
         with self._lock, self._db:
-            self._db.execute("UPDATE accounts SET username = 'Deleted player', username_lower = ?, password_hash = '', recovery_hash = '', deleted_at = ? WHERE id = ?", ("deleted:" + account_id, at, account_id))
-            self._db.execute("DELETE FROM sessions WHERE account_id = ?", (account_id,))
+            self._db.execute("UPDATE accounts SET username = 'Deleted player', username_lower = ?, password_hash = '', recovery_hash = '', deleted_at = ?, email = '', email_lower = '', "
+                             "email_confirmed_at = '' WHERE id = ?", ("deleted:" + account_id, at, account_id))
+            for t in ("sessions", "auth_identities", "email_tokens"):
+                self._db.execute(f"DELETE FROM {t} WHERE account_id = ?", (account_id,))
+
+    def by_email(self, email_lower):
+        if not email_lower:
+            return None
+        with self._lock:
+            r = self._db.execute("SELECT * FROM accounts WHERE email_lower = ?", (email_lower,)).fetchone()
+        return self._acc(r) if r else None
+
+    def set_email(self, account_id, email, email_lower, confirmed_at):
+        try:
+            with self._lock, self._db:
+                self._db.execute("UPDATE accounts SET email = ?, email_lower = ?, email_confirmed_at = ? WHERE id = ?", (email, email_lower, confirmed_at, account_id))
+        except sqlite3.IntegrityError:
+            raise EmailTaken(email)
+
+    def confirm_email(self, account_id, email_lower, at):
+        if not email_lower:
+            return False
+        with self._lock, self._db:
+            self._db.execute("UPDATE accounts SET email_confirmed_at = ? WHERE id = ? AND email_lower = ? AND email_confirmed_at = ''", (at, account_id, email_lower))
+            return self._db.execute("SELECT 1 FROM accounts WHERE id = ? AND email_lower = ?", (account_id, email_lower)).fetchone() is not None
+
+    def identity(self, provider, subject):
+        with self._lock:
+            r = self._db.execute("SELECT * FROM auth_identities WHERE provider = ? AND subject = ?", (provider, subject)).fetchone()
+        return dict(r) if r else None
+
+    def identities_of(self, account_id):
+        with self._lock:
+            return [dict(r) for r in self._db.execute("SELECT * FROM auth_identities WHERE account_id = ? ORDER BY provider", (account_id,))]
+
+    def add_identity(self, provider, subject, account_id, email, at):
+        with self._lock, self._db:
+            return self._db.execute("INSERT OR IGNORE INTO auth_identities (provider, subject, account_id, email, created_at) VALUES (?, ?, ?, ?, ?)",
+                                    (provider, subject, account_id, email, at)).rowcount > 0
+
+    def delete_identity(self, account_id, provider):
+        with self._lock, self._db:
+            return self._db.execute("DELETE FROM auth_identities WHERE account_id = ? AND provider = ?", (account_id, provider)).rowcount > 0
+
+    def add_email_token(self, token_hash, account_id, purpose, email, created_at, expires_at):
+        with self._lock, self._db:
+            self._db.execute("UPDATE email_tokens SET used_at = ? WHERE account_id = ? AND purpose = ? AND used_at = ''", (created_at, account_id, purpose))
+            self._db.execute("INSERT INTO email_tokens (token_hash, account_id, purpose, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+                             (token_hash, account_id, purpose, email, created_at, expires_at))
+
+    def use_email_token(self, token_hash, purpose, at):
+        with self._lock, self._db:
+            if self._db.execute("UPDATE email_tokens SET used_at = ? WHERE token_hash = ? AND purpose = ? AND used_at = '' AND expires_at > ?", (at, token_hash, purpose, at)).rowcount == 0:
+                return None
+            return dict(self._db.execute("SELECT * FROM email_tokens WHERE token_hash = ?", (token_hash,)).fetchone())
+
+    def count_email_tokens(self, account_id, purpose, since):
+        with self._lock:
+            return self._db.execute("SELECT COUNT(*) FROM email_tokens WHERE account_id = ? AND purpose = ? AND created_at >= ?", (account_id, purpose, since)).fetchone()[0]
+
+    PURGE_WHERE = "email_confirmed_at = '' AND deleted_at = '' AND created_at < ? AND (? IS NULL OR id = ?)"
+
+    def purge_unconfirmed(self, before, account_id=None):
+        args = (before, account_id, account_id)
+        with self._lock, self._db:
+            for t in ("sessions", "auth_identities", "email_tokens"):
+                self._db.execute(f"DELETE FROM {t} WHERE account_id IN (SELECT id FROM accounts WHERE {self.PURGE_WHERE})", args)
+            return self._db.execute(f"DELETE FROM accounts WHERE {self.PURGE_WHERE}", args).rowcount
 
     def maps_of(self, account_id):
         with self._lock:

@@ -29,9 +29,13 @@
     <h2>Last rated games</h2>
     <div id="histbox"></div>
   </section>
+  <section id="acctbox" hidden>
+    <h2>Account</h2>
+    <div id="acctsettings"></div>
+  </section>
   <section class="danger" id="danger" hidden>
     <h2>Delete this account</h2>
-    <p class="muted small">Your name, password and sessions are removed and the account becomes "Deleted player". Your rated games and their rating changes stay. This cannot be undone.</p>
+    <p class="muted small">Your name, email, password, Google link and sessions are removed and the account becomes "Deleted player". Your rated games and their rating changes stay. This cannot be undone.</p>
     <form id="delform"><input type="password" id="delpw" placeholder="Your password" autocomplete="current-password" required aria-label="Your password"><button class="danger">Delete my account</button></form>
     <p id="delmsg" class="muted small" role="alert"></p>
   </section>
@@ -99,10 +103,15 @@ async function main() {
       }
       $('matches').append(t);
     }
+    const { mountSettings } = await import('/js/account-settings.js');               // email, password, Google (docs/email_sso_plan.md 3.4)
+    const s = await mountSettings($('acctsettings'));
+    if (s) $('acctbox').hidden = false;
+    const noPassword = s && !s.has_password;                                         // an account made with Google confirms the deletion with its username
+    if (noPassword) { $('delpw').type = 'text'; $('delpw').placeholder = 'Type your username'; $('delpw').autocomplete = 'off'; $('delpw').ariaLabel = 'Your username'; }
     $('danger').hidden = false;
     $('delform').onsubmit = async (e) => {
       e.preventDefault();
-      const r = await fetch('/api/auth/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('delpw').value }) });
+      const r = await fetch('/api/auth/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(noPassword ? { confirm: $('delpw').value } : { password: $('delpw').value }) });
       if (r.ok) { location.href = '/'; return; }
       $('delmsg').textContent = (await r.json().catch(() => ({}))).message || 'The account could not be deleted.';
     };

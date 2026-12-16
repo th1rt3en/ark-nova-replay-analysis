@@ -6,7 +6,7 @@
 type Args = Record<string, any>;
 type Op = (db: D1Database, a: Args) => Promise<unknown>;
 
-const ACCOUNT_FIELDS = ["id", "id_source", "username", "username_lower", "password_hash", "recovery_hash", "created_at", "last_login_at", "bga_elo_seed", "rating", "rated_games", "rated_wins"];
+const ACCOUNT_FIELDS = ["id", "id_source", "username", "username_lower", "password_hash", "recovery_hash", "created_at", "last_login_at", "bga_elo_seed", "rating", "rated_games", "rated_wins", "email", "email_lower", "email_confirmed_at"];
 
 export class Conflict extends Error {
     constructor(public code: string) { super(code); }
@@ -23,20 +23,24 @@ const first = async (db: D1Database, sql: string, ...args: unknown[]) => (await 
 async function createAccount(db: D1Database, a: Args): Promise<unknown> {
     const acc = a.account;
     const bgaId = optStr(a.bga_id);
-    const values = [bgaId === null ? "new" : "bga", str(acc.username), str(acc.username_lower), str(acc.password_hash), str(acc.recovery_hash), str(acc.created_at), str(acc.last_login_at ?? ""), optNum(acc.bga_elo_seed), num(acc.rating ?? 0), 0, 0];
+    const values = [bgaId === null ? "new" : "bga", str(acc.username), str(acc.username_lower), str(acc.password_hash), str(acc.recovery_hash), str(acc.created_at), str(acc.last_login_at ?? ""), optNum(acc.bga_elo_seed), num(acc.rating ?? 0), 0, 0,
+        str(acc.email ?? ""), str(acc.email_lower ?? ""), str(acc.email_confirmed_at ?? "")];
     const cols = ACCOUNT_FIELDS.join(", ");
     try {
         if (bgaId === null) {                                                      // a new player: the counter and the insert are one batch, so a refused name does not use a number
             await db.batch([
                 db.prepare("INSERT INTO counters (name, value) VALUES ('account_p', 1) ON CONFLICT(name) DO UPDATE SET value = value + 1"),
-                db.prepare(`INSERT INTO accounts (${cols}) SELECT 'P' || value, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM counters WHERE name = 'account_p'`).bind(...values),
+                db.prepare(`INSERT INTO accounts (${cols}) SELECT 'P' || value, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM counters WHERE name = 'account_p'`).bind(...values),
             ]);
         } else {
-            await db.prepare(`INSERT INTO accounts (${cols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(bgaId, ...values).run();
+            await db.prepare(`INSERT INTO accounts (${cols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(bgaId, ...values).run();
         }
     } catch (e) {
         const m = String((e as Error).message);
         if (m.includes("accounts.username_lower")) throw new Conflict("username_taken");
+        if (m.includes("accounts.email_lower")) {                                   // the name is reported first when both are taken (as the Python stores do)
+            throw new Conflict((await first(db, "SELECT 1 AS x FROM accounts WHERE username_lower = ?", str(acc.username_lower))) ? "username_taken" : "email_taken");
+        }
         if (m.includes("accounts.id")) throw new Conflict("id_taken");
         throw e;
     }
@@ -114,10 +118,59 @@ const OPS: Record<string, Op> = {
     "acct.delete": async (db, a) => {
         const id = str(a.id);
         await db.batch([
-            db.prepare("UPDATE accounts SET username = 'Deleted player', username_lower = ?, password_hash = '', recovery_hash = '', deleted_at = ? WHERE id = ?").bind("deleted:" + id, str(a.at), id),
-            db.prepare("DELETE FROM sessions WHERE account_id = ?").bind(id),
+            db.prepare("UPDATE accounts SET username = 'Deleted player', username_lower = ?, password_hash = '', recovery_hash = '', deleted_at = ?, email = '', email_lower = '', email_confirmed_at = '' WHERE id = ?")
+                .bind("deleted:" + id, str(a.at), id),
+            ...["sessions", "auth_identities", "email_tokens"].map((t) => db.prepare(`DELETE FROM ${t} WHERE account_id = ?`).bind(id)),
         ]);
         return null;
+    },
+
+    // ---- email and other ways to log in (migrations/0009_email_identities.sql)
+    "acct.by_email": (db, a) => first(db, "SELECT * FROM accounts WHERE email_lower = ? AND email_lower != ''", str(a.email_lower)),
+    "acct.set_email": async (db, a) => {
+        try {
+            await db.prepare("UPDATE accounts SET email = ?, email_lower = ?, email_confirmed_at = ? WHERE id = ?").bind(str(a.email), str(a.email_lower), str(a.confirmed_at), str(a.id)).run();
+        } catch (e) {
+            if (String((e as Error).message).includes("accounts.email_lower")) throw new Conflict("email_taken");
+            throw e;
+        }
+        return null;
+    },
+    "acct.confirm_email": async (db, a) => {
+        const id = str(a.id), lower = str(a.email_lower);
+        if (!lower) return false;
+        await db.prepare("UPDATE accounts SET email_confirmed_at = ? WHERE id = ? AND email_lower = ? AND email_confirmed_at = ''").bind(str(a.at), id, lower).run();
+        return (await first(db, "SELECT 1 AS x FROM accounts WHERE id = ? AND email_lower = ?", id, lower)) !== null;
+    },
+    "ident.get": (db, a) => first(db, "SELECT * FROM auth_identities WHERE provider = ? AND subject = ?", str(a.provider), str(a.subject)),
+    "ident.of": async (db, a) => (await db.prepare("SELECT * FROM auth_identities WHERE account_id = ? ORDER BY provider").bind(str(a.account_id)).all()).results,
+    "ident.add": async (db, a) => (await db.prepare("INSERT OR IGNORE INTO auth_identities (provider, subject, account_id, email, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(str(a.provider), str(a.subject), str(a.account_id), str(a.email ?? ""), str(a.at)).run()).meta.changes > 0,
+    "ident.delete": async (db, a) => (await db.prepare("DELETE FROM auth_identities WHERE account_id = ? AND provider = ?").bind(str(a.account_id), str(a.provider)).run()).meta.changes > 0,
+    // a new link ends the unused older ones of the same account and purpose (one batch)
+    "etoken.add": async (db, a) => {
+        await db.batch([
+            db.prepare("UPDATE email_tokens SET used_at = ? WHERE account_id = ? AND purpose = ? AND used_at = ''").bind(str(a.created_at), str(a.account_id), str(a.purpose)),
+            db.prepare("INSERT INTO email_tokens (token_hash, account_id, purpose, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+                .bind(str(a.token_hash), str(a.account_id), str(a.purpose), str(a.email), str(a.created_at), str(a.expires_at)),
+        ]);
+        return null;
+    },
+    // used once: the UPDATE is the check (unused, that purpose, not expired), so two clicks at once cannot both use it
+    "etoken.use": async (db, a) => {
+        const out = await db.prepare("UPDATE email_tokens SET used_at = ? WHERE token_hash = ? AND purpose = ? AND used_at = '' AND expires_at > ? RETURNING *")
+            .bind(str(a.at), str(a.token_hash), str(a.purpose), str(a.at)).first();
+        return out ?? null;
+    },
+    "etoken.count": async (db, a) => (await db.prepare("SELECT COUNT(*) AS n FROM email_tokens WHERE account_id = ? AND purpose = ? AND created_at >= ?")
+        .bind(str(a.account_id), str(a.purpose), str(a.since)).first<{ n: number }>())!.n,
+    "acct.purge_unconfirmed": async (db, a) => {
+        const where = "email_confirmed_at = '' AND deleted_at = '' AND created_at < ? AND (?2 IS NULL OR id = ?2)", before = str(a.before), id = optStr(a.account_id);
+        const out = await db.batch([
+            ...["sessions", "auth_identities", "email_tokens"].map((t) => db.prepare(`DELETE FROM ${t} WHERE account_id IN (SELECT id FROM accounts WHERE ${where})`).bind(before, id)),
+            db.prepare(`DELETE FROM accounts WHERE ${where}`).bind(before, id),
+        ]);
+        return out[3].meta.changes;
     },
 
     // ---- saved maps: at most `limit` per account; the id is the next `M{n}`, the counter moves only when the insert goes through (one batch)

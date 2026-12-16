@@ -12,7 +12,7 @@ import uuid
 import pytest
 
 from ark_nova.accounts.d1 import D1AccountStore
-from ark_nova.accounts.service import AccountError, AccountService
+from ark_nova.accounts.service import AccountError, AccountService, GoogleUser
 from ark_nova.accounts.seeds import BgaPlayer, ListSeedIndex
 from ark_nova.accounts.store import Account, IdTaken, Session, UsernameTaken
 from ark_nova.minigames.platform.d1 import D1MiniGameStore
@@ -83,15 +83,28 @@ def test_the_account_service_runs_on_the_d1_store(client):
     name = "S" + uuid.uuid4().hex[:10]
     bga = str(20_000_000 + int(uuid.uuid4().int % 1_000_000))
     svc = AccountService(D1AccountStore(client), ListSeedIndex([BgaPlayer(bga, name, 321.5, None, 4, "2026-10-01")]), Hasher())
-    reg = svc.register(name, "correct horse battery", bga)
-    assert reg.account.id == bga and reg.account.rating == 321.5
-    assert svc.account_for(reg.token).id == bga
-    assert svc.login(name.upper(), "correct horse battery")[0].id == bga
+    email = name.lower() + "@example.test"
+    reg = svc.register(name, "correct horse battery", bga, email=email)
+    assert reg.account.id == bga and reg.account.rating == 321.5 and not reg.account.email_confirmed_at
     with pytest.raises(AccountError) as e:
-        svc.register(name, "correct horse battery")
+        svc.login(name, "correct horse battery")
+    assert e.value.code == "email_unconfirmed"
+    acc, token = svc.confirm_email(svc.mailer.last().link.split("#token=")[1])
+    assert acc.email_confirmed_at and svc.account_for(token).id == bga
+    assert svc.login(email.upper(), "correct horse battery")[0].id == bga
+    with pytest.raises(AccountError) as e:
+        svc.register(name, "correct horse battery", email="other-" + email)
     assert e.value.code == "username_taken"
-    out = svc.recover(name, reg.recovery_code, "another long password")
-    assert svc.account_for(reg.token) is None and svc.account_for(out.token).id == bga
+    with pytest.raises(AccountError) as e:
+        svc.register(name + "z", "correct horse battery", email=email.upper())
+    assert e.value.code == "email_taken"
+    svc.forgot(name)
+    _, fresh = svc.reset(svc.mailer.last().link.split("#token=")[1], "another long password")
+    assert svc.account_for(token) is None and svc.account_for(fresh).id == bga
+    svc.link_google(acc, GoogleUser("g-" + name, "g@example.test", True))
+    assert [i["provider"] for i in svc.store.identities_of(bga)] == ["google"]
+    assert svc.store.purge_unconfirmed("9999", bga) == 0                                         # confirmed: never purged
+    assert svc.store.by_id(bga) is not None
 
 
 def test_mini_games_through_the_worker(client):

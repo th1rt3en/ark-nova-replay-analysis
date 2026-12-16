@@ -271,3 +271,72 @@ describe("cast audit and sessions", () => {
         expect(await res("cast.session_get", { token_hash: "nope" })).toBeNull();
     });
 });
+
+describe("email accounts and Google links (migrations/0009)", () => {
+    const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+    const withEmail = (username: string, email: string, confirmed = "") => account(username, { email, email_lower: email.toLowerCase(), email_confirmed_at: confirmed });
+
+    it("keeps one account per email, the name reported first when both are taken", async () => {
+        const a = await res("acct.create", { account: withEmail("Mailer1", "M1@example.test"), bga_id: null });
+        expect([a.email, a.email_lower, a.email_confirmed_at]).toEqual(["M1@example.test", "m1@example.test", ""]);
+        const dup = await op("acct.create", { account: withEmail("Mailer2", "m1@EXAMPLE.test"), bga_id: null });
+        expect([dup.status, dup.body.error]).toEqual([409, "email_taken"]);
+        const both = await op("acct.create", { account: withEmail("mailer1", "m1@example.test"), bga_id: null });
+        expect(both.body.error).toBe("username_taken");
+        expect((await res("acct.by_email", { email_lower: "m1@example.test" })).id).toBe(a.id);
+        expect(await res("acct.by_email", { email_lower: "" })).toBeNull();
+        const b = await res("acct.create", { account: withEmail("Mailer3", "m3@example.test"), bga_id: null });
+        expect((await op("acct.set_email", { id: b.id, email: "M1@example.test", email_lower: "m1@example.test", confirmed_at: "" })).body.error).toBe("email_taken");
+        await res("acct.set_email", { id: b.id, email: "New@example.test", email_lower: "new@example.test", confirmed_at: "t1" });
+        expect((await res("acct.by_id", { id: b.id })).email_confirmed_at).toBe("t1");
+    });
+
+    it("confirms only the address the account still has", async () => {
+        const a = await res("acct.create", { account: withEmail("Confirm1", "c1@example.test"), bga_id: null });
+        expect(await res("acct.confirm_email", { id: a.id, email_lower: "other@example.test", at: "t" })).toBe(false);
+        expect(await res("acct.confirm_email", { id: a.id, email_lower: "c1@example.test", at: "t2" })).toBe(true);
+        expect(await res("acct.confirm_email", { id: a.id, email_lower: "c1@example.test", at: "t3" })).toBe(true);
+        expect((await res("acct.by_id", { id: a.id })).email_confirmed_at).toBe("t2");                 // the first confirmation stays
+    });
+
+    it("uses a link once, before it expires, and a new link ends the older ones", async () => {
+        const a = await res("acct.create", { account: withEmail("Token1", "t1@example.test"), bga_id: null });
+        const add = (h: string, at: string) => res("etoken.add", { token_hash: h, account_id: a.id, purpose: "reset", email: "t1@example.test", created_at: at, expires_at: "2026-10-10T01:00:00" });
+        await add("h1", "2026-10-10T00:00:00");
+        await add("h2", "2026-10-10T00:10:00");
+        expect(await res("etoken.use", { token_hash: "h1", purpose: "reset", at: "2026-10-10T00:20:00" })).toBeNull();      // ended by h2
+        expect(await res("etoken.use", { token_hash: "h2", purpose: "confirm", at: "2026-10-10T00:20:00" })).toBeNull();    // another purpose
+        expect(await res("etoken.use", { token_hash: "h2", purpose: "reset", at: "2026-10-10T02:00:00" })).toBeNull();      // expired
+        expect((await res("etoken.use", { token_hash: "h2", purpose: "reset", at: "2026-10-10T00:30:00" })).account_id).toBe(a.id);
+        expect(await res("etoken.use", { token_hash: "h2", purpose: "reset", at: "2026-10-10T00:31:00" })).toBeNull();      // once
+        expect(await res("etoken.count", { account_id: a.id, purpose: "reset", since: "2026-10-10T00:05:00" })).toBe(1);
+    });
+
+    it("links one Google account per account and per subject", async () => {
+        const a = await res("acct.create", { account: withEmail("Goo1", "g1@example.test", "t"), bga_id: null });
+        const b = await res("acct.create", { account: withEmail("Goo2", "g2@example.test", "t"), bga_id: null });
+        expect(await res("ident.add", { provider: "google", subject: "s1", account_id: a.id, email: "g1@example.test", at: "t" })).toBe(true);
+        expect(await res("ident.add", { provider: "google", subject: "s1", account_id: b.id, email: "x", at: "t" })).toBe(false);
+        expect(await res("ident.add", { provider: "google", subject: "s2", account_id: a.id, email: "x", at: "t" })).toBe(false);
+        expect((await res("ident.get", { provider: "google", subject: "s1" })).account_id).toBe(a.id);
+        expect((await res("ident.of", { account_id: a.id })).map((r: any) => r.subject)).toEqual(["s1"]);
+        await res("acct.delete", { id: a.id, at: "t9" });
+        expect(await res("ident.get", { provider: "google", subject: "s1" })).toBeNull();
+        expect(await res("acct.by_email", { email_lower: "g1@example.test" })).toBeNull();
+        expect(await res("ident.delete", { account_id: b.id, provider: "google" })).toBe(false);
+    });
+
+    it("purges the accounts never confirmed, and only those", async () => {
+        const old = await res("acct.create", { account: { ...withEmail("Purge1", "p1@example.test"), created_at: "2026-01-01T00:00:00" }, bga_id: null });
+        const kept = await res("acct.create", { account: { ...withEmail("Purge2", "p2@example.test", "t"), created_at: "2026-01-01T00:00:00" }, bga_id: null });
+        const fresh = await res("acct.create", { account: { ...withEmail("Purge3", "p3@example.test"), created_at: "2026-06-01T00:00:00" }, bga_id: null });
+        await res("acct.add_session", { session: { token_hash: "ps1", account_id: old.id, created_at: "t", expires_at: "t", user_agent: "" } });
+        expect(await res("acct.purge_unconfirmed", { before: "2026-03-01T00:00:00", account_id: fresh.id })).toBe(0);
+        expect(await res("acct.purge_unconfirmed", { before: "2026-03-01T00:00:00" })).toBeGreaterThanOrEqual(1);
+        expect(await res("acct.by_id", { id: old.id })).toBeNull();
+        expect(await res("acct.get_session", { token_hash: "ps1" })).toBeNull();
+        expect((await res("acct.by_id", { id: kept.id })).id).toBe(kept.id);
+        expect(await res("acct.purge_unconfirmed", { before: "9999", account_id: fresh.id })).toBe(1);
+        expect(await res("acct.by_id", { id: fresh.id })).toBeNull();
+    });
+});

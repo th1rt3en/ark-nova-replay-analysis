@@ -136,7 +136,9 @@ def _accounts():
     seeds = ListSeedIndex([BgaPlayer("89107474", "Xiao93", 447.53, 1683, 410, "2026-10-08T17:54:00+00:00"),
                            BgaPlayer("111", "Eagles Gaming", 300.2, 1500, 20, "2025-01-01T00:00:00+00:00"), BgaPlayer("222", "Eagles Gaming", 512.9, 1600, 90, "2026-09-01T00:00:00+00:00"),
                            BgaPlayer("333", "Eagles Gaming", 150.0, 1400, 3, "2024-01-01T00:00:00+00:00")])
-    return AccountService(SqliteStore(str(db)), seeds)
+    from ark_nova.accounts.mailer import FileMailer
+    mail_dir = db.parent / "mail_dev"                    # the emails are written here and their link printed (docs/email_sso_plan.md): nothing is sent
+    return AccountService(SqliteStore(str(db)), seeds, mailer=FileMailer(mail_dir))
 
 
 def build_app():

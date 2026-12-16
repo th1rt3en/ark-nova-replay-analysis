@@ -66,6 +66,15 @@ dialog.acctdlg::backdrop { background: rgba(0, 0, 0, .55); }
 .acctwarn { margin: .3rem 0 0; padding: .6rem .8rem; border-radius: 6px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: .9rem; }
 .acctcode { font: 700 1.25rem ui-monospace, Consolas, monospace; letter-spacing: .05em; padding: .8rem; text-align: center; border: 1px dashed var(--accent); border-radius: 8px; word-break: break-all; user-select: all; }
 .acctlinks { margin: .9rem 0 0; }
+.acctalt { margin: .8rem 0 0; display: flex; flex-direction: column; align-items: stretch; }
+.acctgoogle { display: flex; align-items: center; justify-content: center; gap: .6rem; padding: .55rem .9rem; border: 1px solid #747775; border-radius: 6px; background: #fff; color: #1f1f1f; font: 500 .95rem Roboto, Arial, sans-serif; text-decoration: none; }
+.acctgoogle:hover { background: #f2f2f2; }
+.acctgoogle:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.acctor { margin: .6rem 0 0; text-align: center; }
+.acctextra:empty { display: none; }
+.acctsection { margin: 1.2rem 0 0; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: 10px; }
+.acctsection h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.acctrow { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; margin: .3rem 0; }
 
 /* the leaderboards of the mini games hub (js/minigames/hub.js): one tab per game */
 .lb { margin-top: 2rem; }

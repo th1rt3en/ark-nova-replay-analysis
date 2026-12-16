@@ -3,14 +3,15 @@ from dataclasses import asdict
 from typing import Optional
 
 from ark_nova.accounts.rating import RatingChange
-from ark_nova.accounts.store import Account, IdTaken, Session, UsernameTaken
+from ark_nova.accounts.store import Account, EmailTaken, IdTaken, Session, UsernameTaken
 from ark_nova.storeclient import StoreClient, StoreConflict
 
-FIELDS = ("id", "id_source", "username", "username_lower", "password_hash", "recovery_hash", "created_at", "last_login_at", "bga_elo_seed", "rating", "rated_games", "rated_wins", "deleted_at")
+FIELDS = ("id", "id_source", "username", "username_lower", "password_hash", "recovery_hash", "created_at", "last_login_at", "bga_elo_seed", "rating", "rated_games", "rated_wins", "deleted_at",
+          "email", "email_lower", "email_confirmed_at")
 
 
 def _account(row: Optional[dict]) -> Optional[Account]:
-    return Account(**{f: row[f] for f in FIELDS}) if row else None
+    return Account(**{f: row.get(f, "") if f.startswith("email") else row[f] for f in FIELDS}) if row else None
 
 
 class D1AccountStore:
@@ -21,6 +22,8 @@ class D1AccountStore:
         try:
             return _account(self.c.call("acct.create", {"account": asdict(account), "bga_id": bga_id}))
         except StoreConflict as e:
+            if e.code == "email_taken":
+                raise EmailTaken(account.email)
             raise UsernameTaken(account.username) if e.code == "username_taken" else IdTaken(bga_id)
 
     def by_id(self, account_id):
@@ -88,6 +91,43 @@ class D1AccountStore:
 
     def delete_account(self, account_id, at):
         self.c.call("acct.delete", {"id": account_id, "at": at}, retry=True)
+
+    # ---- email and other ways to log in (cloudflare/migrations/0009_email_identities.sql)
+    def by_email(self, email_lower):
+        return _account(self.c.call("acct.by_email", {"email_lower": email_lower}, retry=True)) if email_lower else None
+
+    def set_email(self, account_id, email, email_lower, confirmed_at):
+        try:
+            self.c.call("acct.set_email", {"id": account_id, "email": email, "email_lower": email_lower, "confirmed_at": confirmed_at}, retry=True)
+        except StoreConflict:
+            raise EmailTaken(email)
+
+    def confirm_email(self, account_id, email_lower, at):
+        return bool(self.c.call("acct.confirm_email", {"id": account_id, "email_lower": email_lower, "at": at}, retry=True))
+
+    def identity(self, provider, subject):
+        return self.c.call("ident.get", {"provider": provider, "subject": subject}, retry=True)
+
+    def identities_of(self, account_id):
+        return list(self.c.call("ident.of", {"account_id": account_id}, retry=True))
+
+    def add_identity(self, provider, subject, account_id, email, at):
+        return bool(self.c.call("ident.add", {"provider": provider, "subject": subject, "account_id": account_id, "email": email, "at": at}))        # (not retried: a repeat answers False)
+
+    def delete_identity(self, account_id, provider):
+        return bool(self.c.call("ident.delete", {"account_id": account_id, "provider": provider}, retry=True))
+
+    def add_email_token(self, token_hash, account_id, purpose, email, created_at, expires_at):
+        self.c.call("etoken.add", {"token_hash": token_hash, "account_id": account_id, "purpose": purpose, "email": email, "created_at": created_at, "expires_at": expires_at})
+
+    def use_email_token(self, token_hash, purpose, at):
+        return self.c.call("etoken.use", {"token_hash": token_hash, "purpose": purpose, "at": at})          # (not retried: a repeat would find it used)
+
+    def count_email_tokens(self, account_id, purpose, since):
+        return int(self.c.call("etoken.count", {"account_id": account_id, "purpose": purpose, "since": since}, retry=True))
+
+    def purge_unconfirmed(self, before, account_id=None):
+        return int(self.c.call("acct.purge_unconfirmed", {"before": before, "account_id": account_id}, retry=True))
 
     # ---- saved maps (cloudflare/migrations/0004_custom_maps.sql)
     def maps_of(self, account_id):

@@ -64,10 +64,10 @@ function done() {
   document.dispatchEvent(new CustomEvent('account-changed', { detail: account }));
 }
 
-function show(view) {
-  if (view === 'login') return showLogin();
+function show(view, arg) {
+  if (view === 'login') return showLogin(arg);
   if (view === 'signup') return showSignup();
-  if (view === 'recover') return showRecover();
+  if (view === 'forgot') return showForgot();
 }
 
 function links(...pairs) {
@@ -78,40 +78,84 @@ function links(...pairs) {
   }));
 }
 
-function showLogin() {
-  const u = field('Username', { autocomplete: 'username', required: true }), p = field('Password', { type: 'password', autocomplete: 'current-password', required: true });
-  const go = el('button', { type: 'submit' }, 'Log in');
-  const form = el('form', { className: 'acctform' }, u.row, p.row, go);
-  const say = frame('Log in', form, links(['Create an account', 'signup'], ['Forgot your password?', 'recover']));
-  form.onsubmit = (e) => { e.preventDefault(); run(go, say, async () => { account = (await call('login', { username: u.input.value, password: p.input.value })).account; dlg.close(); done(); }); };
-  u.input.focus();
+// What the server offers: Turnstile's site key, Continue with Google, email sending (GET /api/auth/config, asked once).
+let cfgPromise = null;
+export function authConfig() {
+  if (!cfgPromise) cfgPromise = call('config').catch(() => ({ turnstile_site_key: '', google: false, email: false }));
+  return cfgPromise;
 }
 
-function showSignup() {
-  const u = field('Username', { autocomplete: 'username', required: true, maxLength: 40 });
-  const go = el('button', { type: 'submit' }, 'Continue');
-  const form = el('form', { className: 'acctform' }, u.row, go);
-  const say = frame('Create an account', el('p', { className: 'muted small' }, 'A username and a password. No email. If you play on Board Game Arena under the same username, your starting Elo can be copied from there.'), form, links(['I already have an account', 'login']));
-  form.onsubmit = (e) => { e.preventDefault(); run(go, say, async () => { const c = await call('check', { username: u.input.value }); if (!c.available) throw new Error('That username is taken.'); await showChoice(c); }); };
-  u.input.focus();
+// "Continue with Google": the server runs the sign-in (docs/email_sso_plan.md 3.3) and sends the player back to this page.
+export function googleUrl(mode = 'login', next = location.pathname + location.search) {
+  return '/api/auth/google/start?' + new URLSearchParams({ origin: location.origin, next, mode });
 }
 
-// The Turnstile check of the signup (only when the server has a site key): the script is loaded when the form needs it.
+const GOOGLE_G = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.6c0-1.6-.1-3.1-.4-4.6H24v9h12.4c-.5 2.9-2.1 5.3-4.6 7l7.1 5.5c4.2-3.9 7.2-9.6 7.2-16.9z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.1-5.5c-2 1.4-4.6 2.2-8.8 2.2-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
+function googleButton(cfg, label) {
+  if (!cfg.google) return '';
+  const b = el('a', { className: 'acctgoogle', href: googleUrl() });
+  b.innerHTML = GOOGLE_G;
+  b.append(label);
+  return el('div', { className: 'acctalt' }, b, el('p', { className: 'muted small acctor' }, 'or'));
+}
+
+// The Turnstile check (only when the server has a site key): the script is loaded when a form needs it.
 function loadTurnstile() {
   if (window.turnstile) return Promise.resolve();
   return new Promise((ok, fail) => {
     const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.onload = ok; s.onerror = fail; document.head.append(s);
   });
 }
+function turnstileIn(box, cfg, say) {
+  const st = { token: null };
+  if (cfg.turnstile_site_key) loadTurnstile().then(() => window.turnstile.render(box, { sitekey: cfg.turnstile_site_key, callback: (t) => { st.token = t; }, 'expired-callback': () => { st.token = null; } })).catch(() => say('The check that you are not a robot could not be loaded.'));
+  return st;
+}
 
-async function showChoice(c) {
-  const cfg = await call('config').catch(() => ({ turnstile_site_key: '' }));
-  let tsToken = null;
+async function showLogin(prefill) {
+  const cfg = await authConfig();
+  const u = field('Username or email', { autocomplete: 'username', required: true, value: prefill || '' }), p = field('Password', { type: 'password', autocomplete: 'current-password', required: true });
+  const go = el('button', { type: 'submit' }, 'Log in');
+  const extra = el('div', { className: 'acctextra' });
+  const form = el('form', { className: 'acctform' }, u.row, p.row, go, extra);
+  const say = frame('Log in', googleButton(cfg, 'Continue with Google'), form, links(['Create an account', 'signup'], ['Forgot your password?', 'forgot']));
+  form.onsubmit = (e) => {
+    e.preventDefault(); extra.replaceChildren();
+    run(go, say, async () => {
+      try {
+        account = (await call('login', { username: u.input.value, password: p.input.value })).account;
+      } catch (err) {
+        if (err.code === 'email_unconfirmed' && u.input.value.trim()) {              // the email is not confirmed yet: offer the link again
+          const again = el('button', { type: 'button', className: 'linkbtn' }, 'Send the confirmation email again');
+          again.onclick = () => run(again, say, async () => { await call('email/resend', { username: u.input.value }); say(''); extra.replaceChildren(el('p', { className: 'small' }, 'Sent. Look in your inbox (and the spam folder) for the link.')); });
+          extra.replaceChildren(again);
+        }
+        throw err;
+      }
+      dlg.close(); done();
+    });
+  };
+  (prefill ? p : u).input.focus();
+}
+
+async function showSignup() {
+  const cfg = await authConfig();
+  const u = field('Username', { autocomplete: 'username', required: true, maxLength: 40 });
+  const go = el('button', { type: 'submit' }, 'Continue');
+  const form = el('form', { className: 'acctform' }, u.row, go);
+  const say = frame('Create an account', googleButton(cfg, 'Sign up with Google'),
+    el('p', { className: 'muted small' }, 'Choose the name other players will see. If you play on Board Game Arena under the same username, your starting Elo can be copied from there.'), form, links(['I already have an account', 'login']));
+  form.onsubmit = (e) => { e.preventDefault(); run(go, say, async () => { const c = await call('check', { username: u.input.value }); if (!c.available) throw new Error('That username is taken.'); await showChoice(c); }); };
+  u.input.focus();
+}
+
+// The BGA players who used a username: the new player picks one (or none) once. Shared with the Google welcome page (account-pages.js).
+export function bgaChoice(c) {
   const box = el('div', { className: 'acctchoice' });
-  let pick;                                              // undefined until the player chooses: nothing is pre-selected, the seed is a one-time choice
+  const st = { pick: undefined };                         // undefined until the player chooses: nothing is pre-selected, the seed is a one-time choice
   const radio = (value, label, disabled) => {
     const r = el('input', { type: 'radio', name: 'bga', value, disabled, checked: false });
-    r.onchange = () => { pick = value === '' ? null : value; };
+    r.onchange = () => { st.pick = value === '' ? null : value; };
     return el('label', { className: 'acctopt' + (disabled ? ' off' : '') }, r, label);
   };
   if (c.matches.length) {
@@ -124,43 +168,68 @@ async function showChoice(c) {
   } else {
     box.append(el('p', { className: 'muted' }, 'No BGA player uses this username, so you start as a new player with a rating of 0.'));
   }
+  st.box = box;
+  st.missing = () => c.matches.length && st.pick === undefined;
+  return st;
+}
+
+async function showChoice(c) {
+  const cfg = await authConfig();
+  const choice = bgaChoice(c);
+  const m = field('Email address', { type: 'email', autocomplete: 'email', required: true, maxLength: 254 });
   const p1 = field('Password (at least 10 characters)', { type: 'password', autocomplete: 'new-password', required: true, minLength: 10 });
   const p2 = field('Repeat the password', { type: 'password', autocomplete: 'new-password', required: true });
   const go = el('button', { type: 'submit' }, 'Create the account');
   const terms = el('p', { className: 'muted small' }, 'By creating an account you accept the ', el('a', { href: '/terms.html', target: '_blank', rel: 'noopener' }, 'terms and privacy notes'), '.');
   const ts = el('div', { className: 'acctts' });
-  const form = el('form', { className: 'acctform' }, box, p1.row, p2.row, ts, terms, go);
+  const form = el('form', { className: 'acctform' }, choice.box, m.row, el('p', { className: 'muted small' }, 'We send a link to confirm it, and use it only for your account (a forgotten password, a change of address). It is never shown to anyone.'),
+    p1.row, p2.row, ts, terms, go);
   const say = frame(`Create an account: ${c.username}`, form, links(['Back', 'signup']));
-  if (cfg.turnstile_site_key) loadTurnstile().then(() => window.turnstile.render(ts, { sitekey: cfg.turnstile_site_key, callback: (t) => { tsToken = t; }, 'expired-callback': () => { tsToken = null; } })).catch(() => say('The check that you are not a robot could not be loaded.'));
+  const check = turnstileIn(ts, cfg, say);
   form.onsubmit = (e) => {
     e.preventDefault();
-    if (c.matches.length && pick === undefined) return say('Choose which BGA player you are, or "None of these".');
+    if (choice.missing()) return say('Choose which BGA player you are, or "None of these".');
     if (p1.input.value !== p2.input.value) return say('The two passwords differ.');
-    if (cfg.turnstile_site_key && !tsToken) return say('Please complete the check that you are not a robot.');
+    if (cfg.turnstile_site_key && !check.token) return say('Please complete the check that you are not a robot.');
     run(go, say, async () => {
-      const r = await call('register', { username: c.username, password: p1.input.value, bga_player_id: pick ?? null, turnstile_token: tsToken });
-      account = r.account; done(); showRecoveryCode(r.recovery_code, 'Your account is ready');
+      const r = await call('register', { username: c.username, email: m.input.value, password: p1.input.value, bga_player_id: choice.pick ?? null, turnstile_token: check.token });
+      showCheckInbox(m.input.value, c.username, r.email_sent);
     });
   };
 }
 
-function showRecoveryCode(code, title) {
-  const copy = el('button', { type: 'button' }, 'Copy');
-  copy.onclick = async () => { try { await navigator.clipboard.writeText(code); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select the code and copy it'; } };
-  const ok = el('button', { type: 'button' }, 'I have saved it');
+function showCheckInbox(email, username, sent) {
+  const again = el('button', { type: 'button' }, 'Send it again');
+  const ok = el('button', { type: 'button', className: 'linkbtn' }, 'Close');
   ok.onclick = () => dlg.close();
-  frame(title, el('p', {}, 'This is your recovery code. It is the only way to get back in if you forget your password, and it is shown only once. Keep it somewhere safe.'),
-    el('p', { className: 'acctcode' }, code), el('div', { className: 'acctform' }, copy, ok));
+  const say = frame('Check your email', el('p', {}, sent ? 'We sent a link to ' : 'Your account is made, but the email to ', el('b', {}, email),
+    sent ? '. Open it to confirm the address: that logs you in. The link works for 24 hours (look in the spam folder too).' : ' could not be sent just now. Try "Send it again" in a minute.'),
+    el('div', { className: 'acctform' }, again, ok));
+  again.onclick = () => run(again, say, async () => { await call('email/resend', { username }); say('Sent again.'); });
 }
 
-function showRecover() {
-  const u = field('Username', { required: true }), c = field('Recovery code', { required: true, placeholder: 'xxxx-xxxx-xxxx-xxxx-xxxx', autocomplete: 'off' });
-  const p = field('New password (at least 10 characters)', { type: 'password', autocomplete: 'new-password', required: true, minLength: 10 });
-  const go = el('button', { type: 'submit' }, 'Set the new password');
-  const form = el('form', { className: 'acctform' }, u.row, c.row, p.row, go);
-  const say = frame('Recover your account', form, links(['Back to log in', 'login']));
-  form.onsubmit = (e) => { e.preventDefault(); run(go, say, async () => { const r = await call('recover', { username: u.input.value, recovery_code: c.input.value, password: p.input.value }); account = r.account; done(); showRecoveryCode(r.recovery_code, 'Password changed: here is your new recovery code'); }); };
+async function showForgot() {
+  const cfg = await authConfig();
+  const u = field('Username or email', { autocomplete: 'username', required: true });
+  const ts = el('div', { className: 'acctts' });
+  const go = el('button', { type: 'submit' }, 'Send me a link');
+  const form = el('form', { className: 'acctform' }, u.row, ts, go);
+  const say = frame('Forgot your password?', el('p', { className: 'muted small' }, 'We email a link to choose a new password to the address of the account.' + (cfg.google ? ' An account made with Google can also just use Continue with Google.' : '')), form, links(['Back to log in', 'login']));
+  const check = turnstileIn(ts, cfg, say);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (cfg.turnstile_site_key && !check.token) return say('Please complete the check that you are not a robot.');
+    run(go, say, async () => {
+      await call('forgot', { username: u.input.value, turnstile_token: check.token });
+      frame('Look in your inbox', el('p', {}, 'If an account with a confirmed email matches, we sent it a link to choose a new password. The link works for 30 minutes (look in the spam folder too).'), links(['Back to log in', 'login']));
+    });
+  };
+  u.input.focus();
 }
+
+export { call, el, field, done as accountChanged };
+export function openAccountDialog(view = 'login') { open(view); }
+export function setAccount(a) { account = a; done(); }
 
 async function init() {
   try {

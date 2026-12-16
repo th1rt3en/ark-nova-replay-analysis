@@ -35,7 +35,13 @@ class Settings:
     store_backend: str = ""  # "d1": the accounts and the mini games live in Cloudflare D1 through the Worker (LIVE_KEEPER_URL + INTERNAL_SECRET); empty: see ACCOUNTS_DB / MINIGAMES_DB
     accounts_db: str = ""  # a SQLite file for the accounts; empty = the accounts are off (an in-memory store would lose every account on a restart; the production store is D1)
     bga_seed_table: str = "freestyle-190711.ark_nova.bga_player_elo"  # the BGA players and their latest Elo (scripts/setup_bga_player_elo.py)
-    allowed_origins: str = "https://ark-nova.pages.dev,https://engine.emufriends.pet"  # sites whose browsers may post to /api/auth (besides the request's own host)
+    allowed_origins: str = "https://ark-nova.pages.dev,https://develop.ark-nova.pages.dev,https://emufriends.pet,https://www.emufriends.pet"  # sites whose browsers may post to /api/auth (besides the request's own host); also the sites the email links and Google's redirect may point to
+    public_url: str = ""  # the site of the email links when a request does not come from one of ALLOWED_ORIGINS (PUBLIC_URL, e.g. https://emufriends.pet)
+    mail_backend: str = ""  # the account emails (docs/email_sso_plan.md): "cloudflare" (the Worker's send_email binding, needs LIVE_KEEPER_URL + INTERNAL_SECRET), "file:<folder>" (dev), "" = off
+    mail_from: str = "no-reply@emufriends.pet"  # the sender (allowed in the Worker's send_email binding)
+    google_client_id: str = ""  # Continue with Google (an OAuth client of type "Web application"); both empty = no Google button
+    google_client_secret: str = ""
+    auth_secret: str = ""  # signs the short cookies of the Google sign-in; empty = derived from INTERNAL_SECRET (and random per process without it)
     minigames_db: str = ""  # a SQLite file for the mini games' puzzles and submissions; empty = in memory (lost on restart: the production store is D1, written with the accounts)
     disabled_features: frozenset = frozenset()  # features switched off for the public ("live", "accounts", "minigames", "sandbox"): their routes answer coming soon (DISABLED_FEATURES)
     live_gcs_bucket: str = "temp-common-storage"  # where the records of finished / conceded games go (live/<yyyy>/<mm>/E12.json.gz); empty = nothing is exported and the keeper keeps the tables
@@ -71,7 +77,13 @@ class Settings:
             store_backend=os.environ.get("STORE_BACKEND", "").strip().lower(),
             accounts_db=os.environ.get("ACCOUNTS_DB", ""),
             bga_seed_table=os.environ.get("BGA_SEED_TABLE", "freestyle-190711.ark_nova.bga_player_elo"),
-            allowed_origins=os.environ.get("ALLOWED_ORIGINS", "https://ark-nova.pages.dev,https://engine.emufriends.pet"),
+            allowed_origins=os.environ.get("ALLOWED_ORIGINS", "https://ark-nova.pages.dev,https://develop.ark-nova.pages.dev,https://emufriends.pet,https://www.emufriends.pet"),
+            public_url=os.environ.get("PUBLIC_URL", ""),
+            mail_backend=os.environ.get("MAIL_BACKEND", "").strip(),
+            mail_from=os.environ.get("MAIL_FROM", "no-reply@emufriends.pet"),
+            google_client_id=os.environ.get("GOOGLE_CLIENT_ID", ""),
+            google_client_secret=os.environ.get("GOOGLE_CLIENT_SECRET", ""),
+            auth_secret=os.environ.get("AUTH_SECRET", ""),
             minigames_db=os.environ.get("MINIGAMES_DB", ""),
             disabled_features=frozenset(x.lower() for x in re.split(r"[,\s]+", os.environ.get("DISABLED_FEATURES", "")) if x),          # (commas or spaces: gcloud stores a comma list with spaces)
         )

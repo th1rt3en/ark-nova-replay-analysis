@@ -8,6 +8,7 @@ from ark_nova.accounts.store import MemoryStore
 from ark_nova.api.main import create_app
 from ark_nova.config import Settings
 from test_accounts_service import FastHasher, GOOD
+from account_helpers import signup
 
 
 def app_with(store=None, **kw):
@@ -24,8 +25,8 @@ def rated(store, game, a, b, score_a=1.0):
 
 def test_a_profile_shows_the_rating_and_the_last_rated_games():
     c, svc = app_with()
-    a = c.post("/api/auth/register", json={"username": "Alice", "password": GOOD}).json()["account"]["id"]
-    b = TestClient(c.app).post("/api/auth/register", json={"username": "Bob", "password": GOOD}).json()["account"]["id"]
+    a = signup(c, "Alice", GOOD).json()["account"]["id"]
+    b = signup(TestClient(c.app), "Bob", GOOD).json()["account"]["id"]
     for n in range(6):
         rated(svc.store, f"E{n}", a, b, 1.0 if n % 3 else 0.0)
     p = c.get(f"/api/players/{a}").json()
@@ -37,7 +38,7 @@ def test_a_profile_shows_the_rating_and_the_last_rated_games():
 
 def test_the_ratings_board_lists_players_with_enough_rated_games():
     c, svc = app_with()
-    ids = [TestClient(c.app).post("/api/auth/register", json={"username": n, "password": GOOD}).json()["account"]["id"] for n in ("Ann", "Ben", "Cid")]
+    ids = [signup(TestClient(c.app), n, GOOD).json()["account"]["id"] for n in ("Ann", "Ben", "Cid")]
     for n in range(elo.MIN_LISTED_GAMES):
         rated(svc.store, f"E{n}", ids[0], ids[1])
     rated(svc.store, "E9", ids[2], ids[1])                                                          # Cid has played once: not listed
@@ -50,8 +51,8 @@ def test_the_ratings_board_lists_players_with_enough_rated_games():
 
 def test_deleting_an_account_keeps_the_games_and_frees_the_name():
     c, svc = app_with()
-    a = c.post("/api/auth/register", json={"username": "Alice", "password": GOOD}).json()["account"]["id"]
-    b = TestClient(c.app).post("/api/auth/register", json={"username": "Bob", "password": GOOD}).json()["account"]["id"]
+    a = signup(c, "Alice", GOOD).json()["account"]["id"]
+    b = signup(TestClient(c.app), "Bob", GOOD).json()["account"]["id"]
     for n in range(5):
         rated(svc.store, f"E{n}", a, b)
     assert c.post("/api/auth/delete", json={"password": "not the password"}).status_code == 401
@@ -62,7 +63,7 @@ def test_deleting_an_account_keeps_the_games_and_frees_the_name():
     assert c.get(f"/api/players/{a}").status_code == 404
     assert [r["username"] for r in c.get("/api/leaderboard/ratings").json()["rows"]] == ["Bob"]
     assert svc.store.usernames([a]) == {a: "Deleted player"} and len(svc.store.rating_changes("E0")) == 2      # the games stay, under that name
-    again = TestClient(c.app).post("/api/auth/register", json={"username": "Alice", "password": GOOD})
+    again = signup(TestClient(c.app), "Alice", GOOD)
     assert again.status_code == 200 and again.json()["account"]["id"] != a
     assert TestClient(c.app).post("/api/auth/delete", json={"password": GOOD}).status_code == 401           # nobody is logged in
 
@@ -80,11 +81,14 @@ def test_the_signup_check_of_turnstile_when_it_is_configured():
     app = FastAPI()
     add_routes(app, svc, [], "site-key-123", verify)
     c = TestClient(app)
-    assert c.get("/api/auth/config").json() == {"turnstile_site_key": "site-key-123"}
-    assert c.post("/api/auth/register", json={"username": "Alice", "password": GOOD}).json()["status"] == "captcha_failed"
-    assert c.post("/api/auth/register", json={"username": "Alice", "password": GOOD, "turnstile_token": "bad"}).status_code == 403
-    assert c.post("/api/auth/register", json={"username": "Alice", "password": GOOD, "turnstile_token": "good"}).status_code == 200
-    assert c.post("/api/auth/login", json={"username": "alice", "password": GOOD}).status_code == 200      # only the signup is checked
+    assert c.get("/api/auth/config").json()["turnstile_site_key"] == "site-key-123"
+    body = {"username": "Alice", "password": GOOD, "email": "alice@example.test"}
+    assert c.post("/api/auth/register", json=body).json()["status"] == "captcha_failed"
+    assert c.post("/api/auth/register", json={**body, "turnstile_token": "bad"}).status_code == 403
+    assert c.post("/api/auth/register", json={**body, "turnstile_token": "good"}).status_code == 200
+    assert c.post("/api/auth/forgot", json={"username": "alice"}).json()["status"] == "captcha_failed"          # the forgot-password form too (D9)
+    c.post("/api/auth/email/confirm", json={"token": svc.mailer.last().link.split("#token=")[1]})
+    assert c.post("/api/auth/login", json={"username": "alice", "password": GOOD}).status_code == 200      # not the login
     plain, _ = app_with()
-    assert plain.get("/api/auth/config").json() == {"turnstile_site_key": ""}
-    assert plain.post("/api/auth/register", json={"username": "Zed", "password": GOOD}).status_code == 200
+    assert plain.get("/api/auth/config").json()["turnstile_site_key"] == ""
+    assert signup(plain, "Zed", GOOD).status_code == 200

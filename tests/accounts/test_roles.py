@@ -16,6 +16,7 @@ from ark_nova.config import Settings
 from ark_nova.live.lobbies import LobbyError, MemoryLobbies
 
 from test_accounts_service import FastHasher, GOOD
+from account_helpers import make_account, signup
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,7 +28,7 @@ def store(request):
 
 def accounts(store, *names):
     svc = AccountService(store, None, FastHasher())
-    return svc, [svc.register(n, GOOD).account for n in names]
+    return svc, [make_account(svc, n)[0] for n in names]
 
 
 def test_the_store_grants_revokes_and_keeps_the_last_admin(store):
@@ -118,7 +119,7 @@ def client():
 
 
 def login(c, name):
-    assert c.post("/api/auth/register", json={"username": name, "password": GOOD}).status_code == 200
+    assert signup(c, name, GOOD).status_code == 200
 
 
 def test_the_routes_need_an_admin_and_say_nothing_more():
@@ -137,7 +138,7 @@ def test_an_admin_grants_and_revokes_through_the_routes():
     alice = svc.store.by_username("alice")
     svc.store.grant_role(alice.id, "admin", "script", "2026-12-12T10:00:00")             # (what scripts/grant_role.py does)
     assert c.get("/api/auth/me").json()["account"]["roles"] == ["admin"]
-    svc.register("Bobby", GOOD)
+    make_account(svc, "Bobby")
     r = c.post("/api/admin/roles", json={"account": "Bobby", "role": "caster", "action": "grant"})
     assert r.status_code == 200 and r.json()["status"] == "granted" and r.headers["cache-control"] == "no-store"
     holders = c.get("/api/admin/roles").json()["holders"]
@@ -153,7 +154,7 @@ def test_an_admin_grants_and_revokes_through_the_routes():
 def test_no_route_grants_a_role_by_the_admin_secret():
     svc = AccountService(MemoryStore(), None, FastHasher())
     c = TestClient(create_app(Settings(internal_secret="s3cret"), accounts=svc))
-    svc.register("Alice", GOOD)
+    make_account(svc, "Alice")
     r = c.post("/api/admin/roles", json={"account": "Alice", "role": "admin", "action": "grant"}, headers={"X-Admin-Secret": "s3cret"})
     assert r.status_code == 401 and svc.store.role_holders() == []
 
@@ -181,7 +182,7 @@ def test_a_told_notice_reaches_the_inbox_once():
 def test_grant_role_script_on_a_sqlite_file(tmp_path):
     db = tmp_path / "accounts.sqlite"
     store = SqliteStore(str(db))
-    AccountService(store, None, FastHasher()).register("Alice", GOOD)
+    make_account(AccountService(store, None, FastHasher()), "Alice")
     run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts" / "grant_role.py"), "--sqlite", str(db), *a], capture_output=True, text=True)
     out = run("--username", "alice", "--role", "admin")
     assert out.returncode == 0 and "admin granted" in out.stdout, out.stderr

@@ -155,7 +155,32 @@ def _default_accounts(st: Settings):
     else:
         from ark_nova.accounts.store import SqliteStore
         store = SqliteStore(st.accounts_db)
-    return AccountService(store, BigQuerySeedIndex(st.bga_seed_table) if st.bga_seed_table else NoSeeds())
+    return AccountService(store, BigQuerySeedIndex(st.bga_seed_table) if st.bga_seed_table else NoSeeds(), mailer=_mailer(st), public_url=st.public_url)
+
+
+def _mailer(st: Settings):
+    """Where the account emails go (MAIL_BACKEND): the Worker's send_email binding, a folder (dev), or nowhere (the signup then answers that email is not available)."""
+    from ark_nova.accounts import mailer
+    if st.mail_backend == "cloudflare":
+        if not (st.live_keeper_url and st.internal_secret):
+            raise RuntimeError("MAIL_BACKEND=cloudflare needs LIVE_KEEPER_URL and INTERNAL_SECRET (the Worker sends the emails)")
+        return mailer.CloudflareMailer(st.live_keeper_url, st.internal_secret, st.mail_from)
+    if st.mail_backend.startswith("file:"):
+        return mailer.FileMailer(st.mail_backend[5:])
+    return mailer.NoMailer()
+
+
+def _auth_signer(st: Settings):
+    """The key of the Google sign-in cookies: AUTH_SECRET, else one derived from INTERNAL_SECRET (never the secret itself), else random (dev, tests: lost on restart)."""
+    import hashlib
+    import hmac
+    import secrets
+    from ark_nova.accounts.oidc import Signer
+    if st.auth_secret:
+        return Signer(st.auth_secret.encode())
+    if st.internal_secret:
+        return Signer(hmac.new(st.internal_secret.encode(), b"ark-nova auth cookies", hashlib.sha256).digest())
+    return Signer(secrets.token_bytes(32))
 
 
 def _default_minigames(app: FastAPI):
@@ -226,7 +251,8 @@ def _cast_store(st: Settings, accounts):
     return MemoryCastStore()
 
 
-def create_app(settings: Settings | None = None, index: TableIndex | None = None, logs: LogStore | None = None, live=None, minigames=None, accounts=None, contributions=None, fork_store=None) -> FastAPI:
+def create_app(settings: Settings | None = None, index: TableIndex | None = None, logs: LogStore | None = None, live=None, minigames=None, accounts=None, contributions=None, fork_store=None,
+               google=None) -> FastAPI:
     app = FastAPI(title="Ark Nova replay")
     app.state.settings = settings or Settings.from_env()
     if "fork_export" in app.state.settings.disabled_features:                     # (production until further notice, owner 2026-12-06: the bucket is set but exporting stays off)
@@ -289,7 +315,12 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         from ark_nova.api.admin import add_routes as add_admin_routes
         origins = [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()]
         app.state.roles = RoleService(accounts.store)                              # (the notices to the admins are wired with the lobbies below, when they exist)
-        add_account_routes(app, accounts, origins, st.turnstile_site_key, turnstile_verifier(st.turnstile_secret) if st.turnstile_secret and st.turnstile_site_key else None, roles=app.state.roles)
+        from ark_nova.accounts.mailer import NoMailer
+        from ark_nova.accounts.oidc import GoogleClient
+        if google is None and st.google_client_id and st.google_client_secret:
+            google = GoogleClient(st.google_client_id, st.google_client_secret)
+        add_account_routes(app, accounts, origins, st.turnstile_site_key, turnstile_verifier(st.turnstile_secret) if st.turnstile_secret and st.turnstile_site_key else None, roles=app.state.roles,
+                           google=google, signer=_auth_signer(st), email_on=not isinstance(accounts.mailer, NoMailer))
         add_admin_routes(app, accounts, app.state.roles, origins)
     app.state.maps = None
     if accounts is not None:                                                        # the maps made in the map editor, saved per account

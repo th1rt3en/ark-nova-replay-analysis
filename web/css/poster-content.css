@@ -28,6 +28,17 @@ body.poster :is(.lobbies, .pp) input[type=password] { padding: .4rem .75rem; bac
 body.poster :is(.lobbies, .pp) input[type=password]:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 body.poster .pp section form { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin: .7rem 0 0; }
 body.poster .pp section form input[type=password] { flex: 1 1 14rem; }
+/* the account forms (the Account section of the own profile, the pages of the email links): one field per row */
+body.poster .pp section form.acctform, body.poster .pp .acctpage form.acctform { flex-direction: column; flex-wrap: nowrap; align-items: stretch; max-width: 26rem; }
+body.poster .pp form.acctform .acctfield { display: flex; flex-direction: column; gap: .25rem; }
+body.poster .pp section form.acctform input[type], body.poster .pp form.acctform input[type] { flex: none; height: auto; }
+body.poster .pp .acctpage a { color: #7a3b00; font-weight: 700; }
+body.poster .pp form.acctform button { align-self: flex-start; }
+body.poster .pp .acctsection { background: rgba(255, 255, 255, .35); border: 2px solid rgba(23, 38, 43, .25); }
+body.poster .pp .acctpage { margin: 1rem 0 0; padding: 1.1rem 1.3rem; max-width: 34rem; background: var(--paper); color: var(--ink); border: 4px solid var(--ink); border-radius: 18px; box-shadow: 0 6px 0 var(--ink); }
+body.poster .pp .acctpage p { color: var(--ink); text-shadow: none; }
+body.poster .pp .acctpage .muted { color: #52666B; }
+body.poster dialog.acctdlg .muted { color: #52666B; }
 body.poster .pp a.btnlink.plain { background: var(--paper); color: var(--ink); text-shadow: none; }
 
 /* tables: the right-hand column is a number or a result */

@@ -15,6 +15,7 @@ from ark_nova.live import registry as reg
 from ark_nova.live.fake import FakeKeeper
 from ark_nova.live.service import LiveService
 from test_live_service import Idx, Logs, Player, _play
+from account_helpers import signup
 
 PASSWORD = "correct horse battery"
 
@@ -43,7 +44,7 @@ class World:
     def browser(self, name=None):
         c = TestClient(self.app)
         if name:
-            r = c.post("/api/auth/register", json={"username": name, "password": PASSWORD})
+            r = signup(c, name, PASSWORD)
             assert r.status_code == 200, r.text
         return c
 

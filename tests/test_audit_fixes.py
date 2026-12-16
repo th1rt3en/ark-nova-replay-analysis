@@ -21,6 +21,7 @@ from ark_nova.storage.logs import ByteLru
 from ark_nova.accounts.seeds import ListSeedIndex
 from test_custom_map import editor_export
 from test_live_service import Idx, Logs
+from account_helpers import signup
 
 
 GOOD = "correct horse battery"
@@ -144,13 +145,15 @@ def test_a_malformed_map_is_refused_with_a_sentence(damage):
 
 # ---- A07 / A08: the login finds the name as it was registered; the limiter forgets -------------------------------------------------------------
 
-def test_login_and_recovery_clean_the_name_like_the_registration():
+def test_login_and_forgot_password_clean_the_name_like_the_registration():
+    from account_helpers import make_account
     svc = AccountService(MemoryStore(), SEEDS, FastHasher(), Clock())
-    reg = svc.register("A  Test", GOOD)
-    assert reg.account.username == "A Test"
-    assert svc.login("A  Test", GOOD)[0].id == reg.account.id
-    assert svc.login("ａ test", GOOD)[0].id == reg.account.id               # (a full-width letter: NFKC)
-    assert svc.recover(" a   TEST ", reg.recovery_code, GOOD + "!").account.id == reg.account.id
+    acc, _ = make_account(svc, "A  Test")
+    assert acc.username == "A Test"
+    assert svc.login("A  Test", GOOD)[0].id == acc.id
+    assert svc.login("ａ test", GOOD)[0].id == acc.id               # (a full-width letter: NFKC)
+    svc.forgot(" a   TEST ")
+    assert "Reset" in svc.mailer.last().subject
     assert lookup_name(None) == ""
 
 
@@ -171,7 +174,7 @@ def test_the_attempt_limiter_forgets_names_without_failures():
 
 def test_me_sends_the_cookie_again():
     c = TestClient(create_app(Settings(), accounts=AccountService(MemoryStore(), SEEDS, FastHasher())))
-    r = c.post("/api/auth/register", json={"username": "Slider", "password": GOOD})
+    r = signup(c, "Slider", GOOD)
     assert r.status_code == 200, r.text
     me = c.get("/api/auth/me")
     assert me.json()["account"]["username"] == "Slider" and "ark_session" in me.headers.get("set-cookie", "")

@@ -17,6 +17,9 @@
     "d1_databases": [
         { "binding": "DB", "database_name": "ark-nova-accounts-dev", "database_id": "b0836f32-e282-4f93-89d1-29a66abae675", "migrations_dir": "migrations" }
     ],
+    // the account emails (src/mail.ts): Cloudflare Email Service, only from this address (emufriends.pet must be onboarded under Compute > Email Service > Email Sending;
+    // any recipient needs the Workers Paid plan, the Free plan sends only to the account's verified addresses)
+    "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@emufriends.pet"] }],
     "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["Table", "Counter"] },
         { "tag": "v2", "new_sqlite_classes": ["Lobbies"] },

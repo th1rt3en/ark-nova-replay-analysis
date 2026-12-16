@@ -327,4 +327,4 @@ Pages: a login and signup dialog and a user menu in the site header (every page 
 | Past days: can players play an earlier day's puzzle | Who's ahead: yes, through the calendar. Daily starting hand: no, only the current UTC day. |
 | Past issues on the leaderboards | They count, in the month in which they are played. Alternative: keep past plays off the monthly board. |
 | Backfill past days of Who's ahead at launch | Yes, about 30 days, so the calendar is not empty. |
-| Custom domain | `engine.emufriends.pet` is attached to the Pages project; cookies are per host, so choose the final host before launch. |
+| Custom domain | `emufriends.pet` (and `www`) is attached to the Pages project and is the main address (`engine.emufriends.pet` removed 2026-12-16); cookies are per host. |

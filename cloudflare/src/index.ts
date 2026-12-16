@@ -6,6 +6,7 @@
 //   /internal/lobbies/<op>            -> the lobbies of the custom games (the Lobbies Durable Object), same rule
 //   /internal/chat/<L12|E7>/<post|list> -> the chat of a lobby or a table (the Chat Durable Object of the room), same rule
 //   /internal/store/<op>              -> the accounts and mini game tables in D1 (src/store.ts), same signature rule
+//   /internal/mail/send               -> one account email (confirmation, password reset), sent with the send_email binding (src/mail.ts), same signature rule
 //   /presence                         -> a page's anonymous heartbeat (the Presence Durable Object, src/presence.ts); Cloud Run is not involved
 //   /presence/view                    -> a replay page was opened (table, players), for the statistics page
 //   /internal/presence/online         -> the count now and its history, signed by Cloud Run
@@ -18,6 +19,7 @@ export { Lobbies } from "./lobbies";
 export { Chat } from "./chat";
 export { Presence } from "./presence";
 import { runStoreOp } from "./store";
+import { sendMail } from "./mail";
 import { rollover } from "./cron";
 
 const TABLE_ID = /^E\d{1,9}$/;
@@ -108,6 +110,12 @@ export default {
             const args = await request.json<Record<string, unknown>>().catch(() => null);
             if (args === null || typeof args !== "object") return json({ status: "error", message: "send a JSON object" }, 422);
             return runStoreOp(env.DB, m[1], args);
+        }
+
+        if (path === "/internal/mail/send") {
+            if (request.method !== "POST") return json({ status: "error", message: "wrong method" }, 405);
+            if (!(await verify(env.INTERNAL_SECRET, request, path))) return json({ status: "error", message: "forbidden" }, 403);
+            return sendMail(env.EMAIL, await request.json().catch(() => null));
         }
 
         if (path.startsWith("/api/")) {

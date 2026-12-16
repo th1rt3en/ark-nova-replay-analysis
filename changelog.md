@@ -1,3 +1,11 @@
+## Accounts: email signup, password reset by email, Continue with Google — 16 December 2026
+
+- `web/js/account.js`: the login asks "Username or email"; a "Continue with Google" button (a link to `/api/auth/google/start?origin&next&mode`, only when `GET /api/auth/config` says `google`) above the login and signup forms; the signup asks for an email address and ends on "Check your email" (no session: the emailed link logs in); a login refused with `email_unconfirmed` offers "Send the confirmation email again" (`POST /api/auth/email/resend`); "Forgot your password?" sends a link (`POST /api/auth/forgot`, Turnstile when configured). The recovery code views are gone. Exports `call`, `el`, `field`, `bgaChoice`, `authConfig`, `googleUrl`, `openAccountDialog`, `setAccount` for the pages below.
+- New pages `web/account-confirm.html`, `web/account-reset.html`, `web/account-welcome.html` (`web/js/account-pages.js`, `<body data-account-page>`): the token is read from the fragment and removed from the address bar at once.
+- `web/profile.html`: an Account section on the own profile (`web/js/account-settings.js`: email with Change, password set / change, Google link / unlink); deleting an account without a password asks for the username.
+- Styles: `web/style.css` (`.acctgoogle`, `.acctalt`, `.acctsection`, `.acctrow`), `web/css/poster-content.css` (account forms one field per row, `.acctpage`, readable grey text in the dialog).
+- `web/terms.html`: what is kept now (email, Google id).
+
 ## Replay link to a move: `?table=12345#123` opens move 123 — 14 December 2026
 
 Owner 2026-12-14: "Something like table=12345#123 in the url should take the user to move 123 in table 12345". The address already carried the move (`moveHash` / `stepOfHash` in `playback.js`: BGA's move number, `#123.2` a later step of the same move, a number BGA does not have = the next one, past the end = the last step, one past the last step = the results), but a link opened on the quick view (the draft and the first moves, `partial`) went to the quick view's last step and stayed there when the full replay arrived. Replay and exported forks only (not the fork page, live play, the sandbox or the mini games).

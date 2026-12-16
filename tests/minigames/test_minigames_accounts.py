@@ -8,6 +8,7 @@ from ark_nova.accounts.store import MemoryStore
 from ark_nova.api.main import create_app
 from ark_nova.config import Settings
 from conftest import make_service
+from account_helpers import signup
 
 
 class Hasher:
@@ -33,7 +34,7 @@ def test_an_account_is_ranked_and_an_anonymous_browser_is_not():
     assert anon.post("/api/minigames/example/submit", headers=h, json={"payload": {"picks": ["c1", "c2"]}}).status_code == 200
     assert anon.get("/api/minigames/example/leaderboard").json()["rows"] == []
     member = browser(mini)
-    member.post("/api/auth/register", json={"username": "Alice", "password": "correct horse battery"})
+    signup(member, "Alice", "correct horse battery")
     assert member.post("/api/minigames/example/submit", json={"payload": {"picks": ["c1", "c2"]}}).status_code == 200          # no anonymous id needed
     assert member.post("/api/minigames/example/submit", json={"payload": {"picks": ["c1", "c2"]}}).status_code == 409
     rows = member.get("/api/minigames/example/leaderboard").json()["rows"]
@@ -52,7 +53,7 @@ def test_the_leaderboard_names_come_in_one_call_and_it_is_cached_for_a_minute():
     app = TestClient(create_app(Settings(), accounts=accounts, minigames=mini))
     for name in ("Alice", "Bob Builder", "Carol"):
         c = TestClient(app.app)
-        c.post("/api/auth/register", json={"username": name, "password": "correct horse battery"})
+        signup(c, name, "correct horse battery")
         assert c.post("/api/minigames/example/submit", json={"payload": {"picks": ["c1", "c2"]}}).status_code == 200
     calls.update(usernames=0, by_id=0)
     r = app.get("/api/minigames/example/leaderboard")
