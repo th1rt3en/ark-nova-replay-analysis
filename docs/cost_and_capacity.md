@@ -272,3 +272,19 @@ Sources:
 
 With these, the cold replay view of section 2 costs about a third of the vCPU-seconds (~8 s on Cloud Run instead of ~25 s, so about 10,000 cold builds a month in the free tier instead of ~3,500), and only for a table never built by the current code; capacity per instance goes up about threefold for cold replays and twofold for live moves. Not done: two worker processes (item 5) and a lifecycle rule that deletes old `replay_cache/` versions (the bucket is shared: ask first).
 
+
+## 12. How long opening a table takes (dev, 2026-12-16)
+
+Measured end to end through develop.ark-nova.pages.dev on a warm dev instance (1 vCPU, 512 MiB), with the `Server-Timing` header the replay and upload answers now carry (`scripts/cost` approach: the browser's two requests, quick then full). The page shows the draft after the quick answer and the whole replay after the full one.
+
+| | Quick view (draft) | Full replay (after the quick view) | Total |
+|---|---|---|---|
+| In the index, first view since the deploy | 2.6–4.9 s: index lookup 0.5–0.7, log read from GCS 1.3–3.2, build 0.3–0.8 | 8.6–12.6 s (build 7.6–11.6) | 11–17 s |
+| In the index, seen before | — | 0.14–0.2 s from the edge (finished game), or about 0.1 s from the replay store | 0.2 s |
+| Not in the index, base projects sent (upload, gzipped log 130–160 KB) | 1.8–2.2 s (index lookup 0.5–0.7, build 0.2) | 9.0–11.6 s (build 7.5–10) | 10–13 s |
+| Not in the index, no base projects | 1.3–2.6 s (inferring them: +0 to +1.1 s) | 9.5–12.3 s (+0 to +3 s, about +1 s on average) | 11–14 s |
+
+- A cold start adds about 10 s to the first request.
+- The build on dev is about 3.5 times slower than locally (local: quick 0.1 s, full 2–4 s), more than the factor 2 assumed in section 1. Prod (2 vCPU, 1 GiB) was not measured.
+- Inferred base projects were the same as the real ones in 10 of 10 local games. Their cost is small next to the full build.
+- An upload is built on every request (it does not use the replay store): a table that is opened by upload twice is built twice.
