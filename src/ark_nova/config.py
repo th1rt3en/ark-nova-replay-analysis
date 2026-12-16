@@ -24,7 +24,7 @@ class Settings:
     rate_limit_enabled: bool = False  # hook exists but nothing is limited yet
     rate_limit_per_minute: int = 60
     cache_mb: int = 256  # memory kept for raw logs and built replays (the rest of what was read stays in files)
-    cache_dir: str = ""  # where the files go; empty = a folder in the temp directory, "off" = no files
+    cache_dir: str = ""  # where the files go; empty = a folder in the temp directory ("off" on Cloud Run, whose /tmp is memory: the instance's 1 GiB), "off" = no files
     cache_disk_mb: int = 2048  # the most the files may take (the least recently used go first)
     live_keeper_url: str = ""  # the Cloudflare Worker of the live games (cloudflare/); empty = the live game routes are off
     internal_secret: str = ""  # signs the calls to it (the Worker's INTERNAL_SECRET)
@@ -46,6 +46,7 @@ class Settings:
     disabled_features: frozenset = frozenset()  # features switched off for the public ("live", "accounts", "minigames", "sandbox"): their routes answer coming soon (DISABLED_FEATURES)
     live_gcs_bucket: str = "temp-common-storage"  # where the records of finished / conceded games go (live/<yyyy>/<mm>/E12.json.gz); empty = nothing is exported and the keeper keeps the tables
     upload_gcs_bucket: str = ""  # logs the extension uploads are kept here as all_games_logs/<table>.txt (storage/contributions.py); empty = not kept
+    replay_gcs_bucket: str = ""  # built replays kept as replay_cache/<replay version>/<name>.json.gz (storage/replays.py); default the fork bucket, "off" = none
     fork_gcs_bucket: str = ""  # forks that players export as replays are kept here as forks/<table>/<n>.json.gz (storage/forks.py); empty, or "fork_export" in DISABLED_FEATURES (production, owner 2026-12-06), = exporting a fork is switched off
     fork_export_daily_limit: int = 20  # forks one player (the account, else the address) may export per day (UTC), counted in the bucket: fork_quota/<day>/<hash of the player> (FORK_EXPORT_DAILY_LIMIT; 0 = no limit)
     upload_bq_table: str = ""  # and their three base projects go to this table (table_id, base_0..2, created_at), e.g. freestyle-190711.ark_nova.base_projects_appendix
@@ -61,7 +62,7 @@ class Settings:
             rate_limit_enabled=_flag("RATE_LIMIT_ENABLED", False),
             rate_limit_per_minute=int(os.environ.get("RATE_LIMIT_PER_MINUTE", "60")),
             cache_mb=int(os.environ.get("CACHE_MB", "256")),
-            cache_dir=os.environ.get("CACHE_DIR", ""),
+            cache_dir=os.environ.get("CACHE_DIR", "off" if os.environ.get("K_SERVICE") else ""),
             cache_disk_mb=int(os.environ.get("CACHE_DISK_MB", "2048")),
             live_keeper_url=os.environ.get("LIVE_KEEPER_URL", ""),
             internal_secret=os.environ.get("INTERNAL_SECRET", ""),
@@ -71,6 +72,7 @@ class Settings:
             upload_gcs_bucket=os.environ.get("UPLOAD_GCS_BUCKET", ""),
             upload_bq_table=os.environ.get("UPLOAD_BQ_TABLE", ""),
             fork_gcs_bucket=os.environ.get("FORK_GCS_BUCKET", ""),
+            replay_gcs_bucket=os.environ.get("REPLAY_GCS_BUCKET", "") or os.environ.get("FORK_GCS_BUCKET", ""),
             fork_export_daily_limit=int(os.environ.get("FORK_EXPORT_DAILY_LIMIT", "20")),
             turnstile_site_key=os.environ.get("TURNSTILE_SITE_KEY", ""),
             turnstile_secret=os.environ.get("TURNSTILE_SECRET", ""),

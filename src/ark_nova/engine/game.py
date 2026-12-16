@@ -21,7 +21,7 @@ from ark_nova.engine.cards import ensure_main_deck, search_deck
 from ark_nova.engine.rng import Rng, build_deck
 from ark_nova.engine.state import (
     ActionCardChoice, ActionCardState, Building, DISPLAY_SIZE, GameConfig, GameState, Phase, PlayerState, Prompt, Result, SeedSpec,
-    STATE_VERSION, Token, played,
+    STATE_VERSION, Token, clone, played,
 )
 
 ACTION_TYPES = ("animals", "association", "build", "cards", "sponsors")
@@ -566,7 +566,7 @@ def _apply_top(state: GameState, action: Action) -> GameState:
     if action.kind == "skip_turn":                         # BGA: a player ran out of time and is kicked, the turn passes with nothing done (replays; not among the legal actions)
         if state.prompt is None or state.prompt.kind != "choose_action_card" or state.prompt.player != action.player or state.phase not in (Phase.TURN, Phase.FINAL_TURNS):
             raise IllegalAction("a turn can only be skipped before an action card is chosen")
-        new = copy.deepcopy(state)
+        new = clone(state)
         new.prompt = None
         _finish_turn_now(new, action.player, kicked=True)
         return new
@@ -585,7 +585,7 @@ def _apply_top(state: GameState, action: Action) -> GameState:
 def _concede(state: GameState, action: Action) -> GameState:
     if state.phase is Phase.OVER or not 0 <= action.player < len(state.players):
         raise IllegalAction("the game cannot be conceded now")
-    new = copy.deepcopy(state)
+    new = clone(state)
     gamestats.ensure(new)
     new.phase = Phase.OVER
     new.prompt = None
@@ -597,7 +597,7 @@ def _concede(state: GameState, action: Action) -> GameState:
 
 
 def _apply(state: GameState, action: Action) -> GameState:
-    new = copy.deepcopy(state)
+    new = clone(state)
     gamestats.ensure(new)
     if new.phase is Phase.SETUP and action.kind == "choose_map":
         try:

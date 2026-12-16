@@ -162,13 +162,13 @@ class CachedLogStore:
 
     def read(self, gcs_path: str, table_id: int) -> bytes:
         key = (gcs_path, int(table_id))
-        body = self._cache.get(key)
-        if body is not None:
+        packed = self._cache.get(key)
+        if packed is not None:
             self.hits += 1
-            return body
+            return gzip.decompress(packed)
         self.misses += 1
         body = self._inner.read(gcs_path, table_id)
-        self._cache.put(key, body)
+        self._cache.put(key, gzip.compress(body, compresslevel=1, mtime=0))       # (kept packed: a 2-12 MB log takes about a tenth, so ten times as many fit)
         return body
 
 

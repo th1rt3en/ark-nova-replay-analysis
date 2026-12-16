@@ -1,6 +1,6 @@
-# Partition `all_games_stat_raw` by table id, and fix two columns of `all_games_stat` (draft, 2026-12-16)
+# Partition `all_games_stat_raw` by table id, and fix two columns of `all_games_stat` (done 2026-12-16)
 
-For whoever runs the BigQuery dataset `freestyle-190711.ark_nova`. Nothing here has been run.
+For whoever runs the BigQuery dataset `freestyle-190711.ark_nova`. **Status: both parts were run on 2026-12-16** (owner's approval). The raw table is partitioned and clustered (checked: same rows, same distinct tables, same fingerprint as the backup; the pipeline's next append landed in it and kept the partitioning), a one-table lookup reads ~64 KB (billed the 10 MB minimum), and the view runs `scripts/bq/all_games_stat_view_fixed.sql` (checked against the old view on all 6,634,518 rows: only the two fixed columns changed). Backup: `ark_nova.all_games_stat_raw_backup_20261216` (drop it after 2026-12-23).
 
 ## Why
 

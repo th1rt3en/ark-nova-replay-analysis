@@ -4,9 +4,11 @@ Icons come from the played animals and sponsors (their `tags`), partner zoos (a 
 universities (Fac / Science) and upgraded action cards (AnimalsII, CardsII, SponsorsII, ...). Names follow BGA's `infos.icons`.
 `scripts/check_icons.py` compares the result with that oracle on every log.
 """
+import functools
 from collections import Counter
 
 from ark_nova import data
+from ark_nova.engine.readmemo import cached
 from ark_nova.engine.state import GameState
 
 _TAG_NAME = {"bird": "Bird", "predator": "Predator", "herbivore": "Herbivore", "bear": "Bear", "reptile": "Reptile", "pet": "Pet",
@@ -19,7 +21,13 @@ _LEVEL_II_NAME = {"animals": "AnimalsII", "cards": "CardsII", "sponsors": "Spons
 
 
 def card_icons(key: str, marine_worlds: bool) -> Counter:
-    """The icons one card puts into a zoo."""
+    """The icons one card puts into a zoo (a new Counter: the caller may change it)."""
+    return Counter(dict(_card_icons(key, marine_worlds)))
+
+
+@functools.lru_cache(maxsize=None)
+def _card_icons(key: str, marine_worlds: bool) -> tuple:
+    """`card_icons` as (icon, n) pairs, in the order the Counter got them (zero counts included: Rock / Water are always there). Card data never changes in a process."""
     card = data.cards_by_key()[key]
     if marine_worlds:
         card = {**card, **card.get("variants", {}).get("marine_worlds", {})}
@@ -29,7 +37,7 @@ def card_icons(key: str, marine_worlds: bool) -> Counter:
             out[_TAG_NAME.get(tag, tag)] += 1
     out["Rock"] += REQUIREMENT_FIX.get(key, {}).get("rock", card.get("rock") or 0)     # the rock / water requirement icons in the upper left count too
     out["Water"] += REQUIREMENT_FIX.get(key, {}).get("water", card.get("water") or 0)
-    return out
+    return tuple(out.items())
 
 
 # rock / water requirements that the card data lacks (found by comparing the icon counts with BGA's on every log)
@@ -62,11 +70,15 @@ def sync_all(state: GameState) -> None:
         sync_icons(state, seat)
 
 
+@cached
 def icon_counts(state: GameState, seat: int) -> Counter:
+    """The icons of a zoo. Inside `readmemo.read_memo()` the same Counter goes to every caller: read it, do not change it."""
     p = state.players[seat]
     out: Counter = Counter()
+    mw = state.config.marine_worlds
     for k in list(p.animals) + list(p.rescued) + list(p.sponsors):          # (the animals of the Rescued zone count for their icons, rock and water included)
-        out.update(card_icons(k, state.config.marine_worlds))
+        for name, n in _card_icons(k, mw):
+            out[name] += n
     for t in p.tokens:
         if t.type.startswith("partner-"):
             out[t.type.split("-", 1)[1]] += 1

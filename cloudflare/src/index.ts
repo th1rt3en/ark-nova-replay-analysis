@@ -25,10 +25,26 @@ import { rollover } from "./cron";
 const TABLE_ID = /^E\d{1,9}$/;
 const json = (data: unknown, status = 200): Response => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
 
+/** An internal call from Cloud Run may come gzipped (src/ark_nova/workerhttp.py: a body over 1 KB, e.g. a live move's step and views): a body that starts with the gzip
+ *  magic bytes is unpacked here, before the signature (made over the plain body) is checked and the request is passed on. Plain bodies pass as they are. */
+export async function unpackInternal(request: Request): Promise<Request> {
+    if (request.method === "GET" || request.method === "HEAD" || request.body === null) return request;
+    const buf = new Uint8Array(await request.arrayBuffer());
+    let body: ArrayBuffer | Uint8Array = buf;
+    if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+        body = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+    }
+    const headers = new Headers(request.headers);
+    headers.delete("Content-Encoding");
+    headers.delete("Content-Length");
+    return new Request(request.url, { method: request.method, headers, body });
+}
+
 export default {
     async fetch(request: Request, env: Env): Promise<Response> {
         const url = new URL(request.url);
         const path = url.pathname;
+        if (path.startsWith("/internal/")) request = await unpackInternal(request);
 
         if (path === "/healthz") return json({ ok: true });
 

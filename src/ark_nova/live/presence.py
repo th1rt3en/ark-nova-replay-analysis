@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 
 from ark_nova.live.keeper import USER_AGENT, LiveError, sign
+from ark_nova import workerhttp
 
 EMPTY = {"online": 0, "by_page": {"replay": 0, "fork": 0, "play": 0, "sandbox": 0, "other": 0}, "peak_24h": 0, "hourly_peaks": [], "window_s": 180}
 
@@ -48,7 +49,7 @@ class HttpPresence:
         data = json.dumps(body, separators=(",", ":")).encode()
         req = urllib.request.Request(self.base + path, data=data, method="POST", headers={**sign(self.secret, "POST", path, data), "Content-Type": "application/json", "User-Agent": USER_AGENT})
         try:
-            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
+            with workerhttp.urlopen(req, timeout=timeout or self.timeout) as r:
                 return json.loads(r.read() or b"{}")["result"]
         except urllib.error.HTTPError as e:
             raise LiveError(f"the site statistics could not be read (HTTP {e.code})", 502)

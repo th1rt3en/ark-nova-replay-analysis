@@ -732,6 +732,12 @@ def state_view(state: GameState) -> dict:
 
 
 def _state_view(state: GameState) -> dict:
+    from ark_nova.engine.readmemo import read_memo
+    with read_memo():                                                                 # (the endgame points and icon counts are asked for several times per seat: once each)
+        return _state_view_of(state)
+
+
+def _state_view_of(state: GameState) -> dict:
     s = state.to_dict()
     s["main_deck_size"], s["endgame_deck_size"] = len(s["main_deck"]), len(s["endgame_deck"])
     s["main_discard_size"] = len(s["main_discard"])
@@ -797,7 +803,7 @@ def card_catalog(keys: set[str], marine_worlds: bool = False) -> dict[str, dict]
 
 def _card_keys(obj: Any, out: set[str]) -> None:
     if isinstance(obj, str):
-        if re.fullmatch(r"[ASPF]\d{3}", obj):
+        if len(obj) == 4 and obj[0] in "ASPF" and re.fullmatch(r"[ASPF]\d{3}", obj):
             out.add(obj)
     elif isinstance(obj, list):
         for x in obj:

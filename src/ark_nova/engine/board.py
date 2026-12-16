@@ -37,8 +37,13 @@ def footprint_cells(shape, anchor: Cell, rotation: int) -> list:
 
 
 def neighbours(c: Cell) -> list[Cell]:
+    return list(_neighbours(c))                  # (a new list: the caller may change it)
+
+
+@lru_cache(maxsize=4096)
+def _neighbours(c: Cell) -> tuple:
     q, r = to_axial(c)
-    return [from_axial((q + dq, r + dr)) for dq, dr in _AXIAL_NEIGHBOURS]
+    return tuple(from_axial((q + dq, r + dr)) for dq, dr in _AXIAL_NEIGHBOURS)
 
 
 def hex_distance(a: Cell, b: Cell) -> int:

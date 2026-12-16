@@ -18,7 +18,7 @@ from ark_nova import data
 from ark_nova.engine.actions import Action
 from ark_nova.engine.game import IllegalAction, apply, start_game
 from ark_nova.engine import cubes, icons, tracks
-from ark_nova.engine.state import ActionCardState, Building, GameConfig, GameState, Phase, SeedSpec, Token
+from ark_nova.engine.state import ActionCardState, Building, GameConfig, GameState, Phase, SeedSpec, Token, clone
 from ark_nova.parser.deck import classify_draw
 from ark_nova.parser.model import Event, Move, ParsedLog
 from ark_nova.parser.setup import SetupInfo
@@ -877,14 +877,14 @@ def engine_draft(parsed: ParsedLog, config: GameConfig, seed: SeedSpec, seats: l
     st.draft["offers"] = [list(o) for o in offers]
     st.draft["pool"] = [v for v in dr.all_variants() if v not in offers[0] and v not in offers[1]]
     events = sorted(((r[0], s, i) for s in (0, 1) for i, r in enumerate(rounds[s])), key=lambda t: (t[0], t[1]))      # (move, seat, round)
-    states, starts, last_move = {}, {"pick1": copy.deepcopy(st)}, None
+    states, starts, last_move = {}, {"pick1": clone(st)}, None
     try:
         for move, seat, i in events:
             _, kind, cards, _, chosen = rounds[seat][i]
             if st.draft["stage"] != kind:
                 return {}, {}                                                  # (the other player is still in an earlier round)
             if last_move is not None and move != last_move:
-                states[last_move] = copy.deepcopy(st)
+                states[last_move] = clone(st)
             last_move = move
             act = Action(seat, "draft_keep", {"keep": chosen}) if kind == "keep" else Action(seat, "draft_pick", {"variant": chosen[0]})
             before = st.draft["stage"]
@@ -907,9 +907,9 @@ def engine_draft(parsed: ParsedLog, config: GameConfig, seed: SeedSpec, seats: l
                     if extra[0] in d["pool"]:
                         d["pool"].remove(extra[0])
                     d["offers"][s] = [v for v in d["picked"][s]] + [v for v in want if v not in d["picked"][s]]
-            starts[d["stage"]] = copy.deepcopy(st)
+            starts[d["stage"]] = clone(st)
         if last_move is not None:
-            states[last_move] = copy.deepcopy(st)
+            states[last_move] = clone(st)
     except (IllegalAction, dr.DraftError):
         return {}, {}
     return states, starts
@@ -987,11 +987,11 @@ def build_replay(parsed: ParsedLog, setup: SetupInfo, config: GameConfig, seed: 
     """`split_before`: `order`s of events that start a new sub-step of their move (the viewer shows one step per effect);
     `Replay.substates[move index]` then holds the state before each of them, i.e. the states of all sub-steps but the last."""
     state = start_game(config, seed)
-    dealt = copy.deepcopy(state)                                         # the hands as dealt (8 cards, 9 with Map 14's sponsor), before the initial discard
+    dealt = clone(state)                                         # the hands as dealt (8 cards, 9 with Map 14's sponsor), before the initial discard
     after_discards = []
     for pid in setup.seats:
         state = apply(state, Action(setup.seats.index(pid), "initial_discard", {"cards": setup.discarded[pid]}))
-        after_discards.append(copy.deepcopy(state))
+        after_discards.append(clone(state))
     ctx = _Ctx(state, setup)
     ctx.slot_plan = _lookahead_slots(parsed)
     ctx.extra_action = _extra_action_supports(parsed)
@@ -1019,7 +1019,7 @@ def build_replay(parsed: ParsedLog, setup: SetupInfo, config: GameConfig, seed: 
         nonlocal next_boundary
         while next_boundary is not None and next_boundary["order"] <= order:
             _sync(ctx)
-            rep.history_frames.append((next_boundary, copy.deepcopy(ctx.state)))
+            rep.history_frames.append((next_boundary, clone(ctx.state)))
             next_boundary = next(lifecycle, None)
 
     for m in parsed.moves:
@@ -1032,11 +1032,11 @@ def build_replay(parsed: ParsedLog, setup: SetupInfo, config: GameConfig, seed: 
                 history_before(e.order)
                 while next_marker < len(markers) and markers[next_marker][0] < e.order:
                     _sync(ctx)
-                    rep.turn_snapshots.append(copy.deepcopy(ctx.state))     # the state when this turn started
+                    rep.turn_snapshots.append(clone(ctx.state))     # the state when this turn started
                     next_marker += 1
                 if e.order in split_before:
                     _sync(ctx)
-                    rep.substates.setdefault(m.index, []).append(copy.deepcopy(ctx.state))
+                    rep.substates.setdefault(m.index, []).append(clone(ctx.state))
                 _pre_oracles(ctx, e, m, rep)
                 h = HANDLERS.get(e.type)
                 if h is not None:
@@ -1051,13 +1051,13 @@ def build_replay(parsed: ParsedLog, setup: SetupInfo, config: GameConfig, seed: 
             ctx.mismatches = []
             _check_oracles(ctx, m, rep)
             _apply_bonus_spaces(ctx, m, rep)
-        rep.states.append(_setup_state(parsed, first_turn, m.index, dealt, ctx.state, drafts) if m.index < first_turn else copy.deepcopy(ctx.state))
+        rep.states.append(_setup_state(parsed, first_turn, m.index, dealt, ctx.state, drafts) if m.index < first_turn else clone(ctx.state))
     _note_unresolved(ctx, *rep.states[-1:])                             # (the last support of the game)
     rep.cube_unresolved = list(ctx.unresolved)
     _sync(ctx)
     history_before(getattr(parsed.normal_turns, "last_order", 0))
     while next_marker < len(markers):                                   # markers after the last event: the final state
-        rep.turn_snapshots.append(copy.deepcopy(ctx.state))
+        rep.turn_snapshots.append(clone(ctx.state))
         next_marker += 1
     return rep
 

@@ -187,6 +187,18 @@ describe("the Worker", () => {
         expect((await fetchWorker("/internal/table/E1/append", { ...tampered, body: '{"x":1}' })).status).toBe(403);       // the body is part of the signature
     });
 
+    it("takes a gzipped internal body (Cloud Run gzips the big ones) and checks the signature on the plain body", async () => {
+        const gz = async (text: string) => new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+        const init = JSON.stringify({ config: { pad: "x".repeat(3000) }, engine_version: "1", seats: [{ token_hash: "a" }, { token_hash: "b" }] });
+        const path = "/internal/table/E901/init";
+        const ok = await fetchWorker(path, { method: "POST", body: await gz(init), headers: await sign("test-secret", "POST", path, init) });
+        expect(ok.status).toBe(200);
+        const st = "/internal/table/E901/state";
+        expect((await (await fetchWorker(st, await signed("GET", st))).json()).config.pad).toHaveLength(3000);
+        const other = JSON.stringify({ config: {}, engine_version: "1", seats: [] });
+        expect((await fetchWorker("/internal/table/E902/init", { method: "POST", body: await gz(other), headers: await sign("test-secret", "POST", "/internal/table/E902/init", init) })).status).toBe(403);
+    });
+
     it("hands out strictly increasing table numbers, all different under concurrency", async () => {
         const next = async () => (await (await fetchWorker("/internal/counter/next", await signed("POST", "/internal/counter/next"))).json()).n as number;
         const first = await next();

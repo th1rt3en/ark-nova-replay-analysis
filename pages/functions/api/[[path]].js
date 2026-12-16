@@ -7,5 +7,6 @@ export async function onRequest({ request, env }) {
     const url = new URL(request.url);
     const init = {};
     if (request.method === "GET" && /^\/api\/(minigames\/[a-z_]+\/leaderboard|leaderboard\/ratings)$/.test(url.pathname) && !url.searchParams.has("_")) init.cf = { cacheEverything: true, cacheTtl: 60 };       // a leaderboard is the same for everybody: the edge keeps it a minute
+    else if (request.method === "GET" && /^\/api\/tables\/\d+\/replay$/.test(url.pathname)) init.cf = { cacheEverything: true };     // a replay: the edge keeps what the server marks public (s-maxage, the full replay of a finished game) and nothing else
     return fetch(new Request(env.CLOUD_RUN_URL.replace(/\/$/, "") + url.pathname + url.search, request), init);
 }

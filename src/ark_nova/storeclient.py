@@ -10,6 +10,7 @@ import urllib.request
 from typing import Any
 
 from ark_nova.live.keeper import USER_AGENT, sign
+from ark_nova import workerhttp
 
 RETRIES = 3
 
@@ -35,7 +36,7 @@ class StoreClient:
         for attempt in range(RETRIES if retry else 1):
             req = urllib.request.Request(self.base + path, data=data, method="POST", headers={**sign(self.secret, "POST", path, data), "Content-Type": "application/json", "User-Agent": USER_AGENT})
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                with workerhttp.urlopen(req, timeout=self.timeout) as r:
                     return json.loads(r.read() or b"{}").get("result")
             except urllib.error.HTTPError as e:
                 try:

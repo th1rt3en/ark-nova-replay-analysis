@@ -256,3 +256,19 @@ Sources:
   - `last_x_games` counts duplicate rows as games.
 
   `end_game_triggered` (`LOGICAL_OR`) is not affected. The fix is to compute them over `latest`-deduplicated rows, as `latest_players` does.
+
+## 11. Done on 2026-12-16 (section 9, items 1-4 and 6, plus the build itself)
+
+| Item | What was done | Effect |
+|---|---|---|
+| BigQuery (item 6) | `all_games_stat_raw` partitioned by `table_id` and clustered; the view deduplicates once (`docs/bq_raw_partitioning.md`) | a lookup of a table that has just ended: ~715 MB billed → 10 MB (the minimum) |
+| Replay store (item 1) | built replays gzipped in GCS (`replay_cache/<REPLAY_VERSION>/`), read before any build; `REPLAY_VERSION` leaves out `api/`, `accounts/`, `minigames/`, `tournaments/` | a table is built once per engine/replay code version, not once per instance start; a deploy that only touches the API keeps the stored replays |
+| Fork states (item 2) | the replay build keeps its engine states beside the replay (`.states.json.gz`, ~50 KB) | the first fork of a viewed table reads no log and runs no engine: about 0.1 s instead of ~8.8 s locally |
+| Keeper bodies (items 3, 4) | `workerhttp.py`: keep-alive per thread and host, bodies over 1 KB gzipped; the Worker unpacks them | about 10 times less egress per live game (17 MB → ~2 MB) and no TLS set-up per call |
+| Replay build | pickle copies, a read memo per view, cached hex geometry, icon and placement answers, a faster `to_jsonable` | ~11.4 s → ~3.5 s per replay locally (25 logs, byte-identical views and states, `scripts/cost/view_hashes.py`) |
+| Live move | the same engine changes | mean 28.4 → 13.3 ms per move, p99 35 ms (`scripts/cost/move_bench.py`, 3 random games) |
+| Edge cache | the full replay of a finished game is `public, s-maxage=3600`; the Pages proxy caches it | repeat views of a finished table within an hour never reach Cloud Run |
+| Cloud Run disk cache | `CACHE_DIR` defaults to `off` on Cloud Run | no more risk of filling the memory-backed `/tmp` (2 GB default against 1 GiB of memory) |
+
+With these, the cold replay view of section 2 costs about a third of the vCPU-seconds (~8 s on Cloud Run instead of ~25 s, so about 10,000 cold builds a month in the free tier instead of ~3,500), and only for a table never built by the current code; capacity per instance goes up about threefold for cold replays and twofold for live moves. Not done: two worker processes (item 5) and a lifecycle rule that deletes old `replay_cache/` versions (the bucket is shared: ask first).
+

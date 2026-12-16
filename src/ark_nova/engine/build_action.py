@@ -15,7 +15,9 @@ rules below reproduce that list exactly for every building type of level I):
 - covering every plain space gives +7 appeal once (none on map 13). Sponsor buildings use `UNIQUE_SHAPES` (fitted to the logs); those of unknown shape are ignored.
 Not implemented yet: the alternative Build cards.
 """
+import functools
 import json
+import threading
 from pathlib import Path
 
 from ark_nova import data
@@ -73,14 +75,40 @@ def knows_shape(t: str) -> bool:
 
 
 def footprint(t: str, x: int, y: int, rotation: int) -> list:
-    return footprint_cells(shape_of(t), (x, y), rotation)
+    return list(_footprint(t, x, y, rotation))          # (a new list: the caller may change it)
+
+
+@functools.lru_cache(maxsize=65536)
+def _footprint(t: str, x: int, y: int, rotation: int) -> tuple:
+    return tuple(footprint_cells(shape_of(t), (x, y), rotation))          # (the shapes never change in a process)
 
 
 def cost(t: str) -> int:
     return COST_PER_SPACE * SIZES[t]
 
 
+_PLACEMENTS: dict = {}                       # (id of the board, buildings, type, level, rules) -> (board, placements): the same question comes many times per position
+_PLACEMENTS_LOCK = threading.Lock()
+_PLACEMENTS_MAX = 4096
+
+
 def valid_placements(bd: Board, buildings: list, t: str, level: int, rules: dict = None) -> list:
+    """`_valid_placements`, remembered: the boards are cached objects (`board.board`, `board._laid_out`) and the answer depends only on the arguments. A new list each time."""
+    try:
+        key = (id(bd), tuple(tuple(b) for b in buildings), t, level, repr(sorted(rules.items())) if rules else None)
+        hit = _PLACEMENTS.get(key)
+    except TypeError:                            # (an argument that cannot be a key: no memo)
+        return _valid_placements(bd, buildings, t, level, rules)
+    if hit is None or hit[0] is not bd:
+        hit = (bd, tuple(_valid_placements(bd, buildings, t, level, rules)))
+        with _PLACEMENTS_LOCK:
+            if len(_PLACEMENTS) >= _PLACEMENTS_MAX:
+                _PLACEMENTS.clear()
+            _PLACEMENTS[key] = hit
+    return list(hit[1])
+
+
+def _valid_placements(bd: Board, buildings: list, t: str, level: int, rules: dict = None) -> list:
     """All (x, y, rotation) where a building of type `t` may be placed, given the player's buildings [(type, x, y, rotation)].
 
     `rules` are the extra conditions of a card that places a building (sponsors): rock / water = at least that many rock / water spaces

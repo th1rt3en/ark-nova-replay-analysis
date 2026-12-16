@@ -185,7 +185,7 @@ def test_the_http_keeper_signs_the_path_without_the_query(monkeypatch):
         seen["req"] = req
         return Answer()
 
-    monkeypatch.setattr(kp.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(kp.workerhttp, "urlopen", fake_urlopen)
     k = kp.HttpKeeper("https://live.example", "secret")
     assert k.view("E1", "spectator") == {"version": 1}
     req = seen["req"]

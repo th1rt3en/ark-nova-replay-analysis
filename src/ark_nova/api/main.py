@@ -1,5 +1,7 @@
 """FastAPI app: /healthz, table lookup (landing page flow), log fetch / verification and the static frontend."""
 import dataclasses
+import functools
+import gzip
 import hashlib
 import hmac
 import json
@@ -55,12 +57,13 @@ def _default_index(settings: Settings) -> TableIndex:
     return BigQueryIndex(settings.bq_table, settings.bq_logs_table, settings.bq_index_table, settings.bq_raw_table)
 
 
-def _code_version() -> str:
+def _code_version(skip: tuple = ()) -> str:
     """Changes whenever the code or its data does, so a cached replay of older code is never served: a hash of the path and the content of every .py / .json
-    under src (the newest modification time missed a file restored to an older version, or a deploy that keeps the timestamps). About 6 MB, read once at start."""
+    under src (the newest modification time missed a file restored to an older version, or a deploy that keeps the timestamps). About 6 MB, read once at start.
+    `skip`: top folders of the package left out (REPLAY_VERSION)."""
     src = Path(__file__).resolve().parents[1]
     h = hashlib.sha1()
-    for f in sorted(f for pattern in ("*.py", "*.json") for f in src.rglob(pattern) if "__pycache__" not in f.parts):
+    for f in sorted(f for pattern in ("*.py", "*.json") for f in src.rglob(pattern) if "__pycache__" not in f.parts and f.relative_to(src).parts[0] not in skip):
         h.update(f.relative_to(src).as_posix().encode() + b"\0")
         h.update(f.read_bytes())
         h.update(b"\0")
@@ -68,11 +71,55 @@ def _code_version() -> str:
 
 
 VERSION = _code_version()
+# the code a built replay depends on: everything but the web routes, the accounts, the mini games and the tournaments (a deploy of only those keeps the replays
+# built before it, in the browsers and in the replay store; a change anywhere else, the engine, the replay builder, the data, the live game code, builds them again)
+REPLAY_VERSION = _code_version(skip=("api", "accounts", "minigames", "tournaments"))
 CACHE_CONTROL = "private, max-age=0, must-revalidate"      # the browser asks every time but gets a 304 (no body, no work) while the tag is the same
+EDGE_CACHE_CONTROL = "public, max-age=0, must-revalidate, s-maxage=3600"       # the replay of a finished game: the same for everybody, so Cloudflare's edge (the Pages proxy) keeps it an hour
+                                                                                # and answers the repeat views without waking Cloud Run; the browser still revalidates every time
+
+
+def _finished(rec) -> bool:
+    """Every player of the table has the Elo after the game: the index row will not change any more (a game in the index without it is not processed yet or unrated)."""
+    return bool(rec.player_maps) and all(pid in rec.elos_after for pid in rec.player_maps)
 
 
 def _etag(kind: str, table_id: int | str) -> str:
     return f'"{VERSION}-{kind}-{table_id}"'
+
+
+def _pack_states(states) -> bytes:
+    return gzip.compress(json.dumps([s.to_dict() if s is not None else None for s in states], separators=(",", ":")).encode(), compresslevel=6, mtime=0)
+
+
+class LazyStates:
+    """The engine states of a stored replay: a list of their dicts, each made a GameState when it is first asked for (a fork needs one of ~500)."""
+    def __init__(self, dicts: list):
+        self._dicts, self._made = dicts, {}
+
+    def __len__(self) -> int:
+        return len(self._dicts)
+
+    def __getitem__(self, i: int):
+        if i < 0:
+            i += len(self._dicts)
+        if i not in self._made:
+            from ark_nova.engine.state import GameState
+            d = self._dicts[i]
+            self._made[i] = GameState.from_dict(d) if d is not None else None
+        return self._made[i]
+
+
+def _entry_of(view: dict, states) -> tuple:
+    """What the fork routes keep of a built replay: (view without its steps, the engine states, the labels, the steps)."""
+    return ({k: v for k, v in view.items() if k != "steps"}, states, [st["label"] for st in view["steps"]], view["steps"])
+
+
+def _gzipped_json(request: Request, packed: bytes, headers: dict) -> Response:
+    """A JSON body kept gzipped, sent as it is to a client that takes gzip (every browser: no work per request), unpacked for one that does not."""
+    if "gzip" in request.headers.get("accept-encoding", "").lower():
+        return Response(content=packed, media_type="application/json", headers={**headers, "Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+    return Response(content=gzip.decompress(packed), media_type="application/json", headers=headers)
 
 
 def _not_modified(request: Request, tag: str) -> Response | None:
@@ -252,7 +299,7 @@ def _cast_store(st: Settings, accounts):
 
 
 def create_app(settings: Settings | None = None, index: TableIndex | None = None, logs: LogStore | None = None, live=None, minigames=None, accounts=None, contributions=None, fork_store=None,
-               google=None) -> FastAPI:
+               google=None, replay_store=None) -> FastAPI:
     app = FastAPI(title="Ark Nova replay")
     app.state.settings = settings or Settings.from_env()
     if "fork_export" in app.state.settings.disabled_features:                     # (production until further notice, owner 2026-12-06: the bucket is set but exporting stays off)
@@ -267,8 +314,13 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     st = app.state.settings
     if logs is None and st.cache_mb > 0 and not isinstance(app.state.logs, NotConfiguredLogStore):       # (a store handed in, e.g. by a test, is used as it is)
         app.state.logs = CachedLogStore(app.state.logs, st.cache_mb * 1024 * 1024 // 2, _cache_dir(st), st.cache_disk_mb * 1024 * 1024 // 2)
-    # the built replays (3-7 MB of JSON, 2-3 s of work each): memory first, files for the rest; the code version is part of the key
+    # the built replays (5-7 MB of JSON, ~100 KB gzipped, 10-25 s of work each), kept gzipped: memory first, files (not on Cloud Run), then the replay store in GCS,
+    # which outlives the server (storage/replays.py); the replay version is part of the key
     app.state.replays = ByteLru(st.cache_mb * 1024 * 1024 // 2, _cache_dir(st) if st.cache_mb > 0 else None, st.cache_disk_mb * 1024 * 1024 // 2, namespace="replay")
+    if replay_store is None and st.replay_gcs_bucket and st.replay_gcs_bucket.lower() != "off":
+        from ark_nova.storage.replays import GcsReplayStore
+        replay_store = GcsReplayStore(st.replay_gcs_bucket)
+    app.state.replay_store = replay_store
     app.state.forks = OrderedDict()                                      # table id -> (view without its steps, the engine state of every step, the labels): the last few tables
     app.state.forks_lock = threading.Lock()
     app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -486,13 +538,12 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             if rec is None:
                 return _error(404, "not_logged", "No log has been collected for this table.", table_id=table_id)
         kept = rec.gcs_path.startswith(KEPT)
-        digest = hashlib.sha1(json.dumps([rec.player_maps, rec.marine_worlds, rec.same_map, rec.elos, rec.elos_after, rec.elo_changes, rec.base_projects, rec.peaceful], sort_keys=True).encode()).hexdigest()[:10]
-        tag = _etag("replay", f"{table_id}-{digest}")       # (the tag follows what the replay is built from: a corrected row of the index or a kept table's new row is a new tag)
+        digest, name = _replay_name(rec, table_id)
+        tag = f'"{REPLAY_VERSION}-replay-{table_id}-{digest}"'      # (the tag follows what the replay is built from: a corrected row of the index or a kept table's new row is a new tag)
         if (cached := _not_modified(request, tag)) is not None:                     # the browser has it: nothing is read or built
             return cached
-        key = (VERSION, rec.gcs_path, table_id, digest)
-        body = app.state.replays.get(key)
-        if body is None:
+        packed = _stored(name + ".json.gz")
+        if packed is None:
             try:
                 raw = _raw_of(rec, table_id)
             except LogNotFound:
@@ -501,26 +552,76 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
                 res = _replay(table_id, rec, raw, True)
                 res.headers["Cache-Control"] = "no-store"
                 return res
-            res = _replay(table_id, rec, raw)
-            if res.status_code != 200:
-                return res
-            body = res.body
-            app.state.replays.put(key, body)
-        return Response(content=body, media_type="application/json", headers={"ETag": tag, "Cache-Control": CACHE_CONTROL})
+            try:
+                packed = _build_full(table_id, rec, raw, name)
+            except Exception as e:  # noqa: BLE001 - a log the replay builder cannot handle must not become a 500 page
+                log.exception("replay build failed for table %s", table_id)
+                return _error(500, "replay_failed", f"The replay could not be built ({type(e).__name__}).", table_id=table_id)
+        return _gzipped_json(request, packed, {"ETag": tag, "Cache-Control": EDGE_CACHE_CONTROL if _finished(rec) else CACHE_CONTROL})
 
-    def _fork_entry(table_id: int, rec: TableRecord, raw: dict, key=None):
+    def _replay_name(rec: TableRecord, table_id: int) -> tuple[str, str]:
+        """(digest of what the replay is built from, its name in the replay caches without the extension)."""
+        digest = hashlib.sha1(json.dumps([rec.player_maps, rec.marine_worlds, rec.same_map, rec.elos, rec.elos_after, rec.elo_changes, rec.base_projects, rec.peaceful], sort_keys=True).encode()).hexdigest()[:10]
+        return digest, f"{REPLAY_VERSION}/{table_id}-{digest}-{hashlib.sha1(rec.gcs_path.encode()).hexdigest()[:8]}"
+
+    def _stored(file: str) -> bytes | None:
+        """A file of the replay caches: memory (or this server's files), then the replay store in GCS (about 100 KB read)."""
+        packed = app.state.replays.get(file)
+        if packed is None and app.state.replay_store is not None:
+            packed = app.state.replay_store.get(file)
+            if packed is not None:
+                app.state.replays.put(file, packed)
+        return packed
+
+    def _fork_key(rec: TableRecord, table_id: int):
+        """The key of a server-side table in the fork cache (`_fork_source`)."""
+        if rec.gcs_path.startswith(KEPT):
+            return (table_id, rec.gcs_path, json.dumps([rec.player_maps, rec.elos, rec.base_projects, rec.marine_worlds], sort_keys=True))
+        return table_id
+
+    def _build_full(table_id: int, rec: TableRecord, raw: dict, name: str) -> bytes:
+        """Builds the whole replay once with the engine state of every step: the replay (gzipped) goes to the caches and the store, the states (about 50 KB gzipped)
+        beside it, so a fork of the table, here or on a later server, starts without building it again (`_fork_entry`)."""
+        view, states = build_replay_view(raw, rec, with_states=True)
+        packed = gzip.compress(JSONResponse(view).body, compresslevel=6, mtime=0)
+        packed_states = _pack_states(states)
+        for file, data in ((name + ".json.gz", packed), (name + ".states.json.gz", packed_states)):
+            app.state.replays.put(file, data)
+            if app.state.replay_store is not None:
+                app.state.replay_store.put(file, data)                         # (in the background: the answer does not wait for it)
+        _remember_fork(_fork_key(rec, table_id), _entry_of(view, states))
+        return packed
+
+    def _remember_fork(key, entry) -> None:
+        with app.state.forks_lock:
+            app.state.forks[key] = entry
+            app.state.forks.move_to_end(key)
+            while len(app.state.forks) > 3:
+                app.state.forks.popitem(last=False)
+
+    def _fork_entry(table_id: int, rec: TableRecord, raw, key=None, stored: bool = False):
+        """(view without its steps, the engine state of every step, the labels, the steps) of a table. `raw` is the log or a function that reads it (only called when
+        the replay must be built). `stored`: a table of the server (indexed or kept), whose built replay and states may be in the replay caches."""
         key = table_id if key is None else key                           # (a log that the player brought along is kept under its own key: it may differ from another player's)
         with app.state.forks_lock:
             hit = app.state.forks.get(key)
             if hit is not None:
                 app.state.forks.move_to_end(key)
                 return hit
-        view, states = build_replay_view(raw, rec, with_states=True)
-        entry = ({k: v for k, v in view.items() if k != "steps"}, states, [st["label"] for st in view["steps"]], view["steps"])
-        with app.state.forks_lock:
-            app.state.forks[key] = entry
-            while len(app.state.forks) > 3:
-                app.state.forks.popitem(last=False)
+        if stored:
+            _, name = _replay_name(rec, table_id)
+            packed_states = _stored(name + ".states.json.gz")
+            packed = _stored(name + ".json.gz") if packed_states is not None else None
+            if packed is not None:
+                entry = _entry_of(json.loads(gzip.decompress(packed)), LazyStates(json.loads(gzip.decompress(packed_states))))
+                _remember_fork(key, entry)
+                return entry
+            _build_full(table_id, rec, raw() if callable(raw) else raw, name)
+            with app.state.forks_lock:
+                return app.state.forks[_fork_key(rec, table_id)]
+        view, states = build_replay_view(raw() if callable(raw) else raw, rec, with_states=True)
+        entry = _entry_of(view, states)
+        _remember_fork(key, entry)
         return entry
 
     def _same_move(first: dict, replay_step: dict) -> None:
@@ -616,11 +717,8 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
                 rec = await run_in_threadpool(_kept_record, table_id)
                 if rec is None:
                     return _error(404, "not_logged", "No log has been collected for this table.", table_id=table_id)
-                key = (table_id, rec.gcs_path, json.dumps([rec.player_maps, rec.elos, rec.base_projects, rec.marine_worlds], sort_keys=True))
-            try:
-                raw = await run_in_threadpool(_raw_of, rec, table_id)
-            except LogNotFound:
-                return _error(502, "log_missing", "The log is indexed but could not be found in storage.", table_id=table_id)
+                key = _fork_key(rec, table_id)
+            raw = functools.partial(_raw_of, rec, table_id)             # (read only when the replay must be built: a stored one needs no log)
         return rec, raw, key
 
     @app.post("/api/tables/{table_id}/fork")
@@ -645,7 +743,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             return src
         rec, raw, key = src
         try:
-            skeleton, states, labels, view_steps = await run_in_threadpool(_fork_entry, table_id, rec, raw, key)
+            skeleton, states, labels, view_steps = await run_in_threadpool(_fork_entry, table_id, rec, raw, key, callable(raw))
+        except LogNotFound:
+            return _error(502, "log_missing", "The log is indexed but could not be found in storage.", table_id=table_id)
         except Exception:  # noqa: BLE001
             log.exception("fork build failed for table %s", table_id)
             return _error(500, "replay_failed", "The replay could not be built.", table_id=table_id)
@@ -772,7 +872,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             return src
         rec, raw, key = src
         try:
-            _, states, _, steps = await run_in_threadpool(_fork_entry, table_id, rec, raw, key)
+            _, states, _, steps = await run_in_threadpool(_fork_entry, table_id, rec, raw, key, callable(raw))
+        except LogNotFound:
+            return _error(502, "log_missing", "The log is indexed but could not be found in storage.", table_id=table_id)
         except Exception:  # noqa: BLE001
             log.exception("fork build failed for table %s", table_id)
             return _error(500, "replay_failed", "The replay could not be built.", table_id=table_id)

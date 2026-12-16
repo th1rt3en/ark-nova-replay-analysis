@@ -17,6 +17,7 @@ from ark_nova import data
 from ark_nova.engine import build_action, gamestats, tracks
 from ark_nova.engine.board import board_of, neighbours
 from ark_nova.engine.icons import icon_counts
+from ark_nova.engine.readmemo import cached
 from ark_nova.engine.state import Phase, Result
 
 ANIMAL_CATEGORIES = ("Bird", "Predator", "Herbivore", "Primate", "Reptile", "Bear", "Pet", "SeaAnimal")
@@ -62,10 +63,12 @@ def last_turn_done(state, seat: int) -> bool:
 
 # ---- final scoring -------------------------------------------------------------------------------------------------------------------
 
+@cached
 def covered(p) -> set:
     return {c for b in p.buildings if build_action.knows_shape(b.type) for c in build_action.footprint(b.type, b.x, b.y, b.rotation)}
 
 
+@cached
 def connected(state, seat: int) -> set:
     """Spaces that are covered by a building or next to one."""
     cov = covered(state.players[seat])
@@ -195,6 +198,7 @@ def _conditions(k: str) -> int:
     return len(data.cards_by_key()[k].get("requirements", []))
 
 
+@cached
 def card_points(state, seat: int, key: str) -> int:
     card = data.cards_by_key()[key]
     mw = state.config.marine_worlds
@@ -222,6 +226,7 @@ HIDDEN_ICON_TIERS = {"S243": ("Herbivore", [(6, 1)]), "S244": ("Bird", [(6, 1)])
                      "S251": ("Bear", [(3, 1), (6, 2)])}
 
 
+@cached
 def sponsor_points(state, seat: int, key: str) -> dict:
     """{'conservation': n, 'appeal': n} of the endgame effect of one sponsor (not the two that compare appeal)."""
     p = state.players[seat]

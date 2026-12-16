@@ -10,11 +10,22 @@ Conventions
 - Derived values (icons, sizes, income, score, hand limit, reputation range) are NOT stored; they are computed from the
   state (engine/derive.py, later) and checked against the log's `args.infos`.
 """
+import copy
+import pickle
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
 from ark_nova.engine.serialize import from_jsonable, to_jsonable
+
+
+def clone(obj):
+    """A deep copy of a state (or of any plain data): a pickle round trip, about twice as fast as `copy.deepcopy` on a game state and the same result (shared
+    objects stay shared, enum members stay the members). Something that cannot be pickled falls back to `copy.deepcopy`."""
+    try:
+        return pickle.loads(pickle.dumps(obj, pickle.HIGHEST_PROTOCOL))
+    except (pickle.PicklingError, TypeError, AttributeError):
+        return copy.deepcopy(obj)
 
 STATE_VERSION = 1
 DISPLAY_SIZE = 6

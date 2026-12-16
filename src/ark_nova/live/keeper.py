@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any, Protocol
+from ark_nova import workerhttp
 
 USER_AGENT = "ark-nova-live/1"            # Cloudflare answers the default python-urllib agent with an HTML block page
 RETRIES = 3
@@ -105,7 +106,7 @@ class HttpKeeper:
             headers = {**signed, "Content-Type": "application/json", "User-Agent": USER_AGENT}
             req = urllib.request.Request(self.base + path, data=data or None, method=method, headers=headers)
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                with workerhttp.urlopen(req, timeout=self.timeout) as r:
                     return json.loads(r.read() or b"{}")
             except urllib.error.HTTPError as e:
                 raw = e.read()

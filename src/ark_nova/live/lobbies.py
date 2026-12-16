@@ -27,6 +27,7 @@ from types import SimpleNamespace
 
 from ark_nova.engine import ark360, custom_map, map_select
 from ark_nova.live.keeper import USER_AGENT, LiveError, NoSuchTable, sign
+from ark_nova import workerhttp
 
 MODES = ("original", "random-mirrored", "free-select", ark360.MODE, custom_map.MODE)                     # the game modes that can be played from a lobby (the other modes are for a table made by link)
 SEATS = 2
@@ -362,7 +363,7 @@ class HttpLobbies:
         headers = {**sign(self.secret, "POST", path, data), "Content-Type": "application/json", "User-Agent": USER_AGENT}
         req = urllib.request.Request(self.base + path, data=data, method="POST", headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with workerhttp.urlopen(req, timeout=self.timeout) as r:
                 return json.loads(r.read() or b"{}")["result"]
         except urllib.error.HTTPError as e:
             try:
