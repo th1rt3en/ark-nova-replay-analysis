@@ -14,7 +14,7 @@ from itertools import combinations
 
 from ark_nova import data
 from ark_nova.data import map_quirks
-from ark_nova.engine import ark360, gamestats, turns, draft, map_select, map_rules, breaks, endgame, icons, marks, sponsor_variants, venom, animals_action, association, bonuses, build_action, card_programs, cards_action, effects, sponsors_action, tracks, recorder, order
+from ark_nova.engine import ark960, gamestats, turns, draft, map_select, map_rules, breaks, endgame, icons, marks, sponsor_variants, venom, animals_action, association, bonuses, build_action, card_programs, cards_action, effects, sponsors_action, tracks, recorder, order
 from ark_nova.engine.board import board, board_of, neighbours
 from ark_nova.engine.actions import Action
 from ark_nova.engine.cards import ensure_main_deck, search_deck
@@ -127,10 +127,10 @@ def start_game(config: GameConfig, seed: SeedSpec) -> GameState:
 
 
 def continue_setup(state: GameState) -> None:
-    """The maps are known: the action card draft (Marine Worlds) or the initial deal comes next. Ark360: the cards are dealt first, then the study time (`engine/ark360.py`)."""
-    if state.config.game_mode == ark360.MODE:
+    """The maps are known: the action card draft (Marine Worlds) or the initial deal comes next. Ark960: the cards are dealt first, then the study time (`engine/ark960.py`)."""
+    if state.config.game_mode == ark960.MODE:
         deal_cards(state)
-        ark360.begin_study(state)
+        ark960.begin_study(state)
     elif state.config.draft_action_cards:
         draft.begin(state)
     else:
@@ -172,7 +172,7 @@ def deal_initial(state: GameState) -> None:
 
 
 def after_draft(state: GameState) -> None:
-    """The action card draft is over: the initial deal, unless the cards were dealt before it (Ark360, `state.study`)."""
+    """The action card draft is over: the initial deal, unless the cards were dealt before it (Ark960, `state.study`)."""
     if state.study is not None:
         start_initial_discard(state)
     else:
@@ -406,7 +406,7 @@ def _prompt_actions(state: GameState) -> list[Action]:
     if state.phase is Phase.SETUP and state.map_select is not None and state.map_select["stage"] != "done":
         return map_select.legal(state)
     if state.phase is Phase.SETUP and state.study is not None and not all(state.study["ready"]):
-        return ark360.legal_study(state)
+        return ark960.legal_study(state)
     if state.phase is Phase.SETUP and state.draft is not None and state.draft["stage"] != "done":
         return draft.legal(state)
     if state.phase is Phase.SETUP:
@@ -607,8 +607,8 @@ def _apply(state: GameState, action: Action) -> GameState:
         return new
     if new.phase is Phase.SETUP and action.kind in ("study_ready", "study_unready"):
         try:
-            ark360.apply_study(new, action)
-        except ark360.Ark360Error as ex:
+            ark960.apply_study(new, action)
+        except ark960.Ark960Error as ex:
             raise IllegalAction(str(ex)) from None
         return new
     if new.phase is Phase.SETUP and action.kind in ("draft_pick", "draft_keep"):

@@ -1,11 +1,11 @@
-"""Ark360 (engine/ark360.py): the layouts of the placement bonuses, the config file, and the game: the same layout for both players, the cards dealt before the study time and the draft."""
+"""Ark960 (engine/ark960.py): the layouts of the placement bonuses, the config file, and the game: the same layout for both players, the cards dealt before the study time and the draft."""
 import copy
 import json
 
 import pytest
 
 from ark_nova import data
-from ark_nova.engine import ark360, map_select
+from ark_nova.engine import ark960, map_select
 from ark_nova.engine.actions import Action
 from ark_nova.engine.board import board, board_of, hex_distance, neighbours, placement_entries
 from ark_nova.engine.build_action import placement_bonuses
@@ -19,81 +19,81 @@ MARINE_WORLDS = {"10", "11", "12", "13", "14"}
 
 
 def test_the_config_is_valid_and_names_the_playable_maps():
-    ark360.check_config(ark360.config())
-    on_offer = [m["id"] for m in data.maps() if m.get("geometry") and ark360.applicable(m["id"])]
+    ark960.check_config(ark960.config())
+    on_offer = [m["id"] for m in data.maps() if m.get("geometry") and ark960.applicable(m["id"])]
     assert sorted(on_offer) == sorted(PLAYABLE)
     for m in ("0", "A"):
-        assert not ark360.applicable(m)                       # (the beginner maps, the only ones the mode leaves out: excluded_maps)
-    assert ark360.applicable("2a") and ark360.rules("2a")["min_distinct_y"] == 7          # (7 bonuses cannot be on 8 different rows: the map has its own number)
-    assert ark360.rules("1")["min_distinct_y"] == 8
-    cfg = copy.deepcopy(ark360.config())
+        assert not ark960.applicable(m)                       # (the beginner maps, the only ones the mode leaves out: excluded_maps)
+    assert ark960.applicable("2a") and ark960.rules("2a")["min_distinct_y"] == 7          # (7 bonuses cannot be on 8 different rows: the map has its own number)
+    assert ark960.rules("1")["min_distinct_y"] == 8
+    cfg = copy.deepcopy(ark960.config())
     del cfg["map_overrides"]
-    assert not ark360.applicable("2a", cfg)                   # without the override the map is out
-    assert not ark360.applicable("8", cfg)                    # (map 8 has 7 bonuses too: its provisional rules ask for 7 rows)
+    assert not ark960.applicable("2a", cfg)                   # without the override the map is out
+    assert not ark960.applicable("8", cfg)                    # (map 8 has 7 bonuses too: its provisional rules ask for 7 rows)
 
 
 def test_the_whole_roster_is_playable_and_the_maps_with_provisional_rules_say_so():
-    cfg = ark360.config()
+    cfg = ark960.config()
     every_map = [m["id"] for m in data.maps() if m.get("geometry")]
-    assert sorted(m for m in every_map if ark360.applicable(m)) == sorted(PLAYABLE)                         # 1-14, the "a" versions and T1: all but the beginner maps 0 and A
-    assert {m for m in every_map if not ark360.applicable(m)} == {"0", "A"}
+    assert sorted(m for m in every_map if ark960.applicable(m)) == sorted(PLAYABLE)                         # 1-14, the "a" versions and T1: all but the beginner maps 0 and A
+    assert {m for m in every_map if not ark960.applicable(m)} == {"0", "A"}
     assert set(cfg["rules_to_come"]) == {"3", "3a", "7", "7a"} and set(cfg["rules_to_come"]) <= set(PLAYABLE)       # (8 / 8a: `map_special.h`, 12: `map_special.bonus_areas` are written)
     assert set(cfg["map_special"]) == {"8", "8a", "12"}
     for m in ("3", "3a"):
-        assert ark360.rules(m)["max_adjacent_pairs"] == 99                                                  # provisional: no adjacent-pairs limit (the common one cannot be met with 18 / 19 bonuses)
-    assert ark360.rules("8")["min_distinct_y"] == 7
+        assert ark960.rules(m)["max_adjacent_pairs"] == 99                                                  # provisional: no adjacent-pairs limit (the common one cannot be met with 18 / 19 bonuses)
+    assert ark960.rules("8")["min_distinct_y"] == 7
     for m in ("3", "3a", "8", "8a"):                                                                        # (these four get a layout from the game's own draw too)
-        layout = ark360.layout_for(m, 11)
-        assert ark360.check_layout(m, layout) == []
+        layout = ark960.layout_for(m, 11)
+        assert ark960.check_layout(m, layout) == []
 
 
 def test_a_bad_config_is_refused():
     for path, value in ((("layout", "min_distinct_y"), -1), (("layout", "one_hex_apart"), "near"), (("layout", "min_next_to_rock_share"), 1.5),
                         (("layout", "allowed_terrain"), ["lava"]), (("study_seconds",), "five minutes"), (("time_control",), {"start": 600})):
-        cfg = copy.deepcopy(ark360.config())
+        cfg = copy.deepcopy(ark960.config())
         d = cfg
         for k in path[:-1]:
             d = d[k]
         d[path[-1]] = value
-        with pytest.raises(ark360.Ark360Error):
-            ark360.check_config(cfg)
-    cfg = copy.deepcopy(ark360.config())
+        with pytest.raises(ark960.Ark960Error):
+            ark960.check_config(cfg)
+    cfg = copy.deepcopy(ark960.config())
     cfg["layout"]["min_border"], cfg["layout"]["max_border"] = 5, 2
-    with pytest.raises(ark360.Ark360Error):
-        ark360.check_config(cfg)
-    cfg = copy.deepcopy(ark360.config())
+    with pytest.raises(ark960.Ark960Error):
+        ark960.check_config(cfg)
+    cfg = copy.deepcopy(ark960.config())
     cfg["rules_to_come"]["3"] = 3
-    with pytest.raises(ark360.Ark360Error):
-        ark360.check_config(cfg)
+    with pytest.raises(ark960.Ark960Error):
+        ark960.check_config(cfg)
     for over in ({"min_distinct_z": 3}, {}, {"max_border": -1}, {"one_hex_apart": "near"}):          # (an override names a rule of `layout` and keeps it valid)
-        cfg = copy.deepcopy(ark360.config())
+        cfg = copy.deepcopy(ark960.config())
         cfg["map_overrides"]["2a"] = over
-        with pytest.raises(ark360.Ark360Error):
-            ark360.check_config(cfg)
+        with pytest.raises(ark960.Ark960Error):
+            ark960.check_config(cfg)
 
 
 @pytest.mark.parametrize("map_id", PLAYABLE)
 def test_every_layout_meets_the_rules_and_keeps_the_bonuses_of_the_map(map_id):
     for seed in range(25):
-        layout = ark360.layout_for(map_id, seed)
-        assert ark360.check_layout(map_id, layout) == [], (map_id, seed)
-    assert ark360.layout_for(map_id, 5) == ark360.layout_for(map_id, 5)                       # reproducible from the seed
-    assert len({json.dumps(ark360.layout_for(map_id, s)) for s in range(6)}) > 1             # and different with another one
+        layout = ark960.layout_for(map_id, seed)
+        assert ark960.check_layout(map_id, layout) == [], (map_id, seed)
+    assert ark960.layout_for(map_id, 5) == ark960.layout_for(map_id, 5)                       # reproducible from the seed
+    assert len({json.dumps(ark960.layout_for(map_id, s)) for s in range(6)}) > 1             # and different with another one
 
 
 def test_a_map_can_have_rules_of_its_own():
-    cfg = copy.deepcopy(ark360.config())
+    cfg = copy.deepcopy(ark960.config())
     cfg["map_overrides"] = {"1": {"max_adjacent_pairs": 0, "min_border": 4, "max_border": 4}}
-    layout = ark360.generate("1", Rng(2), cfg)
-    m = ark360.measure("1", [(e["x"], e["y"]) for e in layout], cfg)
+    layout = ark960.generate("1", Rng(2), cfg)
+    m = ark960.measure("1", [(e["x"], e["y"]) for e in layout], cfg)
     assert m["adjacent_pairs"] == 0 and m["border"] == 4                                          # map 1 keeps its own numbers ...
-    assert ark360.rules("2", cfg)["max_adjacent_pairs"] == 1                                        # ... the others the common ones
-    other = ark360.generate("2", Rng(2), cfg)
-    assert ark360.check_layout("2", other, cfg) == []
+    assert ark960.rules("2", cfg)["max_adjacent_pairs"] == 1                                        # ... the others the common ones
+    other = ark960.generate("2", Rng(2), cfg)
+    assert ark960.check_layout("2", other, cfg) == []
 
 
 def test_the_layout_changes_the_places_only():
-    p = PlayerState(seat=0, map_id="1", bonus_layout=ark360.layout_for("1", 3))
+    p = PlayerState(seat=0, map_id="1", bonus_layout=ark960.layout_for("1", 3))
     plain, laid = board("1"), board_of(p)
     assert laid.terrain == plain.terrain and laid.flags == plain.flags and laid.border == plain.border and laid.cells == plain.cells
     assert laid.bonuses != plain.bonuses
@@ -102,53 +102,53 @@ def test_the_layout_changes_the_places_only():
 
 
 def test_the_rules_count_what_they_say():
-    cfg = copy.deepcopy(ark360.config())
-    assert ark360.measure("1", [(1, 0), (1, 2)], cfg)["adjacent_pairs"] == 1                   # neighbours
-    assert ark360.measure("1", [(1, 0), (1, 4)], cfg)["one_hex_apart_pairs"] == 1              # one hex between them, on a line
-    assert ark360.measure("1", [(1, 0), (3, 0)], cfg)["one_hex_apart_pairs"] == 0              # two apart, but not on a line
+    cfg = copy.deepcopy(ark960.config())
+    assert ark960.measure("1", [(1, 0), (1, 2)], cfg)["adjacent_pairs"] == 1                   # neighbours
+    assert ark960.measure("1", [(1, 0), (1, 4)], cfg)["one_hex_apart_pairs"] == 1              # one hex between them, on a line
+    assert ark960.measure("1", [(1, 0), (3, 0)], cfg)["one_hex_apart_pairs"] == 0              # two apart, but not on a line
     cfg["layout"]["one_hex_apart"] = "any"
-    assert ark360.measure("1", [(1, 0), (3, 0)], cfg)["one_hex_apart_pairs"] == 1              # ... which "any" counts
-    m = ark360.measure("1", [(1, 0), (4, 1), (7, 8)], cfg)
+    assert ark960.measure("1", [(1, 0), (3, 0)], cfg)["one_hex_apart_pairs"] == 1              # ... which "any" counts
+    m = ark960.measure("1", [(1, 0), (4, 1), (7, 8)], cfg)
     assert m["x"] == 3 and m["y"] == 3 and m["border"] == sum(1 for c in [(1, 0), (4, 1), (7, 8)] if c in board("1").border)
 
 
 def test_the_rules_come_from_the_file(monkeypatch):
-    cfg = copy.deepcopy(ark360.config())
+    cfg = copy.deepcopy(ark960.config())
     cfg["layout"]["min_distinct_y"] = 14                                                         # more rows than the board has
-    with pytest.raises(ark360.Ark360Error):
-        ark360.generate("1", Rng(1), cfg)
-    cfg = copy.deepcopy(ark360.config())
+    with pytest.raises(ark960.Ark960Error):
+        ark960.generate("1", Rng(1), cfg)
+    cfg = copy.deepcopy(ark960.config())
     cfg["layout"]["max_adjacent_pairs"] = 0
     cfg["layout"]["min_border"], cfg["layout"]["max_border"] = 5, 5
     for seed in range(5):
-        layout = ark360.generate("1", Rng(seed), cfg)
-        m = ark360.measure("1", [(e["x"], e["y"]) for e in layout], cfg)
+        layout = ark960.generate("1", Rng(seed), cfg)
+        m = ark960.measure("1", [(e["x"], e["y"]) for e in layout], cfg)
         assert m["adjacent_pairs"] == 0 and m["border"] == 5                                    # the new numbers are the ones kept
 
 
 def test_a_layout_that_breaks_a_rule_is_found():
-    layout = ark360.layout_for("1", 1)
-    assert ark360.check_layout("1", layout) == []
+    layout = ark960.layout_for("1", 1)
+    assert ark960.check_layout("1", layout) == []
     clumped = copy.deepcopy(layout)
     for e, (x, y) in zip(clumped, [(1, 0), (1, 2), (1, 4), (1, 6), (1, 8), (1, 10), (1, 12), (3, 0), (3, 2)]):
         e["x"], e["y"] = x, y
-    assert ark360.check_layout("1", clumped)
+    assert ark960.check_layout("1", clumped)
     doubled = copy.deepcopy(layout)
     doubled[1]["x"], doubled[1]["y"] = doubled[0]["x"], doubled[0]["y"]
-    assert "two bonuses on one hex" in ark360.check_layout("1", doubled)
+    assert "two bonuses on one hex" in ark960.check_layout("1", doubled)
     changed = copy.deepcopy(layout)
     changed[0]["bonus"] = {"type": "money", "value": 99}
-    assert "the bonuses are not the map's own" in ark360.check_layout("1", changed)
+    assert "the bonuses are not the map's own" in ark960.check_layout("1", changed)
 
 
 # ---- the game ---------------------------------------------------------------------------------------------------------------------------
 
 def _ark(seed=7, mw=False):
-    return new_game({"game_mode": "ark360", "marine_worlds_flag": mw, "confirm_turns": True}, ["1", "2"], seed)
+    return new_game({"game_mode": "ark960", "marine_worlds_flag": mw, "confirm_turns": True}, ["1", "2"], seed)
 
 
-def test_ark360_is_a_game_mode():
-    assert "ark360" in map_select.MODES and map_select.DEFAULT_MODE == "random-mirrored"
+def test_ark960_is_a_game_mode():
+    assert "ark960" in map_select.MODES and map_select.DEFAULT_MODE == "random-mirrored"
     with pytest.raises(ValueError):
         new_game({"game_mode": "ark361"}, ["1", "2"], 1)
 
@@ -162,7 +162,7 @@ def test_both_players_get_one_map_with_one_layout_from_the_playable_maps(mw):
         assert a.map_id == b.map_id == s.config.maps[0] == s.config.maps[1] and a.map_id in PLAYABLE
         assert (a.map_id in MARINE_WORLDS) <= mw                                              # (the Marine Worlds maps only in a Marine Worlds game)
         assert a.bonus_layout and a.bonus_layout == b.bonus_layout and a.bonus_layout is not b.bonus_layout
-        assert ark360.check_layout(a.map_id, a.bonus_layout) == []
+        assert ark960.check_layout(a.map_id, a.bonus_layout) == []
         seen.add(a.map_id)
     assert len(seen) >= 4                                                                         # (drawn at random)
 
@@ -170,7 +170,7 @@ def test_both_players_get_one_map_with_one_layout_from_the_playable_maps(mw):
 
 def test_the_cards_are_dealt_before_the_study_time_and_the_draft():
     s = _ark(11, mw=True)
-    assert s.prompt.kind == "study" and s.study == {"seconds": ark360.study_seconds(), "ready": [False, False]}
+    assert s.prompt.kind == "study" and s.study == {"seconds": ark960.study_seconds(), "ready": [False, False]}
     hands = [list(p.hand) for p in s.players]
     ends = [list(p.endgame_hand) for p in s.players]
     assert all(len(h) == 8 or len(h) == 9 for h in hands) and all(len(e) == 2 for e in ends)    # the starting hand and the endgame cards are known now
@@ -225,9 +225,9 @@ def test_the_placement_bonus_of_a_hex_is_the_one_of_the_layout():
 
 def test_the_kiosk_hexes_of_maps_7_and_7a_move_with_their_bonuses():
     for map_id in ("7", "7a"):
-        layout = ark360.layout_for(map_id, 4)
+        layout = ark960.layout_for(map_id, 4)
         kiosks = [(e["x"], e["y"]) for e in layout if "kiosk" in (e.get("note") or "")]
-        printed = [(e["x"], e["y"]) for e in ark360.base_entries(map_id) if "kiosk" in (e.get("note") or "")]
+        printed = [(e["x"], e["y"]) for e in ark960.base_entries(map_id) if "kiosk" in (e.get("note") or "")]
         assert kiosks and len(kiosks) == len(printed) and set(kiosks) != set(printed)
         p = PlayerState(seat=0, map_id=map_id, bonus_layout=layout, buildings=[Building(id=i, type="size-1", x=x, y=y) for i, (x, y) in enumerate(kiosks)])
         assert kiosk_hexes_covered(p)                                                              # the new hexes count
@@ -247,29 +247,29 @@ def test_a_state_saved_before_the_mode_existed_still_loads():
 
 
 def test_the_one_hex_apart_limit_is_off_for_every_map_and_a_number_brings_it_back():
-    cfg = ark360.config()
-    assert all(ark360.rules(m)["max_one_hex_apart_pairs"] is None for m in PLAYABLE)                    # (removed for all maps)
+    cfg = ark960.config()
+    assert all(ark960.rules(m)["max_one_hex_apart_pairs"] is None for m in PLAYABLE)                    # (removed for all maps)
     many = 0
     for m in PLAYABLE:
         for seed in range(12):
-            layout = ark360.layout_for(m, seed)
-            assert ark360.check_layout(m, layout) == []
-            many = max(many, ark360.measure(m, [(e["x"], e["y"]) for e in layout])["one_hex_apart_pairs"])
+            layout = ark960.layout_for(m, seed)
+            assert ark960.check_layout(m, layout) == []
+            many = max(many, ark960.measure(m, [(e["x"], e["y"]) for e in layout])["one_hex_apart_pairs"])
     assert many > 2                                                                                     # (layouts do have more than the old limit of 2 such pairs now)
     on = copy.deepcopy(cfg)
     on["layout"]["max_one_hex_apart_pairs"] = 2
-    ark360.check_config(on)
-    layout = ark360.generate("1", Rng(4), on)
-    assert ark360.measure("1", [(e["x"], e["y"]) for e in layout], on)["one_hex_apart_pairs"] <= 2       # a number puts the rule back
+    ark960.check_config(on)
+    layout = ark960.generate("1", Rng(4), on)
+    assert ark960.measure("1", [(e["x"], e["y"]) for e in layout], on)["one_hex_apart_pairs"] <= 2       # a number puts the rule back
     crowded = copy.deepcopy(layout)
     cells = [(1, 0), (1, 4), (1, 8), (1, 12), (3, 0), (3, 4), (3, 8), (3, 12), (5, 0)]                   # (straight gaps all over)
     for e, (x, y) in zip(crowded, cells):
         e["x"], e["y"] = x, y
-    assert "one-hex-apart pairs" in ark360.shortfalls("1", cells, on) and "one-hex-apart pairs" not in ark360.shortfalls("1", cells, cfg)
+    assert "one-hex-apart pairs" in ark960.shortfalls("1", cells, on) and "one-hex-apart pairs" not in ark960.shortfalls("1", cells, cfg)
     off = copy.deepcopy(cfg)
     off["layout"]["max_one_hex_apart_pairs"] = -1
-    with pytest.raises(ark360.Ark360Error):
-        ark360.check_config(off)
+    with pytest.raises(ark960.Ark960Error):
+        ark960.check_config(off)
 
 
 def _h(layout):
@@ -279,14 +279,14 @@ def _h(layout):
 @pytest.mark.parametrize("map_id", ["8", "8a"])
 def test_the_h_hexes_of_the_hollywood_maps_are_drawn_two_apart_and_pay_no_placement_bonus(map_id):
     for seed in range(60):
-        layout = ark360.layout_for(map_id, seed)
+        layout = ark960.layout_for(map_id, seed)
         h = _h(layout)
-        assert len(h) == 3 and ark360.check_layout(map_id, layout) == []
+        assert len(h) == 3 and ark960.check_layout(map_id, layout) == []
         assert all(hex_distance(a, b) >= 2 for i, a in enumerate(h) for b in h[i + 1:])
         assert len({(e["x"], e["y"]) for e in layout}) == len(layout)                                   # (an H does not share a hex with a bonus)
         p = PlayerState(seat=0, map_id=map_id, bonus_layout=layout)
         assert hollywood_hexes(p) == h and not any(c in board_of(p).bonuses for c in h)                 # the board pays nothing for them
-    assert len({tuple(_h(ark360.layout_for(map_id, s))) for s in range(20)}) > 5                         # (they move)
+    assert len({tuple(_h(ark960.layout_for(map_id, s))) for s in range(20)}) > 5                         # (they move)
     # an H has no pentagon: it is not among the bonus hexes that Excavation Site (S271, all covered) and the other endgame cards count, and it does not make
     # a border hex a bonus hex for the Archaeologist (S221): both read `board.bonuses`, which holds no H (printed or in a layout)
     assert not any(c in board(map_id).bonuses for c in hollywood_hexes(PlayerState(seat=0, map_id=map_id)))
@@ -295,31 +295,31 @@ def test_the_h_hexes_of_the_hollywood_maps_are_drawn_two_apart_and_pay_no_placem
     crowded = copy.deepcopy(layout)
     near = next(c for c in neighbours(h[0]) if c in board(map_id).cells)
     next(e for e in crowded if (e["x"], e["y"]) == h[1]).update(x=near[0], y=near[1])
-    assert any("closer than 2" in p for p in ark360.check_layout(map_id, crowded))
+    assert any("closer than 2" in p for p in ark960.check_layout(map_id, crowded))
 
 
 def test_the_binder_of_map_12_lies_in_the_northwest_and_southeast_or_the_northeast_and_southwest():
-    areas = ark360.special("12")["bonus_areas"]["areas"]
+    areas = ark960.special("12")["bonus_areas"]["areas"]
     where = lambda c: next(n for n, cs in areas.items() if list(c) in cs)
     seen = set()
     for seed in range(80):
-        layout = ark360.layout_for("12", seed)
-        assert ark360.check_layout("12", layout) == []
+        layout = ark960.layout_for("12", seed)
+        assert ark960.check_layout("12", layout) == []
         pair = tuple(sorted(where((e["x"], e["y"])) for e in layout if e["bonus"]["type"] == "conceal"))
         assert pair in {("NW", "SE"), ("NE", "SW")}
         assert all(board("12").terrain[(e["x"], e["y"])] == "plain" for e in layout)                    # (no bonus on rock or water)
         seen.add(pair)
     assert len(seen) == 2
-    wrong = ark360.layout_for("12", 1)
+    wrong = ark960.layout_for("12", 1)
     marks = [e for e in wrong if e["bonus"]["type"] == "conceal"]
     marks[0].update(x=1, y=0)                                                                           # both in the northwest
     marks[1].update(x=1, y=2)
-    assert any("not one of the allowed pairs" in p for p in ark360.check_layout("12", wrong))
+    assert any("not one of the allowed pairs" in p for p in ark960.check_layout("12", wrong))
 
 
 def test_the_view_of_a_layout_draws_the_h_hexes_as_special_hexes():
     from ark_nova.replay.view import map_view
-    layout = ark360.layout_for("8", 3)
+    layout = ark960.layout_for("8", 3)
     v = map_view("8", layout)
     assert [(s["x"], s["y"]) for s in v["special_hexes"] if s["kind"] == "hollywood_h"] == _h(layout)
     assert all(e["bonus"]["type"] != "hollywood_h" for e in v["placement_bonuses"]) and len(v["placement_bonuses"]) == 7

@@ -227,14 +227,14 @@ def quarter_bonus(state, seat: int, name: str) -> None:
 def kiosk_hexes_covered(p) -> bool:
     if p.map_id not in ("7", "7a"):
         return False
-    hexes = [(pb["x"], pb["y"]) for pb in placement_entries(p) if "kiosk" in (pb.get("note") or "")]        # (a layout of Ark360 moves the kiosk hexes with their bonuses)
+    hexes = [(pb["x"], pb["y"]) for pb in placement_entries(p) if "kiosk" in (pb.get("note") or "")]        # (a layout of Ark960 moves the kiosk hexes with their bonuses)
     return bool(hexes) and set(hexes) <= covered_cells(p)
 
 
 # ---- maps 8 / 8a (Hollywood): the H spaces ---------------------------------------------------------------------------------------------
 
 def hollywood_hexes(p) -> list:
-    """The H hexes of a player's map: the printed ones, or the ones of the player's layout (Ark360)."""
+    """The H hexes of a player's map: the printed ones, or the ones of the player's layout (Ark960)."""
     from ark_nova import data
     if p.map_id not in ("8", "8a"):
         return []

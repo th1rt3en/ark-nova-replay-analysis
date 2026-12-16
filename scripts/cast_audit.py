@@ -1,7 +1,7 @@
 """Caster view leak audit (docs/casting_plan.md package C7): a random tournament game through `LiveService` + `FakeKeeper`; after every move, the stored views are checked.
 
     python scripts/cast_audit.py SEED MODE MW MAXMOVES      e.g. python scripts/cast_audit.py 3 random-mirrored 1 1500
-    (MODE: random-mirrored / original / free-select / ark360; MW: 1 = Marine Worlds; prints one JSON line: moves and the problems with examples)
+    (MODE: random-mirrored / original / free-select / ark960; MW: 1 = Marine Worlds; prints one JSON line: moves and the problems with examples)
 
 Checks after every move:
 - the casters' view (role `caster`) holds exactly the two seat views as their players got them, without their decisions;

@@ -13,7 +13,7 @@ from ark_nova import data
 Cell = tuple[int, int]
 _AXIAL_NEIGHBOURS = [(0, 1), (0, -1), (1, 0), (1, -1), (-1, 1), (-1, 0)]
 # on the map 13 board the first building must touch the centre marker instead of the border
-H_KIND = "hollywood_h"                      # the type of an H entry in an Ark360 layout (maps 8 / 8a)
+H_KIND = "hollywood_h"                      # the type of an H entry in an Ark960 layout (maps 8 / 8a)
 CENTRE_CELLS = {"13": frozenset({(4, 5), (4, 7)})}
 
 
@@ -80,7 +80,7 @@ def board(map_id: str) -> Board:
 
 
 def placement_entries(p) -> list:
-    """The placement bonuses of a player's map as entries (`x`, `y`, `bonus`, `note`): the map's own, or the player's layout (Ark360, `engine/ark360.py`)."""
+    """The placement bonuses of a player's map as entries (`x`, `y`, `bonus`, `note`): the map's own, or the player's layout (Ark960, `engine/ark960.py`)."""
     return p.bonus_layout or data.map_by_id(p.map_id)["geometry"]["placement_bonuses"]
 
 

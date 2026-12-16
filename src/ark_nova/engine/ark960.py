@@ -1,7 +1,7 @@
-"""Ark360, the first custom game mode: the placement bonuses of the map are at random places.
+"""Ark960, the first custom game mode: the placement bonuses of the map are at random places.
 
 Both players play on the same map (like `random-mirrored`) with the same layout: the bonuses of the map are moved to other hexes, their number and kinds stay, and the
-rock / water zones, the upgrade flags and everything else printed on the map stay where they are. The rules of a layout are in `data/ark360.json` (edit the numbers there; the
+rock / water zones, the upgrade flags and everything else printed on the map stay where they are. The rules of a layout are in `data/ark960.json` (edit the numbers there; the
 file is part of the rules fingerprint of `engine/version.py`):
 
 - `min_distinct_x` / `min_distinct_y`: how many of the 9 columns (x 0..8) and of the 13 rows (y 0..12) hold a bonus at least;
@@ -34,23 +34,23 @@ from ark_nova.engine.board import board, hex_distance, neighbours
 from ark_nova.engine.rng import Rng
 from ark_nova.engine.state import Phase, Prompt
 
-MODE = "ark360"
+MODE = "ark960"
 H_KIND = "hollywood_h"                                  # the bonus type of an H entry of a layout (maps 8 / 8a)
 H_MAX_TRIES = 400
-CONFIG_PATH = Path(__file__).resolve().parents[1] / "data" / "ark360.json"
+CONFIG_PATH = Path(__file__).resolve().parents[1] / "data" / "ark960.json"
 SEED_OFFSET = 360360                                    # the layout has a stream of its own, so the decks keep their order
 STRAIGHT_GAPS = ((0, 4), (2, 2))                        # (|dx|, |dy|) of two hexes with exactly one hex between them on a straight line
 WORSE_ODDS = 12                                         # the search takes a move that is one worse in 1 of this many tries
 _NUMBERS = ("min_distinct_x", "min_distinct_y", "max_adjacent_pairs", "min_border", "max_border", "search_steps", "search_restarts")
 
 
-class Ark360Error(ValueError):
+class Ark960Error(ValueError):
     pass
 
 
 @lru_cache(maxsize=None)
 def config() -> dict:
-    """`data/ark360.json`, checked."""
+    """`data/ark960.json`, checked."""
     cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     check_config(cfg)
     return cfg
@@ -60,42 +60,42 @@ def check_config(cfg: dict) -> None:
     check_rules(cfg.get("layout") or {})
     for map_id, over in (cfg.get("map_overrides") or {}).items():
         if not isinstance(over, dict) or not over or not set(over) <= set(cfg["layout"]):
-            raise Ark360Error(f"ark360.json: map_overrides[{map_id!r}] must name rules of `layout`")
+            raise Ark960Error(f"ark960.json: map_overrides[{map_id!r}] must name rules of `layout`")
         check_rules({**cfg["layout"], **over})
     if not isinstance(cfg.get("excluded_maps"), list) or not isinstance(cfg.get("study_seconds"), int) or cfg["study_seconds"] < 0:
-        raise Ark360Error("ark360.json: excluded_maps must be a list and study_seconds a number of seconds")
+        raise Ark960Error("ark960.json: excluded_maps must be a list and study_seconds a number of seconds")
     if not all(isinstance(k, str) and isinstance(v, str) for k, v in (cfg.get("rules_to_come") or {}).items()):
-        raise Ark360Error("ark360.json: rules_to_come maps a map id to a text")
+        raise Ark960Error("ark960.json: rules_to_come maps a map id to a text")
     for map_id, sp in (cfg.get("map_special") or {}).items():
         h, areas = sp.get("h"), sp.get("bonus_areas")
         if not set(sp) <= {"h", "bonus_areas"} or (h is None and areas is None):
-            raise Ark360Error(f"ark360.json: map_special[{map_id!r}] may have `h` and `bonus_areas`")
+            raise Ark960Error(f"ark960.json: map_special[{map_id!r}] may have `h` and `bonus_areas`")
         if h is not None and (not isinstance(h.get("min_distance"), int) or h["min_distance"] < 1):
-            raise Ark360Error(f"ark360.json: map_special[{map_id!r}].h.min_distance must be a whole number of 1 or more")
+            raise Ark960Error(f"ark960.json: map_special[{map_id!r}].h.min_distance must be a whole number of 1 or more")
         if areas is not None and not (isinstance(areas.get("bonus"), str) and isinstance(areas.get("areas"), dict) and isinstance(areas.get("options"), list)
                                       and all(isinstance(o, list) and len(o) == 2 and set(o) <= set(areas["areas"]) for o in areas["options"]) and areas["options"]):
-            raise Ark360Error(f"ark360.json: map_special[{map_id!r}].bonus_areas needs `bonus`, `areas` ({{name: [[x, y], ...]}}) and `options` (pairs of area names)")
+            raise Ark960Error(f"ark960.json: map_special[{map_id!r}].bonus_areas needs `bonus`, `areas` ({{name: [[x, y], ...]}}) and `options` (pairs of area names)")
     tc = cfg.get("time_control") or {}
     if not isinstance(tc.get("start"), int) or not isinstance(tc.get("increment"), int):
-        raise Ark360Error("ark360.json: time_control needs start and increment, in seconds")
+        raise Ark960Error("ark960.json: time_control needs start and increment, in seconds")
 
 
 def check_rules(lay: dict) -> None:
     gap = lay.get("max_one_hex_apart_pairs")
     if gap is not None and (not isinstance(gap, int) or isinstance(gap, bool) or gap < 0):
-        raise Ark360Error("ark360.json: layout.max_one_hex_apart_pairs must be a whole number of 0 or more, or null for no limit")
+        raise Ark960Error("ark960.json: layout.max_one_hex_apart_pairs must be a whole number of 0 or more, or null for no limit")
     for k in _NUMBERS:
         if not isinstance(lay.get(k), int) or lay[k] < 0:
-            raise Ark360Error(f"ark360.json: layout.{k} must be a whole number of 0 or more")
+            raise Ark960Error(f"ark960.json: layout.{k} must be a whole number of 0 or more")
     for k in ("min_next_to_rock_share", "min_next_to_water_share"):
         if not isinstance(lay.get(k), (int, float)) or not 0 <= lay[k] <= 1:
-            raise Ark360Error(f"ark360.json: layout.{k} must be a number from 0 to 1")
+            raise Ark960Error(f"ark960.json: layout.{k} must be a number from 0 to 1")
     if lay["min_border"] > lay["max_border"]:
-        raise Ark360Error("ark360.json: layout.min_border is above layout.max_border")
+        raise Ark960Error("ark960.json: layout.min_border is above layout.max_border")
     if lay.get("one_hex_apart") not in ("straight", "any"):
-        raise Ark360Error('ark360.json: layout.one_hex_apart must be "straight" or "any"')
+        raise Ark960Error('ark960.json: layout.one_hex_apart must be "straight" or "any"')
     if not lay.get("allowed_terrain") or not set(lay["allowed_terrain"]) <= {"plain", "rock", "water"}:
-        raise Ark360Error("ark360.json: layout.allowed_terrain must list plain, rock and / or water")
+        raise Ark960Error("ark960.json: layout.allowed_terrain must list plain, rock and / or water")
 
 
 def rules(map_id: str, cfg: dict | None = None) -> dict:
@@ -274,15 +274,15 @@ def _draw_h(map_id: str, rng: Rng, taken: set, cand: list, cfg: dict) -> list:
                 chosen.append(c)
                 if len(chosen) == count:
                     return chosen
-    raise Ark360Error(f"no places found for the H hexes of map {map_id}")
+    raise Ark960Error(f"no places found for the H hexes of map {map_id}")
 
 
 def generate(map_id: str, rng: Rng, cfg: dict | None = None) -> list:
-    """A layout of the map's own bonuses that meets the rules, from `rng` (its state moves on). Raises Ark360Error when the search finds none: the rules are too tight
-    for the map (see `scripts/check_ark360.py`). The H hexes of maps 8 / 8a come last, drawn on the hexes the bonuses left; the binder of map 12 lies in two areas first."""
+    """A layout of the map's own bonuses that meets the rules, from `rng` (its state moves on). Raises Ark960Error when the search finds none: the rules are too tight
+    for the map (see `scripts/check_ark960.py`). The H hexes of maps 8 / 8a come last, drawn on the hexes the bonuses left; the binder of map 12 lies in two areas first."""
     cfg = cfg or config()
     if not applicable(map_id, cfg):
-        raise Ark360Error(f"the mode cannot be played on map {map_id}")
+        raise Ark960Error(f"the mode cannot be played on map {map_id}")
     lay = rules(map_id, cfg)
     areas = special(map_id, cfg).get("bonus_areas")
     entries = base_entries(map_id)
@@ -297,7 +297,7 @@ def generate(map_id: str, rng: Rng, cfg: dict | None = None) -> list:
         if areas:
             pair = areas["options"][rng.randbelow(len(areas["options"]))]
             if len(pair) != len(pinned) or any(not where[a] for a in pair):
-                raise Ark360Error(f"map {map_id}: the binder areas do not fit the map")
+                raise Ark960Error(f"map {map_id}: the binder areas do not fit the map")
             fixed = [where[a][rng.randbelow(len(where[a]))] for a in pair]
         pool = [c for c in cand if c not in fixed]
         rng.shuffle(pool)
@@ -320,7 +320,7 @@ def generate(map_id: str, rng: Rng, cfg: dict | None = None) -> list:
             placed = [{**e, "x": x, "y": y} for e, (x, y) in zip(loose, cells)] + [{**e, "x": x, "y": y} for e, (x, y) in zip(pinned, fixed)]
             placed += [{**h, "x": x, "y": y} for h, (x, y) in zip(base_h(map_id), _draw_h(map_id, rng, set(cells) | set(fixed), cand, cfg))]
             return sorted(placed, key=lambda e: (e["y"], e["x"]))
-    raise Ark360Error(f"no layout found for map {map_id}: the rules in data/ark360.json are too tight for it")
+    raise Ark960Error(f"no layout found for map {map_id}: the rules in data/ark960.json are too tight for it")
 
 
 def layout_for(map_id: str, tail_seed: int, cfg: dict | None = None) -> list:
@@ -362,14 +362,14 @@ def legal_study(state) -> list:
 def apply_study(state, action) -> None:
     d = state.study
     if d is None or all(d["ready"]):
-        raise Ark360Error("no study time is going on")
+        raise Ark960Error("no study time is going on")
     if action.kind == "study_unready":
         if not d["ready"][action.player]:
-            raise Ark360Error("this player is not ready")
+            raise Ark960Error("this player is not ready")
         d["ready"][action.player] = False
         return
     if d["ready"][action.player]:
-        raise Ark360Error("this player is ready already")
+        raise Ark960Error("this player is ready already")
     d["ready"][action.player] = True
     if all(d["ready"]):
         from ark_nova.engine import draft, game

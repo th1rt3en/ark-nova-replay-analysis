@@ -1,3 +1,11 @@
+## The custom game mode Ark360 is now Ark960 — 16 December 2026
+
+Owner 2026-12-16: a clean rename, everywhere; the older entries below keep the old name as history.
+- The mode id is `ark960` (was `ark360`) in the lobby settings, `POST /api/games`, `/api/live/options` and every game state; a game or lobby still saved with `ark360` is not read any more (dev only: production has no live games).
+- Frontend: the shown name is "Ark960" (`web/js/lobbies.js` mode filter, `play.js`, `play-page.js`, `fork.js`, `board.js`, `css/parkposter.css` class names).
+- Code: `engine/ark960.py` (`Ark960Error`), `data/ark960.json`, `scripts/check_ark960.py`, `scripts/solve_ark960.py`, `tests/test_ark960*.py`; the Worker's `lobbies.ts` / `table.ts`.
+- The random rock / water plan once called "Ark 960" is dropped (docs/custom_rulesets_plan.md, CLAUDE.md, scripts/build_blank_maps.py).
+
 ## Admin Games tab, the pause banner of the play page — 16 December 2026
 
 - `web/admin.html` Games tab (`#gamesbox`, `#gameaudit`; `renderGame`, `openGame`, `gameDo`, `renderGameAudit` in `web/js/admin.js`): a game id opens a tournament game (`GET /api/admin/games/<id>`): status, players, engine, the pause (`.gpaused`, Resume), Pause with a reason, the clocks with Max <player> / Max both (`.gclock`), the moves newest first as the spectators read them with "Go back to before this" (asks for a reason; only while paused) (`.gmoves`). The Roles tab's audit log no longer shows the `game_*` lines; the Games tab has its own.

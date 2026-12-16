@@ -1,8 +1,8 @@
 """Live play audit (4 December 2026): a random game through `LiveService` + `FakeKeeper` (Undo / Restart included); after every move, what each viewer received is
 checked against the true engine state, and the turn rules are checked.
 
-    python scripts/live_audit.py SEED MODE MW MAXMOVES [UNDO_P]      e.g. python scripts/live_audit.py 22 ark360 1 4000
-    (MODE: random-mirrored / original / free-select / ark360; MW: 1 = Marine Worlds; prints one JSON line: moves, counts and the problems with examples)
+    python scripts/live_audit.py SEED MODE MW MAXMOVES [UNDO_P]      e.g. python scripts/live_audit.py 22 ark960 1 4000
+    (MODE: random-mirrored / original / free-select / ark960; MW: 1 = Marine Worlds; prints one JSON line: moves, counts and the problems with examples)
 
 Checks:
 - the seats with a decision are exactly the engine's movers;

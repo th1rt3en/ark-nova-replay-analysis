@@ -63,7 +63,7 @@ export function clockBadge(seat) {
   b.title = 'Time left (' + (P.clock.mode === 'custom' ? 'custom' : P.clock.speed) + ' time control: ' + Math.round(P.clock.start / 60000 * 10) / 10 + ' min, +' + Math.round(P.clock.increment / 1000) + ' s per turn)';
   return b;
 }
-// ---- Ark360: the study time of the map before the draft ------------------------------------------------------------------------------------
+// ---- Ark960: the study time of the map before the draft ------------------------------------------------------------------------------------
 // The server says when the study time began (the moment both players had joined) and how long it is; the page counts down by itself. At zero a page asks the server to end it
 // (`/study/expire`: the server checks its own clock, then makes every seat that is not ready ready), so a player who left does not hold the game up.
 function setStudy(s) {
@@ -165,7 +165,7 @@ export async function playLoad() {
   steps.forEach((st, i) => { st.index = i; });
   return { ...setup.body, table_id: P.id, result: [], setup_steps: 0, steps };
 }
-// Ark360 reveals the base projects and the rewards of the conservation / reputation tracks after the action card draft: the page learns them from the first view that has them
+// Ark960 reveals the base projects and the rewards of the conservation / reputation tracks after the action card draft: the page learns them from the first view that has them
 function learnReveal(view) {
   if (view.base_projects && view.base_projects.length && !(S.replay.base_projects || []).length) S.replay.base_projects = view.base_projects;
   const first = S.replay.steps[0] && S.replay.steps[0].state;

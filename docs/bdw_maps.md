@@ -1,7 +1,7 @@
 # Board Design Workshop maps (BDW1 - BDW4)
 
 Four fan-made zoo maps, played in a game that asks for them (the option "Include BDW map pack": `GameConfig.bdw_maps`, `bdw_maps` in `POST /api/games`, `POST /api/sandbox/new` and the lobby settings (`live/lobbies.py`, `cloudflare/src/lobbies.ts`); the maps then join the
-pool of the map selection of the modes original / random-mirrored / free-select / Ark360 (a layout of random bonus places), and the sandbox list; not in the custom-map mode, where the host's map is played). They are not in `maps()` (so no replay, test or coverage script ever meets them) but in
+pool of the map selection of the modes original / random-mirrored / free-select / Ark960 (a layout of random bonus places), and the sandbox list; not in the custom-map mode, where the host's map is played). They are not in `maps()` (so no replay, test or coverage script ever meets them) but in
 `src/ark_nova/data/bdw_maps.json`, which `data.map_by_id` reads after `maps()`.
 
 | id | name | ability |

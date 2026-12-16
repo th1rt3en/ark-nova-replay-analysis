@@ -48,12 +48,12 @@ describe("looking", () => {
 });
 
 describe("lobbies", () => {
-    it("lists a lobby with its host, players and mode and only ark360 can be made", async () => {
+    it("lists a lobby with its host, players and mode and only ark960 can be made", async () => {
         const { A: a, B: b, C: c } = fresh("l1");
         const made = await ok("create", { account: a, settings: { marine_worlds: true } });
-        expect(made).toMatchObject({ is_host: true, players: 1, mode: "ark360", marine_worlds: true, can_start: false });
+        expect(made).toMatchObject({ is_host: true, players: 1, mode: "ark960", marine_worlds: true, can_start: false });
         const row = (await ok("list", { account: b })).lobbies.find((l: any) => l.id === made.id);
-        expect(row).toMatchObject({ host: a.username, players: 1, seats: 2, mode_label: "Ark360", full: false });
+        expect(row).toMatchObject({ host: a.username, players: 1, seats: 2, mode_label: "Ark960", full: false });
         expect((await ok("list", { account: a })).mine).toBe(made.id);
         expect((await call("create", { account: a, settings: {} })).status).toBe(409);
         expect((await call("create", { account: c, settings: { game_mode: "no-such-mode" } })).status).toBe(422);
@@ -123,7 +123,7 @@ describe("invitations", () => {
         expect((await call("join", { account: c, lobby_id: lob.id, seat: 1 })).body.error.code).toBe("invited_seat");
         const box = await ok("inbox", { account: b });
         expect(box.invites).toHaveLength(1);
-        expect(box.invites[0]).toMatchObject({ host: a.username, mode_label: "Ark360" });
+        expect(box.invites[0]).toMatchObject({ host: a.username, mode_label: "Ark960" });
         expect((await ok("inbox", { account: c })).invites).toEqual([]);
         const inv = box.invites[0];
         expect((await call("answer", { account: c, invite_id: inv.id, accept: true })).status).toBe(404);

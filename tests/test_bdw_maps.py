@@ -360,10 +360,10 @@ def test_a_live_game_can_ask_for_the_maps():
     assert plain["game_id"] != g["game_id"]
 
 
-def test_ark360_can_have_the_maps_in_its_pool():
-    from ark_nova.engine import ark360
-    assert all(ark360.applicable(m) for m in ("BDW1", "BDW2", "BDW3", "BDW4"))
-    s = game.new_game({"game_mode": "ark360", "marine_worlds_flag": False, "bdw_maps": True, "maps_to_exclude": [m["id"] for m in data.maps()]}, ["1", "2"], tail_seed=9)
+def test_ark960_can_have_the_maps_in_its_pool():
+    from ark_nova.engine import ark960
+    assert all(ark960.applicable(m) for m in ("BDW1", "BDW2", "BDW3", "BDW4"))
+    s = game.new_game({"game_mode": "ark960", "marine_worlds_flag": False, "bdw_maps": True, "maps_to_exclude": [m["id"] for m in data.maps()]}, ["1", "2"], tail_seed=9)
     assert s.config.maps[0] == s.config.maps[1] and s.config.maps[0].startswith("BDW") and s.players[0].bonus_layout
 
 
@@ -371,8 +371,8 @@ def test_a_lobby_game_can_ask_for_the_maps():
     from ark_nova.live.lobbies import MemoryLobbies as Twin
     lobbies = Twin()
     acct = {"id": "A1", "username": "alice"}
-    v = lobbies.op_create(acct, {"game_mode": "ark360", "marine_worlds": False, "bdw_maps": True})
-    assert v["bdw_maps"] is True and lobbies.op_create({"id": "A2", "username": "bob"}, {"game_mode": "ark360"})["bdw_maps"] is False
+    v = lobbies.op_create(acct, {"game_mode": "ark960", "marine_worlds": False, "bdw_maps": True})
+    assert v["bdw_maps"] is True and lobbies.op_create({"id": "A2", "username": "bob"}, {"game_mode": "ark960"})["bdw_maps"] is False
 
 
 def test_construction_yard_the_crane_move_is_told_apart_from_a_new_building():

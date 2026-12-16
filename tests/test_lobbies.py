@@ -59,14 +59,14 @@ def test_the_games_in_progress_are_listed_for_everybody_and_a_player_gets_the_wa
     assert anon.get("/api/lobbies").json()["games"] == []
 
 
-def test_a_lobby_is_listed_with_its_host_players_and_mode_and_only_ark360_can_be_made():
+def test_a_lobby_is_listed_with_its_host_players_and_mode_and_only_ark960_can_be_made():
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")
     assert bob.get("/api/lobbies").json()["lobbies"] == []
     made = _lobby(alice, marine_worlds=True)
-    assert made["is_host"] and made["players"] == 1 and made["mode"] == "ark360" and made["marine_worlds"] and not made["can_start"]
+    assert made["is_host"] and made["players"] == 1 and made["mode"] == "ark960" and made["marine_worlds"] and not made["can_start"]
     row = bob.get("/api/lobbies").json()["lobbies"][0]
-    assert (row["host"], row["players"], row["seats"], row["mode_label"], row["full"]) == ("Alice", 1, 2, "Ark360", False)
+    assert (row["host"], row["players"], row["seats"], row["mode_label"], row["full"]) == ("Alice", 1, 2, "Ark960", False)
     assert alice.get("/api/lobbies").json()["mine"] == made["id"]
     assert alice.post("/api/lobbies", json={}).status_code == 409                                    # one lobby at a time
     assert w.browser("Carol").post("/api/lobbies", json={"game_mode": "no-such-mode"}).status_code == 422
@@ -138,7 +138,7 @@ def test_an_invitation_reaches_an_online_player_who_accepts_and_is_in_the_lobby(
     assert sent.status_code == 200 and sent.json()["invites"][0]["status"] == "pending"
     assert alice.post(f"/api/lobbies/{lob['id']}/invite", json={"username": "Carol"}).status_code == 409      # the only empty seat has an invitation out
     box = bob.get("/api/lobbies/inbox").json()
-    assert len(box["invites"]) == 1 and box["invites"][0]["host"] == "Alice" and box["invites"][0]["mode_label"] == "Ark360"
+    assert len(box["invites"]) == 1 and box["invites"][0]["host"] == "Alice" and box["invites"][0]["mode_label"] == "Ark960"
     assert carol.get("/api/lobbies/inbox").json()["invites"] == []
     inv = box["invites"][0]
     assert carol.post(f"/api/lobbies/invites/{inv['id']}/answer", json={"accept": True}).status_code == 404   # (not hers)

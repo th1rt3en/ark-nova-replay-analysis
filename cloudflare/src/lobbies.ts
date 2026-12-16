@@ -4,8 +4,8 @@
 // `src/ark_nova/live/lobbies.py` (`MemoryLobbies`) is the twin of this file in Python for tests and the dev server: keep the two the same.
 import { DurableObject } from "cloudflare:workers";
 
-export const MODES = ["original", "random-mirrored", "free-select", "ark360", "custom-map"];           // ("original" is the Normal game: each player is dealt two maps and keeps one)
-const MODE_LABELS: Record<string, string> = { original: "Normal", "random-mirrored": "Same Map Random", "free-select": "Free Select", ark360: "Ark360", "custom-map": "Custom map" };
+export const MODES = ["original", "random-mirrored", "free-select", "ark960", "custom-map"];           // ("original" is the Normal game: each player is dealt two maps and keeps one)
+const MODE_LABELS: Record<string, string> = { original: "Normal", "random-mirrored": "Same Map Random", "free-select": "Free Select", ark960: "Ark960", "custom-map": "Custom map" };
 export const SEATS = 2;
 export const ONLINE_SECONDS = 45;          // a player whose page asked for the inbox this recently is online
 export const IDLE_SECONDS = 90;            // a lobby whose host (a member) has not been seen for this long is closed (the member is taken out)
@@ -265,7 +265,7 @@ export class Lobbies extends DurableObject<Env> {
     private needOpen(lob: Lobby): void { if (lob.status !== "open") throw new LobbyError("This lobby has started.", 409, "started"); }
 
     private create(a: Account, s: Args): any {
-        const mode = s.game_mode || "ark360";
+        const mode = s.game_mode || "ark960";
         if (!MODES.includes(mode)) throw new LobbyError(`The game mode must be one of ${JSON.stringify(MODES)}.`, 422, "bad_mode");
         this.sweep(); this.heartbeat(a);
         if (this.lobbyOf(a.id)) throw new LobbyError("You are in a lobby already: leave it first.", 409, "in_lobby");

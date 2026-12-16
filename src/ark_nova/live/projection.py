@@ -15,7 +15,7 @@ The replay shows everything because the log does. A live viewer gets `state_view
 """
 from typing import Any
 
-from ark_nova.engine import ark360, gamestats
+from ark_nova.engine import ark960, gamestats
 from ark_nova.engine.game import legal_actions
 from ark_nova.engine.game import HAND_DEAL
 from ark_nova.engine.state import GameState, Phase
@@ -56,7 +56,7 @@ def project(state: GameState, role: str) -> dict:
     v.pop("base_projects_unused", None)
     for p in v["players"]:
         mine = p["seat"] == seat
-        if not mine and str(p.get("map_id")) == "14" and len(p.get("hand") or []) == HAND_DEAL + 1 and not ark360.pre_draft(state):
+        if not mine and str(p.get("map_id")) == "14" and len(p.get("hand") or []) == HAND_DEAL + 1 and not ark960.pre_draft(state):
             p["found_person"] = p["hand"][-1]                               # (Map 14: the person sponsor searched out of the deck is public; it is the last card of the dealt hand)
         for k in OWNER_COUNT:
             if not mine:
@@ -67,7 +67,7 @@ def project(state: GameState, role: str) -> dict:
             p["endgame_cards"] = None                                       # (the points of the hidden endgame cards would give them away)
             p["initial_offer"] = []
             p["under"] = _mask_deep(p.get("under") or {})
-    if ark360.pre_draft(state):                                             # Ark360, before the end of the action card draft: the cards that were dealt, the base projects and the track rewards are not known yet
+    if ark960.pre_draft(state):                                             # Ark960, before the end of the action card draft: the cards that were dealt, the base projects and the track rewards are not known yet
         for p in v["players"]:
             for k in ("hand", "endgame_hand", "initial_offer"):
                 p[k] = _mask(p.get(k) or [])
@@ -112,7 +112,7 @@ def _project_map_select(m: dict | None, seat: int | None) -> dict | None:
 
 
 def hide_map(view: dict) -> dict:
-    """The view of a table that has not started (Ark360: the map is shown when the game starts) without its map: no map ids, no layouts, no start buildings."""
+    """The view of a table that has not started (Ark960: the map is shown when the game starts) without its map: no map ids, no layouts, no start buildings."""
     v = dict(view)
     v["players"] = [{**p, "map_id": "", "bonus_layout": None, "buildings": []} for p in v["players"]]
     v["config"] = {**(v.get("config") or {}), "maps": []}

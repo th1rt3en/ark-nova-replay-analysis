@@ -815,12 +815,12 @@ def _card_keys(obj: Any, out: set[str]) -> None:
 
 
 def map_view(map_id: str, layout: list | None = None) -> dict:
-    """The map as the viewer draws it. `layout`: the placement bonuses of a player's own layout (Ark360, `engine/ark360.py`) in place of the printed ones."""
+    """The map as the viewer draws it. `layout`: the placement bonuses of a player's own layout (Ark960, `engine/ark960.py`) in place of the printed ones."""
     m = data.map_by_id(map_id)
     geo = m["geometry"] or {}
     base = map_quirks.base_map_id(map_id)
     special = geo.get("special_hexes", [])
-    if layout:                                                                  # (an Ark360 layout carries the H hexes of maps 8 / 8a too: they are special hexes of the picture)
+    if layout:                                                                  # (an Ark960 layout carries the H hexes of maps 8 / 8a too: they are special hexes of the picture)
         special = [s for s in special if s["kind"] != "hollywood_h"] + [{"x": e["x"], "y": e["y"], "kind": "hollywood_h", "off_board": False, "note": e.get("note", "")}
                                                                          for e in layout if e["bonus"]["type"] == "hollywood_h"]
         layout = [e for e in layout if e["bonus"]["type"] != "hollywood_h"]

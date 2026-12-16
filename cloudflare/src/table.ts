@@ -348,7 +348,7 @@ export class Table extends DurableObject<Env> {
     }
 
     // The casters' state: both seat views as their players get them, without the options (`decision`, what only the player uses; projection.caster_view on Cloud Run).
-    // Nothing before the game starts (an Ark360 map is hidden until then; the page reads /api/cast/<id>/view).
+    // Nothing before the game starts (an Ark960 map is hidden until then; the page reads /api/cast/<id>/view).
     private casterState(g = this.game()): string {
         const rows = new Map(this.sql.exec("SELECT role, version, payload FROM views WHERE role IN ('0', '1')").toArray().map((r) => [r.role as string, r]));
         const r0 = rows.get("0"), r1 = rows.get("1");

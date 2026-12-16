@@ -129,7 +129,7 @@ export function zooBoard(map, player, seat) {
     else if (SHOW_VALUE.has(bn.type)) put('text', { x: cx, y: cy + 16, class: 'bonus-number' + (bn.type === 'appeal' ? ' dk appeal' : '') }, bn.value);       // (the money number is a little smaller on the map)       // the number sits over the middle of the icon
   }
   into = board;
-  for (const sh of map.special_hexes) {            // maps 8 / 8a: the H hexes (a special placement bonus without the pentagon; the picture has empty hexes there, Ark360 moves them)
+  for (const sh of map.special_hexes) {            // maps 8 / 8a: the H hexes (a special placement bonus without the pentagon; the picture has empty hexes there, Ark960 moves them)
     if (sh.kind !== 'hollywood_h') continue;
     into = homeOf(sh.x, sh.y);
     const [cx, cy] = cellCentre(sh.x, sh.y);

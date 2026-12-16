@@ -1,12 +1,12 @@
-"""Ark360 on the live service: the map stays hidden until both players joined, one layout for both, the fixed time control, the study time (not on the clocks) and how it ends."""
+"""Ark960 on the live service: the map stays hidden until both players joined, one layout for both, the fixed time control, the study time (not on the clocks) and how it ends."""
 import random
 
-from ark_nova.engine import ark360
+from ark_nova.engine import ark960
 from tests.test_live_service import Player, _app, _join_both
 
 
 def _table(client, **options):
-    g = client.post("/api/games", json={"game_mode": "ark360", **options}).json()
+    g = client.post("/api/games", json={"game_mode": "ark960", **options}).json()
     rng = random.Random(1)
     return g["game_id"], [Player(client, g["game_id"], t, rng) for t in g["tokens"]]
 
@@ -14,9 +14,9 @@ def _table(client, **options):
 def test_the_mode_is_offered_with_its_time_control():
     client, _, _ = _app()
     opts = client.get("/api/live/options").json()
-    mode = next(m for m in opts["game_modes"] if m["id"] == "ark360")
-    assert mode["label"] == "Ark360" and mode["fixed_time_control"] == ark360.time_control() and "study" in mode["description"].lower()
-    assert all("fixed_time_control" not in m for m in opts["game_modes"] if m["id"] != "ark360")
+    mode = next(m for m in opts["game_modes"] if m["id"] == "ark960")
+    assert mode["label"] == "Ark960" and mode["fixed_time_control"] == ark960.time_control() and "study" in mode["description"].lower()
+    assert all("fixed_time_control" not in m for m in opts["game_modes"] if m["id"] != "ark960")
 
 
 def test_nobody_sees_the_map_before_the_game_starts_and_both_do_after():
@@ -26,7 +26,7 @@ def test_nobody_sees_the_map_before_the_game_starts_and_both_do_after():
     for v in [players[0].state()["view"], players[1].state()["view"], spectator]:
         assert [p["map_id"] for p in v["players"]] == ["", ""] and [p["bonus_layout"] for p in v["players"]] == [None, None] and v["config"]["maps"] == []
     sk = client.get(f"/api/games/{game_id}/setup", headers=players[0].h).json()
-    assert sk["maps"] == [] and sk["map_views"] == {} and sk["study"]["started_at"] is None and sk["study"]["seconds"] == ark360.study_seconds()
+    assert sk["maps"] == [] and sk["map_views"] == {} and sk["study"]["started_at"] is None and sk["study"]["seconds"] == ark960.study_seconds()
     _join_both(client, game_id, players)
     sk = client.get(f"/api/games/{game_id}/setup", headers=players[0].h).json()
     assert len(sk["maps"]) == 2 and sk["maps"][0]["id"] == sk["maps"][1]["id"] and sk["study"]["started_at"] is not None
@@ -43,7 +43,7 @@ def test_the_time_control_is_the_modes_whatever_the_lobby_sent_and_the_study_is_
     game_id, players = _table(client, time_control={"speed": "fast"})
     _join_both(client, game_id, players)
     clock = client.get(f"/api/games/{game_id}/setup", headers=players[0].h).json()["clock"]
-    tcs = ark360.time_control()
+    tcs = ark960.time_control()
     assert clock["start"] == tcs["start"] * 1000 and clock["increment"] == tcs["increment"] * 1000 and clock["mode"] == "custom"
     assert clock["running"] == [False, False]                                                                  # (the study time is not on the clocks)
     v = players[0].state()
@@ -112,7 +112,7 @@ def test_the_starting_hand_the_base_projects_and_the_track_rewards_are_revealed_
     assert client.get(f"/api/games/{game_id}/state").json()["view"]["base_projects"] == mine["base_projects"]            # (public from now on)
 
 
-def test_an_ark360_game_records_and_replays_with_its_layout():
+def test_an_ark960_game_records_and_replays_with_its_layout():
     import json
     from ark_nova.engine.actions import Action
     from ark_nova.engine.game import apply, new_game
@@ -148,14 +148,14 @@ import pytest
 
 @pytest.mark.parametrize("mw", [False, True])
 @pytest.mark.parametrize("rated", [False, True])
-def test_the_usual_lobby_settings_apply_to_ark360(rated, mw, monkeypatch):
+def test_the_usual_lobby_settings_apply_to_ark960(rated, mw, monkeypatch):
     """Friendly or rated, base game or Marine Worlds: a custom mode is created and played like every other, and only a rated game moves the ratings."""
     from ark_nova.accounts import rating as elo
     from test_rated_games import World
     monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")
-    g = alice.post("/api/games", json={"game_mode": "ark360", "marine_worlds": mw, "rated": rated}).json()
+    g = alice.post("/api/games", json={"game_mode": "ark960", "marine_worlds": mw, "rated": rated}).json()
     gid, tokens, seat_a = g["game_id"], g["tokens"], g["creator_seat"]
     browsers = [alice if i == seat_a else bob for i in range(2)]
     for i, c in enumerate(browsers):
@@ -164,7 +164,7 @@ def test_the_usual_lobby_settings_apply_to_ark360(rated, mw, monkeypatch):
     players = [Player(browsers[i], gid, tokens[i], rng) for i in range(2)]
     assert alice.get(f"/api/games/{gid}").json()["rated"] is rated
     sk = alice.get(f"/api/games/{gid}/setup", headers={"X-Seat-Token": tokens[seat_a]}).json()
-    assert sk["marine_worlds"] is mw and sk["maps"][0]["id"] == sk["maps"][1]["id"] and sk["clock"]["start"] == ark360.time_control()["start"] * 1000
+    assert sk["marine_worlds"] is mw and sk["maps"][0]["id"] == sk["maps"][1]["id"] and sk["clock"]["start"] == ark960.time_control()["start"] * 1000
     for p in players:
         v = p.state()
         assert p.move(v["version"], next(a for a in v["decision"]["actions"] if a["kind"] == "study_ready")).status_code == 200

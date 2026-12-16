@@ -4,7 +4,7 @@
 - `original`: each player is dealt 2 maps of the pool (4 different maps) and independently picks the one to play;
 - `random-mirrored` (default): both players play on the same map drawn at random from the pool, nothing to choose;
 - `free-select`: both players pick any map of the pool (the same one is allowed);
-- `ark360`: like `random-mirrored`, on the maps that `ark360.applicable` allows, and the placement bonuses are at random places (`engine/ark360.py`).
+- `ark960`: like `random-mirrored`, on the maps that `ark960.applicable` allows, and the placement bonuses are at random places (`engine/ark960.py`).
 The pool is the maps 1-8 and, with `GameConfig.map_options` (`normalize`): `pack1` adds the maps 9 and 10, `pack2` the maps 11-14 and T1 (the Marine Worlds maps 10-14 only in a Marine Worlds game),
 `alt` = "include" adds the alternative maps 1a-8a, "replace" plays 1a-8a in place of 1-8; the beginner maps 0 / A are never in it; minus `GameConfig.maps_to_exclude`; `GameConfig.bdw_maps` adds the four Board Design Workshop maps BDW1..BDW4. A game that is given its `maps` (a replay, a test) skips all this.
 
@@ -15,12 +15,12 @@ import copy
 
 from ark_nova import data
 from ark_nova.data.map_support import UNSUPPORTED_MAPS
-from ark_nova.engine import ark360, custom_map
+from ark_nova.engine import ark960, custom_map
 from ark_nova.engine.actions import Action
 from ark_nova.engine.rng import Rng
 from ark_nova.engine.state import Phase, Prompt
 
-MODES = ("original", "random-mirrored", "free-select", "ark360", custom_map.MODE)
+MODES = ("original", "random-mirrored", "free-select", "ark960", custom_map.MODE)
 DEFAULT_MODE = "random-mirrored"
 MARINE_WORLDS_MAPS = frozenset({"10", "11", "12", "13", "14"})
 BASE_MAPS = tuple("12345678")
@@ -71,7 +71,7 @@ def pool(config) -> list:
            and (config.marine_worlds or m not in MARINE_WORLDS_MAPS)]
     if getattr(config, "bdw_maps", False):                           # the Board Design Workshop maps
         ids += [m["id"] for m in data.bdw_maps() if m["id"] not in excluded]
-    return [m for m in ids if ark360.applicable(m)] if getattr(config, "game_mode", None) == ark360.MODE else ids
+    return [m for m in ids if ark960.applicable(m)] if getattr(config, "game_mode", None) == ark960.MODE else ids
 
 
 def begin(state) -> None:
@@ -92,7 +92,7 @@ def begin(state) -> None:
     if len(maps) < need:
         raise ValueError(f"the map pool has {len(maps)} maps, the game mode {mode!r} needs {need}")
     rng = Rng(state.rng)
-    if mode in ("random-mirrored", ark360.MODE):
+    if mode in ("random-mirrored", ark960.MODE):
         drawn = list(maps)
         rng.shuffle(drawn)
         state.rng = rng.state
@@ -138,8 +138,8 @@ def _finish(state) -> None:
     from ark_nova.engine import game
     chosen = list(state.map_select["chosen"])
     game.assign_maps(state, chosen)
-    if state.config.game_mode == ark360.MODE:                  # the same layout for both players (the map is the same)
-        layout = ark360.layout_for(chosen[0], state.seed.tail_seed)
+    if state.config.game_mode == ark960.MODE:                  # the same layout for both players (the map is the same)
+        layout = ark960.layout_for(chosen[0], state.seed.tail_seed)
         for p in state.players:
             p.bonus_layout = copy.deepcopy(layout)
     game.continue_setup(state)

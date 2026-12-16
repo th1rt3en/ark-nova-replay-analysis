@@ -22,7 +22,7 @@ from typing import Any
 
 from ark_nova import data as card_data
 from ark_nova.accounts import rating as elo
-from ark_nova.engine import ark360, custom_map, gamestats, map_select, recorder, turns
+from ark_nova.engine import ark960, custom_map, gamestats, map_select, recorder, turns
 from ark_nova.engine.actions import Action
 from ark_nova.engine.game import IllegalAction, apply, legal_actions, new_game
 from ark_nova.engine.state import GameState, Phase
@@ -123,8 +123,8 @@ class Cached:
     paused: dict | None = None                               # an admin's pause of a tournament game ({by, by_name, at, reason, note?, blocked_at?}), the config's `paused`
 
 
-def _ark360_description() -> str:
-    cfg = ark360.config()
+def _ark960_description() -> str:
+    cfg = ark960.config()
     tc_ = cfg["time_control"]
     return (f"Both players play the same map with its placement bonuses at random places. The map is shown when the game starts: {cfg['study_seconds'] // 60} minutes to study it, "
             f"then the action card draft. The starting hands, the base projects and the rewards of the conservation and reputation tracks are revealed after the draft. "
@@ -135,7 +135,7 @@ GAME_MODES = {
     "random-mirrored": ("Same Map Random","Both players play on the same map, drawn at random: nothing to choose."),
     "original": ("Normal", "A standard Ark Nova game: each player is dealt two maps and keeps the one they like better."),
     "free-select": ("Free Select","Each player picks any map (the same one is allowed)."),
-    ark360.MODE: ("Ark360", _ark360_description()),
+    ark960.MODE: ("Ark960", _ark960_description()),
     custom_map.MODE: ("Custom map", "Both players play a map made in the map editor, one of the host's saved maps. Everything else is as in a normal game."),
 }
 
@@ -148,7 +148,7 @@ def _pickable_maps() -> list:
 def options() -> dict:
     """The game modes of the engine (`engine/map_select.py` is the list), with a name and a line of text each."""
     return {"default": map_select.DEFAULT_MODE, "time_control": tc.options(),
-            "game_modes": [{"id": m, "label": GAME_MODES.get(m, (m, ""))[0], "description": GAME_MODES.get(m, (m, ""))[1], **({"fixed_time_control": ark360.time_control()} if m == ark360.MODE else {})}
+            "game_modes": [{"id": m, "label": GAME_MODES.get(m, (m, ""))[0], "description": GAME_MODES.get(m, (m, ""))[1], **({"fixed_time_control": ark960.time_control()} if m == ark960.MODE else {})}
                            for m in map_select.MODES if m != custom_map.MODE]}       # (a custom map is chosen in a lobby, not for a table made by link)
 
 
@@ -205,8 +205,8 @@ class LiveService:
         options = {"game_mode": mode, "marine_worlds_flag": bool(marine_worlds), "confirm_turns": True, **({"custom_map": custom_map_record} if mode == custom_map.MODE else {}),
                    **({"bdw_maps": True} if bdw_maps and mode != custom_map.MODE else {}),
                    **({"map_options": map_select.normalize(map_options)} if map_select.normalize(map_options) and mode != custom_map.MODE else {})}
-        if mode == ark360.MODE:
-            time_control = ark360.time_control()                              # (the time control is part of the mode)
+        if mode == ark960.MODE:
+            time_control = ark960.time_control()                              # (the time control is part of the mode)
         try:
             clock0 = tc.create(time_control)
         except tc.ClockError as e:
@@ -250,7 +250,7 @@ class LiveService:
         names = self.keeper.seat(game_id, seat, name)
         c.names = list(names)
         if all(names) and c.status == "waiting":
-            if c.state.config.game_mode == ark360.MODE:                    # the map is shown from now on: the study time starts
+            if c.state.config.game_mode == ark960.MODE:                    # the map is shown from now on: the study time starts
                 self.keeper.update_config(game_id, {"study_started_at": int(time.time() * 1000)})
             if c.clock is not None:                                      # the clocks start when both players are in and the first choices (the maps) are open; stored before the status push
                 c.clock = tc.advance(c.clock, int(time.time() * 1000), self._to_act(c.state), self._turn_key(c.state), False)
@@ -266,7 +266,7 @@ class LiveService:
                 "tournament": bool(s["config"].get("tournament"))}         # (a tournament game: the players' cursors go to the casters, cast.js)
 
     def study_expire(self, game_id: str) -> dict:
-        """Ark360: the study time is over (a page asks for it when its countdown ends). The server checks its own clock; then every seat that is not ready is made ready, so the game
+        """Ark960: the study time is over (a page asks for it when its countdown ends). The server checks its own clock; then every seat that is not ready is made ready, so the game
         goes on even when a player has left. Calling it early is refused, calling it twice does nothing."""
         c = self._load(game_id, fresh=True)
         self._not_paused(c)
@@ -307,10 +307,10 @@ class LiveService:
         seat = None
         if token:
             seat = self._seat_of(Cached(s["version"], None, [x["token_hash"] for x in s["seats"]], s["status"], []), token)
-        ark = (s["config"].get("options") or {}).get("game_mode") == ark360.MODE
-        hidden = ark and s["status"] == "waiting"                                # (Ark360: nobody sees the map before the game starts)
-        no_projects = hidden or (ark and s["status"] == "playing" and ark360.pre_draft(self._load(game_id).state))      # (nor the base projects before the end of the action card draft)
-        study = {"seconds": ark360.study_seconds(), "started_at": s["config"].get("study_started_at"), "now": int(time.time() * 1000)} if ark else None
+        ark = (s["config"].get("options") or {}).get("game_mode") == ark960.MODE
+        hidden = ark and s["status"] == "waiting"                                # (Ark960: nobody sees the map before the game starts)
+        no_projects = hidden or (ark and s["status"] == "playing" and ark960.pre_draft(self._load(game_id).state))      # (nor the base projects before the end of the action card draft)
+        study = {"seconds": ark960.study_seconds(), "started_at": s["config"].get("study_started_at"), "now": int(time.time() * 1000)} if ark else None
         return {"game_id": game_id, "study": study, "clock": tc.view(s["config"]["clock"], int(time.time() * 1000)) if s["config"].get("clock") else None, "status": s["status"], "version": s["version"], "seat": seat, "rated": bool(s["config"].get("rated")), "named": [bool(x["name"]) for x in s["seats"]], "marine_worlds": bool(v.get("marine_worlds")),
                 "first_player": 0, "players": [{"seat": i, "id": str(i + 1), "name": x["name"] or f"Seat {i + 1}", "color": (v.get("colors") or [None, None])[i]} for i, x in enumerate(s["seats"])],
                 "maps": [] if hidden else v.get("maps") or [], "map_names": {m["id"]: m["name"] for m in _pickable_maps() if m.get("geometry")}, "map_images": {m["id"]: f"/maps/map-{PICTURE_OF.get(m['id'], m['id'])}.jpg" for m in _pickable_maps() if m.get("geometry")}, "map_views": self._map_views() if not v.get("maps") and not hidden else {}, "cards": v.get("cards"), "base_projects": [] if no_projects else v.get("base_projects") or [], "shapes": fork.shapes(), "engine_version": s["engine_version"],
@@ -372,7 +372,7 @@ class LiveService:
         c = self._load(game_id)
         seats = {r: self.keeper.view(game_id, r) for r in ("0", "1")}
         out = {"version": seats["0"].get("version"), "status": c.status, **projection.caster_view(seats)}
-        if c.status == "waiting" and c.state.config.game_mode == ark360.MODE:             # (Ark360: the map is shown when the game starts, to the casters too)
+        if c.status == "waiting" and c.state.config.game_mode == ark960.MODE:             # (Ark960: the map is shown when the game starts, to the casters too)
             out = {**out, "seats": {r: {**item, "view": projection.hide_map(item["view"])} if isinstance(item.get("view"), dict) else item for r, item in out.get("seats", {}).items()}}
         return out
 
@@ -409,7 +409,7 @@ class LiveService:
         if token:
             role = str(self._seat_of(c, token))
         out = self.keeper.view(game_id, role)
-        if c.status == "waiting" and c.state.config.game_mode == ark360.MODE and isinstance(out.get("view"), dict):       # (Ark360: the map is shown when the game starts)
+        if c.status == "waiting" and c.state.config.game_mode == ark960.MODE and isinstance(out.get("view"), dict):       # (Ark960: the map is shown when the game starts)
             out = {**out, "view": projection.hide_map(out["view"])}
         self._retry_wrap_up(game_id)
         return out
@@ -552,7 +552,7 @@ class LiveService:
     # ---- the time control -------------------------------------------------------------------------------------------------------------
     @staticmethod
     def _to_act(state: GameState) -> list:
-        if state.study is not None and state.prompt is not None and state.prompt.kind == "study":      # (Ark360: the study time is not on the clocks)
+        if state.study is not None and state.prompt is not None and state.prompt.kind == "study":      # (Ark960: the study time is not on the clocks)
             return []
         return [s for s in (0, 1) if projection.decision(state, s) is not None]
 

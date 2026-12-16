@@ -14,7 +14,7 @@ Status: built 2026-12-16 (develop). The Games tab of `web/admin.html`.
 ## Pause / resume
 
 - `POST /api/admin/games/{id}/pause {reason}` (a reason is required, the players see it): `LiveService.admin_pause` stops both clocks (`live/clock.py pause`: settled, `running` off, `paused: true`) and keeps the pause in the keeper's config (`paused: {by, by_name, at, reason}`).
-- While paused, the service refuses every move, preview, concession, overtime claim, proposal or answer to abandon and the Ark360 study expiry (`Paused`, HTTP 423 `paused`; not 409, which the play page reads as "another move got in first").
+- While paused, the service refuses every move, preview, concession, overtime claim, proposal or answer to abandon and the Ark960 study expiry (`Paused`, HTTP 423 `paused`; not 409, which the play page reads as "another move got in first").
 - `POST .../resume`: the clocks of the players who must decide run again (`clock.resume`). Refused while a move is not legal under the engine running now (see below).
 - The Table DO pushes `{type: "admin", what: "pause" | "resume" | "clock", paused, clock}` to every socket (`POST /notify`); the play page shows `#pausebox` (`play.js setPaused`) and redraws the clocks; `/setup` carries `paused` for a page opened later. The caster view reloads.
 

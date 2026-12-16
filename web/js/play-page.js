@@ -95,7 +95,7 @@
     const tcBox = document.createElement('div'); tcBox.append(simple, fine);
     const tcField = stack('Time control', tcBox, hintTc);
     const tcHead = tcField.firstChild; tcHead.className = 'lobbyhead'; tcHead.append(sw);                // (the switch sits on the line of the label)
-    const syncTc = () => { const m = opts.game_modes.find((x) => x.id === mode.value); tcField.style.display = m && m.fixed_time_control ? 'none' : ''; };      // (a mode with its own time control, Ark360, has no choice)
+    const syncTc = () => { const m = opts.game_modes.find((x) => x.id === mode.value); tcField.style.display = m && m.fixed_time_control ? 'none' : ''; };      // (a mode with its own time control, Ark960, has no choice)
     mode.addEventListener('change', syncTc); syncTc();
     const kind = await ratedChoice();
     const { mapOptionControls } = await import('/js/mapopts.js'); const mo = mapOptionControls();

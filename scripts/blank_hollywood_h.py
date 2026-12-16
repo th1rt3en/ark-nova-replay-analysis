@@ -2,7 +2,7 @@
 
     python scripts/blank_hollywood_h.py [--check]       (run with the venv python: needs Pillow + numpy + scipy)
 
-The H hexes are placement bonuses of a special kind (`hollywood_h`, no yellow pentagon): the viewer draws them on top of the board from the geometry (or, in an Ark360 game, from the
+The H hexes are placement bonuses of a special kind (`hollywood_h`, no yellow pentagon): the viewer draws them on top of the board from the geometry (or, in an Ark960 game, from the
 player's layout), so the pictures `web/maps/map-8.jpg` / `map-8a.jpg` must show empty hexes there. Each H hex is replaced by the same hex of `web/map_editor/blank_map.png`
 (`scripts/build_blank_map.py`); the sprite `web/bonus/hollywood_h.webp` is the H sign (white board, black outline, legs) cut out of the first picture before it is blanked. The script
 reads the H cells from `data_manual/maps_geometry/<id>.json` (`special_hexes` of the kind `hollywood_h`) and can be run again: a picture without an H at those hexes is left as it is.

@@ -6,7 +6,7 @@ from ark_nova.engine.state import GameState
 
 
 def test_the_rng_state_survives_a_javascript_round_trip():
-    state = new_game({"game_mode": "ark360", "marine_worlds_flag": False}, ["1", "2"], 123456789)
+    state = new_game({"game_mode": "ark960", "marine_worlds_flag": False}, ["1", "2"], 123456789)
     state.rng = 16279607148436791123                                            # (more than 53 bits: a double cannot hold it)
     data = state.to_dict()
     assert isinstance(data["rng"], str)

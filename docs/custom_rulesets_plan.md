@@ -1,6 +1,6 @@
 # Custom game rulesets: plan and open questions
 
-Status: plan; the first custom game mode, **Ark360** (item 7 for one ruleset: random placement bonuses on a known map), is built, see `engine/ark360.py` and the section at the end of this file. The rest is a plan only. The questions at the end of each item (and the list at the bottom) have to be answered before the design of that item is final.
+Status: plan; the first custom game mode, **Ark960** (item 7 for one ruleset: random placement bonuses on a known map), is built, see `engine/ark960.py` and the section at the end of this file. The rest is a plan only. The questions at the end of each item (and the list at the bottom) have to be answered before the design of that item is final.
 
 The rulesets are any combination of:
 
@@ -10,8 +10,9 @@ The rulesets are any combination of:
 4. custom cards added to the decks;
 5. custom action card variants;
 6. a custom map / map layout;
-7. randomized placement bonuses on an existing map (constraints: no clump of 3 or more adjacent bonuses, ...);
-8. randomized rock / water hexes on an existing map (with constraints).
+7. randomized placement bonuses on an existing map (constraints: no clump of 3 or more adjacent bonuses, ...).
+
+(Randomized rock / water hexes were item 8 here; the owner dropped that plan on 2026-12-16.)
 
 ## Foundation (needed by everything)
 
@@ -83,19 +84,18 @@ Open questions:
 - Are the 7 notepad slots part of a custom map?
 - Is the viewer rendering in scope? (`web/` now has the viewer modules in `web/js` for replay, fork, sandbox and live play, and the map editor `web/map_editor.html` + `web/js/map_editor.js`, which draws a blank 58-hex board and exports the `data_manual/maps_geometry/<id>.json` format. None of it knows about rulesets yet: that is what is left alone.)
 
-### 7 and 8. Randomized bonuses and terrain
+### 7. Randomized bonuses
 
 The same generator and the same override mechanism.
 
 - A layout is generated from the seed and stored in the state as an override on top of the base map; `board()` is keyed by (map, layout id).
 - Bonuses (7): reposition the existing bonuses, or draw new ones from a pool. Constraints are checkable by rejection sampling, e.g. no connected group of 3 bonus hexes. Map-bound bonuses (the kiosk hexes of maps 7 / 7a, the Worker and store hexes of map 11) probably stay fixed.
-- Terrain (8): keep the counts of rock and water, keep the playable cells and the upgrade flags, and do not block what the map rules need (aquariums need water, the tunnel needs 2 water cells).
 - Property tests: for every map and many seeds all constraints hold.
 
 Open questions:
 - When both players share a map (`random-mirrored`), the same layout for both? (Assumed yes, for fairness.)
-- Bonuses: shuffle only the bonuses of the map, or draw from the full set of placement bonuses? Terrain: keep the totals, or free counts within limits?
-- Constraints besides "no clump of 3": a minimum distance to the border or between rock / water cells? What clump size for terrain?
+- Bonuses: shuffle only the bonuses of the map, or draw from the full set of placement bonuses?
+- Constraints besides "no clump of 3": a minimum distance to the border or between bonuses?
 - Can a bonus sit on a rock or water hex?
 
 ## Order of work
@@ -103,21 +103,21 @@ Open questions:
 1. Foundation (the empty ruleset changes nothing).
 2. Upgrade rules (items 1 and 3).
 3. Card exclusion (item 2).
-4. Layout override, random bonuses and terrain (items 7 and 8).
+4. Layout override and random bonuses (item 7).
 5. Custom maps (item 6), on the same override.
 6. Custom cards (item 4).
 7. The variant registry refactor, then custom variants (item 5).
 
 Each step ships with unit tests, and the differential stays at 0 problems.
 
-## Built: Ark360 (a game mode, not yet a general ruleset)
+## Built: Ark960 (a game mode, not yet a general ruleset)
 
-The first custom mode is a game mode (`game_mode: "ark360"`, `engine/map_select.MODES`) rather than a `Ruleset` block: it needs one thing the plan describes under items 7 and 8, a layout generated from the seed and kept in the state, and nothing else of the foundation.
+The first custom mode is a game mode (`game_mode: "ark960"`, `engine/map_select.MODES`) rather than a `Ruleset` block: it needs one thing the plan describes under items 7 and 8, a layout generated from the seed and kept in the state, and nothing else of the foundation.
 
-- **Layout**: `engine/ark360.py` generates it (an integer-only local search on `Rng`, so it is reproducible from the seed on any platform) from the rules in `data/ark360.json` and stores it as `PlayerState.bonus_layout` (a list of placement bonus entries; both players get the same one, the map is the same). `board.board_of(player)` replaces the plan's context variable: the call sites that had `board(p.map_id)` now ask the player, so no global state is needed. Rules that read the printed entries (the kiosk hexes of maps 7 / 7a) go through `board.placement_entries(player)`.
-- **Answers to the open questions above for this mode**: mirrored maps get the same layout; the bonuses of the map are shuffled (the number and the kinds stay, no new ones are drawn); a bonus never sits on rock or water (`allowed_terrain`, as on every printed map), on an upgrade flag or on a feature of the map; the map-bound bonuses are not fixed (the kiosk hexes move with their bonuses). The constraints are the ones of `data/ark360.json` (columns, rows, adjacent pairs, border, next to rock / water; the limit on pairs with one hex between is off, `max_one_hex_apart_pairs: null`). The roster is the whole of 1-14, the "a" versions and T1; `rules_to_come` lists the maps that wait for rules of their own (3 / 3a and 7 / 7a: bonus rules; 8 / 8a: H hexes and 12: binder are in `map_special`) and `map_overrides` gives 3 / 3a, 8 / 8a and 2a provisional ones.
-- **Tuning**: edit the numbers in `src/ark_nova/data/ark360.json` (`layout` for every map, `map_overrides` for one map) and run `python scripts/check_ark360.py [--set layout.max_one_hex_apart_pairs=4]`: it says for every map whether the game's search finds a layout, how often and how fast. `python scripts/solve_ark360.py` (OR-Tools) is the exact check: it finds a layout or proves there is none. The file is part of the rules fingerprint (`engine/version.py`): changing it after a release needs a new engine version.
-- **The format of the mode** (all in the config file and the engine): after the map is drawn the starting hands and the endgame cards are dealt but kept face down: they, the base projects and the rewards of the conservation and reputation tracks are revealed only when the action card draft is over (`ark360.pre_draft`, hidden in `live/projection.py` and in the setup call of `live/service.py`; the page learns them from the first view that has them, `learnReveal` in `web/js/play.js`), both players study the map (`study` prompt, `study_ready` / `study_unready` actions: a player may take it back until the other one is ready too, the study is over when both are ready at the same time or when `study_seconds` have passed), then the action card draft (Marine Worlds), then the initial discard. The live service hides the map until both players have joined (`projection.hide_map`, the setup answer), starts the study countdown then (`study_started_at`), keeps it off the clocks, and ends it by its own clock when a page asks (`POST /api/games/{id}/study/expire`). The time control is the mode's (`time_control`: 10 min + 30 s).
+- **Layout**: `engine/ark960.py` generates it (an integer-only local search on `Rng`, so it is reproducible from the seed on any platform) from the rules in `data/ark960.json` and stores it as `PlayerState.bonus_layout` (a list of placement bonus entries; both players get the same one, the map is the same). `board.board_of(player)` replaces the plan's context variable: the call sites that had `board(p.map_id)` now ask the player, so no global state is needed. Rules that read the printed entries (the kiosk hexes of maps 7 / 7a) go through `board.placement_entries(player)`.
+- **Answers to the open questions above for this mode**: mirrored maps get the same layout; the bonuses of the map are shuffled (the number and the kinds stay, no new ones are drawn); a bonus never sits on rock or water (`allowed_terrain`, as on every printed map), on an upgrade flag or on a feature of the map; the map-bound bonuses are not fixed (the kiosk hexes move with their bonuses). The constraints are the ones of `data/ark960.json` (columns, rows, adjacent pairs, border, next to rock / water; the limit on pairs with one hex between is off, `max_one_hex_apart_pairs: null`). The roster is the whole of 1-14, the "a" versions and T1; `rules_to_come` lists the maps that wait for rules of their own (3 / 3a and 7 / 7a: bonus rules; 8 / 8a: H hexes and 12: binder are in `map_special`) and `map_overrides` gives 3 / 3a, 8 / 8a and 2a provisional ones.
+- **Tuning**: edit the numbers in `src/ark_nova/data/ark960.json` (`layout` for every map, `map_overrides` for one map) and run `python scripts/check_ark960.py [--set layout.max_one_hex_apart_pairs=4]`: it says for every map whether the game's search finds a layout, how often and how fast. `python scripts/solve_ark960.py` (OR-Tools) is the exact check: it finds a layout or proves there is none. The file is part of the rules fingerprint (`engine/version.py`): changing it after a release needs a new engine version.
+- **The format of the mode** (all in the config file and the engine): after the map is drawn the starting hands and the endgame cards are dealt but kept face down: they, the base projects and the rewards of the conservation and reputation tracks are revealed only when the action card draft is over (`ark960.pre_draft`, hidden in `live/projection.py` and in the setup call of `live/service.py`; the page learns them from the first view that has them, `learnReveal` in `web/js/play.js`), both players study the map (`study` prompt, `study_ready` / `study_unready` actions: a player may take it back until the other one is ready too, the study is over when both are ready at the same time or when `study_seconds` have passed), then the action card draft (Marine Worlds), then the initial discard. The live service hides the map until both players have joined (`projection.hide_map`, the setup answer), starts the study countdown then (`study_started_at`), keeps it off the clocks, and ends it by its own clock when a page asks (`POST /api/games/{id}/study/expire`). The time control is the mode's (`time_control`: 10 min + 30 s).
 
 ## Questions to answer first
 
@@ -127,4 +127,4 @@ The first custom mode is a game mode (`game_mode: "ark360"`, `engine/map_select.
 4. Custom cards: data only or new effect code, and which decks?
 5. Custom variants: examples of what you want, and whether they have two levels.
 6. Custom maps: do they need an ability and notepad slots, and is the viewer rendering in scope?
-7. Randomization: mirrored layouts, bonus and terrain sources, extra constraints.
+7. Randomization: mirrored layouts, bonus sources, extra constraints.

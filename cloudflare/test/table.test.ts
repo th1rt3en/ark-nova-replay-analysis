@@ -239,7 +239,7 @@ describe("the caster sockets (docs/casting_plan.md 7.2)", () => {
 
     it("sends a caster nothing before a valid ticket, then both seats, and tells the seats who casts", async () => {
         const stub = await castTable();
-        const early = await open(stub, "?cast=1");                                               // (before the game starts: no state, the map of an Ark360 game is hidden)
+        const early = await open(stub, "?cast=1");                                               // (before the game starts: no state, the map of an Ark960 game is hidden)
         early.ws.send(JSON.stringify({ type: "ticket", ticket: await ticket("P7", "Fay", "E77", soon()) }));
         await tick();
         expect(early.inbox[0]).toMatchObject({ type: "waiting" });
