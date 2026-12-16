@@ -6,6 +6,8 @@ API (all pure, no I/O):
     legal_actions(state)        -> list[Action]     for the current phase
     apply(state, action)        -> GameState        returns a new state; raises IllegalAction
 """
+import contextlib
+import contextvars
 import copy
 import dataclasses
 from itertools import combinations
@@ -276,8 +278,37 @@ def free_buttons(state: GameState, seat: int) -> list[dict]:
     return out
 
 
+_LEGAL_MEMO: contextvars.ContextVar = contextvars.ContextVar("legal_memo", default=None)
+_APPLYING = [0]          # (depth of `apply` calls in progress: the state being built changes between the checks, nothing is kept then)
+
+
+@contextlib.contextmanager
+def legal_memo():
+    """Inside it `legal_actions` of a state object is worked out once (the live service asks for the moves of the same position about 5 times per move:
+    the check, the bar of each seat, the step's options). Only for callers that change no state while it runs; the engine's own inner calls are never kept."""
+    if _LEGAL_MEMO.get() is not None:
+        yield
+        return
+    token = _LEGAL_MEMO.set({})
+    try:
+        yield
+    finally:
+        _LEGAL_MEMO.reset(token)
+
+
 def legal_actions(state: GameState) -> list[Action]:
     """Legal actions for the current prompt (in setup: for both players), plus the free actions of the zoo map and, in live play, taking the turn back."""
+    memo = _LEGAL_MEMO.get()
+    if memo is None or _APPLYING[0] or _CHECKING[0] or _STOP_CHECK[0]:
+        return _legal_actions(state)
+    hit = memo.get(id(state))
+    if hit is None or hit[0] is not state:
+        hit = (state, _legal_actions(state))                # (the state is kept so its id is not reused while the memo lives)
+        memo[id(state)] = hit
+    return list(hit[1])
+
+
+def _legal_actions(state: GameState) -> list[Action]:
     acts = _legal_all(state)
     stopped = animals_stopped(state, acts)
     return [a for a in acts if a not in stopped] if stopped else acts
@@ -520,6 +551,14 @@ def _covers_terrain(bd, t: str, x: int, y: int, k: int) -> bool:
 
 def apply(state: GameState, action: Action) -> GameState:
     """Returns a new state. Raises IllegalAction for an illegal action and NotImplementedError for rules not written yet."""
+    _APPLYING[0] += 1
+    try:
+        return _apply_top(state, action)
+    finally:
+        _APPLYING[0] -= 1
+
+
+def _apply_top(state: GameState, action: Action) -> GameState:
     if action.kind in turns.FREE_KINDS:                    # live play: take the turn back
         return turns.rewind(state, action)
     if action.kind == "concede":                           # a player gives up: the game is over at once (not among the legal actions: the live service offers it)

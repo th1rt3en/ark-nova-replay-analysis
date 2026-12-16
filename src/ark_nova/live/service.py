@@ -34,7 +34,7 @@ from ark_nova.live import projection, stepdata, substeps
 from ark_nova.live import registry as reg
 from ark_nova.live.keeper import Forbidden, Keeper, LiveError, NoSuchTable, StaleVersion, TableEnded
 from ark_nova.replay import fork
-from ark_nova.replay.view import PICTURE_OF, map_view
+from ark_nova.replay.view import PICTURE_OF, map_view, view_memo
 
 SNAPSHOT_EVERY = 25
 ABANDON_COOLDOWN = int(os.environ.get("ABANDON_COOLDOWN_SECONDS", "600"))      # after a rejected proposal to abandon the proposer waits this long (10 minutes)
@@ -438,7 +438,8 @@ class LiveService:
     # ---- moves ----------------------------------------------------------------------------------------------------------------------------
     def move(self, game_id: str, token: str, version: int, action: dict, request_id: str | None = None) -> dict:
         try:
-            return self._move(game_id, token, version, action, request_id)
+            with view_memo():                                                # (the position before the move and the one after: their boards and moves are worked out once)
+                return self._move(game_id, token, version, action, request_id)
         except StaleVersion:                                                 # another move got in between the check and the keeper (two requests at once): check again
             return self._move(game_id, token, version, action, request_id, fresh=True)          # on the new position: the other player's move of a simultaneous decision still counts, a second copy of this one is refused
 
@@ -482,6 +483,11 @@ class LiveService:
         `base`: the cached game as it was when the move was checked (`move`). Everything here is built from it, and the keeper is told its version: another request
         of the same game may have committed and changed the shared cache `c` in between, and then the keeper must refuse this move (StaleVersion) instead of taking it
         as the next one (a move checked on version 0 stored as version 2: the same initial discard twice, a table a cold server could no longer read)."""
+        with view_memo():
+            return self._commit_memo(game_id, c, seat, act, new, request_id, timeout, marks, base)
+
+    def _commit_memo(self, game_id: str, c: "Cached", seat: int, act: Action, new: GameState, request_id: str | None, timeout: bool, marks: list | None,
+                     base: "Cached | None") -> dict:
         b = base if base is not None else dataclasses.replace(c, eff=list(c.eff))
         n = b.version + 1
         names = [nm or f"Player {i + 1}" for i, nm in enumerate(c.names)]

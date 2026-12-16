@@ -5,7 +5,10 @@ decks (only their sizes) and with the cells every building covers, so the browse
 """
 import json
 import os
+import contextlib
+import contextvars
 import copy
+import pickle
 import dataclasses
 import functools
 import re
@@ -693,7 +696,42 @@ def _log_endgame_hands(state: GameState, logged: GameState | None) -> GameState:
     return out
 
 
+_VIEW_MEMO: contextvars.ContextVar = contextvars.ContextVar("state_view_memo", default=None)
+
+
+@contextlib.contextmanager
+def view_memo():
+    """Inside it `state_view` builds the view of a state object once and hands out copies (a live move asks for the same boards about 8 times: the step,
+    the three viewers, the in-between boards). Only for code that changes no state while it runs: the memo is keyed by the object."""
+    if _VIEW_MEMO.get() is not None:
+        yield
+        return
+    from ark_nova.engine.game import legal_memo
+    token = _VIEW_MEMO.set({})
+    try:
+        with legal_memo():                                                            # (the moves of a position are asked for as often as its board)
+            yield
+    finally:
+        _VIEW_MEMO.reset(token)
+
+
+def _applying() -> bool:
+    from ark_nova.engine import game
+    return bool(game._APPLYING[0])                                                    # (a state the engine is still building is never kept)
+
+
 def state_view(state: GameState) -> dict:
+    memo = _VIEW_MEMO.get()
+    if memo is None or _applying():
+        return _state_view(state)
+    hit = memo.get(id(state))
+    if hit is None or hit[0] is not state:
+        hit = (state, pickle.dumps(_state_view(state), pickle.HIGHEST_PROTOCOL))      # (the state is kept so its id is not reused while the memo lives)
+        memo[id(state)] = hit
+    return pickle.loads(hit[1])                                                       # (a fresh copy: the callers change the view they get)
+
+
+def _state_view(state: GameState) -> dict:
     s = state.to_dict()
     s["main_deck_size"], s["endgame_deck_size"] = len(s["main_deck"]), len(s["endgame_deck"])
     s["main_discard_size"] = len(s["main_discard"])
