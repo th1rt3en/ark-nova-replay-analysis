@@ -34,6 +34,7 @@ class FakeKeeper:
         self.counter = 0
         self.pushed: list = []               # (table_id, role, payload), in order
         self.revoked: list = []              # (table_id, account_id) whose caster sockets were closed
+        self.notices: list = []              # (table_id, message) pushed to every socket (`notify`, `rewind`)
         self._lock = threading.Lock()        # (the real object runs one thing at a time)
 
     # ---- the counter ----
@@ -108,6 +109,33 @@ class FakeKeeper:
             for role, (v, payload) in t.views.items():
                 self.pushed.append((table_id, role, {"type": "state", "version": v, "status": t.status, **copy.deepcopy(payload)}))
             return {"version": n, "duplicate": False, "snapshot_due": n % 25 == 0}
+
+    def notify(self, table_id, message) -> None:
+        self._get(table_id)
+        self.notices.append((table_id, copy.deepcopy(message)))
+
+    def rewind(self, table_id, to_version, snapshot, views=None, engine_version=None, message=None) -> dict:
+        with self._lock:
+            t = self._get(table_id)
+            if t.status in FINAL:
+                raise TableEnded("the table has ended", t.status)
+            k = int(to_version)
+            if not 0 <= k <= t.version:
+                raise ValueError(f"to_version must be 0 to {t.version}")
+            removed = t.version - k
+            t.actions = [x for x in t.actions if x[0] <= k]
+            t.steps = [x for x in t.steps if x[0] <= k]
+            t.snapshots = {v: s for v, s in t.snapshots.items() if v < k}
+            t.snapshots[k] = copy.deepcopy(snapshot)
+            t.requests = {r: v for r, v in t.requests.items() if v <= k}
+            t.version = k
+            if views:
+                self._store_views(t, views, k)
+            if engine_version:
+                t.engine_version = engine_version
+            if message is not None:
+                self.notices.append((table_id, copy.deepcopy(message)))
+            return {"version": k, "removed": removed}
 
     def view(self, table_id, role) -> dict:
         t = self._get(table_id)

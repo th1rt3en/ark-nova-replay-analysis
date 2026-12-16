@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from ark_nova.live.keeper import AlreadyExists, Forbidden, LiveError, NoSuchTable, StaleVersion, TableEnded
-from ark_nova.live.service import AbandonRefused, EngineStopped, IllegalMove, LiveService, NotReplayable, NotStarted, RatedRefused
+from ark_nova.live.service import AbandonRefused, EngineStopped, GameCancelled, IllegalMove, LiveService, NotReplayable, NotStarted, Paused, RatedRefused
 
 MAX_BODY = 20_000
 GAME_ID = r"^E\d{1,9}$"
@@ -26,6 +26,10 @@ def _map(e: Exception) -> JSONResponse:
         return _error(409, "not_replayable", msg, game_status=e.game_status)
     if isinstance(e, NotStarted):
         return _error(409, "not_started", str(e))
+    if isinstance(e, Paused):                                     # (not 409: the play page reads that as "another move got in first")
+        return _error(423, "paused", str(e))
+    if isinstance(e, GameCancelled):
+        return _error(410, "cancelled", str(e))
     if isinstance(e, NoSuchTable):
         return _error(404, "no_game", "No such game.")
     if isinstance(e, Forbidden):

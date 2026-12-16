@@ -321,7 +321,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             google = GoogleClient(st.google_client_id, st.google_client_secret)
         add_account_routes(app, accounts, origins, st.turnstile_site_key, turnstile_verifier(st.turnstile_secret) if st.turnstile_secret and st.turnstile_site_key else None, roles=app.state.roles,
                            google=google, signer=_auth_signer(st), email_on=not isinstance(accounts.mailer, NoMailer))
-        add_admin_routes(app, accounts, app.state.roles, origins)
+        add_admin_routes(app, accounts, app.state.roles, origins, live=live)
     app.state.maps = None
     if accounts is not None:                                                        # the maps made in the map editor, saved per account
         from ark_nova.accounts.maps import MapService

@@ -1,6 +1,6 @@
 // [module] The admin page (web/admin.html, docs/casting_plan.md section 3): the holders of the account roles (admin, caster), grant / revoke, and the admins' audit log.
 // The casters' requests (section 5): GET /api/casting/requests, POST /api/casting/registrations/<id>/approve | reject | revoke.
-// GET /api/admin/roles, GET /api/admin/accounts?q= (the account picker), POST /api/admin/roles {account, role, action: grant | revoke}, GET /api/admin/audit. Everything is drawn as text (never innerHTML): names come from users.
+// The Games tab: GET /api/admin/games/<id> and its POSTs (see below). GET /api/admin/roles, GET /api/admin/accounts?q= (the account picker), POST /api/admin/roles {account, role, action: grant | revoke}, GET /api/admin/audit. Everything is drawn as text (never innerHTML): names come from users.
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -29,7 +29,9 @@ function renderHolders(rows) {
   $('holders').replaceChildren(t);
 }
 
-function renderAudit(rows) {
+function renderAudit(all) {
+  const rows = all.filter((r) => !String(r.action).startsWith('game_'));       // (the games' lines are in the Games tab)
+  renderGameAudit(all.filter((r) => String(r.action).startsWith('game_')));
   if (!rows.length) { $('audit').replaceChildren(el('p', { className: 'empty' }, 'Nothing yet.')); return; }
   const t = el('table');
   t.append(el('tr', {}, ...['When (UTC)', 'Who', 'What', 'Account', 'Detail'].map((h) => el('th', {}, h))));
@@ -130,6 +132,88 @@ $('grant').onsubmit = async (e) => {
     await load();
   } catch (err) { say(err.message); }
 };
+// ---- the Games tab: an admin's tools for a tournament game (docs/admin_games_plan.md) -----------------------------------------------------------------------
+// GET /api/admin/games/<id> (status, players, clocks, pause, the moves as the spectators read them), POST .../pause {reason}, .../resume, .../clock {seats}, .../rewind {to_version, reason}.
+const gsay = (text) => { $('gmsg').textContent = text || ''; };
+let gameId = '';
+const mmss = (ms) => { const neg = ms < 0, s = Math.floor(Math.abs(ms) / 1000); return (neg ? '-' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const GAME_ACTIONS = { game_pause: 'paused', game_resume: 'resumed', game_clock_max: 'set a clock to the max', game_rewind: 'took moves back' };
+function renderGameAudit(rows) {
+  if (!$('gaudit')) return;
+  if (!rows.length) { $('gaudit').replaceChildren(el('p', { className: 'empty' }, 'Nothing yet.')); return; }
+  const t = el('table');
+  t.append(el('tr', {}, ...['When (UTC)', 'Who', 'What', 'Game', 'Detail'].map((h) => el('th', {}, h))));
+  for (const r of rows) {
+    const d = r.detail || {};
+    const detail = r.action === 'game_rewind' ? `back to move ${d.to_version} (${(d.moves || []).length} taken back): ${d.reason || ''}` : r.action === 'game_clock_max' ? `seats ${(d.seats || []).map((s) => s + 1).join(' and ')}` : (d.reason || '');
+    t.append(el('tr', {}, el('td', {}, when(r.at)), el('td', {}, r.actor), el('td', {}, GAME_ACTIONS[r.action] || r.action), el('td', {}, r.target_id), el('td', {}, detail)));
+  }
+  $('gaudit').replaceChildren(t);
+}
+async function gameDo(path, body, after) {
+  gsay('');
+  try { await call('POST', '/games/' + encodeURIComponent(gameId) + path, body); if (after) gsay(after); await openGame(); load(); } catch (e) { gsay(e.message); }
+}
+function renderGame(g) {
+  const box = $('gview');
+  const names = g.names.map((n, i) => n || `Seat ${i + 1}`);
+  const head = el('div', { className: 'ghead' }, el('b', {}, g.game_id), el('span', {}, names.join(' vs ')), el('span', {}, 'status: ' + g.status), el('span', {}, 'move ' + g.version),
+    el('span', { className: 'muted' }, 'engine ' + g.engine_version + (g.engine_version !== g.engine_now ? ` (now ${g.engine_now})` : '')));
+  const parts = [head];
+  const running = g.status === 'playing';
+  if (g.paused) {
+    const resume = el('button', { type: 'button', className: 'go', disabled: !running || g.paused.blocked }, 'Resume');
+    resume.onclick = () => { if (confirm(`Resume ${g.game_id}? The clocks start again.`)) gameDo('/resume', {}, 'Resumed.'); };
+    parts.push(el('div', { className: 'gpaused' }, el('b', {}, `Paused by ${g.paused.by_name || 'an admin'}: `), g.paused.reason || '', g.paused.note ? el('div', { className: 'small' }, g.paused.note) : '',
+      g.paused.blocked ? el('div', { className: 'small' }, 'A move is not legal under the rules now: take it back (below) before resuming.') : '', el('div', {}, resume)));
+  } else if (running) {
+    const reason = el('input', { type: 'search', placeholder: 'Why (the players see it)', maxLength: 200, autocomplete: 'off' });
+    const pause = el('button', { type: 'button', className: 'go' }, 'Pause');
+    pause.onclick = () => {
+      if (!reason.value.trim()) { gsay('Say why the game is paused: the players see it.'); reason.focus(); return; }
+      if (confirm(`Pause ${g.game_id}? Both clocks stop and no move is accepted.`)) gameDo('/pause', { reason: reason.value }, 'Paused.');
+    };
+    parts.push(el('div', { className: 'row' }, reason, pause));
+  }
+  if (g.clock && running) {
+    const max = (seats, label) => {
+      const b = el('button', { type: 'button' }, label);
+      b.onclick = () => { if (confirm(`Set the clock of ${seats.map((s) => names[s]).join(' and ')} to the maximum (${mmss(g.clock.start)})?`)) gameDo('/clock', { seats }, 'Clock set.'); };
+      return b;
+    };
+    const left = (s) => g.clock.remaining[s] - (g.clock.running[s] ? Math.max(0, g.clock.now - g.clock.at) : 0);
+    parts.push(el('div', { className: 'gclock' }, ...[0, 1].flatMap((s) => [el('span', {}, names[s] + ' '), el('b', {}, mmss(left(s)))]),
+      el('span', { className: 'muted small' }, `(max ${mmss(g.clock.start)})`), max([0], 'Max ' + names[0]), max([1], 'Max ' + names[1]), max([0, 1], 'Max both')));
+  }
+  const t = el('table');
+  t.append(el('tr', {}, ...['Move', 'Player', 'What happened', ''].map((h) => el('th', {}, h))));
+  for (const m of [...g.moves].reverse()) {
+    let back = '';
+    if (running && g.paused && m.n >= 1) {
+      back = el('button', { type: 'button' }, 'Go back to before this');
+      back.onclick = () => {
+        const reason = prompt(`Take back move ${m.n}${m.n < g.version ? ` and the ${g.version - m.n} after it` : ''} (${g.version - m.n + 1} in all)? Every page loads the game again.\n\nWhy (the players see it):`);
+        if (reason === null) return;
+        if (!reason.trim()) { gsay('A reason is needed.'); return; }
+        gameDo('/rewind', { to_version: m.n - 1, reason }, `Back to move ${m.n - 1}.`);
+      };
+    }
+    t.append(el('tr', {}, el('td', { className: 'count' }, String(m.n)), el('td', {}, m.seat === 0 || m.seat === 1 ? names[m.seat] : ''), el('td', { className: 'lbl' }, m.label), el('td', {}, back)));
+  }
+  parts.push(el('div', { className: 'gmoves' }, t));
+  box.replaceChildren(...parts);
+}
+async function openGame() {
+  if (!gameId) return;
+  try { renderGame(await call('GET', '/games/' + encodeURIComponent(gameId))); } catch (e) { $('gview').replaceChildren(); gsay(e.message); }
+}
+$('gameopen').onsubmit = (e) => {
+  e.preventDefault();
+  gsay('');
+  gameId = $('gameid').value.trim().toUpperCase();
+  openGame();
+};
+
 // ---- tournaments, series and matches (docs/casting_plan.md section 4)
 async function api(method, path, body) {
   const res = await fetch('/api' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });

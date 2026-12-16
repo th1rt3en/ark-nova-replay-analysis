@@ -104,6 +104,7 @@ async function reloadStart() {                                              // t
   if (!setup || !state || !setup.ok || !state.ok) return;
   setStudy(setup.body.study);
   setClock(setup.body.clock);
+  setPaused(setup.body.paused);
   if (setup.body.maps && setup.body.maps.length) Object.assign(S.replay, { maps: setup.body.maps, map_names: setup.body.map_names, map_images: setup.body.map_images, map_views: setup.body.map_views, cards: setup.body.cards, base_projects: setup.body.base_projects });
   if (state.body.version >= P.version) {
     P.version = state.body.version;
@@ -140,7 +141,7 @@ export async function playLoad() {
   else try { localStorage.setItem('playToken.' + P.id, P.token); } catch (e) { /* no storage */ }
   if (!P.token) try { P.token = localStorage.getItem('playToken.' + P.id); } catch (e) { /* no storage */ }       // (a seat link of an older game, opened before)
   const setup = await playApi('/setup' + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
-  if (!setup.ok && setup.status === 404) { location.replace('/end.html?game=' + encodeURIComponent(P.id)); return null; }       // the table is gone: it ended and was exported
+  if (!setup.ok && (setup.status === 404 || setup.status === 410)) { location.replace('/end.html?game=' + encodeURIComponent(P.id)); return null; }       // the table is gone: it ended and was exported (410: cancelled by an engine release)
   if (!setup.ok) throw new Error(setup.body.message || 'no such game');
   if (['finished', 'conceded', 'abandoned'].includes(setup.body.status)) { location.replace('/end.html?game=' + encodeURIComponent(P.id)); return null; }
   const state = await playApi('/state' + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
@@ -150,6 +151,7 @@ export async function playLoad() {
   P.status = state.body.status || setup.body.status;
   setAbandon(setup.body.abandon);
   setClock(setup.body.clock);
+  setPaused(setup.body.paused);
   setStudy(setup.body.study);
   P.started = P.status !== 'waiting';
   let saved = [];                                                      // the log of the moves before this page was opened: the server has it, each line as this viewer reads it
@@ -238,7 +240,31 @@ export function pushLive(p) {
   else playEndCheck();
   if (!hadMove && next.actions.length) turnAlert('It is your turn');                  // the turn has just passed to this player (not after the player's own move)
 }
+// ---- an admin's pause of a tournament game (docs/admin_games_plan.md) ------------------------------------------------------------------------------------------
+// The server refuses every move while it lasts and the clocks stand still (their `running` is off); `#pausebox` says who paused and why. A force undo makes the page load again.
+function setPaused(p) {
+  P.paused = p || null;
+  const box = $('pausebox');
+  if (!box) return;
+  box.replaceChildren();
+  box.hidden = !P.paused;
+  if (!P.paused) return;
+  box.append(el('b', '', '⏸ The game is paused by ' + (P.paused.by_name || 'an admin') + '. '), document.createTextNode(P.paused.reason || ''));
+  if (P.paused.note) box.append(el('div', 'small', P.paused.note));
+}
+function adminPushed(m) {
+  if (m.reload) {
+    setPaused({ ...(P.paused || {}), note: m.note || 'An admin took back moves: the game is loaded again.' });
+    setTimeout(() => location.reload(), 1500);
+    return;
+  }
+  if (m.clock) setClock(m.clock);
+  setPaused(m.paused);
+  if (m.what === 'pause') turnAlert('An admin has paused the game');
+  if ($('actionbar')) refreshBar();
+}
 function playMessage(m) {
+  if (m.type === 'admin') { adminPushed(m); return; }
   if (m.type === 'abandon') setAbandon(m, true);
   else if (m.type === 'state') pushLive(m);
   else if (m.type === 'lobby') { (m.names || []).forEach((n, i) => { if (n) S.replay.players[i].name = n; }); if (m.status) P.status = m.status; playHeadline(); render(); if (P.status === 'playing') onStarted(); }

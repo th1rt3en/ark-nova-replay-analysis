@@ -84,3 +84,28 @@ def view(clock: dict, now: int) -> dict:
     """What a page needs to draw the clocks: the time left at `at` and who runs, the server's `now` to correct the page's own clock."""
     return {"mode": clock["mode"], "speed": clock["speed"], "start": clock["start"], "increment": clock["increment"], "remaining": list(clock["remaining"]),
             "running": list(clock["running"]), "at": clock["at"] if clock["at"] is not None else now, "now": now}
+
+
+# ---- an admin's tools for a tournament game (docs/admin_games_plan.md) ----
+def pause(clock: dict, now: int) -> dict:
+    """The clocks stop where they are: nothing runs until `resume` (the moves are refused meanwhile, `LiveService.admin_pause`)."""
+    c = settle(clock, now)
+    c["running"] = [False, False]
+    c["paused"] = True
+    return c
+
+
+def resume(clock: dict, now: int, to_act: list) -> dict:
+    """The clocks of the players who must decide now run again from the time they had (no time was taken while paused)."""
+    c = settle(clock, now)
+    c.pop("paused", None)
+    c["running"] = [s in to_act for s in (0, 1)]
+    return c
+
+
+def set_max(clock: dict, now: int, seats: list) -> dict:
+    """The clocks of `seats` are set to the most they can hold (the starting time), the others keep theirs."""
+    c = settle(clock, now)
+    for seat in seats:
+        c["remaining"][seat] = c["start"]
+    return c

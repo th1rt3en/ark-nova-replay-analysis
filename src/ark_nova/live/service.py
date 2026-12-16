@@ -32,7 +32,7 @@ from ark_nova.live import bgalog
 from ark_nova.live import clock as tc
 from ark_nova.live import projection, stepdata, substeps
 from ark_nova.live import registry as reg
-from ark_nova.live.keeper import Forbidden, Keeper, LiveError, NoSuchTable, StaleVersion
+from ark_nova.live.keeper import Forbidden, Keeper, LiveError, NoSuchTable, StaleVersion, TableEnded
 from ark_nova.replay import fork
 from ark_nova.replay.view import PICTURE_OF, map_view
 
@@ -66,6 +66,14 @@ class AbandonRefused(LiveError):
 
 class EngineStopped(LiveError):
     pass
+
+
+class Paused(LiveError):
+    """An admin paused this tournament game (docs/admin_games_plan.md): no move, concession, overtime claim or proposal to abandon until it is resumed."""
+
+
+class GameCancelled(LiveError):
+    """A game that was not a tournament game, made with an older engine: an engine release cancels it (only tournament games move to the new engine)."""
 
 
 def stats_of(record: dict) -> dict:
@@ -112,6 +120,7 @@ class Cached:
     names: list
     eff: list = dataclasses.field(default_factory=list)      # the numbers of the effective steps (what an undo or a restart has not taken back)
     clock: dict | None = None                                # the time control's clocks (live/clock.py; None = a table without one)
+    paused: dict | None = None                               # an admin's pause of a tournament game ({by, by_name, at, reason, note?, blocked_at?}), the config's `paused`
 
 
 def _ark360_description() -> str:
@@ -260,6 +269,7 @@ class LiveService:
         """Ark360: the study time is over (a page asks for it when its countdown ends). The server checks its own clock; then every seat that is not ready is made ready, so the game
         goes on even when a player has left. Calling it early is refused, calling it twice does nothing."""
         c = self._load(game_id, fresh=True)
+        self._not_paused(c)
         d = c.state.study
         if c.status != "playing" or d is None or all(d["ready"]):
             return {"version": c.version, "status": c.status, "ready": list(d["ready"]) if d else None}
@@ -304,7 +314,7 @@ class LiveService:
         return {"game_id": game_id, "study": study, "clock": tc.view(s["config"]["clock"], int(time.time() * 1000)) if s["config"].get("clock") else None, "status": s["status"], "version": s["version"], "seat": seat, "rated": bool(s["config"].get("rated")), "named": [bool(x["name"]) for x in s["seats"]], "marine_worlds": bool(v.get("marine_worlds")),
                 "first_player": 0, "players": [{"seat": i, "id": str(i + 1), "name": x["name"] or f"Seat {i + 1}", "color": (v.get("colors") or [None, None])[i]} for i, x in enumerate(s["seats"])],
                 "maps": [] if hidden else v.get("maps") or [], "map_names": {m["id"]: m["name"] for m in _pickable_maps() if m.get("geometry")}, "map_images": {m["id"]: f"/maps/map-{PICTURE_OF.get(m['id'], m['id'])}.jpg" for m in _pickable_maps() if m.get("geometry")}, "map_views": self._map_views() if not v.get("maps") and not hidden else {}, "cards": v.get("cards"), "base_projects": [] if no_projects else v.get("base_projects") or [], "shapes": fork.shapes(), "engine_version": s["engine_version"],
-                "abandon": self.abandon_view(s["config"])}
+                "abandon": self.abandon_view(s["config"]), "paused": public_pause(s["config"].get("paused"))}
 
     def _map_views(self) -> dict:
         """The boards of the maps (picture, placement bonuses, bonus slots) for the map pick, which shows each map as it looks in play."""
@@ -318,6 +328,7 @@ class LiveService:
         seat = self._seat_of(c, token)
         if c.version != version:
             c = self._load(game_id, fresh=True)
+        self._not_paused(c)
         act = Action(int(action.get("player", -1)), str(action.get("kind", "")), dict(action.get("args") or {}))
         if c.version != version:
             same = simultaneous_match(c.state, act) if act.player == seat else None            # (both players decide at once: the other one's move may have come first, as in `move`)
@@ -440,6 +451,7 @@ class LiveService:
             c = self._load(game_id, fresh=True)                              # (the second player may have joined through another instance: the cache is behind)
             if c.status == "waiting":
                 raise NotStarted("the game starts when both players have joined", 409)
+        self._not_paused(c)
         act = Action(int(action.get("player", -1)), str(action.get("kind", "")), dict(action.get("args") or {}))
         if c.version != version:
             if request_id and (done := self.keeper.request_result(game_id, request_id)) is not None:        # a retry after a lost answer: the move is in already
@@ -557,6 +569,7 @@ class LiveService:
         """The player ends the game and wins on overtime; allowed while the opponent's clock is at zero or below, whether it runs or not."""
         c = self._load(game_id, fresh=True)
         seat = self._seat_of(c, token)
+        self._not_paused(c)
         if c.status != "playing" or c.clock is None:
             raise IllegalMove("this game has no clock running", 409)
         if not tc.overtime(c.clock, int(time.time() * 1000), 1 - seat):
@@ -583,6 +596,7 @@ class LiveService:
     def abandon_propose(self, game_id: str, token: str) -> dict:
         c = self._load(game_id, fresh=True)
         seat = self._seat_of(c, token)
+        self._not_paused(c)
         s, a = self._abandon_state(game_id)
         if s["status"] != "playing":
             raise AbandonRefused("only a running game can be abandoned", 409)
@@ -622,6 +636,7 @@ class LiveService:
     def abandon_answer(self, game_id: str, token: str, agree: bool) -> dict:
         c = self._load(game_id, fresh=True)
         seat = self._seat_of(c, token)
+        self._not_paused(c)
         s, a = self._abandon_state(game_id)
         prop = a["proposal"]
         if s["status"] != "playing" or not prop:
@@ -638,6 +653,7 @@ class LiveService:
         """The player gives up: a move of the game like any other (the engine ends it, the other player wins with the scores of the position), announced in both game logs."""
         c = self._load(game_id, fresh=True)
         seat = self._seat_of(c, token)
+        self._not_paused(c)
         if c.status == "waiting":                                         # nobody to play against yet: the table is just closed
             self.keeper.set_status(game_id, "conceded", end_reason=f"seat {seat + 1} conceded", registry_event={"status": "conceded", "n_actions": c.version})
             c.status = "conceded"
@@ -904,13 +920,31 @@ class LiveService:
         s = self.keeper.state(game_id)
         if s["snapshot"] is None:
             raise NoSuchTable("the table has no snapshot", 404)
+        if s.get("engine_version") != self.engine_version and s["status"] in ("waiting", "playing"):
+            return self._move_to_engine(game_id, s)                        # (an engine release: a tournament game moves to the new rules, any other game is cancelled)
         snap = s["snapshot"]["state"]
-        state = GameState.from_dict(snap["engine"])
-        eff, n = list(snap.get("eff") or []), int(s["snapshot"]["version"])
-        for item in s["actions"]:
+        state, _, eff, _ = self._fold(GameState.from_dict(snap["engine"]), s["actions"], int(s["snapshot"]["version"]), list(snap.get("eff") or []))
+        c = Cached(s["version"], state, [x["token_hash"] for x in s["seats"]], s["status"], [x["name"] for x in s["seats"]], eff, s["config"].get("clock"), s["config"].get("paused"))
+        self._remember(game_id, c)
+        return c
+
+    @staticmethod
+    def _fold(state: GameState, items: list, n: int, eff: list, check: bool = False) -> tuple:
+        """Play the stored actions `items` ({n, action}) on `state` (at version `n`): (the state, its version, the effective steps, None). With `check` every action must be
+        legal for the engine running now: at the first one that is not, the fold stops there and the last item is that action's number (the move to a new engine, an undo)."""
+        for item in items:
             a = item["action"]
+            act = Action(int(a["player"]), a["kind"], dict(a.get("args") or {}))
             before = state
-            state = apply(state, Action(int(a["player"]), a["kind"], dict(a.get("args") or {})))
+            if check:
+                try:
+                    if not fork.is_legal(state, act):
+                        return state, n, eff, n + 1
+                    state = apply(state, act)
+                except Exception:                                           # noqa: BLE001 (a rule the new engine does not have, a broken state: not playable)
+                    return state, n, eff, n + 1
+            else:
+                state = apply(state, act)
             n += 1
             if a["kind"] == "undo_last":
                 del eff[-1:]
@@ -920,9 +954,178 @@ class LiveService:
                     del eff[-took:]
             else:
                 eff.append(n)
-        c = Cached(s["version"], state, [x["token_hash"] for x in s["seats"]], s["status"], [x["name"] for x in s["seats"]], eff, s["config"].get("clock"))
+        return state, n, eff, None
+
+    def _replay_from_start(self, game_id: str, cfg: dict, upto: int | None = None) -> tuple:
+        """The game played again from its seed with the engine running now, every move checked: (state, version, eff, the first move that is not legal any more or None)."""
+        actions = self.keeper.record(game_id)["actions"]
+        if upto is not None:
+            actions = [a for a in actions if a["n"] <= upto]
+        return self._fold(new_game(cfg["options"], cfg["player_ids"], cfg["tail_seed"]), actions, 0, [], check=True)
+
+    def _move_to_engine(self, game_id: str, s: dict) -> "Cached":
+        """A table made with another engine version (owner 2026-12-16): a tournament game is played again from its seed under the rules running now and moves to them; if a
+        move is not legal under them, the game is paused at it for an admin to take it back (`admin_rewind`). Any other game is cancelled."""
+        cfg, old, now = s["config"], s.get("engine_version"), int(time.time() * 1000)
+        hashes, names = [x["token_hash"] for x in s["seats"]], [x["name"] for x in s["seats"]]
+        if not cfg.get("tournament"):
+            reason = f"cancelled: the rules were updated (engine {old} to {self.engine_version})"
+            try:
+                self.keeper.set_status(game_id, "abandoned", end_reason=reason, registry_event={"status": "cancelled", "n_actions": s["version"], "end_reason": reason})
+            except TableEnded:
+                pass
+            self.wrap_up(game_id)
+            raise GameCancelled("this game was cancelled: the rules of Park Nova were updated", 410)
+        state, n, eff, bad = self._replay_from_start(game_id, cfg)
+        if bad is None:
+            self.keeper.update_config(game_id, {**fingerprint(), "engine_version": self.engine_version,
+                                                "engine_moves": [*(cfg.get("engine_moves") or []), {"from": old, "to": self.engine_version, "at": now}]})
+            self.keeper.rewind(game_id, n, {"engine": state.to_dict(), "eff": eff}, engine_version=self.engine_version)
+            log.info("live table %s moved from engine %s to %s", game_id, old, self.engine_version)
+            c = Cached(n, state, hashes, s["status"], names, eff, cfg.get("clock"), cfg.get("paused"))
+        else:
+            paused = cfg.get("paused") or {}
+            if paused.get("blocked_at") != bad:                             # (once: a later load of the same table finds it paused already)
+                clock = tc.pause(cfg["clock"], now) if cfg.get("clock") else None
+                paused = {**paused, "by": paused.get("by") or "engine", "by_name": paused.get("by_name") or "Park Nova", "at": paused.get("at") or now, "blocked_at": bad,
+                          "reason": paused.get("reason") or f"The rules were updated (engine {self.engine_version}): move {bad} is not legal under them. An admin will take it back."}
+                self.keeper.update_config(game_id, {"paused": paused, **({"clock": clock} if clock else {})})
+                self.keeper.notify(game_id, {"type": "admin", "what": "pause", "paused": public_pause(paused), "clock": tc.view(clock, now) if clock else None})
+                log.warning("live table %s: move %s is not legal under engine %s; paused", game_id, bad, self.engine_version)
+                cfg = {**cfg, "paused": paused, **({"clock": clock} if clock else {})}
+            c = Cached(s["version"], state, hashes, s["status"], names, eff, cfg.get("clock"), cfg.get("paused"))      # (the state stops before the move: nothing is played while it is paused)
         self._remember(game_id, c)
         return c
+
+    @staticmethod
+    def _not_paused(c: "Cached") -> None:
+        if c.paused:
+            raise Paused("an admin has paused this game: " + (c.paused.get("reason") or "no reason given"), 409)
+
+    # ---- an admin's tools for a tournament game (docs/admin_games_plan.md; the routes are api/admin.py, admins only) ------------------------------------------------
+    def _admin_table(self, game_id: str, actor_id: str | None) -> dict:
+        s = self.keeper.state(game_id)
+        cfg = s["config"]
+        if not cfg.get("tournament"):
+            raise IllegalMove("only tournament games can be managed here", 409)
+        if actor_id is not None and actor_id in (cfg.get("account_0"), cfg.get("account_1")):
+            raise Forbidden("you play in this game: another admin must do this", 403)
+        return s
+
+    def admin_game(self, game_id: str, actor_id: str | None = None) -> dict:
+        """What the Games tab shows of a tournament game: status, players, clocks, the pause and every move as the spectators read it (no hidden card)."""
+        s = self._admin_table(game_id, actor_id)
+        if s["status"] in ("waiting", "playing"):
+            self._load(game_id, fresh=True)                                 # (a table of an older engine moves to the new one here)
+            s = self.keeper.state(game_id)
+        cfg, now = s["config"], int(time.time() * 1000)
+        rec = self.keeper.record(game_id)
+        acts = {a["n"]: a["action"] for a in rec["actions"]}
+        moves = []
+        for st in rec["steps"]:
+            step = st["step"] or {}
+            a = acts.get(st["n"]) or {}
+            moves.append({"n": st["n"], "seat": a.get("player"), "kind": a.get("kind"), "label": (step.get("labels") or {}).get("spectator") or step.get("label") or a.get("kind") or ""})
+        return {"game_id": game_id, "status": s["status"], "version": s["version"], "names": [x["name"] for x in s["seats"]], "tournament": cfg.get("tournament"),
+                "paused": public_pause(cfg.get("paused")), "clock": tc.view(cfg["clock"], now) if cfg.get("clock") else None, "engine_version": s.get("engine_version"),
+                "engine_now": self.engine_version, "moves": moves}
+
+    @staticmethod
+    def _reason(text) -> str:
+        reason = " ".join(str(text or "").split())[:200]
+        if not reason:
+            raise IllegalMove("give a reason (the players see it)", 422)
+        return reason
+
+    def admin_pause(self, game_id: str, actor, reason: str) -> dict:
+        s = self._admin_table(game_id, actor.id)
+        if s["status"] != "playing":
+            raise IllegalMove("only a running game can be paused", 409)
+        c = self._load(game_id, fresh=True)
+        if c.paused:
+            raise IllegalMove("the game is paused already", 409)
+        now = int(time.time() * 1000)
+        paused = {"by": actor.id, "by_name": actor.username, "at": now, "reason": self._reason(reason)}
+        clock = tc.pause(c.clock, now) if c.clock else None
+        self.keeper.update_config(game_id, {"paused": paused, **({"clock": clock} if clock else {})})
+        c.paused, c.clock = paused, clock
+        self.keeper.notify(game_id, {"type": "admin", "what": "pause", "paused": public_pause(paused), "clock": tc.view(clock, now) if clock else None})
+        return {"paused": public_pause(paused)}
+
+    def admin_resume(self, game_id: str, actor) -> dict:
+        s = self._admin_table(game_id, actor.id)
+        c = self._load(game_id, fresh=True)
+        if not c.paused:
+            raise IllegalMove("the game is not paused", 409)
+        if c.paused.get("blocked_at") or s.get("engine_version") != self.engine_version:
+            raise IllegalMove(f"move {c.paused.get('blocked_at')} is not legal under the rules now: take it back first", 409)
+        now = int(time.time() * 1000)
+        clock = tc.resume(c.clock, now, self._to_act(c.state)) if c.clock else None
+        self.keeper.update_config(game_id, {"paused": None, **({"clock": clock} if clock else {})})
+        c.paused, c.clock = None, clock
+        self.keeper.notify(game_id, {"type": "admin", "what": "resume", "paused": None, "clock": tc.view(clock, now) if clock else None})
+        return {"paused": None}
+
+    def admin_clock_max(self, game_id: str, actor, seats: list) -> dict:
+        s = self._admin_table(game_id, actor.id)
+        if s["status"] != "playing":
+            raise IllegalMove("only a running game has clocks to set", 409)
+        try:
+            seats = sorted({int(x) for x in seats})
+        except (TypeError, ValueError):
+            seats = []
+        if not seats or any(x not in (0, 1) for x in seats):
+            raise IllegalMove("choose seat 0, seat 1 or both", 422)
+        c = self._load(game_id, fresh=True)
+        if not c.clock:
+            raise IllegalMove("this game has no clocks", 409)
+        now = int(time.time() * 1000)
+        clock = tc.set_max(c.clock, now, seats)
+        self.keeper.update_config(game_id, {"clock": clock})
+        c.clock = clock
+        self.keeper.notify(game_id, {"type": "admin", "what": "clock", "paused": public_pause(c.paused), "clock": tc.view(clock, now)})
+        return {"clock": tc.view(clock, now), "seats": seats}
+
+    def admin_rewind(self, game_id: str, actor, to_version: int, reason: str) -> dict:
+        """Force undo: the game goes back to how it was after move `to_version` (only while it is paused); the moves after it are deleted and every page reloads. The clocks
+        keep their time (owner 2026-12-16; the admin can set them to the maximum). Played again from the seed under the rules running now, so it also ends a block."""
+        s = self._admin_table(game_id, actor.id)
+        if s["status"] != "playing":
+            raise IllegalMove("only a running game can be taken back", 409)
+        c = self._load(game_id, fresh=True)
+        if not c.paused:
+            raise IllegalMove("pause the game first", 409)
+        try:
+            k = int(to_version)
+        except (TypeError, ValueError):
+            raise IllegalMove("choose the move to go back to", 422)
+        if not 0 <= k < s["version"]:
+            raise IllegalMove(f"choose a move from 0 to {s['version'] - 1}", 422)
+        reason = self._reason(reason)
+        cfg, now = s["config"], int(time.time() * 1000)
+        state, n, eff, bad = self._replay_from_start(game_id, cfg, upto=k)
+        if bad is not None:
+            raise IllegalMove(f"move {bad} is not legal under the rules now: go back to before it", 409)
+        taken = s["version"] - k
+        note = (f"An admin took back move {k + 1}" if taken == 1 else f"An admin took back moves {k + 1} to {s['version']}") + f": {reason}"
+        views = projection.views(state, {role: note for role in projection.ROLES})
+        clock = None
+        if cfg.get("clock"):
+            clock = tc.settle(cfg["clock"], now)
+            clock["turn_key"] = self._turn_key(state)                      # (the turn the game is back in: its increment is not given a second time)
+            for item in views.values():
+                item["view"]["clock"] = tc.view(clock, now)
+        paused = {**{k_: v for k_, v in c.paused.items() if k_ != "blocked_at"}, "note": note}
+        patch = {"paused": paused, **({"clock": clock} if clock else {})}
+        if s.get("engine_version") != self.engine_version:
+            patch.update({**fingerprint(), "engine_version": self.engine_version,
+                          "engine_moves": [*(cfg.get("engine_moves") or []), {"from": s.get("engine_version"), "to": self.engine_version, "at": now}]})
+        self.keeper.update_config(game_id, patch)
+        self.keeper.rewind(game_id, k, {"engine": state.to_dict(), "eff": eff}, views=views, engine_version=self.engine_version,
+                           message={"type": "admin", "what": "rewind", "reload": True, "note": note})
+        self._remember(game_id, Cached(k, state, c.hashes, c.status, c.names, eff, clock, paused))
+        self._cast_logs.pop(game_id, None)
+        return {"version": k, "taken": taken, "note": note}
 
     @staticmethod
     def _seat_of(c: Cached, token: str | None) -> int:
@@ -931,6 +1134,13 @@ class LiveService:
             if secrets.compare_digest(h, want):
                 return seat
         raise Forbidden("unknown seat token", 403)
+
+
+def public_pause(p: dict | None) -> dict | None:
+    """What the pages see of a pause: who paused (the name), when, why, and the note of an undo; never the admin's account id."""
+    if not p:
+        return None
+    return {"by_name": p.get("by_name"), "at": p.get("at"), "reason": p.get("reason"), "note": p.get("note"), "blocked": bool(p.get("blocked_at"))}
 
 
 def datetime_now():

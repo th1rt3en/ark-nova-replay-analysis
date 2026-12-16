@@ -1002,6 +1002,8 @@ body.viewer .lobby a { color: #7a3b00; font-weight: 600; }
 .current, .moves li { white-space: pre-line; }
 
 .abandonbox[hidden] { display: none; }
+.pausebox { position: fixed; z-index: 1000; top: 118px; left: 50%; transform: translateX(-50%); max-width: min(900px, 90vw); margin: 0; background: #e4effa; border: 3px solid #3a6ea5; color: #12263b; box-shadow: 0 4px 0 #12263b; font-size: 16px; }      /* an admin paused a tournament game (play.js setPaused): over the board, the whole time */
+.pausebox .small { flex-basis: 100%; }
 
 /* display folders like BGA (.folder-number / .folder-name): number (BGA uses Myriad Pro Bold, no longer shipped), white, centred in the brown square of the picture (folder 150px -> 17px font; 19px = 1.47rem, a deliberate step above BGA); zoo place in the tab, italic 8px #624c0a */
 .folnum { left: 82.2%; top: 7.9%; font: 400 1.47rem/1 system-ui, sans-serif; letter-spacing: -.05em; text-indent: -.05em; text-shadow: none; }

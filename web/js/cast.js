@@ -248,6 +248,7 @@ async function connect() {
       else if (m.type === 'casters') setCasters(m.names, m.watch);
       else if (m.type === 'cursor') cursorPushed(m);
       else if (m.type === 'status') { P.status = m.status; render(); }
+      else if (m.type === 'admin') setTimeout(() => location.reload(), m.reload ? 1200 : 300);       // (an admin paused, resumed, set a clock or took moves back: the caster view reads it all again)
     };
     ws.onclose = (e) => {
       clearInterval(ping);

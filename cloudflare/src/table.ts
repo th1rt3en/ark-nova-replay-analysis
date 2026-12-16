@@ -18,6 +18,10 @@
 //   GET  /registry, POST /registry/ack {up_to_seq}                                                           registry events BigQuery has not acknowledged
 //   POST /finalize   delete everything (after the export is confirmed)
 //   POST /cast-revoke {account}: close that account's caster sockets (its registration or role was taken back)
+//   POST /notify     {message}: push the message as it is to every socket (an admin paused / resumed a tournament game or set a clock: {type: "admin", ...})
+//   POST /rewind     {to_version, snapshot: {state}, views?, engine_version?, message?}: an admin's force undo (docs/admin_games_plan.md): the actions, steps and request
+//                    ids after `to_version` are deleted, `snapshot` is the state at it, `views` replace the stored ones, `engine_version` moves the table to another
+//                    engine (to_version = the version: nothing is deleted, the move of a tournament game to a new engine); then `message` goes to every socket
 // The WebSocket is `GET /ws?s=<seat token>` (no token: a spectator), or `GET /ws?cast=1` for a caster (docs/casting_plan.md 7.2): such a socket gets nothing until its
 // first message is a valid cast ticket ({type: "ticket", ticket}, never in the URL), is closed when it shows none within 5 s, and is closed before any send once its ticket
 // has expired (the page sends a fresh one over the socket). It gets both seat views without their options (`casterState`, made from the stored rows "0" and "1" when
@@ -132,6 +136,8 @@ export class Table extends DurableObject<Env> {
                 case "POST /registry/ack": this.sql.exec("UPDATE registry_events SET acked = 1 WHERE seq <= ?", Number(body.up_to_seq)); return json({ ok: true });
                 case "POST /finalize": return json(await this.finalize());
                 case "POST /cast-revoke": return json(this.castRevoke(body));
+                case "POST /notify": return json(this.notify(body));
+                case "POST /rewind": return json(this.rewind(body));
                 default: throw new HttpError(404, `no route ${request.method} ${url.pathname}`);
             }
         } catch (e) {
@@ -173,6 +179,37 @@ export class Table extends DurableObject<Env> {
             for (const ws of this.liveSockets()) ws.send(msg);
         }
         return { ok: true };
+    }
+
+    private notify(body: any) {
+        this.game();
+        if (!body?.message || typeof body.message !== "object") throw new HttpError(422, "send {message}");
+        const msg = JSON.stringify(body.message);
+        for (const ws of this.liveSockets()) ws.send(msg);
+        return { ok: true };
+    }
+
+    private rewind(body: any) {
+        const g = this.game();
+        if (FINAL_STATUSES.includes(g.status)) throw new HttpError(409, "the table has ended", { status_now: g.status });
+        const k = body?.to_version;
+        if (!Number.isInteger(k) || k < 0 || k > g.version) throw new HttpError(422, `to_version must be 0 to ${g.version}`);
+        if (!body?.snapshot || body.snapshot.state === undefined) throw new HttpError(422, "send {to_version, snapshot: {state}}");
+        this.ctx.storage.transactionSync(() => {
+            this.sql.exec("DELETE FROM actions WHERE n > ?", k);
+            this.sql.exec("DELETE FROM steps WHERE n > ?", k);
+            this.sql.exec("DELETE FROM requests WHERE version > ?", k);
+            this.sql.exec("DELETE FROM snapshots WHERE version >= ?", k);
+            this.sql.exec("INSERT INTO snapshots (version, state) VALUES (?, ?)", k, JSON.stringify(body.snapshot.state));
+            if (body.views) this.storeViews(body.views, k);
+            this.sql.exec("UPDATE game SET version = ? WHERE id = 1", k);
+            if (typeof body.engine_version === "string" && body.engine_version) this.sql.exec("UPDATE game SET engine_version = ? WHERE id = 1", body.engine_version);
+        });
+        if (body.message && typeof body.message === "object") {
+            const msg = JSON.stringify(body.message);
+            for (const ws of this.liveSockets()) ws.send(msg);
+        }
+        return { version: k, removed: g.version - k };
     }
 
     private state() {

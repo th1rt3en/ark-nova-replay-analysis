@@ -103,6 +103,30 @@ describe("the Table Durable Object", () => {
         expect(late.inbox[0]).toMatchObject({ type: "state", version: 1, view: { for: 1 } });
     });
 
+    it("an admin's rewind deletes the moves after a version, stores the new position and engine, and tells every socket (docs/admin_games_plan.md)", async () => {
+        const stub = await created("seat-zero", "seat-one");
+        for (let v = 0; v < 5; v++) await call(stub, "POST", "/append", move(v, "r" + v, v === 2 ? { snapshot: { state: { s: 3 } } } : {}));
+        const res = await stub.fetch("http://table/ws?s=seat-zero", { headers: { Upgrade: "websocket" } });
+        const ws = res.webSocket!, inbox: any[] = [];
+        ws.accept();
+        ws.addEventListener("message", (e: MessageEvent) => { inbox.push(JSON.parse(e.data as string)); });
+        expect((await call(stub, "POST", "/rewind", { to_version: 6, snapshot: { state: {} } })).status).toBe(422);
+        expect((await call(stub, "POST", "/rewind", { to_version: 2 })).status).toBe(422);
+        const r = await call(stub, "POST", "/rewind", { to_version: 2, snapshot: { state: { s: "two" } }, views: views(2), engine_version: "2.0.0", message: { type: "admin", what: "rewind", reload: true } });
+        expect(r.body).toEqual({ version: 2, removed: 3 });
+        const s = (await call(stub, "GET", "/state")).body;
+        expect([s.version, s.engine_version, s.snapshot, s.actions]).toEqual([2, "2.0.0", { version: 2, state: { s: "two" } }, []]);
+        const rec = (await call(stub, "GET", "/record")).body;
+        expect([rec.actions.map((a: any) => a.n), rec.steps.map((x: any) => x.n)]).toEqual([[1, 2], [1, 2]]);
+        expect((await call(stub, "GET", "/request?id=r3")).status).toBe(404);              // (a request id of a deleted move is forgotten)
+        expect((await call(stub, "GET", "/view?seat=0")).body.version).toBe(2);
+        expect((await call(stub, "POST", "/append", move(2, "again"))).body.version).toBe(3);   // (play goes on from version 2)
+        expect((await call(stub, "POST", "/notify", { message: { type: "admin", what: "pause" } })).status).toBe(200);
+        expect((await call(stub, "POST", "/notify", {})).status).toBe(422);
+        await new Promise((r) => setTimeout(r, 50));
+        expect(inbox.filter((m) => m.type === "admin").map((m) => m.what)).toEqual(["rewind", "pause"]);
+    });
+
     it("pushes a proposal to abandon to every socket", async () => {
         const stub = await created("seat-zero", "seat-one");
         const res = await stub.fetch("http://table/ws?s=seat-one", { headers: { Upgrade: "websocket" } });

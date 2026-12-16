@@ -24,6 +24,13 @@
 .picklist li .pid { color: #52666B; font-size: .85em; font-variant-numeric: tabular-nums; }
 .picklist li .proles { margin-left: auto; color: #7a3b00; font-size: .85em; font-weight: 700; }
 .picklist li.none { cursor: default; color: #52666B; }
+/* the Games tab (js/admin.js) */
+.ghead { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; align-items: baseline; margin: .4rem 0 .8rem; }
+.gpaused { margin: .4rem 0 .8rem; padding: .5rem .8rem; border: 3px solid #3a6ea5; border-radius: 12px; background: #e4effa; color: #12263b; }
+.gclock { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .3rem 0 .9rem; }
+.gclock b { font-variant-numeric: tabular-nums; }
+.gmoves { max-height: 32rem; overflow: auto; }
+.gmoves td.lbl { white-space: pre-line; }
 /* the tabs (js/admin.js; the open tab is the address's #roles / #casting / #tournaments / #games) */
 .admintabs { display: flex; gap: .4rem; flex-wrap: wrap; margin: 1rem 0 .4rem; }
 .admintabs button { padding: .35rem 1.1rem .4rem; border: 3px solid var(--ink, #17262b); border-radius: 999px; background: var(--paper, #fff8e6); color: var(--ink, #17262b);
@@ -104,7 +111,17 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
 <div class="tabpanel" role="tabpanel" data-panel="games" hidden>
 <section id="gamesbox">
   <h2>Games</h2>
-  <p class="muted">Pausing the clocks of a tournament game and taking back moves that the engine got wrong are being built.</p>
+  <p class="muted small">Tournament games only. Pause stops both clocks and every move; the players, spectators and casters see who paused and why. A move can be taken back only while the game is paused: everything after it is deleted and every page loads again. You cannot manage a game you play in.</p>
+  <form id="gameopen" class="row">
+    <input id="gameid" type="search" name="admin-game-id" placeholder="Game id, e.g. E12" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore maxlength="12" required>
+    <button type="submit" class="go">Open</button>
+  </form>
+  <p class="msg" id="gmsg" role="alert"></p>
+  <div id="gview"></div>
+</section>
+<section id="gameaudit">
+  <h2>Games audit log</h2>
+  <div id="gaudit">Loading&hellip;</div>
 </section>
 </div>
 </div>

@@ -1,3 +1,9 @@
+## Admin Games tab, the pause banner of the play page — 16 December 2026
+
+- `web/admin.html` Games tab (`#gamesbox`, `#gameaudit`; `renderGame`, `openGame`, `gameDo`, `renderGameAudit` in `web/js/admin.js`): a game id opens a tournament game (`GET /api/admin/games/<id>`): status, players, engine, the pause (`.gpaused`, Resume), Pause with a reason, the clocks with Max <player> / Max both (`.gclock`), the moves newest first as the spectators read them with "Go back to before this" (asks for a reason; only while paused) (`.gmoves`). The Roles tab's audit log no longer shows the `game_*` lines; the Games tab has its own.
+- `web/play.html` `#pausebox` (class `abandonbox pausebox`, fixed over the board, `web/css/replay.css`): `play.js setPaused` shows who paused and why (and the note of an undo); the socket message `{type: "admin", what, paused, clock}` (`adminPushed`) redraws the clocks and the banner, and with `reload: true` (a force undo) the page loads again after 1.5 s. `/setup` carries `paused`. A 410 on `/setup` (a game cancelled by an engine release) goes to the end page like a 404.
+- `web/js/cast.js`: the caster view loads again on an `admin` message.
+
 ## Admin page: tabs and an account picker — 16 December 2026
 
 - `web/admin.html` is split into four tabs (`.admintabs`, `.tabpanel[data-panel]`; the open tab is the hash `#roles` / `#casting` / `#tournaments` / `#games`, `showTab` in `web/js/admin.js`): Roles (the roles + the roles audit log), Casting (caster requests + caster view unlocks), Tournaments, Games (a placeholder: pausing clocks and taking back moves are planned).

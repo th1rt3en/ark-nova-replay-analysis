@@ -62,6 +62,10 @@ class Keeper(Protocol):
     def set_status(self, table_id: str, status: str, end_reason: str | None = None, registry_event: dict | None = None) -> str: ...
     def record(self, table_id: str, since: int | None = None) -> dict: ...      # since: only the actions and steps after it
     def cast_revoke(self, table_id: str, account_id: str) -> None: ...
+    def notify(self, table_id: str, message: dict) -> None: ...                 # pushed as it is to every open socket of the table (seats, spectators, casters)
+    def rewind(self, table_id: str, to_version: int, snapshot: Any, views: dict | None = None, engine_version: str | None = None, message: dict | None = None) -> dict: ...
+    # (an admin's force undo, docs/admin_games_plan.md: the actions and steps after `to_version` are deleted, `snapshot` is the state at it, `views` replace the stored ones,
+    # `engine_version` moves the table to another engine; `message` is pushed to every socket. With to_version = the version nothing is deleted: the move to a new engine.)
     def registry(self, table_id: str) -> list: ...
     def ack_registry(self, table_id: str, up_to_seq: int) -> None: ...
     def finalize(self, table_id: str) -> None: ...
@@ -168,6 +172,13 @@ class HttpKeeper:
 
     def cast_revoke(self, table_id, account_id) -> None:
         self._call("POST", self._t(table_id, "/cast-revoke"), {"account": account_id}, retry=True)
+
+    def notify(self, table_id, message) -> None:
+        self._call("POST", self._t(table_id, "/notify"), {"message": message}, retry=True)
+
+    def rewind(self, table_id, to_version, snapshot, views=None, engine_version=None, message=None) -> dict:
+        body = {"to_version": int(to_version), "snapshot": {"state": snapshot}, "views": views, "engine_version": engine_version, "message": message}
+        return self._call("POST", self._t(table_id, "/rewind"), {k: v for k, v in body.items() if v is not None})
 
     def registry(self, table_id) -> list:
         return self._call("GET", self._t(table_id, "/registry"), retry=True)["events"]
