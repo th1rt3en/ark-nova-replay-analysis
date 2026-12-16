@@ -15,6 +15,8 @@
 <style>
 /* the account picker of the Roles tab (js/admin.js): the matches as you type */
 .picker { position: relative; display: inline-block; }
+.picker input[type=search] { -webkit-appearance: none; appearance: none; }   /* (a search box: the browsers offer no saved logins in it) */
+.picker input[type=search]::-webkit-search-cancel-button { cursor: pointer; }
 .picklist { position: absolute; z-index: 20; left: 0; top: calc(100% + 4px); min-width: 100%; width: max-content; max-width: 28rem; margin: 0; padding: .25rem 0; list-style: none;
   background: var(--paper, #fff8e6); color: var(--ink, #17262b); border: 3px solid var(--ink, #17262b); border-radius: 12px; box-shadow: 0 4px 0 var(--ink, #17262b); }
 .picklist li { display: flex; gap: .8rem; align-items: baseline; padding: .35rem .8rem; cursor: pointer; }
@@ -48,7 +50,7 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
 <section id="roles">
   <h2>Roles</h2>
   <form id="grant" class="row">
-    <span class="picker"><input id="who" type="text" placeholder="Type a username or account id" autocomplete="off" required maxlength="40" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="wholist"><ul id="wholist" class="picklist" role="listbox" hidden></ul></span>
+    <span class="picker"><input id="who" type="search" name="role-account-search" placeholder="Type a username or account id" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore spellcheck="false" required maxlength="40" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="wholist"><ul id="wholist" class="picklist" role="listbox" hidden></ul></span>
     <select id="role"><option value="caster">caster</option><option value="admin">admin</option></select>
     <button type="submit" class="go">Grant</button>
   </form>

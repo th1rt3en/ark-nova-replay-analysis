@@ -43,7 +43,7 @@ body.poster :is(.lobbies, .pp) button.go, body.poster :is(.lobbies, .pp) a.btnli
 body.poster :is(.lobbies, .pp) button.danger { background: var(--paper); color: var(--rust); border-color: var(--rust); box-shadow: 0 3px 0 var(--rust); }
 body.poster :is(.lobbies, .pp) button:disabled, .lobby button:disabled { opacity: .55; cursor: var(--cur-arrow); box-shadow: 0 3px 0 var(--ink); }
 body.poster :is(.lobbies, .pp) button:focus-visible, .lobby button:focus-visible, body.poster :is(.lobbies, .pp) a:focus-visible, .lobby a:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
-body.poster :is(.lobbies, .pp) input[type=text], body.poster :is(.lobbies, .pp) select, .lobby input[type=text], .lobby select {
+body.poster :is(.lobbies, .pp) input[type=text], body.poster :is(.lobbies, .pp) input[type=search], body.poster :is(.lobbies, .pp) select, .lobby input[type=text], .lobby select {
   padding: .4rem .75rem; background-color: var(--field); color: var(--ink); border: 3px solid var(--ink); border-radius: 14px; font: 600 16px 'Park Label', system-ui, sans-serif;
 }
 body.poster :is(.lobbies, .pp) select, .lobby select { appearance: none; padding-right: 2.2rem; cursor: var(--cur-hand); background-repeat: no-repeat; background-position: right .8rem center;
