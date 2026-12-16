@@ -158,9 +158,12 @@ def test_park_places_have_pretty_addresses_and_the_old_ones_move_on():
         assert r.status_code == 200 and f"<title>{title}" in r.text, path
     for old, new in (("/replay.html", "/observation-tower"), ("/lobbies.html", "/adventure-playground"), ("/sandbox.html", "/reconstruction"),
                      ("/map_editor.html", "/drawing-board"), ("/minigames/", "/arcade"), ("/minigames/whos_ahead.html", "/arcade/who-is-winning"), ("/arcade/daily_hand", "/arcade/daily-hand"), ("/arcade/whos_ahead", "/arcade/who-is-winning"),
-                     ("/library/", "/science-library"), ("/library/maps/", "/science-library/maps")):
+                     ("/library/", "/science-library"), ("/library/maps/", "/science-library/maps"),
+                     ("/playground", "/adventure-playground"), ("/library", "/science-library"), ("/park", "/")):          # (the short addresses of the park's places)
         r = c.get(old)
         assert r.status_code == 200 and f"location.replace('{new}' + location.search + location.hash)" in r.text, old
+    r = c.get("/play")                                                  # the live game page; without a game id its script goes on to the Adventure Playground
+    assert r.status_code == 200 and "/js/play-page.js" in r.text
 
 
 def test_map_id_from_bigquery_name():

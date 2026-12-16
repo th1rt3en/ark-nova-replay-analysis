@@ -1,4 +1,5 @@
 // [module] Fork mode: starts from a replay step, posts moves with their state to the server, placement controls, move flow.
+import { cardAnimationsBusy } from './card-motion.js';
 import { stageBreaks } from './break-stages.js';
 import { $, el, seatColor, seatName, seatText, svg } from './util.js';
 import { FORK, PLAY, S, SANDBOX, params } from './state.js';
@@ -23,7 +24,7 @@ import { amountIcon, labelNode } from './log-labels.js';
 import { sbMeta, sbReady, sbSetupBar } from './sandbox.js';
 import { buildMoveList, go, goFree } from './playback.js';
 import { clearFork, forkLink, saveFork, seedText } from './forksave.js';
-import { expandLagoonDeal } from './lagoon-deal.js';
+import { expandLagoonDeal, lagoonDealBoards } from './lagoon-deal.js';
 import { showEngineEnd } from './endshow.js';
 import { nextForkSeed, packed } from './load.js';
 import { passSteps } from './bar-pass.js';
@@ -363,7 +364,7 @@ export function commitSteps(steps) {
   if (S.step < S.forkAt) { S.forkBusy = false; S.assocPending = null; return; }                     // (a step of the history is never played on: the fork starts at S.forkAt)
   S.placement = null;
   const subbed = expandSubSteps(steps);                                    // (a board per log line)
-  const all = expandLagoonDeal(S.replay.steps[S.step].state, subbed);          // (Map 14: the person sponsors are steps of their own, as in the replay)
+  const all = subbed.some((x) => x.sub) ? lagoonDealBoards(S.replay.steps[S.step].state, subbed) : expandLagoonDeal(S.replay.steps[S.step].state, subbed);          // (Map 14: the person sponsors are lines of the move's own, each with its board; a move without lines is split into steps as in the replay)
   S.replay.steps.length = S.step + 1;
   const first = S.replay.steps.length;
   for (const st of all) { st.index = S.replay.steps.length; S.replay.steps.push(st); }
@@ -423,7 +424,7 @@ export async function playFork(action) {
     if (!SANDBOX) body.action = move;                                      // (the move that made the step: what an export plays again)
     const first = steps[0];
     if (!(await confirmTokens(first))) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; refreshBar(); return; }          // (declined: nothing was played)
-    if (first.irreversible && action.kind !== 'confirm_turn' && ['turn', 'final_turns'].includes(S.replay.steps[S.step].state.phase)) {          // (a fork changes nothing until the step is added: the move was only computed; the Confirm of a turn is the commitment itself, it warns nothing: live play too)
+    if (first.irreversible && !S.irrRun && action.kind !== 'confirm_turn' && ['turn', 'final_turns'].includes(S.replay.steps[S.step].state.phase)) {          // (a fork changes nothing until the step is added: the move was only computed; the Confirm of a turn is the commitment itself, it warns nothing: live play too)
       S.forkBusy = false;
       const ok = await warnIrreversible(first.irreversible_reason);
       if (!ok) { S.soleRun = null; S.keepSpend = 0; refreshBar(); return; }          // (declined: nothing was played, so no run of a move played by itself (action-bar.js `tickSole`) and no X tokens to carry over (`t1Bar`))
@@ -504,7 +505,11 @@ export function forkBar() {
       return;
     }
   }
-  if (!bar || (!acts.length && !S.forkError)) return;
+  if (!bar) return;
+  if (!acts.length && !S.forkError) {                                              // (the engine offers nothing: a fork still steps back in the page, so its Undo / Restart are drawn and the game cannot get stuck; 963140897 #402.2, owner 2026-12-15)
+    if (FORK && !(PLAY || SANDBOX) && cur.state && !bar.querySelector('.turnbtn')) forkTurnButtons(bar, cur.state, acts);
+    return;
+  }
   if (acts.some((a) => a.kind === 'draft_pick' || a.kind === 'draft_keep')) return;      // (the draft is played in the bar itself)
   for (const a of acts) {                                                          // the action cards of the bar
     if (a.kind === 'choose_action_card' || a.kind === 't1_discard') S.forkClaimed.add(a);                   // (Hypnosis too: the other player's cards are the same row of buttons, with its X token controls)
@@ -517,7 +522,7 @@ export function forkBar() {
     if (a.kind === 'association_task' && ((a.args.task === 'partner' && a.args.continent) || (a.args.task === 'university' && a.args.kind))) S.forkClaimed.add(a);
   }
   if (S.assocMode) for (const a of acts) if (a.kind === 'association_task') S.forkClaimed.add(a);      // (while a partner zoo / university is chosen, the other tasks are not offered)
-  bar.querySelectorAll('.abtn.gen').forEach((n) => n.remove());                    // (the kinds of action are listed as buttons of their own below)
+  bar.querySelectorAll('.abtn.gen:not(.off)').forEach((n) => n.remove());          // (the greyed "No playable animal" / "Nothing to Choose" stays: Animals at strength 5 with no animal to play, only Undo / Restart left; owner 2026-12-15)                    // (the kinds of action are listed as buttons of their own below)
   bar.hidden = false;
   const st = cur.state, seat = cur.options ? cur.options.seat : acts.length ? acts[0].player : 0;
   const releaseActs = acts.filter((a) => a.kind === 'choose_release');
@@ -818,7 +823,8 @@ export function forkBar() {
   for (const a of mulActs) S.forkClaimed.add(a);
   if (mulActs.length) {                                                             // a Multiplier token: the player's action cards are shown in their order, click the one that gets the token
     const effs = (cur.options && cur.options.effects) || [], p0 = mulActs[0].player;
-    const others = effs.filter((e) => e.kind !== 'multiplier' && !(e.kind === 'gain' && (e.res === 'money' || e.res === 'xtoken')) && !/^income_/.test(e.kind));
+    const mulIdx = new Set(effs.filter((e) => e.kind === 'multiplier').map((e) => String(e.index)));
+    const others = [...bar.querySelectorAll('[data-eff]')].filter((n) => !mulIdx.has(n.dataset.eff) && !n.classList.contains('off'));          // (the buttons the bar really shows for the other effects, not every pending effect: Peacocking / automatic gains have none. The Multiplier alone is no choice of buttons: its view opens by itself and has no Cancel, which would land on a lone x2 button never seen; owner 2026-12-14)
     const idx = S.multiplierMode !== null && mulActs.some((a) => a.args.index === S.multiplierMode) ? S.multiplierMode : !others.length ? mulActs[0].args.index : null;     // (the only effect left: no need to click its button first)
     if (idx !== null) {
       const mine = mulActs.filter((a) => a.args.index === idx);
@@ -981,7 +987,14 @@ export function forkBar() {
   const actor = (handActs[0] || discardActs[0] || cardEff[0] || initActs[0] || (pickGroups[0] && pickGroups[0].list[0]) || (S.marketMode !== null ? marketActs[0] : null) || {}).player;
   if (actor !== undefined && S.forkDockStep !== S.step) {                              // the hand of the player who has to choose is open
     S.forkDockStep = S.step;
-    if (S.dockSel.seat !== actor || S.dockSel.kind !== 'hand' || S.dockHidden) { S.dockSel = { seat: actor, kind: 'hand' }; S.dockHidden = false; renderDock(curState()); }
+    const grew = S.step > 0 && S.dockSel.kind === 'hand' && !S.dockHidden && S.dockSel.seat !== actor
+      && ((curState().players[S.dockSel.seat] || {}).hand || []).length > ((S.replay.steps[S.step - 1].state.players[S.dockSel.seat] || {}).hand || []).length;
+    const open = () => { if (S.step === step0) S.dockActive = actor; if (S.step === step0 && (S.dockSel.seat !== actor || S.dockSel.kind !== 'hand' || S.dockHidden)) { S.dockSel = { seat: actor, kind: 'hand' }; S.dockHidden = false; renderDock(curState()); } };
+    const step0 = S.step;
+    if (grew) {                                                                      // (another player's hand just got a card, e.g. the 2nd Lagoon person sponsor: that hand stays open while the card flies in, then the chooser's hand opens)
+      const t0 = performance.now(), wait = () => { if (S.step !== step0) return; if (performance.now() - t0 < 20000 && cardAnimationsBusy()) setTimeout(wait, 100); else setTimeout(open, 250); };
+      setTimeout(wait, 150);
+    } else open();
   }
   const chosen = [];                                                                // [card, its legal moves] of the selected cards
   for (const [s2, p] of st.players.entries()) {
@@ -1142,7 +1155,7 @@ export function forkBar() {
     }
     for (const a of acts.filter((x) => x.kind === 'skip_effect' && x.args.index === grp.idx)) { S.forkClaimed.add(a); bar.append(btn(a, 'Pass', false)); }
   }
-  for (const seat0 of [...new Set(initActs.map((a) => a.player))]) {                 // the initial discard: pick the cards to keep in the hand, then confirm
+  for (const [n0, seat0] of [...new Set(initActs.map((a) => a.player))].entries()) {                 // the initial discard: pick the cards to keep in the hand, then confirm
     const mine = initActs.filter((a) => a.player === seat0);
     const offer = new Set(mine.flatMap((a) => a.args.cards));
     const hand0 = st.players[seat0].hand.filter((k) => offer.has(k));
@@ -1154,7 +1167,10 @@ export function forkBar() {
     who1.style.color = seatText(seat0);
     const ok = match ? btn(match, 'Confirm', true) : el('button', 'forkmove forkconfirm', 'Confirm');
     ok.type = 'button'; ok.disabled = !match || S.forkBusy;
-    bar.append(who1, el('b', '', ' must choose ' + keep + ' card' + (keep === 1 ? '' : 's') + ' to keep (' + picked.length + '/' + keep + ')'), ok);
+    const grp0 = el('span', 'initgrp');                                               // (one group per player; owner 2026-12-13: a dotted line between the two groups)
+    grp0.append(who1, el('b', '', ' must choose ' + keep + ' card' + (keep === 1 ? '' : 's') + ' to keep (' + picked.length + '/' + keep + ')'), ok);
+    if (n0) bar.append(el('span', 'initsep'));
+    bar.append(grp0);
   }
   let committed = false;
   if (S.forkMenu) {                                                                   // the choices of a button with several moves: they own the bar ("must choose ..."), Cancel goes back
@@ -1207,7 +1223,7 @@ export function forkBar() {
     const holder = rest.length > 10 ? el('details', 'forkmore') : el('span', 'forkmore');
     if (rest.length > 10) holder.append(el('summary', '', 'More moves (' + rest.length + ')'));
     const reefTake = !!(cur.options && cur.options.take && cur.options.take.reef) && !!ICON_IDS.reef;          // (the card to take comes from a Reef Dweller effect: its deck button carries the coral icon)
-    for (const a of rest) holder.append(((b) => { if (reefTake && a.kind === 'take_cards' && a.args.mode === 'deck') { const ri = el('img', 'icon'); ri.src = iconUrl(ICON_IDS.reef); ri.alt = 'Reef'; ri.height = 26; b.prepend(ri, ': '); } return b; })(btn(a, (new Set(rest.map((x) => x.player)).size > 1 ? S.replay.players[a.player].name + ': ' : '') + (a.kind === 'skip_effect' && effKinds.get(a.args.index) === 'mark' ? 'Pass: no animal can be marked' : a.kind === 'skip_extra' ? 'Pass' : a.text), false)));          // (Hypnosis: the button that gives the extra action up)
+    for (const a of rest) holder.append(((b) => { if (reefTake && a.kind === 'take_cards' && a.args.mode === 'deck') { const ri = el('img', 'icon'); ri.src = iconUrl(ICON_IDS.reef); ri.alt = 'Reef'; ri.height = 26; b.prepend(ri, ': '); } if (a.kind === 'go_extra') { const di = el('img', 'icon'); di.decoding = 'sync'; di.src = iconUrl(ICON_IDS['bonus:Determination']); di.alt = ''; di.height = 28; b.replaceChildren(di, el('b', '', 'Determination')); } return b; })(btn(a, (new Set(rest.map((x) => x.player)).size > 1 ? S.replay.players[a.player].name + ': ' : '') + (a.kind === 'skip_effect' && effKinds.get(a.args.index) === 'mark' ? 'Pass: no animal can be marked' : a.kind === 'skip_extra' ? 'Pass' : a.text), false)));          // (Hypnosis: the button that gives the extra action up)
     bar.append(holder);
   }
   for (const a of passes) bar.append(btn(a, 'Pass', false));

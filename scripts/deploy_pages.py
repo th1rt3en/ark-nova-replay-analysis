@@ -78,7 +78,7 @@ def coming_soon(site: Path) -> None:
 ONLY_REPLAY = True
 FORK_PUBLIC = True                  # owner 2026-12-11: fork enabled on production again. Before: owner 2026-12-07: "Fork is enabled on prod by mistake, disable it now": fork.html is the hidden page and the replay's Fork button is paled out and cannot be clicked (owner 2026-12-11: it keeps its place, so the control panel looks the same as with the fork on). Set it to True to turn the fork on (and drop "fork" from Cloud Run's DISABLED_FEATURES)
 FORK_OFF_STYLE = '<style>#fork, .forkbtn { opacity: .45; pointer-events: none; }</style>'      # (the look of a disabled Fork button, parkposter.css `.forkbtn:disabled`; no hover, no click)
-PUBLIC_PAGES = {"observation-tower.html", "replay.html", "import.html", "stats.html", "online.html"} | ({"fork.html"} if FORK_PUBLIC else set())      # (fork.html: only while FORK_PUBLIC; stats.html: the site statistics, owner 2026-12-01; it shows nothing without the admin secret, INTERNAL_SECRET; online.html sends there)
+PUBLIC_PAGES = {"observation-tower.html", "replay.html", "import.html", "site-stats.html", "online.html"} | ({"fork.html"} if FORK_PUBLIC else set())      # (fork.html: only while FORK_PUBLIC; site-stats.html: the site statistics, moved from stats.html on 2026-12-15 so that emufriends.pet/stats can redirect to the stats dashboard, owner 2026-12-01; it shows nothing without the admin secret, INTERNAL_SECRET; online.html sends there)
 
 
 def only_replay(site: Path) -> None:

@@ -61,6 +61,7 @@
     return { node: stack('Kind of game', box), isRated: () => rated.checked && !rated.disabled };
   }
 
+  if (!game) { location.replace('/adventure-playground' + location.hash); return; }   // /play without a game is the Adventure Playground (owner 2026-12-15); the old create-a-game form below is kept, unused
   if (!game) {                                                       // no game yet: make one
     $('lobbytext').textContent = 'Play a game against a friend. You get two links: keep one, send the other.';
     const mw = document.createElement('input'); mw.type = 'checkbox';
@@ -98,7 +99,7 @@
     mode.addEventListener('change', syncTc); syncTc();
     const kind = await ratedChoice();
     const { mapOptionControls } = await import('/js/mapopts.js'); const mo = mapOptionControls();
-    $('lobbyform').append(...(kind ? [kind.node] : []), stack('Game mode', mode, hint), tcField, check('Marine Worlds', mw), ...mo.nodes, check('Include BDW map pack', bdw, 'BDW1 Management Zoo, BDW2 Construction Yard, BDW3 Enigma Isle and BDW4 Vast Valley join the map pool (not in Custom map, where the map is chosen).'), button('Create the game'));
+    $('lobbyform').append(...(kind ? [kind.node] : []), stack('Game mode', mode, hint), tcField, check('Marine Worlds', mw), ...mo.nodes, check('Include BDW map pack', bdw, 'BDW1 Management Zoo, BDW2 Construction Yard, BDW3 Enigma Isle and BDW4 Vast Valley join the map pool.'), button('Create the game'));
     $('lobbyform').onsubmit = async (e) => {
       e.preventDefault();
       const submit = e.submitter; if (submit) submit.disabled = true;                      // (one click, one game)

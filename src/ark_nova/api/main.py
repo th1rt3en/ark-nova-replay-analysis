@@ -402,7 +402,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         # the lobbies live in the Worker's `Lobbies` Durable Object when the keeper is configured; otherwise (tests, the dev server) in memory
         keeper_on = bool(st.live_keeper_url and st.internal_secret)
         app.state.lobbies = LobbyService(live, HttpLobbies(st.live_keeper_url, st.internal_secret) if keeper_on else MemoryLobbies(),
-                                         ws_url=st.live_keeper_url.replace("https://", "wss://").replace("http://", "ws://").rstrip("/") + "/lobbies-ws" if keeper_on else None, secret=st.internal_secret if keeper_on else None, maps=app.state.maps)       # (the pages' push socket: the Worker's /lobbies-ws)
+                                         ws_url=st.live_keeper_url.replace("https://", "wss://").replace("http://", "ws://").rstrip("/") + "/lobbies-ws" if keeper_on else None, secret=st.internal_secret if keeper_on else None, maps=app.state.maps, custom_maps=st.custom_map_lobbies)       # (the pages' push socket: the Worker's /lobbies-ws)
         add_lobby_routes(app, app.state.lobbies, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()])
         app.state.roles.notify = app.state.lobbies.tell                            # (a role change is told to every admin: the one-shot notices of the pages)
         from ark_nova.api.tournaments import add_routes as add_tournament_routes
@@ -450,7 +450,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
 
     @app.get("/api/admin/stats")
     async def admin_stats(request: Request, days: int = 30, tz: int = 0):
-        """The replays watched (web/stats.html): totals of the range and of all time, one row per day, the 10 players watched most. `tz`: the page's offset from UTC in
+        """The replays watched (web/site-stats.html): totals of the range and of all time, one row per day, the 10 players watched most. `tz`: the page's offset from UTC in
         minutes (days are the viewer's days). Needs the header `X-Admin-Secret` = `INTERNAL_SECRET`."""
         given = request.headers.get("x-admin-secret", "")
         if not st.internal_secret or not hmac.compare_digest(given.encode(), st.internal_secret.encode()):

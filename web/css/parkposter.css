@@ -479,8 +479,9 @@ body.viewer .moves li[hidden] { display: none; }
 
 /* ---- the action card draft of the replay: a lightbox over the whole window (the sidebar is dimmed too but stays clickable), the cards in full size, one row per player ----------- */
 body.viewer .draftbox { position: fixed; left: 0; top: 0; z-index: 90; box-sizing: border-box; width: 100%; height: calc(var(--vh, 1vh) * 100); display: flex; align-items: center; justify-content: center; pointer-events: none;
-  isolation: isolate; }       /* the dim covers the whole window (move bar, sidebar, hand included) but lets clicks through, so the playback buttons keep working; the panel is centred on the whole window (sidebar included) */
+  isolation: isolate; }       /* the dim covers the whole window (move bar, sidebar, hand included); the panel is centred on the whole window (sidebar included) */
 body.viewer .draftbox[hidden] { display: none; }
+body.viewer .draftbox::before { pointer-events: auto; }       /* general lightbox rule (owner 2026-12-13): what is dimmed out is not part of the lightbox, so it can't be clicked and shows no tooltip or hover; the dim catches the pointer (Hide draft takes the dim away, `.lbhide`) */
 body.viewer .draftbox::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(8, 40, 50, .72); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }       /* (the dim is a layer of its own so that it can fade in while the cards move) */
 body.viewer .draftpop { pointer-events: auto; box-sizing: border-box; max-width: calc(100% - 48px); max-height: calc(var(--vh, 1vh) * 100 - 48px); overflow: auto; display: flex; flex-direction: column; gap: 0; padding: 40px 26px 20px; background: var(--paper); border: 4px solid var(--ink); border-radius: 26px; box-shadow: 0 8px 0 var(--ink); }
 body.viewer .draftwrap { position: relative; display: flex; align-items: center; justify-content: center; gap: 26px; max-width: 100%; }          /* Back | panel | Next */
@@ -2031,6 +2032,11 @@ body.viewer .movepill .abtn.incbtn:hover { background-color: #fafafa !important;
 body.viewer .movepill .abtn.incbtn:not(.incomebtn, .incsplit) { background-color: #4a76b8 !important; color: #fff; }
 body.viewer .movepill .abtn.incbtn:not(.incomebtn, .incsplit) > b { color: #fff; }
 body.viewer .movepill .abtn.incbtn:not(.incomebtn, .incsplit):hover { background-color: #5a86c8 !important; }
+/* the Multiplier's blue disc on the blue effect button: a clean white ring of 1.5 px (owner 2026-12-14, mock option "Clean ring"; the picture is a circle) */
+body.viewer .movepill .abtn .icon.multicon { border-radius: 50%; box-shadow: 0 0 0 1.5px #fff; }
+/* the Reef Dweller buttons (coral : bonus): their own turquoise, distinct from the effect blue and the income grey (owner 2026-12-13, mock option "Turquoise"; the class is tripled because the blue rule `.incbtn:not(.incomebtn, .incsplit)` counts 5 classes) */
+body.viewer .movepill .abtn.reefbtn.reefbtn.reefbtn { background-color: #2fb3c4 !important; }
+body.viewer .movepill .abtn.reefbtn.reefbtn.reefbtn:hover { background-color: #44c2d2 !important; }
 body.viewer .movepill .abtn.incbtn > img.icon { height: 28px; width: auto; display: block; }
 body.viewer .movepill .abtn.incbtn .incnum { position: relative; display: inline-block; line-height: 0; margin-right: 7px; }
 body.viewer .movepill .abtn.incbtn .incnum > img { height: 28px; width: auto; display: block; }
@@ -2226,3 +2232,61 @@ body.viewer #settingsModal .castbtn:hover { background: var(--tc); }
 body.viewer #settingsModal .castunlock { display: flex; gap: 10px; margin-left: auto; }
 body.viewer #settingsModal .castunlock input { width: 260px; height: 48px; box-sizing: border-box; padding: 0 16px; border: 4px solid var(--ink); border-radius: 999px; background: #fff; font: 700 17px 'Nunito Sans', system-ui, sans-serif; }
 body.viewer #settingsModal .castmsg { height: auto; padding: 6px 0; border-top: 0; color: #A3262A; font: 700 17px 'Nunito Sans', system-ui, sans-serif; }
+/* ---- the fork's action card draft, both players at once (owner 2026-12-13; action-bar.js `simulDraft`): one header row (a name ribbon for each player, the title badge over the ribbons' inner ends), the two players' cards under it,
+   one Confirm below. A selected card has the player's colour as its frame and star seal; the card kept from the first round is locked (neutral frame, padlock) on the left of a dashed line. ---- */
+body.viewer .draftpop.simul { --cw: 188px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); justify-content: center; align-items: start; column-gap: 0; }
+body.viewer .draftpop.simul .sdhead { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; margin-bottom: 16px; position: relative; }
+body.viewer .draftpop.simul .sdribw { position: relative; height: 58px; }
+body.viewer .draftpop.simul .sdribw.l { grid-column: 1; }
+body.viewer .draftpop.simul .sdribw.r { grid-column: 3; }
+body.viewer .draftpop.simul .sdrib { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; white-space: nowrap; background: var(--ink); border-block: 4px solid var(--gold); font: 400 25px/1.2 'Bowlby One', sans-serif; color: var(--gold); }
+body.viewer .draftpop.simul .sdribw.l .sdrib { padding: 0 118px 0 34px; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 26px 50%); border-right: 4px solid var(--gold); }
+body.viewer .draftpop.simul .sdribw.r .sdrib { padding: 0 34px 0 118px; clip-path: polygon(0 0, 100% 0, calc(100% - 26px) 50%, 100% 100%, 0 100%); border-left: 4px solid var(--gold); }
+body.viewer .draftpop.simul .sdribw::before, body.viewer .draftpop.simul .sdribw::after { content: none; position: absolute; top: 0; bottom: 0; width: 30px; pointer-events: none; z-index: 2; background-repeat: no-repeat; background-size: 100% 100%; }       /* (the gold line along each ribbon's notched end) */
+body.viewer .draftpop.simul .sdribw.l::before { content: ""; left: -2px; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 100' preserveAspectRatio='none'><path d='M0 0 L26 50 L0 100' fill='none' stroke='%23F4B63F' stroke-width='4' vector-effect='non-scaling-stroke'/></svg>"); }
+body.viewer .draftpop.simul .sdribw.r::after { content: ""; right: -2px; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 100' preserveAspectRatio='none'><path d='M30 0 L4 50 L30 100' fill='none' stroke='%23F4B63F' stroke-width='4' vector-effect='non-scaling-stroke'/></svg>"); }
+body.viewer .draftpop.simul .sdswatch { width: 22px; height: 22px; border-radius: 50%; background: var(--c); border: 3px solid #FFF6DC; flex: none; box-sizing: border-box; }
+/* the title: a pointed badge, a little taller than the ribbons (8 px each way), over their inner ends; two orange diamonds beside the words */
+body.viewer .draftpop.simul .sdtitle { grid-column: 2; position: relative; z-index: 3; display: grid; place-items: center; margin: -8px -118px; padding: 0 60px; height: 74px; white-space: nowrap; font: 400 27px/1 'Bowlby One', sans-serif; color: #FFF6DC; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .35));
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><path d='M0 50 L5 0 L95 0 L100 50 L95 100 L5 100 Z' fill='%23146577' stroke='%23F4B63F' stroke-width='4' stroke-linejoin='round' vector-effect='non-scaling-stroke'/></svg>") center / 100% 100% no-repeat; }
+body.viewer .draftpop.simul .sdtitle span { position: relative; }
+body.viewer .draftpop.simul .sdtitle span::before, body.viewer .draftpop.simul .sdtitle span::after { content: ""; position: absolute; top: 50%; width: 12px; height: 12px; background: var(--sun); border: 3px solid var(--ink); transform: translateY(-50%) rotate(45deg); box-sizing: content-box; margin-top: -3px; }
+body.viewer .draftpop.simul .sdtitle span::before { left: -34px; }
+body.viewer .draftpop.simul .sdtitle span::after { right: -34px; }
+/* the cards */
+body.viewer .draftpop.simul .sdhalf { display: flex; flex-direction: column; align-items: center; position: relative; }
+body.viewer .draftpop.simul .sdhalf.l { justify-self: end; }          /* (the two columns are equally wide, the cards lie against the middle: when one player has more cards the ribbons stay equal and the title stays in the centre) */
+body.viewer .draftpop.simul .sdhalf.r { justify-self: start; }
+/* three cards (the usual draft): centred on the name, i.e. on the part of the ribbon the title does not cover (34 px notch outside, 118 px title inside: 84 px difference) */
+body.viewer .draftpop.simul .sdhalf.short.l { justify-self: center; margin-right: 84px; }
+body.viewer .draftpop.simul .sdhalf.short.r { justify-self: center; margin-left: 84px; }
+body.viewer .draftpop.simul .sdmid { grid-column: 2; min-width: 64px; }       /* (the gap between the two players) */
+body.viewer .draftpop.simul .draftcards { gap: 22px; padding: 26px 14px 30px; }
+body.viewer .draftpop.simul .draftcard { position: relative; flex: none; width: var(--cw); height: auto; aspect-ratio: 745 / 1040; border-radius: 12px; box-shadow: 0 0 0 4px var(--ink), 0 14px 22px rgba(0, 0, 0, .5); transition: transform .12s; }
+body.viewer .draftpop.simul .draftcard img { display: block; width: 100%; height: 100%; border-radius: 12px; }
+body.viewer .draftpop.simul .draftcard.choosable { cursor: var(--cur-hand); }
+body.viewer .draftpop.simul .draftcard.choosable:hover { transform: translateY(-6px); }
+body.viewer .draftpop.simul .draftcard.sel { outline: 6px solid var(--pk); outline-offset: -1px; box-shadow: 0 0 0 9px var(--ink), 0 12px 0 9px var(--ink); }
+body.viewer .draftpop.simul .draftcard.sel::after, body.viewer .draftpop.simul .draftcard.kept::after { content: ""; position: absolute; z-index: 5; left: 50%; top: 0; right: auto; width: 46px; height: auto; aspect-ratio: 1; transform: translate(-50%, -58%); box-sizing: border-box; border: 4px solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 12 L61 38 L89 40 L67 58 L74 86 L50 71 L26 86 L33 58 L11 40 L39 38 Z' fill='%23F8EDCB' stroke='%2317262B' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E") center / 66% no-repeat, var(--pk); }
+/* the card kept from the first round: a neutral frame and a padlock (only this round's pick has the player's colour) */
+body.viewer .draftpop.simul .draftkept { padding: 0; margin-right: 22px; position: relative; }
+body.viewer .draftpop.simul .draftkept::after { content: ""; position: absolute; right: -28.5px; top: -9px; bottom: -9px; border-right: 4px dashed rgba(248, 237, 203, .55); }
+body.viewer .draftpop.simul .draftcard.kept { outline: 6px solid #cfc6a8; outline-offset: -1px; box-shadow: 0 0 0 9px var(--ink), 0 12px 0 9px var(--ink); }
+body.viewer .draftpop.simul .draftcard.kept img { filter: saturate(.8) brightness(.9); }
+body.viewer .draftpop.simul .draftcard.kept::after { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2317262B' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='11' width='14' height='9.5' rx='2' fill='%2317262B'/%3E%3Cpath d='M8 11V8a4 4 0 0 1 8 0v3'/%3E%3C/svg%3E") center / 62% no-repeat, #cfc6a8; }
+/* the one Confirm: the reveals' orange pill, two dots in the players' colours show who has chosen */
+body.viewer .draftpop.simul .sdconfirmrow { grid-column: 1 / -1; display: flex; justify-content: center; margin-top: 4px; }
+body.viewer .draftpop.simul .sdconfirm { display: flex; align-items: center; gap: 14px; padding: 12px 40px; border: 4px solid var(--ink); border-radius: 999px; background: var(--sun); color: #FFF6DC; box-shadow: 0 5px 0 var(--ink); font: 400 24px/1 'Bowlby One', sans-serif; cursor: var(--cur-hand); }
+body.viewer .draftpop.simul .sdconfirm:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+body.viewer .draftpop.simul .sdconfirm:disabled { background: #8d8a80; color: #e9e3d0; cursor: var(--cur-arrow); }
+body.viewer .draftpop.simul .sdots { display: flex; gap: 6px; }
+body.viewer .draftpop.simul .sddot { width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--ink); background: rgba(255, 255, 255, .35); display: grid; place-items: center; }
+body.viewer .draftpop.simul .sddot.ok { background: var(--c); }
+body.viewer .draftpop.simul .sddot.ok::after { content: ""; width: 9px; height: 5px; border-left: 3px solid var(--ct); border-bottom: 3px solid var(--ct); transform: translateY(-1px) rotate(-45deg); }
+/* the starting hand selection of a fork / live game: the bar holds one group per player (name, "must choose N cards to keep (x/N)", Confirm) with a dotted line between them (owner 2026-12-13) */
+body.viewer .initgrp { display: inline-flex; align-items: center; gap: 11.2px; }
+body.viewer .initsep { flex: none; align-self: center; width: 0; height: 28px; margin: 0 14px; border-left: 4px dotted rgba(23, 38, 43, .55); }
+/* Marine Worlds, 15 reputation: the 16 space's bonus as its yellow pentagon alone (blue button) and the 1 appeal instead (grey, appeal icon + "Reputation bonus"); owner 2026-12-15 */
+body.viewer .movepill .abtn.rep16btn { gap: 10px; }
+body.viewer .movepill .abtn.rep16btn svg.rep16pent { position: static; display: block; height: 30px; width: auto; left: auto; top: auto; transform: none; overflow: visible; }

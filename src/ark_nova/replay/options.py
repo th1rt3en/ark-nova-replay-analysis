@@ -265,6 +265,8 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
                       and bool(e.get("snap")) == bool(take["snap"])), None)
             if e is not None:
                 take.update(source=e.get("source"), origin=e.get("origin"), is_snap=bool(e.get("snap")), small=bool(e.get("small")), range_only=bool(e.get("range_only")), reef=bool(e.get("reef")))
+                if e.get("of"):
+                    take.update(of=e["of"], nth=e.get("nth", 1))              # (a bonus of several cards, the conservation tile "3 cards": shown as the Cards action's draw, web/js/action-bar.js `takeBar`)
         out["take"] = take
     if pr.kind == "choose_action_card":
         cards: dict[str, list[int]] = {}
@@ -287,6 +289,7 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
         pending = pr.args.get("pending", [])
         out["pending"] = [e.get("kind") for e in pending][:12]
         out["effects"] = [{**{k: e[k] for k in ("kind", "res", "n", "source", "optional", "type", "category", "tile", "filter", "label", "cost", "continent", "reef", "t", "snap", "x", "area", "focus", "revealed", "keep_hand", "tag") if k in e and isinstance(e[k], (str, int, bool))},
+                           **({"also": {k: v for k, v in e["also"].items() if isinstance(v, int)}} if isinstance(e.get("also"), dict) else {}),          # (a second gain of the same effect: the Explorer's money, shown in its button as appeal | money; owner 2026-12-13)
                            **_revealed_cards(state, e),
                            **({"name": effect_name(e)} if effect_name(e) else {}),
                            **_bonus_entry(e), **_income_entry(state, e, who), **_place_entry(state, e, who),

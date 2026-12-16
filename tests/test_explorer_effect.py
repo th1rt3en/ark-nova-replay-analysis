@@ -5,6 +5,7 @@ from ark_nova.engine import effects, game
 from ark_nova.engine.actions import Action
 from ark_nova.engine.game import apply, legal_actions
 from ark_nova.engine.state import Phase, Prompt
+from ark_nova.replay.options import step_options
 
 ICONS = Counter({"Bird": 1, "Africa": 1})            # two icons that have just come into a zoo that had neither
 
@@ -36,3 +37,12 @@ def test_a_replay_pays_it_at_once(monkeypatch):
     pending = effects.fire_icon_counter(s, 0, Counter(ICONS), "A001")
     assert not [x for x in pending if x.get("source") == "S262"]
     assert (s.players[0].appeal, s.players[0].money) == (12, 24)
+
+
+def test_the_page_gets_the_money_of_the_payment(monkeypatch):
+    s = _state(True, monkeypatch)
+    pending = effects.fire_icon_counter(s, 0, Counter(ICONS), "A001")
+    (e,) = [x for x in pending if x.get("source") == "S262"]
+    s.prompt = Prompt(kind="effects", player=0, args={"pending": [e], "resume": {"kind": "end", "seat": 0}})
+    (entry,) = [x for x in step_options(s, 0)["effects"] if x.get("source") == "S262"]
+    assert entry["res"] == "appeal" and entry["n"] == 2 and entry["also"] == {"money": 4}          # (the button shows appeal | money: action-bar.js effectButton)

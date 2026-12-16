@@ -6,7 +6,7 @@ import { mapOptionControls } from '/js/mapopts.js';
 import { setHelp } from '/js/helpmark.js';
 import { onPush, pushReady } from './push.js';
 const POLL_MS = 5000, SAFETY_MS = 30000;
-let account = null, options = { game_modes: [] }, timer = 0, mine = null, showMapsLater = () => {};
+let account = null, options = { game_modes: [] }, timer = 0, mine = null;
 
 async function call(path, body) {
   const res = await fetch('/api/lobbies' + path, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
@@ -59,43 +59,31 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 
 function setAccount(a) {
   account = a;
-  $('login').hidden = !!a;
+  const lg = $('login'); if (lg) lg.hidden = !!a;
   $('createbtn').disabled = !a;
   $('rated').disabled = !a;
-  showMapsLater();
   refresh();
 }
 
 async function boot() {
   options = await fetch('/api/live/options').then((r) => (r.ok ? r.json() : Promise.reject(r))).catch(() => ({ game_modes: [] }));          // (live games off: 404, read as no options)
-  const ark = [...options.game_modes.filter((m) => ['original', 'random-mirrored', 'free-select', 'ark360'].includes(m.id)),             // (the modes that can be played from a lobby: Normal first; the options leave custom-map out: it is not for a table made by link)
-    { id: 'custom-map', label: 'Custom map', description: 'Both players play one of your own maps, made in the Drawing Board. Everything else is as in a normal game.' }];
+  const ark = options.game_modes.filter((m) => ['original', 'random-mirrored', 'free-select', 'ark360'].includes(m.id));             // (the modes that can be played from a lobby: Normal first)
   const mode = $('mode');
   for (const m of ark) mode.append(el('option', { value: m.id, title: m.description }, m.label));
   const hint = () => { const m = ark.find((x) => x.id === mode.value); setHelp($('modehelp'), m ? m.description : ''); };
-  showMapsLater = async () => {                                                    // custom map: the host picks one of their saved maps
-    const custom = mode.value === 'custom-map';
-    $('mapbox').hidden = !custom;
-    if (!custom || !account) return;
-    const d = await fetch('/api/maps', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { maps: [] })).catch(() => ({ maps: [] }));
-    $('mapsel').replaceChildren(...(d.maps.length ? d.maps.map((m) => el('option', { value: m.id }, m.name + ' (' + m.id + ')')) : [el('option', { value: '' }, 'No saved maps yet: make one in the Drawing Board')]));
-  };
   const mapOpts = mapOptionControls();
   $('mw').parentElement.after(...mapOpts.nodes);
-  const syncPack = () => { for (const n of [$('bdw').parentElement, ...mapOpts.nodes]) n.hidden = mode.value === 'custom-map'; };           // (a custom map game plays the host's own map: no pool)
-  mode.onchange = () => { hint(); showMapsLater(); syncPack(); }; hint(); syncPack();
-  $('loginbtn').onclick = () => { const b = document.querySelector('#acctbar button'); if (b) b.click(); };
+  mode.onchange = hint; hint();
   $('createform').onsubmit = async (e) => {
     e.preventDefault();
     $('msg').textContent = ''; $('createbtn').disabled = true;
     try {
-      const v = await call('', { game_mode: mode.value, marine_worlds: $('mw').checked, bdw_maps: $('bdw').checked, map_options: mapOpts.value(), rated: $('rated').checked, ...(mode.value === 'custom-map' ? { map_id: $('mapsel').value } : {}) });
+      const v = await call('', { game_mode: mode.value, marine_worlds: $('mw').checked, bdw_maps: $('bdw').checked, map_options: mapOpts.value(), rated: $('rated').checked });
       location.href = '/lobby.html?id=' + encodeURIComponent(v.id);
     } catch (err) { $('msg').textContent = err.message; $('createbtn').disabled = !account; }
   };
   document.addEventListener('account-changed', (e) => setAccount(e.detail));
   const me = await fetch('/api/auth/me').then((r) => (r.ok ? r.json() : null)).catch(() => null);
   setAccount(me && me.account ? me.account : null);
-  if (!me) $('login').hidden = true;                                              // (no accounts on this server)
 }
 boot();

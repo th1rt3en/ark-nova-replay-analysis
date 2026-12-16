@@ -69,8 +69,34 @@ def reorder_decks(state: GameState, seed: int) -> GameState:
     st.config.one_player = True                                             # the fork's player plays both seats: the other seat's decision (the scoring card discard, a Pilfering) does not end the undo (engine/turns.py)
     st.config.reveal_first = True                                           # a Hunter / Perception / Scuba Dive reveals its cards with a move of its own first (it cannot be taken back), then the choice
     fix_discard(st, seed)
-    if seed == st.seed.tail_seed:
-        return st
+    if seed != st.seed.tail_seed:
+        _reseed(st, seed)
+    from ark_nova.engine.game import flush_refill
+    flush_refill(st)                                                        # a replay's state can wait with the display gaps of the last turn (`refill_pending`: BGA refills after the notepad tokens the player may still use; the replay fills them when the next card is chosen); a fork confirms its turns, so the gaps are filled now, from the seed's pile (791369985 #274)
+    for q in st.players:
+        q.flags.pop("turn_window", None)                                    # (that turn is over: nothing of it is left to use in a fork)
+    fork_checkpoint(st)
+    return st
+
+
+def fork_checkpoint(st: GameState) -> None:
+    """The fork point is where Undo / Restart of the fork's first turn reach back to. A replay's states run without `confirm_turns`, so they carry no checkpoint, and
+    `turns.track` makes one only when a turn begins: a fork made at the start of a turn (or in its middle) had no Undo / Restart until the next turn, and an Animals
+    action at level II strength 5 with no animal to play was stuck (963140897 #401.3, owner 2026-12-15). A fork of a fork gets a new one too (its old one holds the
+    deck order from before the reseed)."""
+    from ark_nova.engine import turns
+    st.checkpoint = None
+    if st.phase not in turns.PLAYING or st.prompt is None:
+        return
+    seat = turns._income_seat(st)
+    if turns._in_break(st):
+        if seat is not None:
+            st.checkpoint = turns.make_checkpoint(st, seat, in_break=True)          # (a player's break income: as `turns.track` makes it)
+        return                                                                       # (elsewhere in the break nothing is taken back)
+    st.checkpoint = turns.make_checkpoint(st)
+
+
+def _reseed(st: GameState, seed: int) -> None:
     rng = Rng(seed)
     cfg = st.config
     main = build_deck(deck_cards("main", cfg.marine_worlds), st.seed.main_order, rng)
@@ -82,7 +108,6 @@ def reorder_decks(state: GameState, seed: int) -> GameState:
     after.next_u64()
     st.rng = after.state                                                   # (what the game still draws by chance depends on the seed too)
     st.seed.tail_seed = seed
-    return st
 
 
 DISCARD_STREAM = 0x6A09E667F3BCC909                                      # (the discard pile's order has a random stream of its own: the same seed, another sequence than the decks' and the game's)

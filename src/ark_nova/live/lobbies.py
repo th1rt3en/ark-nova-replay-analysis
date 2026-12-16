@@ -392,8 +392,9 @@ class LobbyService:
     """What the routes call: the lobby store (the Worker, or the twin in memory) and the live service that makes the table. `ws_url` + `secret`: where the pages open their
     WebSocket (the Worker's `/lobbies-ws`) and what signs their ticket; without them (the dev server, the tests) the pages poll."""
 
-    def __init__(self, live, store=None, ws_url: str | None = None, secret: str | None = None, maps=None):
+    def __init__(self, live, store=None, ws_url: str | None = None, secret: str | None = None, maps=None, custom_maps: bool = False):
         self.live = live
+        self.custom_maps = custom_maps                                         # the game mode Custom map (settings `custom_map_lobbies`, off until the saved maps are released): refused like an unknown mode
         self.maps = maps                                                       # the saved maps (accounts/maps.py): the host of a custom map game picks one of theirs
         self.store = store or MemoryLobbies()
         self.ws_url, self.secret = ws_url, secret
@@ -415,6 +416,8 @@ class LobbyService:
         if bool(settings.get("rated")) and getattr(self.live, "ratings", None) is None:
             raise LobbyError("Rated games are not available here.", 503, "no_ratings")
         extra = {}
+        if settings.get("game_mode") == custom_map.MODE and not self.custom_maps:
+            raise LobbyError(f"The game mode must be one of {[m for m in MODES if m != custom_map.MODE]}.", 422, "bad_mode")
         if settings.get("game_mode") == custom_map.MODE:                       # the host plays one of their own saved maps (the other player gets the same one)
             if self.maps is None:
                 raise LobbyError("Custom maps are not available here.", 503, "no_maps")

@@ -279,7 +279,7 @@ def free_buttons(state: GameState, seat: int) -> list[dict]:
 
 
 _LEGAL_MEMO: contextvars.ContextVar = contextvars.ContextVar("legal_memo", default=None)
-_APPLYING = [0]          # (depth of `apply` calls in progress: the state being built changes between the checks, nothing is kept then)
+_APPLYING: contextvars.ContextVar = contextvars.ContextVar("ark_nova_applying", default=0)          # (depth of `apply` calls in progress: the state being built changes between the checks, nothing is kept then; per request, like `_CHECKING`)
 
 
 @contextlib.contextmanager
@@ -299,7 +299,7 @@ def legal_memo():
 def legal_actions(state: GameState) -> list[Action]:
     """Legal actions for the current prompt (in setup: for both players), plus the free actions of the zoo map and, in live play, taking the turn back."""
     memo = _LEGAL_MEMO.get()
-    if memo is None or _APPLYING[0] or _CHECKING[0] or _STOP_CHECK[0]:
+    if memo is None or _APPLYING.get() or _CHECKING.get() or _STOP_CHECK.get():
         return _legal_actions(state)
     hit = memo.get(id(state))
     if hit is None or hit[0] is not state:
@@ -314,7 +314,7 @@ def _legal_actions(state: GameState) -> list[Action]:
     return [a for a in acts if a not in stopped] if stopped else acts
 
 
-_STOP_CHECK = [0]
+_STOP_CHECK: contextvars.ContextVar = contextvars.ContextVar("ark_nova_stop_check", default=0)          # (depth of the check below in progress, per request: a module-wide counter was shared by the API's worker threads, so a check of one table switched off the check of another, Marine Worlds browser audit 2026-12-15)
 
 
 def animals_stopped(state: GameState, acts: list[Action] | None = None) -> list[Action]:
@@ -322,7 +322,7 @@ def animals_stopped(state: GameState, acts: list[Action] | None = None) -> list[
     animal and while no animal can be played, every move that cannot be taken back (a card drawn from the deck, cards revealed ...) is refused; the page shows
     "Action stopped" for them (replay/fork.py `encode_actions`, `blocked`). Moves that can be taken back stay: the player tries them or takes the turn back."""
     from ark_nova.engine import animals_action
-    if not played(state.config) or _STOP_CHECK[0] or state.current_action is None or state.current_action.get("type") != "animals":
+    if not played(state.config) or _STOP_CHECK.get() or state.current_action is None or state.current_action.get("type") != "animals":
         return []
     a = animals_action.action_args(state)
     if a is None or a.get("played"):
@@ -330,7 +330,7 @@ def animals_stopped(state: GameState, acts: list[Action] | None = None) -> list[
     seat = state.current_action.get("seat", state.prompt.player)
     if animals_action.can_play_any(state, seat):
         return []
-    _STOP_CHECK[0] += 1
+    token = _STOP_CHECK.set(_STOP_CHECK.get() + 1)
     try:
         out = []
         for x in (acts if acts is not None else _legal_all(state)):
@@ -344,7 +344,7 @@ def animals_stopped(state: GameState, acts: list[Action] | None = None) -> list[
                 out.append(x)
         return out
     finally:
-        _STOP_CHECK[0] -= 1
+        _STOP_CHECK.reset(token)
 
 
 def _legal_all(state: GameState) -> list[Action]:
@@ -363,7 +363,7 @@ def _legal_all(state: GameState) -> list[Action]:
         pr = state.prompt
         fin = _CARD_FINISH.get(pr.kind)
         if fin is not None and not any(a.player == pr.player and a.kind not in _FREE_ACTIONS and a.kind not in ("undo_last", "restart_turn") for a in acts) \
-                and not (pr.kind == "animals_play" and played(state.config) and not pr.args.get("played")) \
+                and not (pr.kind == "animals_play" and played(state.config) and not pr.args.get("played") and turns.rewind_actions(state)) \
                 and not (pr.kind == "association_tasks" and strict_actions(state) and not pr.args.get("done")
                          and any(a.player == pr.player and a.kind == "use_token" and a.args.get("token") == "bonus-extra-shift" for a in acts)):
             acts = acts + [Action(pr.player, fin, {})]            # nothing but free actions is left (they were used up without making a move): the action can be ended, as at the table
@@ -551,11 +551,11 @@ def _covers_terrain(bd, t: str, x: int, y: int, k: int) -> bool:
 
 def apply(state: GameState, action: Action) -> GameState:
     """Returns a new state. Raises IllegalAction for an illegal action and NotImplementedError for rules not written yet."""
-    _APPLYING[0] += 1
+    token = _APPLYING.set(_APPLYING.get() + 1)
     try:
         return _apply_top(state, action)
     finally:
-        _APPLYING[0] -= 1
+        _APPLYING.reset(token)
 
 
 def _apply_top(state: GameState, action: Action) -> GameState:
@@ -807,7 +807,7 @@ def _gain_now(state: GameState, seat: int, money: int = 0, appeal: int = 0, x_to
             if played(state.config):                                # (a game played in the page: the X token / conservation of the track are buttons "[icon] Reputation", owner 2026-12-10)
                 for res_, key_ in (("xtoken", "xtoken"), ("conservation", "conservation")):
                     if bonus.get(key_):
-                        bonuses.defer(state, {"kind": "gain", "source": "reputation track", "res": res_, "n": bonus[key_], "label": "Reputation", "optional": False, "player": seat})
+                        bonuses.defer(state, {"kind": "gain", "source": "reputation track", "res": res_, "n": bonus[key_], "label": "Reputation bonus", "optional": False, "player": seat})
             else:
                 _gain(state, seat, x_tokens=bonus.get("xtoken", 0), conservation=bonus.get("conservation", 0))
             if bonus.get("upgrade"):
@@ -825,7 +825,7 @@ def _gain_now(state: GameState, seat: int, money: int = 0, appeal: int = 0, x_to
                 bonuses.defer(state, {"kind": "rep_bonus", "player": seat, "optional": True, "source": "maxing out reputation"})
                 excess -= 1
             if excess and played(state.config):                       # (the appeal for the points beyond 15: a button "[appeal] Reputation", owner 2026-12-10)
-                bonuses.defer(state, {"kind": "gain", "source": "reputation track", "res": "appeal", "n": excess, "label": "Reputation", "optional": False, "player": seat})
+                bonuses.defer(state, {"kind": "gain", "source": "reputation track", "res": "appeal", "n": excess, "label": "Reputation bonus", "optional": False, "player": seat})
             elif excess:
                 _gain(state, seat, appeal=excess)
 
@@ -1265,20 +1265,20 @@ def _with_moves(state: GameState, chosen: list) -> list:
     return out
 
 
-_CHECKING = [0]          # (depth of _has_moves calls in progress: a free action can lead back to the action card choice, whose own check would start again forever)
+_CHECKING: contextvars.ContextVar = contextvars.ContextVar("ark_nova_has_moves", default=0)          # (depth of _has_moves calls in progress: a free action can lead back to the action card choice, whose own check would start again forever. Per request, like `_STOP_CHECK`)
 
 
 def _has_moves(state: GameState, action: Action) -> bool:
     """Whether the action card, chosen like this, would leave the player a legal move (a Cards action always does, a Sponsors action can always break)."""
     if (action.args.get("hypnosis") and not (action.args["type"] == "animals" and played(state.config))) or action.args["type"] == "cards":          # (the opponent's Animals card through Hypnosis: checked like the own, owner 2026-12-10)
         return True
-    if _CHECKING[0]:                                          # (a check inside a check: the card counts as playable, no deeper look)
+    if _CHECKING.get():                                          # (a check inside a check: the card counts as playable, no deeper look)
         return True
-    _CHECKING[0] += 1
+    token = _CHECKING.set(_CHECKING.get() + 1)
     try:
         return _has_moves_inner(state, action)
     finally:
-        _CHECKING[0] -= 1
+        _CHECKING.reset(token)
 
 
 def _has_moves_inner(state: GameState, action: Action) -> bool:
@@ -1561,7 +1561,7 @@ def _complete(state: GameState, seat: int, owner, card_type: str, after: list, e
 
 
 def _after_action(state: GameState, seat: int, extra, carried=None) -> None:
-    """Determination / Action: X of an animal: a second action of another (or the named) action card before the turn ends; Hypnosis: an
+    """Determination / Action: X of an animal: a second action of any (or the named) action card before the turn ends; Hypnosis: an
     action card of the other player."""
     if extra:
         more = extra.get("more") or []                              # several animals with an extra action: one after the other

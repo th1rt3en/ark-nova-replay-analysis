@@ -437,6 +437,11 @@ def _fits_money(state: GameState, p, key: str, from_display: bool, folder: int, 
     return price_in(state, p.seat, key, folder if from_display else 0, b) <= p.money
 
 
+def _turns():
+    from ark_nova.engine import turns
+    return turns
+
+
 def legal(state: GameState, p) -> list:
     a = state.prompt.args
     acts = []
@@ -459,7 +464,7 @@ def legal(state: GameState, p) -> list:
                          if p.map_id != "BDW4" or _fits_money(state, p, k, False, 0, x, y)]
                 if flock_free(state, p.seat, k):
                     acts.append(Action(p.seat, "play_animal", {"card": k, "from_display": False, "flock": True, "stored": True}))
-    if a["played"] or (not acts and not played_here(state.config)):          # (with no animal that can be played the player can only end the action: found by self-play)
+    if a["played"] or (not acts and (not played_here(state.config) or not _turns().rewind_actions(state))):          # (with no animal that can be played the player can only end the action: found by self-play; in a game played in the page only when the turn cannot be taken back, else it would be stuck)
         acts.append(Action(p.seat, "finish_animals", {}))                    # (a game played in the page: never before the first animal, the action must play one: Undo / Restart, owner 2026-12-10)
     return acts
 

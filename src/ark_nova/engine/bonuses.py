@@ -244,19 +244,19 @@ def apply_bonus(state, seat: int, bonus: dict, income: bool = False, map_space: 
         elif k == "size-2":
             defer(state, {"kind": "build", "source": "bonus", "type": "size-2", "rules": {}, "optional": True, "double": False, "player": seat, **tag})      # (optional wherever it comes from: income, a project bonus, the reward track)
         elif k == "take-in-range-or-deck":               # v cards (3 for the conservation bonus)
-            for _ in range(int(v)):
-                defer(state, {"kind": "take", "source": "bonus", "optional": False, "player": seat, **tag, **org})
+            for i in range(int(v)):                    # (several cards: `of` / `nth` let the page show them as one draw, "must draw cards (1/3)", like the Cards action; text only, no rule reads them)
+                defer(state, {"kind": "take", "source": "bonus", "optional": False, "player": seat, **tag, **org, **({"of": int(v), "nth": i + 1} if int(v) > 1 else {})})
         elif k == "bonus-icon":                          # a token that adds one icon of your choice when you support a project (spent then)
             ids = [t.id for q in state.players for t in q.tokens]
             state.players[seat].tokens.append(Token(max(ids, default=0) + 1, "bonus-icon", "notepad"))
         elif k == "special-enclosure":                   # a free large bird aviary, reptile house or (Marine Worlds) large aquarium, the player's choice
             types = ["large-bird-aviary", "reptile-house"] + (["large-aquarium"] if state.config.marine_worlds else [])
             defer(state, {"kind": "build", "source": "bonus", "types": types, "type": types[0], "rules": {"any_level": True}, "optional": False, "double": False, "player": seat})
-        elif k == "Determination":                       # a second action of another action card (the Determination effect of an animal)
+        elif k == "Determination":                       # a second action of any action card, the one just used included (the Determination effect of an animal)
             from ark_nova.engine import animal_abilities
             if state.current_action is None:
                 raise NotImplementedError("Determination outside an action")
-            state.current_action["extra"] = {"types": [t for t in animal_abilities.ACTION_TYPES if t != state.current_action["type"]], "optional": False}
+            state.current_action["extra"] = {"types": list(animal_abilities.ACTION_TYPES), "optional": False}          # (any action card, the one just used too, as an animal's Determination: owner 2026-12-13)
         elif k == "animal-magnet":                       # map 12 (income-less space): every animal of the display goes to the hand, the display is refilled at the end of the turn
             defer(state, {"kind": "magnet", "source": "bonus", "name": "Animal Magnet", "optional": not played(state.config), "player": seat})          # (the player takes the animals when they like, but must take them: owner 2026-12-10; a replay may leave it, BGA logs nothing when no animal is taken: 801879816 turn 67)
         elif k == "continent":                           # map 9 space: one of the remaining continent cubes is unlocked (with its bonus), nothing when all are

@@ -57,9 +57,11 @@ export const shortDraw = (text) => {
   if (!m || /^\d+ cards?$/.test(m[2])) return text;
   return `${m[1]} ${countOf(m[2])}${m[3]}`;
 };
+// A step without a log line (the end of a turn, a kiosk income: BGA words neither; an exported fork can end on one) says what the line before it says: the same line the log has on show (main.js).
+const shownStep = (i) => { const st = S.replay.steps; while (i > 0 && !String(labelOf(st[i]) || '').trim()) i--; return i; };
 export function frameText() {
-  const s = S.replay.steps[S.step], label = barLabel(S.step) || '(state update)';
-  return FORK || SANDBOX ? label : textParts(S.step)[+(frameName().replace(/^\D+/, '') || 0)] ?? label;
+  const at = shownStep(S.step), label = barLabel(at) || '(state update)';
+  return FORK || SANDBOX ? label : textParts(at)[+(frameName().replace(/^\D+/, '') || 0)] ?? label;
 }
 // the lines of a merged label (joined with " · "), grouped by what they say (second word: draw, discard, keeps ...); where one group holds lines of both players
 // (they act simultaneously) only the followed player's are kept

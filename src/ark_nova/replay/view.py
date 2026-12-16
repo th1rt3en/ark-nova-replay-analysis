@@ -717,7 +717,7 @@ def view_memo():
 
 def _applying() -> bool:
     from ark_nova.engine import game
-    return bool(game._APPLYING[0])                                                    # (a state the engine is still building is never kept)
+    return bool(game._APPLYING.get())                                                    # (a state the engine is still building is never kept)
 
 
 def state_view(state: GameState) -> dict:

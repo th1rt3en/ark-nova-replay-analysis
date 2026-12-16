@@ -971,6 +971,7 @@ function run(plan, old, targets) {
   // Keep surviving cards in their old slots until the last outgoing card disappears, then they slide to their new places. A lone card drawn into the tray (the others only close up to make room, because the row is
   // full) does not make them slide before it shows up: they close up while it drops in, so everything settles together.
   const lone = flights.length === 1 && flights[0] && !outgoing.length && !(plan.projects || []).length && S.handMode === 'tray';
+  const searching = plan.arrivals.some((p) => p.kind === 'targeted');
   const slideAt = lone ? flights[0].delay + flights[0].duration * .4 : hold, slideMs = lone ? flights[0].duration * .6 : outgoing.length ? 230 : 260, slideEase = lone ? 'ease-in-out' : EASE;
   for (const node of targets) {
     const from = old.hand.find((c) => c.key === node.dataset.key);
@@ -978,6 +979,7 @@ function run(plan, old, targets) {
     const to = shot(node);
     if (Math.abs(from.x - to.x) + Math.abs(from.y - to.y) + Math.abs(from.angle - to.angle) < .5) continue;
     const e = ghost(to); hide(node);
+    if (searching) e.style.zIndex = '0';                          // (a targeted draw dims the screen: the cards waiting in the hand stay under the dim like the rest of the page, owner 2026-12-13)
     const a = animate(e, [{ transform: tr(from.x - to.x, from.y - to.y, from.angle) }, { transform: tr(0, 0, to.angle) }], slideMs, slideAt, slideEase);
     finish(a, () => { show(node); e.remove(); });
   }

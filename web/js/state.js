@@ -87,6 +87,7 @@ export const S = {
   assocMode: null,   // fork: 'partner' | 'university' once the viewer clicked that task of the Association action
   assocLast: null,   // fork / sandbox / live play: {at, mode, species}: the step a university / partner zoo / project task of the Association made, the list it was taken from (`mode`) and the species choice that was open (null: none): Cancel and Undo there reopen it (action-bar.js `assocBack`)
   assocPending: null,   // the same, from the moment the move is sent until its step is pushed (fork.js `commitSteps`, play.js `pushLive`)
+  dockHold: -1,       // fork: the step whose grown hand (not the chooser's) the dock holds open while the card arrives (dock.js autoSeat, fork.js)
   dockHandStep: -1,   // fork: the last step whose changed hand the dock was pointed at
   forkSpend: 0,
   keepSpend: 0,      // fork, map T1: the X tokens selected for the action's strength survive the discard step (set by `t1Bar`'s Confirm, read by playback.js on the step change)

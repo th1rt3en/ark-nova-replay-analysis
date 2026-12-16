@@ -7,6 +7,7 @@ import { el } from './util.js';
 import { labelNode } from './log-labels.js';
 import { shortDraw, stepText } from './frames.js';
 import { goFree } from './playback.js';
+import { cardAnimationsBusy } from './card-motion.js';
 
 const BASE_MS = 1000;                                                        // one line at 1x
 let run = null;
@@ -41,7 +42,13 @@ export function passSteps(from, to) {
     if (i !== S.step) { run.at = i; goFree(i, 0, true); }                   // (a move's sub-steps: the board walks with its lines, fork.js `expandSubSteps`)
     box.replaceChildren(labelNode(shortDraw(l), s));
     document.body.classList.add('barpass');
-    run.timer = setTimeout(next, BASE_MS / Math.max(.1, Number(S.animationSpeed) || 1));
+    const t0 = performance.now(), hold = BASE_MS / Math.max(.1, Number(S.animationSpeed) || 1);
+    const rest = () => {                                                    // (a line of cards on their way, the starting hands or a targeted draw such as Lagoon's person sponsor: the next line waits until they have landed, 20 s at most, as playback.js `personChain`)
+      if (!run) return;
+      if (run.k < lines.length && performance.now() - t0 < 20000 && cardAnimationsBusy()) { run.timer = setTimeout(rest, 80); return; }
+      next();
+    };
+    run.timer = setTimeout(rest, hold);
   };
   next();
 }

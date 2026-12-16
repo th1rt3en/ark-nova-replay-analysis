@@ -170,3 +170,30 @@ def test_a_sponsor_s_break_income_names_the_sponsor_not_the_map():
         if checked >= 3:
             break
     assert checked, "no sponsor income was collected in the sample games"
+
+
+def test_every_reward_of_the_reputation_track_has_the_source_reputation_bonus():
+    """Owner 2026-12-13: the upgrade (5), worker (8), card (10, 13), conservation (11, 14), X token (12, 15) of the reputation track are logged "(reputation bonus)"."""
+    import dataclasses
+    from ark_nova.engine import game
+    from ark_nova.engine.game import apply, legal_actions
+    from ark_nova.engine.state import Prompt
+    from ark_nova.live import bgalog
+    from tests.test_engine_turn import _animals_state
+    s = _animals_state(level=2, slot=5)
+    s.config = dataclasses.replace(s.config, confirm_turns=True)
+    p = s.players[0]
+    for c in p.action_cards:
+        if c.type == "cards":
+            c.level = 2
+    p.reputation, p.conservation, p.x_tokens, p.appeal = 4, 10, 0, 20
+    s.prompt = Prompt(kind="effects", player=0, args={"pending": [], "resume": {"kind": "end", "seat": 0}})
+    game._gain(s, 0, reputation=11)
+    lines = []
+    for _ in range(8):
+        act = legal_actions(s)[0]
+        old, s = s, apply(s, act)
+        lines.append(bgalog.texts(old, act, s, ["A", "B"])["full"])
+        if not (s.prompt.args.get("pending") or []):
+            break
+    assert len(lines) >= 7 and all(x.endswith("(reputation bonus)") for x in lines), lines
