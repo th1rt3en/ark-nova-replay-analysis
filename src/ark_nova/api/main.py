@@ -2,6 +2,7 @@
 import dataclasses
 import functools
 import gzip
+import time
 import hashlib
 import hmac
 import json
@@ -120,6 +121,21 @@ def _gzipped_json(request: Request, packed: bytes, headers: dict) -> Response:
     if "gzip" in request.headers.get("accept-encoding", "").lower():
         return Response(content=packed, media_type="application/json", headers={**headers, "Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
     return Response(content=gzip.decompress(packed), media_type="application/json", headers=headers)
+
+
+class _Timer:
+    """The phases of one request for the `Server-Timing` header (the browser's network tab shows them): index, store, log, build, ... in ms."""
+    def __init__(self):
+        self.parts, self.t = [], time.perf_counter()
+
+    def mark(self, name: str) -> None:
+        now = time.perf_counter()
+        self.parts.append((name, (now - self.t) * 1000))
+        self.t = now
+
+    def put(self, res: Response) -> Response:
+        res.headers["Server-Timing"] = ", ".join(f"{n};dur={d:.0f}" for n, d in self.parts)
+        return res
 
 
 def _not_modified(request: Request, tag: str) -> Response | None:
@@ -532,32 +548,38 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     def get_replay(table_id: int, request: Request):
         """Replay data (players, maps, cards, one state per step) of a logged table, built from the GCS log. A table the extension brought and kept (log in GCS, data in BigQuery)
         is replayed the same way, with the same cache."""
+        timer = _Timer()
         rec = app.state.index.find(table_id)
         if rec is None or not rec.logged:
             rec = _kept_record(table_id)
             if rec is None:
-                return _error(404, "not_logged", "No log has been collected for this table.", table_id=table_id)
+                return timer.put(_error(404, "not_logged", "No log has been collected for this table.", table_id=table_id))
+        timer.mark("index")
         kept = rec.gcs_path.startswith(KEPT)
         digest, name = _replay_name(rec, table_id)
         tag = f'"{REPLAY_VERSION}-replay-{table_id}-{digest}"'      # (the tag follows what the replay is built from: a corrected row of the index or a kept table's new row is a new tag)
         if (cached := _not_modified(request, tag)) is not None:                     # the browser has it: nothing is read or built
             return cached
         packed = _stored(name + ".json.gz")
+        timer.mark("store")
         if packed is None:
             try:
                 raw = _raw_of(rec, table_id)
             except LogNotFound:
-                return _error(502, "log_missing", "The log is indexed but could not be found in storage.", table_id=table_id)
+                return timer.put(_error(502, "log_missing", "The log is indexed but could not be found in storage.", table_id=table_id))
+            timer.mark("log")
             if request.headers.get("x-quick") == "1":                               # the viewer opens on the draft at once and asks for the whole replay next
                 res = _replay(table_id, rec, raw, True)
                 res.headers["Cache-Control"] = "no-store"
-                return res
+                timer.mark("build")
+                return timer.put(res)
             try:
                 packed = _build_full(table_id, rec, raw, name)
             except Exception as e:  # noqa: BLE001 - a log the replay builder cannot handle must not become a 500 page
                 log.exception("replay build failed for table %s", table_id)
-                return _error(500, "replay_failed", f"The replay could not be built ({type(e).__name__}).", table_id=table_id)
-        return _gzipped_json(request, packed, {"ETag": tag, "Cache-Control": EDGE_CACHE_CONTROL if _finished(rec) else CACHE_CONTROL})
+                return timer.put(_error(500, "replay_failed", f"The replay could not be built ({type(e).__name__}).", table_id=table_id))
+            timer.mark("build")
+        return timer.put(_gzipped_json(request, packed, {"ETag": tag, "Cache-Control": EDGE_CACHE_CONTROL if _finished(rec) else CACHE_CONTROL}))
 
     def _replay_name(rec: TableRecord, table_id: int) -> tuple[str, str]:
         """(digest of what the replay is built from, its name in the replay caches without the extension)."""
@@ -1018,6 +1040,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         """Replay of a log the browser brings: {log, index}. `index` is the table info that the extension collected (optional): it gives the Elo of the
         players and stands in for the index, so a table that is not indexed yet can be replayed. With `kept: true` the log is not in the body: it is read from
         the copy kept in GCS (409 `not_kept` when there is none: the page then sends the log)."""
+        timer = _Timer()
         try:
             body = _json_object(await _body(request))               # (gzip or plain)
             kept = bool(body.get("kept"))
@@ -1033,10 +1056,13 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             if raw is None:
                 return _error(409, "not_kept", "No log is kept for this table: send it.", table_id=table_id)
         else:
+            timer.mark("body")
             errors = await run_in_threadpool(verify_log, raw, table_id)
             if errors:
                 return JSONResponse(status_code=422, content={"status": "invalid", "message": errors[0], "errors": errors})
-        rec = _record_for_upload(table_id, index_info, base_projects, seen_maps)
+            timer.mark("verify")
+        rec = await run_in_threadpool(_record_for_upload, table_id, index_info, base_projects, seen_maps)      # (a thread: the index lookup may ask BigQuery, which must not hold up the other requests)
+        timer.mark("index")
         if rec is None:
             return _error(422, "invalid", "The table info is about another table.", table_id=table_id)
         if not quick:                                          # (kept for the project on a thread of its own, while the replay is built: the player does not wait for it)
@@ -1045,7 +1071,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
                 return view["base_projects"], {"maps": rec.player_maps, "elos": rec.elos, "elos_after": rec.elos_after, "elo_changes": rec.elo_changes,
                                                "same_map": rec.same_map, "marine_worlds": bool(view["marine_worlds"]), "peaceful": rec.peaceful}
             app.state.contributions.submit(table_id, None if kept else raw, keep_data)       # (a log that is kept already: only a row with the maps is added, when there is none)
-        return await run_in_threadpool(_replay, table_id, rec, raw, quick)
+        res = await run_in_threadpool(_replay, table_id, rec, raw, quick)
+        timer.mark("build")
+        return timer.put(res)
 
     @app.post("/api/tables/{table_id}/verify")
     async def verify(table_id: int, request: Request):
