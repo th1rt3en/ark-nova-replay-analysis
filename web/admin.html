@@ -12,6 +12,22 @@
 <link rel="stylesheet" href="/css/park-fonts.css">
 <link rel="stylesheet" href="/css/poster-page.css">
 <link rel="stylesheet" href="/css/poster-content.css">
+<style>
+/* the account picker of the Roles tab (js/admin.js): the matches as you type */
+.picker { position: relative; display: inline-block; }
+.picklist { position: absolute; z-index: 20; left: 0; top: calc(100% + 4px); min-width: 100%; width: max-content; max-width: 28rem; margin: 0; padding: .25rem 0; list-style: none;
+  background: var(--paper, #fff8e6); color: var(--ink, #17262b); border: 3px solid var(--ink, #17262b); border-radius: 12px; box-shadow: 0 4px 0 var(--ink, #17262b); }
+.picklist li { display: flex; gap: .8rem; align-items: baseline; padding: .35rem .8rem; cursor: pointer; }
+.picklist li[aria-selected="true"], .picklist li:hover { background: rgba(240, 112, 48, .18); }
+.picklist li .pid { color: #52666B; font-size: .85em; font-variant-numeric: tabular-nums; }
+.picklist li .proles { margin-left: auto; color: #7a3b00; font-size: .85em; font-weight: 700; }
+.picklist li.none { cursor: default; color: #52666B; }
+/* the tabs (js/admin.js; the open tab is the address's #roles / #casting / #tournaments / #games) */
+.admintabs { display: flex; gap: .4rem; flex-wrap: wrap; margin: 1rem 0 .4rem; }
+.admintabs button { padding: .35rem 1.1rem .4rem; border: 3px solid var(--ink, #17262b); border-radius: 999px; background: var(--paper, #fff8e6); color: var(--ink, #17262b);
+  box-shadow: 0 3px 0 var(--ink, #17262b); font: 700 16px 'Park Label', system-ui, sans-serif; cursor: pointer; }
+body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-selected="true"] { background: var(--sun, #f07030); color: #fff; text-shadow: 0 2px 0 rgba(23, 38, 43, .45); }
+</style>
 </head>
 <body class="landing poster m-editor">
 <p class="small"><a href="/">&larr; Park Nova</a></p>
@@ -21,10 +37,18 @@
 <div id="login" hidden class="banner"><span>Log in with an admin account.</span><button type="button" class="go" id="loginbtn">Log in / Sign up</button></div>
 <p id="denied" hidden class="muted">This page is for admins.</p>
 
-<section id="roles" hidden>
+<div id="adminui" hidden>
+<nav class="admintabs" role="tablist" aria-label="Admin">
+  <button type="button" role="tab" data-tab="roles">Roles</button>
+  <button type="button" role="tab" data-tab="casting">Casting</button>
+  <button type="button" role="tab" data-tab="tournaments">Tournaments</button>
+  <button type="button" role="tab" data-tab="games">Games</button>
+</nav>
+<div class="tabpanel" role="tabpanel" data-panel="roles">
+<section id="roles">
   <h2>Roles</h2>
   <form id="grant" class="row">
-    <input id="who" placeholder="Username or account id" autocomplete="off" required maxlength="40">
+    <span class="picker"><input id="who" type="text" placeholder="Type a username or account id" autocomplete="off" required maxlength="40" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="wholist"><ul id="wholist" class="picklist" role="listbox" hidden></ul></span>
     <select id="role"><option value="caster">caster</option><option value="admin">admin</option></select>
     <button type="submit" class="go">Grant</button>
   </form>
@@ -32,7 +56,28 @@
   <div id="holders" aria-live="polite">Loading&hellip;</div>
 </section>
 
-<section id="tourbox" hidden>
+<section id="auditbox">
+  <h2>Roles audit log</h2>
+  <div id="audit">Loading&hellip;</div>
+</section>
+</div>
+<div class="tabpanel" role="tabpanel" data-panel="casting" hidden>
+<section id="castreqs">
+  <h2>Caster requests</h2>
+  <p class="muted small">Approve at most 4 casters per match (a series registration counts in each of its games). You cannot decide on the casters of a match you play in, nor on your own request. A warning is a hint of a second account, not a proof.</p>
+  <p class="msg" id="cmsg" role="alert"></p>
+  <div id="reqs">Loading&hellip;</div>
+</section>
+
+<section id="castlog">
+  <h2>Caster view unlocks</h2>
+  <p class="muted small">Every attempt to open the caster view, newest first. A refusal names its reason here only (the page that tried got one plain refusal). A player's attempt shows as "seated". Five wrong passphrases lock a caster out of that game until an admin who does not play it clears the lock.</p>
+  <p class="msg" id="lmsg" role="alert"></p>
+  <div id="unlocks">Loading&hellip;</div>
+</section>
+</div>
+<div class="tabpanel" role="tabpanel" data-panel="tournaments" hidden>
+<section id="tourbox">
   <h2>Tournaments</h2>
   <form id="newtour" class="row">
     <input id="tname" placeholder="Tournament name" maxlength="80" required>
@@ -53,25 +98,14 @@
   <p class="msg" id="tmsg" role="alert"></p>
   <div id="tlist"></div>
 </section>
-
-<section id="castreqs" hidden>
-  <h2>Caster requests</h2>
-  <p class="muted small">Approve at most 4 casters per match (a series registration counts in each of its games). You cannot decide on the casters of a match you play in, nor on your own request. A warning is a hint of a second account, not a proof.</p>
-  <p class="msg" id="cmsg" role="alert"></p>
-  <div id="reqs">Loading&hellip;</div>
+</div>
+<div class="tabpanel" role="tabpanel" data-panel="games" hidden>
+<section id="gamesbox">
+  <h2>Games</h2>
+  <p class="muted">Pausing the clocks of a tournament game and taking back moves that the engine got wrong are being built.</p>
 </section>
-
-<section id="castlog" hidden>
-  <h2>Caster view unlocks</h2>
-  <p class="muted small">Every attempt to open the caster view, newest first. A refusal names its reason here only (the page that tried got one plain refusal). A player's attempt shows as "seated". Five wrong passphrases lock a caster out of that game until an admin who does not play it clears the lock.</p>
-  <p class="msg" id="lmsg" role="alert"></p>
-  <div id="unlocks">Loading&hellip;</div>
-</section>
-
-<section id="auditbox" hidden>
-  <h2>Audit log</h2>
-  <div id="audit">Loading&hellip;</div>
-</section>
+</div>
+</div>
 </main>
 <script type="module" src="/js/admin.js"></script>
 <script type="module" src="/js/account.js"></script>

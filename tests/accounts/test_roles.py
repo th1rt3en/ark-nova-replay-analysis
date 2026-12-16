@@ -151,6 +151,36 @@ def test_an_admin_grants_and_revokes_through_the_routes():
     assert bad.status_code == 403 and bad.json()["status"] == "bad_origin"
 
 
+def test_the_account_picker_finds_confirmed_accounts_as_you_type(store):
+    svc, (alice, ali, bob) = accounts(store, "Alice", "Ali Baba", "Bob Alison")
+    svc.register("Alina", GOOD, None, "", email="alina@example.com")                      # (never confirmed: cannot log in, not offered)
+    gone = make_account(svc, "Alistair")[0]
+    svc.delete(gone, GOOD)
+    assert [a.username for a in store.search_accounts("ali", 10)] == ["Ali Baba", "Alice", "Bob Alison"]       # (starts with it, by name; then holds it)
+    assert [a.username for a in store.search_accounts("alice", 10)] == ["Alice"]
+    assert [a.username for a in store.search_accounts("ali", 2)] == ["Ali Baba", "Alice"]
+    assert [a.username for a in store.search_accounts(bob.id.lower(), 10)] == ["Bob Alison"]                 # (an id finds its account)
+    assert store.search_accounts("zzz", 10) == [] and store.search_accounts("", 10) == []
+    roles = RoleService(store)
+    with pytest.raises(AccountError):
+        roles.search(alice, "ali")                                                         # (admins only)
+    store.grant_role(alice.id, "admin", "script", "2026-12-12T10:00:00")
+    assert roles.search(alice, "  ALI ") == [{"account_id": ali.id, "username": "Ali Baba", "roles": []}, {"account_id": alice.id, "username": "Alice", "roles": ["admin"]},
+                                           {"account_id": bob.id, "username": "Bob Alison", "roles": []}]
+    assert roles.search(alice, "%") == [] and roles.search(alice, "") == []                # (no wildcard: % is only a character)
+
+
+def test_the_account_picker_route():
+    c, svc = client()
+    assert c.get("/api/admin/accounts?q=a").status_code == 401
+    login(c, "Alice")
+    assert c.get("/api/admin/accounts?q=a").status_code == 403
+    svc.store.grant_role(svc.store.by_username("alice").id, "admin", "script", "2026-12-12T10:00:00")
+    make_account(svc, "Bobby")
+    r = c.get("/api/admin/accounts?q=bob")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store" and [a["username"] for a in r.json()["accounts"]] == ["Bobby"]
+
+
 def test_no_route_grants_a_role_by_the_admin_secret():
     svc = AccountService(MemoryStore(), None, FastHasher())
     c = TestClient(create_app(Settings(internal_secret="s3cret"), accounts=svc))

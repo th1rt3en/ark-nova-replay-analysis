@@ -340,3 +340,22 @@ describe("email accounts and Google links (migrations/0009)", () => {
         expect(await res("acct.by_id", { id: fresh.id })).toBeNull();
     });
 });
+
+describe("the admin page's account picker (acct.search)", () => {
+    const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+    const make = (username: string, confirmed = "t0") => res("acct.create", { account: account(username, { email: username + "@pick.test", email_lower: username.toLowerCase() + "@pick.test", email_confirmed_at: confirmed }), bga_id: null });
+
+    it("finds confirmed accounts by a part of the name or the start of the id, best first", async () => {
+        await make("Pickali Baba");
+        const alice = await make("Pickalice");
+        await make("Bob Pickalison");
+        await make("Pickalina", "");                                      // never confirmed: not offered
+        const names = async (q: string, limit = 10) => ((await res("acct.search", { q, limit })) as any[]).map((r) => r.username);
+        expect(await names("pickali")).toEqual(["Pickali Baba", "Pickalice", "Bob Pickalison"]);
+        expect(await names("pickalice")).toEqual(["Pickalice"]);
+        expect(await names("pickali", 2)).toEqual(["Pickali Baba", "Pickalice"]);
+        expect(await names(String(alice.id).toLowerCase())).toContain("Pickalice");
+        expect(await names("%")).toEqual([]);
+        expect(await res("acct.search", { q: "" })).toEqual([]);
+    });
+});

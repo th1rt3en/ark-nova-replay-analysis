@@ -127,6 +127,15 @@ const OPS: Record<string, Op> = {
 
     // ---- email and other ways to log in (migrations/0009_email_identities.sql)
     "acct.by_email": (db, a) => first(db, "SELECT * FROM accounts WHERE email_lower = ? AND email_lower != ''", str(a.email_lower)),
+    // the admin page's account picker (the same query as SEARCH_SQL in src/ark_nova/accounts/store.py): ?1 = the text, ?2 = its length, ?3 = the limit
+    "acct.search": async (db, a) => {
+        const q = str(a.q);
+        if (!q) return [];
+        const limit = Math.max(1, Math.min(25, Number(a.limit) || 10));
+        return (await db.prepare("SELECT * FROM accounts WHERE deleted_at = '' AND email_confirmed_at != '' AND (instr(username_lower, ?1) > 0 OR substr(lower(id), 1, ?2) = ?1) "
+            + "ORDER BY CASE WHEN username_lower = ?1 OR lower(id) = ?1 THEN 0 WHEN substr(username_lower, 1, ?2) = ?1 OR substr(lower(id), 1, ?2) = ?1 THEN 1 ELSE 2 END, "
+            + "username_lower LIMIT ?3").bind(q, q.length, limit).all()).results;
+    },
     "acct.set_email": async (db, a) => {
         try {
             await db.prepare("UPDATE accounts SET email = ?, email_lower = ?, email_confirmed_at = ? WHERE id = ?").bind(str(a.email), str(a.email_lower), str(a.confirmed_at), str(a.id)).run();

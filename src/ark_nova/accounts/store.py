@@ -43,6 +43,19 @@ class Account:
     email_confirmed_at: str = ""             # "" = not confirmed: the account cannot log in yet (D4)
 
 
+def search_rank(a: Account, q: str) -> int:
+    """0 = the username or the id is `q`, 1 = the username or the id starts with it, 2 = the username only holds it (the order of `search_accounts`)."""
+    if a.username_lower == q or a.id.lower() == q:
+        return 0
+    return 1 if a.username_lower.startswith(q) or a.id.lower().startswith(q) else 2
+
+
+# the same query in SqliteStore and the Worker's `acct.search` (cloudflare/src/store.ts): keep the two alike
+SEARCH_SQL = ("SELECT * FROM accounts WHERE deleted_at = '' AND email_confirmed_at != '' AND (instr(username_lower, :q) > 0 OR substr(lower(id), 1, :n) = :q) "
+              "ORDER BY CASE WHEN username_lower = :q OR lower(id) = :q THEN 0 WHEN substr(username_lower, 1, :n) = :q OR substr(lower(id), 1, :n) = :q THEN 1 ELSE 2 END, "
+              "username_lower LIMIT :limit")
+
+
 @dataclass(frozen=True)
 class Session:
     token_hash: str
@@ -110,6 +123,10 @@ class AccountStore(Protocol):
 
     # ---- email and other ways to log in (docs/email_sso_plan.md, migration 0009)
     def by_email(self, email_lower: str) -> Optional[Account]: ...
+
+    def search_accounts(self, q: str, limit: int) -> list[Account]:
+        """The confirmed, not deleted accounts whose username holds `q` (already `lookup_name`d) or whose id starts with it: the exact match first, then the
+        usernames that start with it, then the rest, by username; at most `limit` (the admin page's account picker)."""
 
     def set_email(self, account_id: str, email: str, email_lower: str, confirmed_at: str) -> None:
         """Replaces the account's email (confirmed at `confirmed_at`, "" = not yet). Raises EmailTaken when another account has it."""
@@ -307,6 +324,13 @@ class MemoryStore:
     def by_email(self, email_lower):
         with self._lock:
             return next((a for a in self._accounts.values() if email_lower and a.email_lower == email_lower), None)
+
+    def search_accounts(self, q, limit):
+        if not q:
+            return []
+        with self._lock:
+            hits = [a for a in self._accounts.values() if not a.deleted_at and a.email_confirmed_at and (q in a.username_lower or a.id.lower().startswith(q))]
+        return sorted(hits, key=lambda a: (search_rank(a, q), a.username_lower))[:limit]
 
     def set_email(self, account_id, email, email_lower, confirmed_at):
         with self._lock:
@@ -631,6 +655,13 @@ class SqliteStore:
         with self._lock:
             r = self._db.execute("SELECT * FROM accounts WHERE email_lower = ?", (email_lower,)).fetchone()
         return self._acc(r) if r else None
+
+    def search_accounts(self, q, limit):
+        if not q:
+            return []
+        with self._lock:
+            rows = self._db.execute(SEARCH_SQL, {"q": q, "n": len(q), "limit": limit}).fetchall()
+        return [self._acc(r) for r in rows]
 
     def set_email(self, account_id, email, email_lower, confirmed_at):
         try:

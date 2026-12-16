@@ -1,3 +1,8 @@
+## Admin page: tabs and an account picker — 16 December 2026
+
+- `web/admin.html` is split into four tabs (`.admintabs`, `.tabpanel[data-panel]`; the open tab is the hash `#roles` / `#casting` / `#tournaments` / `#games`, `showTab` in `web/js/admin.js`): Roles (the roles + the roles audit log), Casting (caster requests + caster view unlocks), Tournaments, Games (a placeholder: pausing clocks and taking back moves are planned).
+- The Roles tab's account box is a picker (`.picker`, `.picklist`, combobox + listbox roles): as the admin types, `GET /api/admin/accounts?q=` (admins only; confirmed, not deleted accounts whose username holds the text or whose id starts with it, at most 10, exact match first) lists username, id and roles; arrow keys + Enter or a click pick one, and Grant sends the picked account's id after a confirm. Backend: `RoleService.search`, `search_accounts` in the stores (`SEARCH_SQL`; Worker op `acct.search`).
+
 ## Accounts: email signup, password reset by email, Continue with Google — 16 December 2026
 
 - `web/js/account.js`: the login asks "Username or email"; a "Continue with Google" button (a link to `/api/auth/google/start?origin&next&mode`, only when `GET /api/auth/config` says `google`) above the login and signup forms; the signup asks for an email address and ends on "Check your email" (no session: the emailed link logs in); a login refused with `email_unconfirmed` offers "Send the confirmation email again" (`POST /api/auth/email/resend`); "Forgot your password?" sends a link (`POST /api/auth/forgot`, Turnstile when configured). The recovery code views are gone. Exports `call`, `el`, `field`, `bgaChoice`, `authConfig`, `googleUrl`, `openAccountDialog`, `setAccount` for the pages below.

@@ -96,6 +96,9 @@ class D1AccountStore:
     def by_email(self, email_lower):
         return _account(self.c.call("acct.by_email", {"email_lower": email_lower}, retry=True)) if email_lower else None
 
+    def search_accounts(self, q, limit):
+        return [_account(r) for r in self.c.call("acct.search", {"q": q, "limit": int(limit)}, retry=True)] if q else []
+
     def set_email(self, account_id, email, email_lower, confirmed_at):
         try:
             self.c.call("acct.set_email", {"id": account_id, "email": email, "email_lower": email_lower, "confirmed_at": confirmed_at}, retry=True)

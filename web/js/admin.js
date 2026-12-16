@@ -1,6 +1,6 @@
 // [module] The admin page (web/admin.html, docs/casting_plan.md section 3): the holders of the account roles (admin, caster), grant / revoke, and the admins' audit log.
 // The casters' requests (section 5): GET /api/casting/requests, POST /api/casting/registrations/<id>/approve | reject | revoke.
-// GET /api/admin/roles, POST /api/admin/roles {account, role, action: grant | revoke}, GET /api/admin/audit. Everything is drawn as text (never innerHTML): names come from users.
+// GET /api/admin/roles, GET /api/admin/accounts?q= (the account picker), POST /api/admin/roles {account, role, action: grant | revoke}, GET /api/admin/audit. Everything is drawn as text (never innerHTML): names come from users.
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -54,17 +54,79 @@ async function setAccount() {
   const admin = !!(acc && (acc.roles || []).includes('admin'));
   $('login').hidden = !!acc || !me;
   $('denied').hidden = !acc || admin;
-  $('roles').hidden = $('auditbox').hidden = $('tourbox').hidden = $('castreqs').hidden = $('castlog').hidden = !admin;
-  if (admin) { load(); loadTournaments(); loadRequests(); loadUnlocks(); }
+  $('adminui').hidden = !admin;
+  if (admin) { showTab(); load(); loadTournaments(); loadRequests(); loadUnlocks(); }
 }
+
+// The tabs: Roles (roles + their audit log), Casting (requests + the unlock log), Tournaments, Games. The open tab is kept in the address's hash.
+const TABS = ['roles', 'casting', 'tournaments', 'games'];
+function showTab(name = location.hash.slice(1)) {
+  const tab = TABS.includes(name) ? name : 'roles';
+  document.querySelectorAll('.admintabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  document.querySelectorAll('.tabpanel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
+}
+document.querySelectorAll('.admintabs [data-tab]').forEach((b) => {
+  b.onclick = () => { history.replaceState(null, '', '#' + b.dataset.tab); showTab(b.dataset.tab); };
+});
+addEventListener('hashchange', () => showTab());
+
+// The account picker: GET /api/admin/accounts?q= as the admin types (confirmed accounts only); Grant sends the id of the account pickedAcc from the list.
+let pickedAcc = null;                     // {account_id, username, roles} chosen from the list, or null
+let found = [];
+let foundAt = -1;
+let asked = 0;
+function showList(rows, text) {
+  found = rows;
+  foundAt = rows.length ? 0 : -1;
+  const list = $('wholist');
+  list.replaceChildren(...(rows.length ? rows.map((r, i) => {
+    const li = el('li', { role: 'option', id: 'who-' + i }, el('span', {}, r.username), el('span', { className: 'pid' }, r.account_id), el('span', { className: 'proles' }, (r.roles || []).join(', ')));
+    li.setAttribute('aria-selected', String(i === foundAt));
+    li.onmousedown = (e) => { e.preventDefault(); choose(i); };
+    return li;
+  }) : [el('li', { className: 'none' }, `No confirmed account found "${text}".`)]));
+  list.hidden = false;
+  $('who').setAttribute('aria-expanded', 'true');
+}
+function hideList() { $('wholist').hidden = true; $('who').setAttribute('aria-expanded', 'false'); }
+function mark() { [...$('wholist').children].forEach((li, i) => li.setAttribute('aria-selected', String(i === foundAt))); }
+function choose(i) {
+  pickedAcc = found[i] || null;
+  if (pickedAcc) $('who').value = pickedAcc.username;
+  hideList();
+}
+let timer = 0;
+$('who').addEventListener('input', () => {
+  pickedAcc = null;
+  clearTimeout(timer);
+  const text = $('who').value.trim();
+  if (!text) { hideList(); return; }
+  timer = setTimeout(async () => {
+    const n = ++asked;
+    try {
+      const out = await call('GET', '/accounts?limit=10&q=' + encodeURIComponent(text));
+      if (n === asked && $('who').value.trim() === text) showList(out.accounts, text);
+    } catch (e) { if (n === asked) say(e.message); }
+  }, 180);
+});
+$('who').addEventListener('keydown', (e) => {
+  if ($('wholist').hidden || !found.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); foundAt = (foundAt + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length; mark(); }
+  else if (e.key === 'Enter') { e.preventDefault(); choose(foundAt); }
+  else if (e.key === 'Escape') hideList();
+});
+$('who').addEventListener('blur', () => setTimeout(hideList, 120));
 
 $('grant').onsubmit = async (e) => {
   e.preventDefault();
   say('');
+  if (!pickedAcc) { say('Pick an account from the list.'); $('who').focus(); return; }
+  if (!confirm(`Give the role ${$('role').value} to ${pickedAcc.username} (${pickedAcc.account_id})?`)) return;
   try {
-    const out = await call('POST', '/roles', { account: $('who').value.trim(), role: $('role').value, action: 'grant' });
+    const out = await call('POST', '/roles', { account: pickedAcc.account_id, role: $('role').value, action: 'grant' });
     say(out.status === 'held' ? 'That account holds the role already.' : '');
     $('who').value = '';
+    pickedAcc = null;
     await load();
   } catch (err) { say(err.message); }
 };

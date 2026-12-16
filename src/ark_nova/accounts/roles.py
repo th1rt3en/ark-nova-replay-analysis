@@ -100,6 +100,18 @@ class RoleService:
         names = self.store.usernames(sorted({r["account_id"] for r in rows} | {r["granted_by"] for r in rows}))
         return [{**r, "username": names.get(r["account_id"], r["account_id"]), "granted_by_name": names.get(r["granted_by"], r["granted_by"])} for r in rows]
 
+    def search(self, actor: Optional[Account], q, limit: int = 10) -> list[dict]:
+        """The accounts an admin can pick in the Roles tab as they type: {account_id, username, roles} (admins only; at least one character)."""
+        self.require(actor, "admin")
+        key = lookup_name(q)[:40]
+        if not key:
+            return []
+        accs = self.store.search_accounts(key, max(1, min(25, int(limit))))
+        held: dict[str, list[str]] = {}
+        for r in self.store.role_holders():
+            held.setdefault(r["account_id"], []).append(r["role"])
+        return [{"account_id": a.id, "username": a.username, "roles": sorted(held.get(a.id, []))} for a in accs]
+
     def audit(self, actor: Optional[Account], limit: int = 100) -> list[dict]:
         self.require(actor, "admin")
         rows = self.store.audit_log(max(1, min(500, int(limit))))
