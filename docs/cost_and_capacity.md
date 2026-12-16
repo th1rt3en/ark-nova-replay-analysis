@@ -181,3 +181,54 @@ Sources:
 4. **Live: reuse the connection to the Worker** (keep-alive). This cuts the billed wall time per move, about 120 ms of TLS set-ups.
 5. **Two worker processes** would use the second paid vCPU and double the capacity at the same price. But each process has its own caches: the live games' cache, the replay cache and the fork cache. Check `LiveService` across processes before doing it; the keeper's versions already guard against a stale cache.
 6. **Tables that have just ended** cost ~715 MB of BigQuery per cold lookup. An earlier refresh of the index copy, or keeping the misses longer, lowers that.
+
+## 10. The fixes of section 9 in detail (questions of 2026-12-16)
+
+**1. Built replays kept in GCS.**
+- **Size and cost.**
+  - A built replay is 95–115 KB gzipped, so about 10 GB per 100,000 tables.
+  - Storage: about $0.02 / GB-month (5 GB free, about 50,000 tables).
+  - Each first build writes 1 class A operation ($0.005 per 1,000; 5,000 free a month).
+  - Each cold view reads 1 class B operation ($0.0004 per 1,000; 50,000 free).
+  - Reading from Cloud Run in the same region costs nothing.
+  - 10,000 cold views a month ≈ $0.004 in operations, against ≈$12 of Cloud Run vCPU to rebuild them.
+- **Delay.** None added. A read takes about 50–150 ms instead of a 25 s build; the quick view is still sent first while it is read.
+- **Trade-off.** The cache key is the code version (a hash of every file under `src/`), so a deploy makes every stored replay stale: the first view after a deploy builds again. A narrower key (the replay and engine code only) would keep them across most deploys but risks serving a replay built by older code. Old versions pile up unless a lifecycle rule deletes objects after about 30 days.
+
+**2. Fork without a second whole build.**
+- The fork needs the engine state of one step, the labels and the steps before it.
+- The replay build already makes all of these, but throws the states away.
+- **Option a: keep the states in memory with the replay.** About 5–10 MB per table, inside the 1 GiB. It only helps while the same instance is up.
+- **Option b: on a fork, run only the engine up to the fork point.** Take the steps and labels from the cached or stored replay. The engine is 1.4–2.4 s of the 9–10 s build; the rest is `state_view` / `step_options` per step, which a fork does not need. Fork open: ≈18 s → ≈2–4 s on Cloud Run, nothing stored.
+  - Trade-off: a second code path that must give exactly the state the replay shows (needs a test on all of `log_examples/`).
+- **Option c: store the states in GCS beside the replay.** About 1 MB gzipped per table. Fork open ≈0.2 s.
+  - Trade-off: about 10× the storage of point 1, and a slower first build (about +1 s to serialise 500 states).
+
+**3. Gzip the keeper bodies.**
+- Gain: 17 MB → 1.7 MB of egress per live game, about $0.002 per game; the free month goes from ~58 games to ~500.
+- Cost: gzip on Cloud Run ≈0.3–1 ms per move; decompression in the Worker ≈1 ms of Workers CPU (30 M ms included).
+- No visible delay; the transfer is shorter.
+- Trade-off: a change on both sides, in this order:
+  1. the Worker accepts gzip and plain bodies, and checks the signature on the bytes it received;
+  2. then Cloud Run sends gzip.
+
+**4. Keep-alive to the Worker.**
+- Today `urllib` opens a new TCP + TLS connection for each of the 3 keeper calls of a move.
+- **Not measured from Cloud Run.** The estimate is 1–2 round trips of 5–15 ms saved per call, i.e. 20–90 ms less billed wall time per move.
+- The moves get faster; there is no added delay.
+- Trade-off: the pooled client (`httpx.Client` / `urllib3`, thread-safe) must retry a call whose kept connection was closed by the far end. Today only `append` retries. A retry is safe for every keeper route: `append` is guarded by its request id, and the others are reads or idempotent writes.
+
+**Why a table that has just ended costs ~700 MB of BigQuery.**
+- The app looks a table up in this order, and stops at the first that has it:
+  1. The index copy: partitioned by table id, so 10 MB, BigQuery's minimum.
+  2. A table missing from the copy: the newest id in the copy (10 MB, kept 10 min).
+  3. The raw stats table, to check the table exists at all: `SELECT COUNT(*) … WHERE table_id = @id`, about 60 MB.
+  4. The view `all_games_stat`, about 625 MB.
+  5. The log mapping, about 18 MB.
+- Steps 3–5 each read their whole table.
+- **Why the whole table is read.** On-demand BigQuery bills the full columns a query touches unless the table is partitioned or clustered on the filtered column. The raw table is neither. The view is a window function plus a self-join over the raw table, so the `WHERE table_id = …` cannot be pushed inside it: every lookup reads every row.
+- **When it happens.** A table that has been processed into the raw table but is newer than the last refresh of the copy (every 12 h). A table that is not processed yet stops at step 3 (≈70 MB).
+- **Fixes:**
+  - cluster (or partition) `all_games_stat_raw` by `table_id`: a lookup then costs about 10 MB, and the copy's refresh gets cheaper too;
+  - query the raw table with the view's logic and the filter inside;
+  - refresh the copy more often (each refresh reads ≈640 MB).
