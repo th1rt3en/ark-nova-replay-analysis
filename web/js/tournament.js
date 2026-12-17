@@ -1,12 +1,15 @@
 // [module] The public page of a tournament (web/tournament.html?id=TR3; without an id: the list of tournaments), docs/tournament_revamp_plan.md sections 11 and 12.
-// Players sign up themselves here (Sign up / Leave while the sign-up is open, Check in during the check-in), see the entrants and the stages with their series.
-// GET /api/tournaments, GET /api/tournaments/<id>, POST .../register | unregister | check_in. Every time is in the reader's own time zone; everything is drawn as text.
-import { localTime } from './localtime.js';
+// The list groups the tournaments by phase (sign-up open, coming up, underway, finished) as cards with the format, the settings that matter, the sign-up and the viewer's own badge.
+// A tournament's page: the status panel (the viewer's state as a badge, the one thing to do next, the places, sign-up -> check-in -> play), the rules, the entrants, the stages.
+// GET /api/tournaments, GET /api/tournaments/<id>, POST .../register | unregister | check_in | availability. Every time is in the reader's own time zone. Styles: css/tournament.css.
+import { localTime, localShort } from './localtime.js';
+import { openAccountDialog } from './account.js';
 
 const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k !== null && k !== undefined && k !== false)); return n; };
 const id = new URLSearchParams(location.search).get('id') || '';
 const say = (text) => { $('msg').textContent = text || ''; };
+const me = () => window.arkAccount || null;                                     // (undefined until account.js has asked the server; null = logged out)
 
 async function call(method, path, body) {
   const res = await fetch('/api/tournaments' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
@@ -15,20 +18,57 @@ async function call(method, path, body) {
   return data;
 }
 
-const YOU = { registered: 'You signed up: check in when the check-in opens.', confirmed: 'You are an entrant.', waitlisted: 'You are on the waiting list: you move up when a place comes free.',
-  withdrawn: 'You left this tournament.', disqualified: 'You were disqualified from this tournament.' };
+// ---- the viewer's own state: one badge (list cards and the status panel) ----------------------------------------------------------------------
+const ACTIVE = ['registered', 'confirmed', 'waitlisted'];
+function badgeOf(r) {
+  const you = r.you;
+  if (!you) return null;
+  if (you.status === 'confirmed') return { cls: 'in', text: "You're in" };
+  if (you.status === 'registered') return r.check_in_state === 'open' ? { cls: 'act', text: 'Check in now' } : r.check_in_state === 'closed' ? { cls: 'out', text: 'Missed the check-in' } : { cls: 'signed', text: 'Signed up' };
+  if (you.status === 'waitlisted') return { cls: 'wait', text: `Waiting list${you.position ? ' · #' + you.position : ''}` };
+  if (you.status === 'disqualified') return { cls: 'out', text: 'Disqualified' };
+  return null;                                                                   // (withdrawn: like a player who never signed up)
+}
+const badge = (b) => (b ? el('span', { className: 'tbadge ' + b.cls }, b.text) : null);
 
-function regLine(r) {
-  if (r.state === 'none') return 'Players do not sign up for this tournament: the admins choose the entrants.';
-  const parts = [];
-  if (r.state === 'not_open') parts.push(`The sign-up opens ${localTime(r.opens_at)}.`);
-  if (r.state === 'open') parts.push(r.closes_at ? `The sign-up is open until ${localTime(r.closes_at)}.` : 'The sign-up is open.');
-  if (r.state === 'closed') parts.push('The sign-up is closed.');
-  parts.push(`${r.count}${r.cap ? ' of ' + r.cap : ''} players${r.waitlist ? `, ${r.waitlist} on the waiting list` : ''}.`);
-  if (r.check_in) parts.push(`Check-in from ${localTime(r.check_in.opens_at)} to ${localTime(r.check_in.closes_at)}: only the players who checked in play.`);
-  return parts.join(' ');
+// ---- the chips: what kind of game it is, and how full it is --------------------------------------------------------------------------------------
+const cap1 = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+function clockText(tc) {
+  if (tc === 'none') return 'No clock';
+  if (!tc) return 'Normal clock';
+  return tc.speed ? `${cap1(tc.speed)} clock` : `${Math.round(tc.start / 60)} min + ${tc.increment} s`;
+}
+const MODE_CHIP = { 'random-mirrored': 'Same map for both', 'free-select': 'Map pick', ark960: 'Ark960' };
+function chips(s = {}, r = null) {
+  const out = [];
+  if (s.marine_worlds === true) out.push(['Marine Worlds', 'mw']);
+  else if (s.marine_worlds === 'coin') out.push(['Marine Worlds: coin flip', 'mw']);
+  else out.push(['Base game', '']);
+  out.push([clockText(s.time_control), '']);
+  if (MODE_CHIP[s.game_mode]) out.push([MODE_CHIP[s.game_mode], '']);
+  const mo = s.map_options || {};
+  const packs = [mo.pack1 && 'Pack 1', mo.pack2 && 'Pack 2', mo.bdw && 'BDW', mo.alt && 'alt maps'].filter(Boolean);
+  if (packs.length) out.push(['Maps: base + ' + packs.join(', '), '']);
+  if (r && r.state !== 'none') {
+    out.push([r.cap ? `${r.count} / ${r.cap} players` : `${r.count} player${r.count === 1 ? '' : 's'}`, '']);
+    if (r.cap && r.count >= r.cap && r.state === 'open') out.push(['Full: waiting list', 'full']);
+  }
+  return out.map(([t, c]) => el('li', { className: 'tchip' + (c ? ' ' + c : '') }, t));
+}
+function formatLine(stages) {
+  if (!stages.length) return el('p', { className: 'tfmt' }, 'Series set by the admins');
+  const p = el('p', { className: 'tfmt' });
+  stages.forEach((st, i) => p.append(...(i ? [' → '] : []), el('b', {}, st.name), st.format ? ` ${st.format}` : ''));
+  return p;
+}
+function signupLine(r) {
+  if (r.state === 'none') return 'The admins choose the entrants';
+  if (r.state === 'not_open') return `Sign-up opens ${localTime(r.opens_at)}`;
+  if (r.state === 'open') return r.closes_at ? `Sign-up closes ${localTime(r.closes_at)}` : 'Sign-up open';
+  return 'Sign-up closed';
 }
 
+const isMe = (s, x) => !!(me() && s.players && s.players[x] && s.players[x].id === me().id);
 // The standings of a round robin / league (computed by the server from the results: tournaments/standings.py); "decided by" says which tiebreaker settled each place.
 const DECIDED = { points: 'points', series_wins: 'series won', game_diff: 'game record', game_wins: 'games won', h2h: 'head-to-head', sb_series: 'Sonneborn-Berger',
   sb_game: 'Sonneborn-Berger (games)', buchholz: 'Buchholz', tiebreak_match: 'tiebreak match', coin: 'coin flip' };
@@ -38,12 +78,12 @@ function standingsTable(tbl) {
   const t = el('table', { className: 'standings' });
   t.append(el('tr', {}, ...['#', 'Player', 'Played', 'W', 'D', 'L', 'Games', 'Points', ...extra.map((k) => DECIDED[k]), 'Place decided by'].map((h) => el('th', {}, h))));
   for (const r of tbl.rows) {
-    t.append(el('tr', {}, el('td', {}, String(r.rank)), el('td', {}, r.username), el('td', {}, String(r.played)), el('td', {}, String(r.won)), el('td', {}, String(r.drawn)),
+    t.append(el('tr', { className: me() && r.username === me().username ? 'me' : '' }, el('td', {}, String(r.rank)), el('td', {}, r.username), el('td', {}, String(r.played)), el('td', {}, String(r.won)), el('td', {}, String(r.drawn)),
       el('td', {}, String(r.lost)), el('td', {}, `${r.game_wins}-${r.game_losses}`), el('td', {}, num(r.points)), ...extra.map((k) => el('td', {}, num(r[k]))),
       el('td', {}, r.tied ? (r.pending ? 'tied: tiebreak match to play' : 'tied') : DECIDED[r.decided_by] || r.decided_by)));
   }
-  const head = tbl.group ? el('p', {}, el('b', {}, `Group ${tbl.group}`), tbl.complete ? ' · final' : '') : el('p', {}, el('b', {}, 'Table'), tbl.complete ? ' · final' : '');
-  return el('div', {}, head, t, el('p', { className: 'muted small' }, `Points ${tbl.points === 'games' ? 'per game won' : tbl.points === 'series' ? 'per series won' : 'by the format'}; tiebreakers: ${tbl.tiebreakers.map((k) => DECIDED[k]).join(', ') || 'none'}.`));
+  const head = el('p', { className: 'tsub' }, tbl.group ? `Group ${tbl.group}` : 'Table', tbl.complete ? el('span', {}, ' · final') : null);
+  return el('div', {}, head, el('div', { className: 'tscroll' }, t), el('p', { className: 'tnote' }, `Points ${tbl.points === 'games' ? 'per game won' : tbl.points === 'series' ? 'per series won' : 'by the format'}; tiebreakers: ${tbl.tiebreakers.map((k) => DECIDED[k]).join(', ') || 'none'}.`));
 }
 
 // ---- the rules, written from the settings the server enforces (so the page never disagrees with what is played)
@@ -67,16 +107,17 @@ function rulesText(r = {}) {
   if ((r.no_upgrade || []).length) out.push(`${r.no_upgrade.map((t) => CARD[t] || t).join(', ')} cannot be upgraded`);
   return out;
 }
-function settingsText(s = {}) {
-  const tc = s.time_control === 'none' ? 'no clock' : s.time_control ? (s.time_control.speed ? `the ${s.time_control.speed} time control` : `${Math.round(s.time_control.start / 60)} min + ${s.time_control.increment} s a turn`) : 'the normal time control';
+function rulesList(s = {}) {
   const mo = s.map_options || {};
   const packs = ['the base maps', mo.pack1 && 'Map Pack 1', mo.pack2 && 'Map Pack 2', mo.bdw && 'the Board Design Workshop maps', mo.alt === 'include' && 'the alternative maps'].filter(Boolean);
-  return [s.marine_worlds === true ? 'With Marine Worlds' : s.marine_worlds === 'coin' ? 'Marine Worlds or not by a coin flip' : 'Without Marine Worlds', MODE[s.game_mode] || '', tc,
+  const tc = s.time_control === 'none' ? 'no clock' : s.time_control ? (s.time_control.speed ? `the ${s.time_control.speed} time control` : `${Math.round(s.time_control.start / 60)} min + ${s.time_control.increment} s a turn`) : 'the normal time control';
+  return [s.marine_worlds === true ? 'with Marine Worlds' : s.marine_worlds === 'coin' ? 'Marine Worlds or not by a coin flip' : 'without Marine Worlds', MODE[s.game_mode] || '', tc,
     s.peaceful ? 'peaceful mode (the hostile animals use their peaceful effects)' : '', ...rulesText(s.rules), `maps from ${packs.join(', ')}${mo.alt === 'replace' ? ' (the alternative maps in place of 1-8)' : ''}`,
-    { player_a: 'the first player of game 1 is the first-named player', white: 'White goes first in game 1', random: 'the first player of game 1 is drawn' }[s.first_player || 'random'],
-    'later games alternate', 'every game is rated', (s.policies || {}).true_tie === 'draw' ? 'a true tie is a draw' : 'a true tie goes to the player who went second',
-    (s.policies || {}).time_out === 'claim_or_replay' ? "when a clock runs out, the other player claims the win or asks for the game to be played again" : ''].filter(Boolean).join('; ') + '.';
+    { player_a: 'the first player of game 1 is the first-named player', white: 'White goes first in game 1', random: 'the first player of game 1 is drawn' }[s.first_player || 'random'] + '; later games alternate',
+    'every game is rated', (s.policies || {}).true_tie === 'draw' ? 'a true tie is a draw' : 'a true tie goes to the player who went second',
+    (s.policies || {}).time_out === 'claim_or_replay' ? 'when a clock runs out, the other player claims the win or asks for the game to be played again' : ''].filter(Boolean);
 }
+const settingsText = (s) => rulesList(s).join('; ') + '.';
 const TB = { series_wins: 'series won', game_diff: 'game record', game_wins: 'games won', h2h: 'head-to-head (if they all met)', sb_series: 'Sonneborn-Berger', sb_game: 'Sonneborn-Berger per game',
   buchholz: 'Buchholz', tiebreak_match: 'a tiebreak match', coin: 'a coin flip' };
 function stageText(st) {
@@ -104,9 +145,9 @@ function bracket(st, byId, who) {
       const s = byId[sid], m = s.matches.find((x) => x.status === 'open' || x.status === 'started') || s.matches[0];
       const hs = s.spec && s.spec.head_start;                                 // (the head start is in the score: mark it)
       const score = (x) => s.bye ? '' : String(s.score[x]) + (hs && hs.slot === x ? '*' : '');
-      const line = (x) => el('div', { className: 'bline' + (s.winner === x ? ' win' : '') + (!s.players[x] ? ' tbd' : '') }, el('span', {}, who(s, x)), el('span', { title: hs && hs.slot === x ? `includes a ${hs.wins}-0 head start` : '' }, score(x)));
+      const line = (x) => el('div', { className: 'bline' + (s.winner === x ? ' win' : '') + (!s.players[x] ? ' tbd' : '') + (isMe(s, x) ? ' me' : '') }, el('span', {}, who(s, x)), el('span', { title: hs && hs.slot === x ? `includes a ${hs.wins}-0 head start` : '' }, score(x)));
       const inner = el('div', {}, line('a'), line('b'));
-      if (hs) inner.append(el('div', { className: 'bhs muted small' }, `* ${hs.wins}-0 head start`));
+      if (hs) inner.append(el('div', { className: 'bhs' }, `* ${hs.wins}-0 head start`));
       col.append(el('div', { className: 'bbox', title: s.label || '' }, m ? el('a', { href: '/match?id=' + encodeURIComponent(m.id) }, inner) : inner));
     }
     box.append(col);
@@ -143,52 +184,149 @@ function gamesOf(s) {
   return out;
 }
 
-function drawTournament(d) {
-  const t = d.tournament, r = d.registration, you = r.you;
-  document.title = `${t.name} - Park Nova`;
-  $('title').textContent = t.name;
-  $('sub').textContent = t.id;
-  $('regline').textContent = regLine(r);
-  const real = d.stages.filter((st) => !st.virtual);
-  $('rules').replaceChildren(el('p', {}, settingsText(t.settings)), ...(real.length ? [el('ol', {}, ...real.map((st) => el('li', {}, el('b', {}, st.name), ': ', stageText(st))))] : []));
-  $('regyou').textContent = you ? YOU[you.status] || '' : '';
-  const active = you && ['registered', 'confirmed', 'waitlisted'].includes(you.status);
-  $('register').hidden = !(r.open && !active && (!you || you.status !== 'disqualified'));
-  $('register').textContent = r.cap && r.count >= r.cap ? 'Join the waiting list' : 'Sign up';
-  $('unregister').hidden = !(r.open && active);
-  $('checkin').hidden = !(r.check_in_state === 'open' && you && you.status === 'registered');
+// ---- a tournament's status panel: the badge, one sentence on where the viewer stands, the next thing to do --------------------------------------
+function statusPanel(d) {
+  const r = d.registration, you = r.you, phase = d.phase;
+  const st = you && you.status !== 'withdrawn' ? you.status : null;
+  const ci = r.check_in;
+  let big = '', small = '';
+  const show = { login: false, register: false, checkin: false, unregister: false };
+  if (st === 'disqualified') big = 'You were disqualified from this tournament.';
+  else if (st === 'confirmed') {
+    big = phase === 'finished' ? 'You played in this tournament.' : phase === 'underway' ? "You're playing in this tournament." : "You're an entrant: your place is confirmed.";
+    if (phase === 'upcoming') small = ci ? 'You checked in. The first series appear on this page and under Your series once the stage is drawn.' : 'The first series appear on this page and under Your series once the stage is drawn.';
+  } else if (st === 'registered') {
+    if (r.check_in_state === 'open') { big = `The check-in is open until ${localTime(ci.closes_at)}.`; small = 'Check in to keep your place: only the players who check in play.'; show.checkin = true; }
+    else if (r.check_in_state === 'closed') { big = 'The check-in closed before you checked in.'; small = 'Only the players who checked in play.'; }
+    else { big = "You're signed up."; small = ci ? `Check in from ${localTime(ci.opens_at)} to ${localTime(ci.closes_at)}: only the players who check in play.` : ''; }
+  } else if (st === 'waitlisted') {
+    big = you.position ? `You're #${you.position} on the waiting list.` : "You're on the waiting list.";
+    small = 'You move up by yourself when a place comes free.';
+  } else {
+    if (you && you.status === 'withdrawn') small = 'You left this tournament.';
+    if (r.state === 'none') big = 'The admins choose the entrants of this tournament.';
+    else if (r.state === 'not_open') big = `The sign-up opens ${localTime(r.opens_at)}.`;
+    else if (r.state === 'closed') big = 'The sign-up is closed.';
+    else {
+      big = r.closes_at ? `The sign-up is open until ${localTime(r.closes_at)}.` : 'The sign-up is open.';
+      if (r.cap && r.count >= r.cap) small = [small, 'Every place is taken: you can join the waiting list.'].filter(Boolean).join(' ');
+      if (me()) show.register = true; else if (window.arkAccountsEnabled) show.login = true;
+    }
+  }
+  if (r.open && ACTIVE.includes(st)) show.unregister = true;
+  $('statustext').replaceChildren(...[badge(badgeOf(r)) && el('p', {}, badge(badgeOf(r))), el('p', { className: 'tbig' }, big), small && el('p', { className: 'tsmall' }, small)].filter(Boolean));
+  for (const [k, v] of Object.entries(show)) $(k).hidden = !v;
+  $('register').textContent = r.cap && r.count >= r.cap ? 'Join the waiting list' : you && you.status === 'withdrawn' ? 'Sign up again' : 'Sign up';
+  // the places
+  const places = $('places');
+  places.hidden = r.state === 'none';
+  if (!places.hidden) {
+    const kids = [];
+    if (r.cap) kids.push(el('div', { className: 'tbar', role: 'progressbar', ariaValueMin: 0, ariaValueMax: r.cap, ariaValueNow: r.count, ariaLabel: 'Places taken' },
+      el('span', { style: `width: ${Math.min(100, Math.round(100 * r.count / r.cap))}%` })));
+    kids.push(el('small', {}, `${r.cap ? `${r.count} of ${r.cap} places taken` : `${r.count} player${r.count === 1 ? '' : 's'} signed up`}${r.waitlist ? ` · ${r.waitlist} on the waiting list` : ''}`));
+    places.replaceChildren(...kids);
+  }
+  // sign-up -> check-in -> play
+  const steps = $('steps');
+  steps.hidden = r.state === 'none';
+  if (!steps.hidden) {
+    const span = (a, b) => (a && b ? `${localShort(a)} – ${localShort(b)}` : a ? `from ${localShort(a)}` : b ? `until ${localShort(b)}` : '');
+    const items = [['Sign-up', span(r.opens_at, r.closes_at) || (r.state === 'open' ? 'open, no closing date' : ''), r.state === 'open']];
+    if (ci) items.push(['Check-in', span(ci.opens_at, ci.closes_at), r.check_in_state === 'open']);
+    items.push(['Play', phase === 'finished' ? 'finished' : phase === 'underway' ? 'under way' : 'after the draw', phase === 'underway']);
+    steps.replaceChildren(...items.map(([n, w, now]) => el('li', { className: now ? 'now' : '' }, el('b', {}, n + (now ? ' · now' : '')), w)));
+  }
+  // when you can play
+  const active = ACTIVE.includes(st) && phase !== 'finished';
   $('availform').hidden = !active;
   if (active && document.activeElement !== $('avail')) $('avail').value = you.availability || '';
-  const shown = d.entrants.filter((e) => ['registered', 'confirmed', 'waitlisted'].includes(e.status));
-  $('entrants').replaceChildren(shown.length ? el('ol', {}, ...shown.map((e) => el('li', {}, e.username, e.status === 'confirmed' ? '' : e.status === 'registered' ? ' (not checked in)' : ' (waiting list)')))
-    : el('p', { className: 'empty' }, 'Nobody yet.'));
+}
+
+function drawEntrants(d) {
+  const mine = d.registration.you && d.registration.you.entrant;
+  const chip = (e, note) => el('li', { className: (e.id === mine ? 'me' : '') + (e.status === 'waitlisted' ? ' wl' : '') }, e.username, note && el('small', {}, note));
+  const ci = !!d.registration.check_in;
+  const inn = d.entrants.filter((e) => ['registered', 'confirmed'].includes(e.status));
+  const wl = d.entrants.filter((e) => e.status === 'waitlisted').sort((a, b) => (a.signed_up_at || a.created_at || '').localeCompare(b.signed_up_at || b.created_at || ''));
+  const kids = [];
+  if (inn.length) kids.push(el('ul', { className: 'tents' }, ...inn.map((e) => chip(e, e.status === 'registered' && ci ? 'not checked in' : ''))));
+  else kids.push(el('p', { className: 'empty' }, 'Nobody yet.'));
+  if (wl.length) kids.push(el('p', { className: 'tentsub' }, 'Waiting list'), el('ul', { className: 'tents' }, ...wl.map((e, i) => chip(e, '#' + (i + 1)))));
+  $('entrants').replaceChildren(...kids);
+}
+
+function drawStages(d) {
   const byId = Object.fromEntries(d.series.map((s) => [s.id, s]));
   const who = (s, x) => (s.players && s.players[x] ? s.players[x].username : s.slots && s.slots[x] ? (s.slots[x].bye ? 'bye' : `${s.slots[x].take || 'winner'} of ${s.slots[x].from}`) : '?');
   const stages = d.stages.filter((st) => st.series_ids.length || !st.virtual);
+  const seriesItem = (s) => {
+    const link = s.matches.length ? el('a', { href: '/match?id=' + encodeURIComponent(s.matches.find((m) => m.status === 'open')?.id || s.matches[0].id) }, s.label || s.id) : el('span', {}, s.label || s.id);
+    const state = s.status === 'finished' ? (s.bye ? 'bye' : 'finished') : s.status === 'pending' ? 'waiting for the players' : 'playing';
+    const extra = `${s.override ? ` · ${s.override.walkover ? 'walkover' : 'set by an admin'}${s.override.reason ? ' (' + s.override.reason + ')' : ''}` : ''}${s.annulled ? ' · annulled' : ''}${castText(s)}`;
+    return el('li', { className: isMe(s, 'a') || isMe(s, 'b') ? 'me' : '' }, el('div', { className: 'tsline' }, link, el('span', { className: 'tvs' }, `${who(s, 'a')} – ${who(s, 'b')}`),
+      s.bye ? null : el('span', { className: 'tscore' }, `${s.score.a}-${s.score.b}`), el('span', { className: 'tsm' }, `${s.format} · ${state}${extra}`)), gamesOf(s));
+  };
   $('stages').replaceChildren(...(stages.length ? stages.map((st) => {
     const rounds = st.rounds.length ? st.rounds : [{ no: null, name: '' }];
     const isBracket = ['single_elim', 'double_elim', 'playoff'].includes(st.type) && st.draw;
-    return el('div', {}, el('h3', {}, st.name), ...(st.standings || []).map(standingsTable), isBracket ? bracket(st, byId, who) : '', ...rounds.map((rd) => {
+    return el('div', { className: 'tstage' }, el('h3', {}, st.name), ...(st.standings || []).map(standingsTable), isBracket ? bracket(st, byId, who) : null, ...rounds.map((rd) => {
       const list = st.series_ids.map((x) => byId[x]).filter((s) => s && (rd.no === null || s.round === rd.no));
-      return el('div', {}, rd.name ? el('p', {}, el('b', {}, rd.name), rd.deadline ? ` · deadline ${localTime(rd.deadline)}` : '') : '',
-        list.length ? el('ul', {}, ...list.map((s) => el('li', {}, s.matches.length ? el('a', { href: '/match?id=' + encodeURIComponent(s.matches.find((m) => m.status === 'open')?.id || s.matches[0].id) }, s.id) : s.id,
-          ` ${who(s, 'a')} – ${who(s, 'b')} · ${s.format} · ${s.score.a}-${s.score.b}${s.status === 'finished' ? (s.bye ? ' (bye)' : ' · finished') : s.status === 'pending' ? ' · waiting for the players' : ''}`
-          + `${s.override ? ` · ${s.override.walkover ? 'walkover' : 'set by an admin'}${s.override.reason ? ' (' + s.override.reason + ')' : ''}` : ''}${s.annulled ? ' · annulled' : ''}${castText(s)}`, gamesOf(s)))) : el('p', { className: 'empty' }, 'No series yet.'));
+      return el('div', {}, rd.name ? el('p', { className: 'tsub' }, rd.name, rd.deadline ? el('span', {}, ` · deadline ${localTime(rd.deadline)}`) : null) : null,
+        list.length ? el('ul', { className: 'tseries' }, ...list.map(seriesItem)) : el('p', { className: 'empty' }, st.draw ? 'No series in this round.' : 'Not drawn yet.'));
     }));
   }) : [el('p', { className: 'empty' }, 'Nothing yet.')]));
+}
+
+function drawTournament(d) {
+  const t = d.tournament, r = d.registration;
+  document.title = `${t.name} - Park Nova`;
+  $('back').textContent = '← All tournaments'; $('back').href = '/tournament';
+  $('title').textContent = t.name;
+  $('sub').hidden = true;
+  $('fmt').replaceWith(Object.assign(formatLine(d.brief || []), { id: 'fmt' }));
+  $('chips').replaceChildren(...chips(t.settings, r)); $('chips').hidden = false;
+  statusPanel(d);
+  const real = d.stages.filter((st) => !st.virtual);
+  $('rules').replaceChildren(el('ul', { className: 'trules' }, ...rulesList(t.settings).map((x) => el('li', {}, cap1(x)))),
+    ...(real.length ? [el('ol', { className: 'tstagelist' }, ...real.map((st) => el('li', {}, el('span', {}, el('b', {}, st.name), ': ', stageText(st)))))] : []));
+  drawEntrants(d);
+  drawStages(d);
   $('box').hidden = false;
 }
 
-// ---- the viewer's own series with the next thing to do (GET /api/tournaments/mine; hidden when not logged in)
+// ---- the list ------------------------------------------------------------------------------------------------------------------------------------------
+const GROUPS = [['open', 'Sign-up open'], ['upcoming', 'Coming up'], ['underway', 'Underway'], ['finished', 'Finished']];
+function card(t) {
+  return el('a', { className: 'tcard', href: '/tournament?id=' + encodeURIComponent(t.id) },
+    el('div', { className: 'tcardhead' }, el('h3', {}, t.name), badge(badgeOf(t.registration))),
+    formatLine(t.stages || []), el('ul', { className: 'tchips' }, ...chips(t.settings, t.registration)),
+    t.phase === 'upcoming' || t.registration.state === 'open' ? el('p', { className: 'treg' }, signupLine(t.registration)) : null);      // (once it is under way the sign-up is old news)
+}
+function drawList(list) {
+  const box = $('listbox');
+  if (!list.length) { box.replaceChildren(el('section', {}, el('p', { className: 'empty' }, 'No tournaments yet.'))); box.hidden = false; return; }
+  const key = (t) => (t.registration.state === 'open' ? 'open' : t.phase || 'upcoming');
+  box.replaceChildren(...GROUPS.map(([k, name]) => {
+    const items = list.filter((t) => key(t) === k);
+    return items.length ? el('section', { className: 'tgroup' }, el('h2', {}, name, el('span', { className: 'tcount' }, String(items.length))), el('div', { className: 'tcards' }, ...items.map(card))) : null;
+  }).filter(Boolean));
+  box.hidden = false;
+}
+
+// ---- the viewer's own series with the next thing to do (GET /api/tournaments/mine; shown only when there is one)
 async function drawMine() {
+  if (!me()) { $('minebox').hidden = true; return; }
   try {
     const d = await call('GET', '/mine');
-    $('minebox').hidden = !d.series.length && !d.tournaments.length;
-    $('mine').replaceChildren(d.series.length ? el('ul', {}, ...d.series.map((x) => {
+    $('minebox').hidden = !d.series.length;
+    $('mine').replaceChildren(...d.series.map((x) => {
       const text = x.action.text.replace('{time}', x.action.time ? localTime(x.action.time) : '');
       const link = x.action.kind === 'play' && x.action.game_id ? '/play.html?game=' + encodeURIComponent(x.action.game_id) : x.action.match ? '/match?id=' + encodeURIComponent(x.action.match) : '/tournament?id=' + encodeURIComponent(x.tournament.id);
-      return el('li', {}, el('a', { href: link }, text), ` · ${x.tournament.name}${x.label ? ', ' + x.label : ''} · against ${x.opponent || 'a player still to be decided'} · ${x.format} ${x.score.a}-${x.score.b}${x.deadline ? ' · deadline ' + localTime(x.deadline) : ''}`);
-    })) : el('p', { className: 'empty' }, 'No series to play right now.'));
+      const todo = !['wait', 'soon'].includes(x.action.kind);                    // (a series waiting for someone else: a plain line, not a button)
+      return el('li', {}, todo ? el('a', { className: 'btnlink', href: link }, text) : el('a', { className: 'twait', href: link }, text),
+        el('span', { className: 'tmeta' }, `${x.tournament.name}${x.label ? ', ' + x.label : ''} · against ${x.opponent || 'a player still to be decided'} · ${x.format} ${x.score.a}-${x.score.b}${x.deadline ? ' · deadline ' + localTime(x.deadline) : ''}`));
+    }));
   } catch (e) { $('minebox').hidden = true; }
 }
 
@@ -196,11 +334,7 @@ async function load() {
   try {
     if (!id) {
       drawMine();
-      const d = await call('GET', '');
-      $('listbox').hidden = false;
-      $('list').replaceChildren(d.tournaments.length ? el('ul', {}, ...d.tournaments.map((t) => el('li', {}, el('a', { href: '/tournament?id=' + encodeURIComponent(t.id) }, t.name),
-        t.registration.open ? ' · sign-up open' : t.registration.state === 'not_open' ? ` · sign-up opens ${localTime(t.registration.opens_at)}` : '',
-        t.registration.you && ['registered', 'confirmed', 'waitlisted'].includes(t.registration.you.status) ? ' · you are in' : ''))) : el('p', { className: 'empty' }, 'No tournaments yet.'));
+      drawList((await call('GET', '')).tournaments);
       return;
     }
     drawTournament(await call('GET', '/' + encodeURIComponent(id)));
@@ -208,13 +342,21 @@ async function load() {
 }
 $('availform').onsubmit = async (e) => {
   e.preventDefault(); say('');
-  try { await call('POST', `/${encodeURIComponent(id)}/availability`, { text: $('avail').value }); say('Saved: your opponents see it.'); } catch (err) { say(err.message); }
+  const note = $('availnote');
+  try { await call('POST', `/${encodeURIComponent(id)}/availability`, { text: $('avail').value }); note.textContent = 'Saved: your opponents see it.'; note.className = 'saved'; }
+  catch (err) { say(err.message); }
 };
+$('avail').oninput = () => { $('availnote').textContent = 'Shown to your opponents, to help you agree on a time.'; $('availnote').className = ''; };
+$('login').onclick = () => openAccountDialog('login');
 for (const [btn, path] of [['register', 'register'], ['unregister', 'unregister'], ['checkin', 'check_in']]) {
   $(btn).onclick = async () => {
     say('');
-    if (btn === 'unregister' && !confirm('Leave this tournament?')) return;
-    try { await call('POST', `/${encodeURIComponent(id)}/${path}`, {}); load(); } catch (e) { say(e.status === 401 ? 'Log in first (top right).' : e.message); }
+    if (btn === 'unregister' && !confirm('Leave this tournament? You lose your place.')) return;
+    $(btn).disabled = true;
+    try { await call('POST', `/${encodeURIComponent(id)}/${path}`, {}); await load(); }
+    catch (e) { if (e.status === 401) openAccountDialog('login'); else say(e.message); }
+    finally { $(btn).disabled = false; }
   };
 }
+document.addEventListener('account-changed', () => load());                   // (logging in or out changes the viewer's own state)
 load();

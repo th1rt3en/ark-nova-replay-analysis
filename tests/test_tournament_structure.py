@@ -212,3 +212,21 @@ def test_a_check_in_turns_a_signed_up_player_into_an_entrant_and_an_admin_can_st
     assert bad.json()["status"] == "bad_registration"
     assert w.admin.post(f"/api/tournaments/{w.tid}", json={"registration": {"cap": 1}}).json()["status"] == "bad_registration"
     assert _ok(w.admin.post(f"/api/tournaments/{w.tid}", json={"registration": False}))["registration"] is None
+
+
+def test_the_list_gives_each_tournament_its_phase_and_stage_formats_and_a_waiting_player_their_place_in_the_queue():
+    w = Cup()
+    _ok(w.admin.post(f"/api/tournaments/{w.tid}", json={"registration": {"closes_at": _iso(w, 600), "cap": 2}, "reason": "sign-up"}))
+    w.stage(type="manual")
+    for c in (w.alice, w.bob, w.cat, w.dan):
+        _ok(c.post(f"/api/tournaments/{w.tid}/register", json={}))
+    row = _ok(w.dan.get("/api/tournaments"))["tournaments"][0]
+    assert row["phase"] == "upcoming" and row["stages"] == [{"name": "Final Four", "type": "manual", "format": None}]
+    assert row["registration"]["you"] == {**row["registration"]["you"], "status": "waitlisted", "position": 2}
+    assert _ok(w.cat.get(f"/api/tournaments/{w.tid}"))["registration"]["you"]["position"] == 1
+    assert "position" not in _ok(w.alice.get("/api/tournaments"))["tournaments"][0]["registration"]["you"]
+    s = w.series("Alice", "Bobby", "Bo1")
+    page = _ok(w.alice.get(f"/api/tournaments/{w.tid}"))
+    assert page["phase"] == "underway" and page["brief"][0]["name"] == "Final Four"
+    w.win(s["id"], "Alice")
+    assert _ok(w.alice.get("/api/tournaments"))["tournaments"][0]["phase"] == "finished"

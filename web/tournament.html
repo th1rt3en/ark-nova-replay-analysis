@@ -12,54 +12,61 @@
 <link rel="stylesheet" href="/css/park-fonts.css">
 <link rel="stylesheet" href="/css/poster-page.css">
 <link rel="stylesheet" href="/css/poster-content.css">
-<style>
-  table.standings { border-collapse: collapse; margin: 4px 0; font-variant-numeric: tabular-nums; }
-  table.standings th, table.standings td { padding: 3px 10px; border-bottom: 1px solid rgba(0, 0, 0, 0.12); text-align: right; }
-  table.standings th:nth-child(2), table.standings td:nth-child(2), table.standings th:last-child, table.standings td:last-child { text-align: left; }
-  .bracket { display: flex; gap: 18px; overflow-x: auto; padding: 4px 0 10px; }
-  .bcol { display: flex; flex-direction: column; justify-content: space-around; gap: 8px; min-width: 190px; }
-  .bcol h4 { margin: 0 0 4px; font-size: 0.9em; }
-  .bbox { border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 6px; padding: 4px 8px; background: rgba(255, 255, 255, 0.55); }
-  .bbox a { text-decoration: none; color: inherit; }
-  .bline { display: flex; justify-content: space-between; gap: 8px; }
-  .bline.win { font-weight: bold; }
-  .bline.tbd { opacity: 0.6; font-style: italic; }
-  .bhs { margin-top: 2px; }
-  .games { margin: 2px 0 6px 1.2em; font-size: 0.92em; }
-</style>
+<link rel="stylesheet" href="/css/tournament.css">
 </head>
 <body class="landing poster m-editor">
-<p class="small"><a href="/">&larr; Park Nova</a></p>
+<p class="small"><a href="/" id="back">&larr; Park Nova</a></p>
 <main class="lobbies">
-<h1 id="title">Tournaments</h1>
-<p class="muted" id="sub"></p>
+<header class="thead">
+  <h1 id="title">Tournaments</h1>
+  <p class="muted" id="sub">Sign up for a tournament, check in when it starts, and follow the brackets and tables.</p>
+  <p class="tfmt" id="fmt" hidden></p>
+  <ul class="tchips" id="chips" hidden></ul>
+</header>
 <p class="msg" id="msg" role="alert"></p>
 
 <section id="minebox" hidden>
   <h2>Your series</h2>
-  <div id="mine"></div>
+  <ul class="tmine" id="mine"></ul>
 </section>
 
-<section id="listbox" hidden>
-  <div id="list"></div>
-</section>
+<div id="listbox" hidden></div>
 
-<section id="box" hidden>
-  <h2>Sign up</h2>
-  <p id="regline"></p>
-  <p id="regyou"></p>
-  <p><button type="button" class="go" id="register" hidden>Sign up</button> <button type="button" class="go" id="checkin" hidden>Check in</button> <button type="button" id="unregister" hidden>Leave the tournament</button></p>
-  <form id="availform" class="row" hidden title="Shown to your opponents: when you can play">
-    <input id="avail" placeholder="When you can play, e.g. evenings CET, weekends any time" size="50" maxlength="200">
-    <button type="submit">Save</button>
-  </form>
-  <h2>Rules</h2>
-  <div id="rules"></div>
-  <h2>Entrants</h2>
-  <div id="entrants"></div>
-  <h2>Stages</h2>
-  <div id="stages"></div>
-</section>
+<div id="box" hidden>
+  <section class="tstatus" id="statusbox" aria-live="polite">
+    <div class="tstatusrow">
+      <div class="tstatustext" id="statustext"></div>
+      <div class="tactions">
+        <button type="button" class="go" id="login" hidden>Log in to sign up</button>
+        <button type="button" class="go" id="register" hidden>Sign up</button>
+        <button type="button" class="go" id="checkin" hidden>Check in now</button>
+        <button type="button" class="danger" id="unregister" hidden>Leave</button>
+      </div>
+    </div>
+    <div class="tplaces" id="places" hidden></div>
+    <ol class="tsteps" id="steps" hidden></ol>
+    <form class="tavail" id="availform" hidden>
+      <label for="avail">When you can play</label>
+      <div class="tavailrow">
+        <input type="text" id="avail" placeholder="e.g. evenings CET, weekends any time" maxlength="200" autocomplete="off">
+        <button type="submit">Save</button>
+      </div>
+      <small id="availnote">Shown to your opponents, to help you agree on a time.</small>
+    </form>
+  </section>
+  <section>
+    <h2>Rules</h2>
+    <div id="rules"></div>
+  </section>
+  <section>
+    <h2>Entrants</h2>
+    <div id="entrants"></div>
+  </section>
+  <section>
+    <h2>Stages</h2>
+    <div id="stages"></div>
+  </section>
+</div>
 </main>
 <script type="module" src="/js/tournament.js"></script>
 <script type="module" src="/js/account.js"></script>

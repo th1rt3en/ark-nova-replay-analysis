@@ -345,9 +345,34 @@ class MatchService:
     def tournaments(self) -> list[dict]:
         return [d for d, _ in self.docs.list("tournament")]
 
+    LIST_SETTINGS = ("marine_worlds", "time_control", "game_mode", "map_options")
+
     def tournament_list(self, acc=None) -> list[dict]:
-        """The tournaments with their sign-up (the viewer's own state in `you`), newest first."""
-        return [{"id": t["id"], "name": t["name"], "registration": self.registration_view(t, acc)} for t in reversed(self.tournaments())]
+        """The tournaments with their sign-up (the viewer's own state in `you`), their stages (name, type, format), a few settings for the cards and the phase
+        (`upcoming`: nothing drawn or played yet; `underway`; `finished`: every stage drawn and every series over), newest first."""
+        with self.docs.reading():
+            return [self._list_row(t, acc) for t in reversed(self.tournaments())]
+
+    def _list_row(self, t: dict, acc) -> dict:
+        stages = [d for d in ((self.docs.get("stage", sid) or (None, 0))[0] for sid in t.get("stage_ids") or []) if d]
+        series = [d for d, _ in self.docs.list("series", tournament_id=t["id"], limit=1000)]
+        return {"id": t["id"], "name": t["name"], "registration": self.registration_view(t, acc), "phase": self._phase(stages, series),
+                "settings": {k: v for k, v in (t.get("settings") or {}).items() if k in self.LIST_SETTINGS}, "stages": self._brief_stages(stages)}
+
+    @staticmethod
+    def _phase(stages: list, series: list) -> str:
+        """`upcoming` (nothing drawn or played yet), `underway`, or `finished` (every stage drawn and every series over)."""
+        live = [s for s in series if s["status"] != "cancelled"]
+        if live and all(s["status"] == "finished" for s in live) and all(st.get("draw") or st["type"] == "manual" for st in stages):
+            return "finished"
+        return "underway" if live or any(st.get("draw") for st in stages) else "upcoming"
+
+    @staticmethod
+    def _brief_stages(stages: list) -> list:
+        """Name, type and the series format of every stage (None for a stage whose series the admins set), for the cards and the page header."""
+        cfg = lambda st: st.get("config") or {}
+        return [{"name": st["name"], "type": st["type"], "format": model.format_label(model.series_spec((cfg(st).get("formats") or {}).get("default") or cfg(st).get("format") or "Bo1"))
+                 if st["type"] != "manual" else None} for st in stages]
 
     # ---- matches and series: creating, editing ------------------------------------------------------------------------------------------
     def _pair(self, a, b) -> tuple:
@@ -1173,7 +1198,9 @@ class MatchService:
         loose = [x["id"] for x in series if not x.get("stage_id")]
         if loose or not out_stages:
             out_stages.append({"id": None, "virtual": True, "type": "manual", "name": "Series" if out_stages else "Matches", "settings": {}, "rounds": [], "series_ids": loose})
-        return {"tournament": {k: v for k, v in t.items() if k != "entries"}, "registration": self.registration_view(t, acc), "stages": out_stages, "entrants": self.entrants(t["id"]), "series": series,
+        raw = [d for d, _ in self.docs.list("series", tournament_id=t["id"], limit=1000)]
+        return {"tournament": {k: v for k, v in t.items() if k != "entries"}, "registration": self.registration_view(t, acc), "stages": out_stages,
+                "phase": self._phase(stages, raw), "brief": self._brief_stages(stages), "entrants": self.entrants(t["id"]), "series": series,
                 "matches": [self.view(d["id"]) for d, _ in self.docs.list("match", tournament_id=t["id"]) if not d.get("series_id")]}
 
     # ---- entrants: the players sign up themselves; an admin can add or remove one as an exception (plan section 11) ---------------------
@@ -1191,6 +1218,9 @@ class MatchService:
         mine = next((d for d in rows if acc is not None and d["account_a"] == acc.id), None)
         out = {"open": False, "state": "none", "count": sum(1 for d in rows if d["status"] in self.ACTIVE), "waitlist": sum(1 for d in rows if d["status"] == "waitlisted"),
                "you": {"entrant": mine["id"], "status": mine["status"], "availability": mine.get("availability", "")} if mine else None}
+        if mine and mine["status"] == "waitlisted":                       # (the place on the waiting list: the longest waiting moves up first, as `_promote` does)
+            order = sorted((d for d in rows if d["status"] == "waitlisted"), key=lambda d: d.get("signed_up_at") or d["created_at"])
+            out["you"]["position"] = 1 + next(i for i, d in enumerate(order) if d["id"] == mine["id"])
         if reg:
             state = model.window_state(reg["opens_at"], reg["closes_at"], now)
             ci = reg.get("check_in")
