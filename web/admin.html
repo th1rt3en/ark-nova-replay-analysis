@@ -89,28 +89,8 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
 <div class="tabpanel" role="tabpanel" data-panel="tournaments" hidden>
 <section id="tourbox">
   <h2>Tournaments</h2>
-  <form id="newtour" class="row">
-    <input id="tname" placeholder="Tournament name" maxlength="80" required>
-    <select id="tfirst" title="Who goes first in a match (and in game 1 of a series)"><option value="random">First player: by chance</option><option value="player_a">First player: the player listed first</option></select>
-    <label><input type="checkbox" id="tmw"> Marine Worlds</label>
-    <label title="No clocks in the games (no overtime claim)"><input type="checkbox" id="tuntimed"> Untimed</label>
-    <input id="torder" placeholder="Upgrades first, e.g. build" size="20" maxlength="80" title="Rule: the action cards whose upgrades must come first, in order (animals, build, cards, sponsors, association); every other upgrade waits until they are done">
-    <input id="tnoup" placeholder="No upgrade, e.g. sponsors" size="20" maxlength="80" title="Rule: action cards that cannot be upgraded in the games">
-    <select id="ttie" title="Policy: a true tie (same score, same tiebreak)"><option value="second">True tie: the second player wins</option><option value="draw">True tie: a draw</option></select>
-    <select id="ttimeout" title="Policy: the opponent's clock has run out"><option value="claim">Time-out: claim the win</option><option value="claim_or_replay">Time-out: claim the win or ask for a replay</option></select>
-    <button type="submit" class="go">Create</button>
-  </form>
-  <form id="fromtpl" class="row" title="A tournament with the settings and stages of a past one; edit it afterwards">
-    <select id="tplkey" aria-label="Template"><option value="">From a template...</option></select>
-    <input id="tplname" placeholder="Name (the template's if empty)" maxlength="80">
-    <input id="tplplayers" type="number" min="2" max="1024" placeholder="Players" title="For the preview: how many players sign up" style="width:6em">
-    <button type="button" id="tplpreview">Preview</button>
-    <button type="submit" class="go">Create from template</button>
-  </form>
   <div class="wzopenbox"><button type="button" class="go" id="wzopen">New tournament, step by step</button><span class="muted small">Stages, formats, maps, rules and sign-up, checked as you go.</span></div>
   <div id="wizard" class="wizard" hidden></div>
-  <p id="tplnote" class="muted small"></p>
-  <div id="tplout"></div>
   <p>
     <select id="tpick"></select>
   </p>
