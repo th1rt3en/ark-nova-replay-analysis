@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/brand/favicon.ico" sizes="any">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<title>Tournaments - Park Nova</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/css/lobbies.css">
+<link rel="stylesheet" href="/css/park-fonts.css">
+<link rel="stylesheet" href="/css/poster-page.css">
+<link rel="stylesheet" href="/css/poster-content.css">
+</head>
+<body class="landing poster m-editor">
+<p class="small"><a href="/">&larr; Park Nova</a></p>
+<main class="lobbies">
+<h1 id="title">Tournaments</h1>
+<p class="muted" id="sub"></p>
+<p class="msg" id="msg" role="alert"></p>
+
+<section id="listbox" hidden>
+  <div id="list"></div>
+</section>
+
+<section id="box" hidden>
+  <h2>Sign up</h2>
+  <p id="regline"></p>
+  <p id="regyou"></p>
+  <p><button type="button" class="go" id="register" hidden>Sign up</button> <button type="button" class="go" id="checkin" hidden>Check in</button> <button type="button" id="unregister" hidden>Leave the tournament</button></p>
+  <h2>Entrants</h2>
+  <div id="entrants"></div>
+  <h2>Stages</h2>
+  <div id="stages"></div>
+</section>
+</main>
+<script type="module" src="/js/tournament.js"></script>
+<script type="module" src="/js/account.js"></script>
+<script type="module" src="/js/notify.js"></script>
+</body>
+</html>

@@ -31,21 +31,33 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
 
     # ---- tournaments
     @app.get("/api/tournaments")
-    async def list_tournaments():
-        rows = await run_in_threadpool(matches.tournaments)
-        return JSONResponse({"tournaments": [{"id": t["id"], "name": t["name"]} for t in rows]}, headers=NO_STORE)
+    async def list_tournaments(request: Request):
+        return JSONResponse({"tournaments": await run_in_threadpool(matches.tournament_list, await who(request))}, headers=NO_STORE)
 
     @app.post("/api/tournaments")
     async def create_tournament(request: Request):
-        return await act(request, matches.create_tournament, body_keys=("name", "settings"))
+        return await act(request, matches.create_tournament, body_keys=("name", "settings", "registration"))
 
     @app.get("/api/tournaments/{tournament_id}")
-    async def get_tournament(tournament_id: str):
-        return JSONResponse(await run_in_threadpool(matches.of_tournament, tournament_id), headers=NO_STORE)
+    async def get_tournament(request: Request, tournament_id: str):
+        return JSONResponse(await run_in_threadpool(matches.of_tournament, tournament_id, await who(request)), headers=NO_STORE)
 
     @app.post("/api/tournaments/{tournament_id}")
     async def edit_tournament(request: Request, tournament_id: str):
-        return await act(request, matches.edit_tournament, tournament_id, body_keys=("name", "settings"))
+        return await act(request, matches.edit_tournament, tournament_id, body_keys=("name", "settings", "registration", "reason"))
+
+    # ---- the players sign up (plan section 11)
+    @app.post("/api/tournaments/{tournament_id}/register")
+    async def register(request: Request, tournament_id: str):
+        return await act(request, matches.register, tournament_id)
+
+    @app.post("/api/tournaments/{tournament_id}/unregister")
+    async def unregister(request: Request, tournament_id: str):
+        return await act(request, matches.unregister, tournament_id)
+
+    @app.post("/api/tournaments/{tournament_id}/check_in")
+    async def check_in(request: Request, tournament_id: str):
+        return await act(request, matches.check_in, tournament_id)
 
     @app.get("/api/tournaments/{tournament_id}/results")
     async def results(request: Request, tournament_id: str):

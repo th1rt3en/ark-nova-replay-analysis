@@ -1,3 +1,9 @@
+## Tournaments: the players sign up themselves — 17 December 2026
+
+Owner 2026-12-17: the players register for a tournament, not the admins (docs/tournament_revamp_plan.md section 11).
+- New page `web/tournament.html` + `web/js/tournament.js` (`/tournament?id=TR3`; without an id the list of tournaments): the sign-up line (opens / closes / cap / check-in, local times), what the viewer is (`#regyou`), the buttons Sign up (or Join the waiting list) / Check in / Leave the tournament, the entrants, the stages with their rounds, deadlines and series (a link to the open game's match page). Laid out like `match.html` (poster page styles).
+- `web/admin.html` / `admin.js`: a Sign-up block (`#regform`: opens, closes, cap, check-in window, reason; `#regoff` turns it off; `drawRegistration`) and a link to the public page (`#tpublic`); the entrant form is now "Add a player by hand" with a note that it is the exception.
+
 ## Tournaments: stages, entrants, series formats and the audit log on the admin page — 17 December 2026
 
 docs/tournament_revamp_plan.md, work packages T0 / T1 (backend + the admin tools; the public tournament pages are T7).

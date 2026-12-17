@@ -274,6 +274,15 @@ function drawStages(d) {
   box.replaceChildren(t);
 }
 
+function drawRegistration(d) {
+  const r = d.registration;
+  $('tpublic').href = '/tournament?id=' + encodeURIComponent(d.tournament.id);
+  $('regnow').textContent = r.state === 'none' ? 'No sign-up: the players cannot sign up themselves.' : `Sign-up ${r.state.replace('_', ' ')} · ${r.count}${r.cap ? ' of ' + r.cap : ''} players${r.waitlist ? ', ' + r.waitlist + ' waiting' : ''}`;
+  if (document.activeElement && $('regform').contains(document.activeElement)) return;
+  $('ropens').value = toLocalInput(r.opens_at); $('rcloses').value = toLocalInput(r.closes_at); $('rcap').value = r.cap || '';
+  $('rciopens').value = toLocalInput(r.check_in && r.check_in.opens_at); $('rcicloses').value = toLocalInput(r.check_in && r.check_in.closes_at);
+}
+
 function drawEntrants(d) {
   if (!d.entrants.length) { $('tentrants').replaceChildren(el('p', { className: 'empty' }, 'No entrants yet.')); return; }
   const t = el('table');
@@ -311,7 +320,7 @@ async function loadTournament() {
   if (!picked) { $('tlist').replaceChildren(); return; }
   try {
     const d = await api('GET', '/tournaments/' + encodeURIComponent(picked));
-    drawStages(d); drawEntrants(d); drawAudit();
+    drawRegistration(d); drawStages(d); drawEntrants(d); drawAudit();
     const t = el('table');
     t.append(el('tr', {}, ...['Match', 'Players', 'Series', 'Status', 'Time', 'Table', 'Result', ''].map((h) => el('th', {}, h))));
     for (const s of d.series) {
@@ -358,6 +367,19 @@ $('newmatch').onsubmit = async (e) => {
     $('pa').value = $('pb').value = $('plabel').value = ''; $('pcoin').checked = false; $('phead').value = '';
     loadTournament();
   } catch (err) { tsay(err.message); }
+};
+$('regform').onsubmit = async (e) => {
+  e.preventDefault(); tsay('');
+  const ci = $('rciopens').value || $('rcicloses').value ? { opens_at: fromLocalInput($('rciopens').value), closes_at: fromLocalInput($('rcicloses').value) } : null;
+  try {
+    await api('POST', `/tournaments/${encodeURIComponent(picked)}`, { registration: { opens_at: fromLocalInput($('ropens').value), closes_at: fromLocalInput($('rcloses').value),
+      cap: $('rcap').value === '' ? null : Number($('rcap').value), check_in: ci }, reason: $('rreason').value.trim() || null });
+    $('rreason').value = ''; tsay('Sign-up saved.'); loadTournament();
+  } catch (err) { tsay(err.message); }
+};
+$('regoff').onclick = async () => {
+  if (!confirm('Turn the sign-up off? The players who signed up stay entrants.')) return;
+  try { await api('POST', `/tournaments/${encodeURIComponent(picked)}`, { registration: false, reason: $('rreason').value.trim() || null }); loadTournament(); } catch (err) { tsay(err.message); }
 };
 $('newstage').onsubmit = async (e) => {
   e.preventDefault(); tsay('');

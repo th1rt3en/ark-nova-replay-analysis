@@ -322,7 +322,8 @@ T0-T3 are enough to run an Ostrich-style monthly tournament. T4-T6 are needed fo
 | T0c Peaceful in live games | built and on dev 2026-12-17 (7ec5082); the board itself shows no badge (no new zones on the board), the lobbies and the join title do |
 | T0d Local time | built and on dev 2026-12-17 (7ec5082): `web/js/localtime.js` already existed; the admin page, the map list and the account dialog use it now |
 | T1 Series formats, per-game settings | built 2026-12-17: specs with a head start (finals only), per-game settings, the hidden coin; `time_control: "none"` and `rated: false` are still to do |
-| T2-T9 | not started |
+| T6 Registration and seeding | the sign-up is built 2026-12-17 (players register / leave / check in, cap, waiting list, admin exceptions, `web/tournament.html`); the seed sources are still to do |
+| T2-T5, T7-T9 | not started (T7: a first public tournament page exists for the sign-up) |
 
 
 ## 14. Decisions taken (2026-12-17)

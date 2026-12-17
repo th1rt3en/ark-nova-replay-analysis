@@ -161,3 +161,54 @@ def test_an_admin_extends_a_deadline_with_a_reason_and_the_players_are_told():
     entry = _ok(w.admin.get(f"/api/tournaments/{w.tid}/audit"))["audit"][0]
     assert entry["action"] == "deadline_extended" and entry["reason"] == "Christmas" and entry["detail"] == {"before": "2026-12-21T00:00+00:00", "after": "2026-12-27T23:00+00:00"} and entry["actor"] == "Carol"
     assert w.alice.post(f"/api/stages/{st['id']}/deadline", json={"round": 1, "deadline": "2026-12-29T00:00:00Z", "reason": "me"}).status_code == 403
+
+
+# ---- the players sign up themselves (plan section 11) ----------------------------------------------------------------------------------
+
+def _iso(w, minutes):
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(w.now[0] + minutes * 60, timezone.utc).isoformat()
+
+
+def test_players_sign_up_themselves_a_full_tournament_has_a_waiting_list_and_a_place_that_comes_free_moves_it_up():
+    w = Cup()
+    assert w.alice.post(f"/api/tournaments/{w.tid}/register", json={}).json()["status"] == "no_registration"
+    _ok(w.admin.post(f"/api/tournaments/{w.tid}", json={"registration": {"opens_at": _iso(w, 10), "closes_at": _iso(w, 600), "cap": 2}, "reason": "sign-up"}))
+    assert w.alice.post(f"/api/tournaments/{w.tid}/register", json={}).json()["status"] == "registration_not_open"
+    w.now[0] += 11 * 60
+    assert TestClient(w.app).post(f"/api/tournaments/{w.tid}/register", json={}).status_code == 401
+    assert _ok(w.alice.post(f"/api/tournaments/{w.tid}/register", json={}))["you"]["status"] == "confirmed"
+    assert _ok(w.alice.post(f"/api/tournaments/{w.tid}/register", json={}))["count"] == 1            # (twice: nothing changes)
+    assert _ok(w.bob.post(f"/api/tournaments/{w.tid}/register", json={}))["you"]["status"] == "confirmed"
+    full = _ok(w.cat.post(f"/api/tournaments/{w.tid}/register", json={}))
+    assert full["you"]["status"] == "waitlisted" and full["count"] == 2 and full["waitlist"] == 1
+    assert "registered" in w.inbox("Catty")
+    left = _ok(w.alice.post(f"/api/tournaments/{w.tid}/unregister", json={}))
+    assert left["you"]["status"] == "withdrawn" and left["count"] == 2 and left["waitlist"] == 0
+    view = _ok(w.cat.get(f"/api/tournaments/{w.tid}"))
+    assert view["registration"]["you"]["status"] == "confirmed" and "entries" not in view["tournament"]
+    assert {e["username"]: e["status"] for e in view["entrants"]} == {"Alice": "withdrawn", "Bobby": "confirmed", "Catty": "confirmed"}
+    w.now[0] += 600 * 60
+    assert w.dan.post(f"/api/tournaments/{w.tid}/register", json={}).json()["status"] == "registration_closed"
+    assert w.bob.post(f"/api/tournaments/{w.tid}/unregister", json={}).json()["status"] == "registration_closed"
+    listed = _ok(w.bob.get("/api/tournaments"))["tournaments"][0]
+    assert listed["registration"]["state"] == "closed" and listed["registration"]["you"]["status"] == "confirmed"
+
+
+def test_a_check_in_turns_a_signed_up_player_into_an_entrant_and_an_admin_can_still_add_or_remove_one():
+    w = Cup()
+    reg = {"closes_at": _iso(w, 60), "check_in": {"opens_at": _iso(w, 60), "closes_at": _iso(w, 120)}}
+    _ok(w.admin.post(f"/api/tournaments/{w.tid}", json={"registration": reg}))
+    assert _ok(w.alice.post(f"/api/tournaments/{w.tid}/register", json={}))["you"]["status"] == "registered"
+    assert w.alice.post(f"/api/tournaments/{w.tid}/check_in", json={}).json()["status"] == "check_in_not_open"
+    w.now[0] += 61 * 60
+    assert w.bob.post(f"/api/tournaments/{w.tid}/check_in", json={}).json()["status"] == "not_signed_up"
+    assert _ok(w.alice.post(f"/api/tournaments/{w.tid}/check_in", json={}))["you"]["status"] == "confirmed"
+    added = _ok(w.admin.post(f"/api/tournaments/{w.tid}/entrants", json={"player": "Danny"}))          # (an exception: the sign-up is closed)
+    assert added["status"] == "confirmed" and "registered" in w.inbox("Danny")
+    _ok(w.admin.post(f"/api/entrants/{added['id']}", json={"status": "withdrawn", "reason": "asked to leave"}))
+    assert _ok(w.admin.get(f"/api/tournaments/{w.tid}"))["registration"]["count"] == 1
+    bad = w.admin.post(f"/api/tournaments/{w.tid}", json={"registration": {"opens_at": _iso(w, 10), "closes_at": _iso(w, 5)}})
+    assert bad.json()["status"] == "bad_registration"
+    assert w.admin.post(f"/api/tournaments/{w.tid}", json={"registration": {"cap": 1}}).json()["status"] == "bad_registration"
+    assert _ok(w.admin.post(f"/api/tournaments/{w.tid}", json={"registration": False}))["registration"] is None

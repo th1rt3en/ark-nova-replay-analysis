@@ -185,26 +185,40 @@ class MatchService:
         return self.accounts.usernames(ids) if ids else {}
 
     # ---- tournaments --------------------------------------------------------------------------------------------------------------------
-    def create_tournament(self, acc, name, settings=None) -> dict:
+    def create_tournament(self, acc, name, settings=None, registration=None) -> dict:
         self._admin(acc)
-        doc = {"id": self.docs.next_id("tournament"), "name": _text(name, "name", True), "settings": check_settings(settings), "stage_ids": [], "created_by": acc.id, "created_at": self._now_iso()}
+        doc = {"id": self.docs.next_id("tournament"), "name": _text(name, "name", True), "settings": check_settings(settings), "stage_ids": [],
+               "registration": _model(model.check_registration, registration), "entries": {}, "created_by": acc.id, "created_at": self._now_iso()}
         self.docs.put("tournament", doc["id"], doc, 0, doc["created_at"])
-        self._audit(acc, doc["id"], "tournament_created", doc["id"], {"name": doc["name"]})
+        self._audit(acc, doc["id"], "tournament_created", doc["id"], {"name": doc["name"], "registration": doc["registration"]})
         return doc
 
-    def edit_tournament(self, acc, tournament_id, name=None, settings=None) -> dict:
+    def edit_tournament(self, acc, tournament_id, name=None, settings=None, registration=None, reason=None) -> dict:
+        """The name, the default settings, or how players sign up (`registration`: an extended / closed / reopened sign-up is in the audit log). `registration: false` = no sign-up."""
         self._admin(acc)
+        reg = None if registration in (None, False) else _model(model.check_registration, registration)
+        before = {}
 
         def change(t):
+            before.update(name=t["name"], registration=t.get("registration"))
             if name is not None:
                 t["name"] = _text(name, "name", True)
             if settings is not None:
                 t["settings"] = check_settings(settings)
+            if registration is not None:
+                t["registration"] = reg
             return t
-        return self._update("tournament", tournament_id, change)
+        t = self._update("tournament", tournament_id, change)
+        if registration is not None or name is not None:
+            self._audit(acc, t["id"], "tournament_changed", t["id"], {"before": before, "after": {"name": t["name"], "registration": t.get("registration")}}, _text(reason, "reason"))
+        return t
 
     def tournaments(self) -> list[dict]:
         return [d for d, _ in self.docs.list("tournament")]
+
+    def tournament_list(self, acc=None) -> list[dict]:
+        """The tournaments with their sign-up (the viewer's own state in `you`), newest first."""
+        return [{"id": t["id"], "name": t["name"], "registration": self.registration_view(t, acc)} for t in reversed(self.tournaments())]
 
     # ---- matches and series: creating, editing ------------------------------------------------------------------------------------------
     def _pair(self, a, b) -> tuple:
@@ -676,7 +690,7 @@ class MatchService:
             raise TournamentError(401, "login_needed", "Log in first.")
         return [self.view(d["id"], acc) for d, _ in self.docs.list("match", account=acc.id) if d["status"] in ("open", "waiting", "starting", "started")]
 
-    def of_tournament(self, tournament_id) -> dict:
+    def of_tournament(self, tournament_id, acc=None) -> dict:
         """The public view of a tournament: its stages (a tournament of the first system shows one manual stage, `virtual`), entrants, series and single matches."""
         t, _ = self._get("tournament", tournament_id)
         series = [self.series_view(d["id"]) for d, _ in self.docs.list("series", tournament_id=t["id"])]
@@ -685,26 +699,144 @@ class MatchService:
         loose = [x["id"] for x in series if not x.get("stage_id")]
         if loose or not out_stages:
             out_stages.append({"id": None, "virtual": True, "type": "manual", "name": "Series" if out_stages else "Matches", "settings": {}, "rounds": [], "series_ids": loose})
-        return {"tournament": t, "stages": out_stages, "entrants": self.entrants(t["id"]), "series": series,
+        return {"tournament": {k: v for k, v in t.items() if k != "entries"}, "registration": self.registration_view(t, acc), "stages": out_stages, "entrants": self.entrants(t["id"]), "series": series,
                 "matches": [self.view(d["id"]) for d, _ in self.docs.list("match", tournament_id=t["id"]) if not d.get("series_id")]}
 
-    # ---- entrants ------------------------------------------------------------------------------------------------------------------------
+    # ---- entrants: the players sign up themselves; an admin can add or remove one as an exception (plan section 11) ---------------------
+    ACTIVE = ("registered", "confirmed")              # (counted against the cap; `registered` = signed up, waiting for the check-in)
+
     def entrants(self, tournament_id) -> list[dict]:
-        rows = [d for d, _ in self.docs.list("entrant", tournament_id=tournament_id)]
+        rows = [d for d, _ in self.docs.list("entrant", tournament_id=tournament_id, limit=5000)]
         names = self._names([d["account_a"] for d in rows])
         return [{**d, "username": names.get(d["account_a"], d["account_a"])} for d in rows]
 
+    def registration_view(self, t: dict, acc=None) -> dict:
+        reg = t.get("registration")
+        now = self._now_iso()
+        rows = [d for d, _ in self.docs.list("entrant", tournament_id=t["id"], limit=5000)]
+        mine = next((d for d in rows if acc is not None and d["account_a"] == acc.id), None)
+        out = {"open": False, "state": "none", "count": sum(1 for d in rows if d["status"] in self.ACTIVE), "waitlist": sum(1 for d in rows if d["status"] == "waitlisted"),
+               "you": {"entrant": mine["id"], "status": mine["status"]} if mine else None}
+        if reg:
+            state = model.window_state(reg["opens_at"], reg["closes_at"], now)
+            ci = reg.get("check_in")
+            out.update(reg, state=state, open=state == "open", check_in_state=model.window_state(ci["opens_at"], ci["closes_at"], now) if ci else None)
+        return out
+
+    def _entrant_status(self, reg: dict) -> str:
+        return "registered" if reg.get("check_in") else "confirmed"
+
+    def register(self, acc, tournament_id) -> dict:
+        """A logged-in player signs up while the sign-up is open: an entrant (or `registered` until the check-in), or on the waiting list once the cap is reached."""
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in to sign up.")
+        t, _ = self._get("tournament", tournament_id)
+        reg = t.get("registration")
+        if not reg:
+            raise TournamentError(409, "no_registration", "Players do not sign up for this tournament.")
+        state = model.window_state(reg["opens_at"], reg["closes_at"], self._now_iso())
+        if state != "open":
+            raise TournamentError(409, "registration_" + state, "The sign-up has not opened yet." if state == "not_open" else "The sign-up is closed.")
+        old = next((d for d, _ in self.docs.list("entrant", tournament_id=t["id"], account=acc.id)), None)
+        if old is not None and old["status"] != "withdrawn":
+            if old["status"] == "disqualified":
+                raise TournamentError(403, "disqualified", "You were disqualified from this tournament.")
+            return self.registration_view(t, acc)                            # (signed up already: nothing changes)
+        got = {}
+
+        def claim(x):                                                         # the place is taken on the tournament document (one versioned write: two sign-ups at once cannot both get the last place)
+            entries = dict(x.get("entries") or {})
+            taken = sum(1 for v in entries.values() if v in self.ACTIVE)
+            got["status"] = "waitlisted" if reg["cap"] is not None and taken >= reg["cap"] else self._entrant_status(reg)
+            entries[acc.id] = got["status"]
+            return {**x, "entries": entries}
+        self._update("tournament", t["id"], claim)
+        if old is not None:
+            self._update("entrant", old["id"], lambda d: {**d, "status": got["status"], "signed_up_at": self._now_iso()})
+        else:
+            doc = {"id": self.docs.next_id("entrant"), "tournament_id": t["id"], "account_a": acc.id, "status": got["status"], "seed": None, "group": None, "added_by": None,
+                   "created_at": self._now_iso(), "signed_up_at": self._now_iso()}
+            self.docs.put("entrant", doc["id"], doc, 0, doc["created_at"])
+        self._tell([acc.id], {"type": "registered", "tournament": t["id"], "message": f"You are on the waiting list of {t['name']}." if got["status"] == "waitlisted" else
+                              f"You signed up for {t['name']}." + (" Check in when the check-in opens: {time}." if got["status"] == "registered" else ""),
+                              **({"time": reg["check_in"]["opens_at"]} if got["status"] == "registered" else {})})
+        return self.registration_view(self._get("tournament", t["id"])[0], acc)
+
+    def unregister(self, acc, tournament_id) -> dict:
+        """A player leaves while the sign-up is open (after it closes, an admin withdraws them); the first player on the waiting list moves up."""
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        t, _ = self._get("tournament", tournament_id)
+        reg = t.get("registration")
+        if not reg or model.window_state(reg["opens_at"], reg["closes_at"], self._now_iso()) != "open":
+            raise TournamentError(409, "registration_closed", "The sign-up is closed: ask an admin to withdraw you.")
+        mine = next((d for d, _ in self.docs.list("entrant", tournament_id=t["id"], account=acc.id)), None)
+        if mine is None or mine["status"] not in (*self.ACTIVE, "waitlisted"):
+            return self.registration_view(t, acc)
+        was = mine["status"]
+        self._update("tournament", t["id"], lambda x: {**x, "entries": {**(x.get("entries") or {}), acc.id: "withdrawn"}})
+        self._update("entrant", mine["id"], lambda d: {**d, "status": "withdrawn", "left_at": self._now_iso()})
+        if was in self.ACTIVE:
+            self._promote(t["id"])
+        return self.registration_view(self._get("tournament", t["id"])[0], acc)
+
+    def _promote(self, tournament_id: str) -> None:
+        """A place came free: the player longest on the waiting list moves up (and is told)."""
+        t, _ = self._get("tournament", tournament_id)
+        reg = t.get("registration") or {}
+        nxt = min((d for d, _ in self.docs.list("entrant", tournament_id=t["id"], status="waitlisted", limit=5000)), key=lambda d: d.get("signed_up_at") or d["created_at"], default=None)
+        if nxt is None:
+            return
+        status = self._entrant_status(reg)
+        moved = {}
+
+        def claim(x):
+            entries = dict(x.get("entries") or {})
+            if reg.get("cap") is not None and sum(1 for v in entries.values() if v in self.ACTIVE) >= reg["cap"]:
+                return None
+            entries[nxt["account_a"]] = status
+            moved["yes"] = True
+            return {**x, "entries": entries}
+        self._update("tournament", t["id"], claim)
+        if moved:
+            self._update("entrant", nxt["id"], lambda d: {**d, "status": status} if d["status"] == "waitlisted" else None)
+            self._tell([nxt["account_a"]], {"type": "registered", "tournament": t["id"], "message": f"A place came free: you are in {t['name']}." + (" Remember to check in." if status == "registered" else "")})
+
+    def check_in(self, acc, tournament_id) -> dict:
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        t, _ = self._get("tournament", tournament_id)
+        ci = (t.get("registration") or {}).get("check_in")
+        if not ci:
+            raise TournamentError(409, "no_check_in", "This tournament has no check-in.")
+        state = model.window_state(ci["opens_at"], ci["closes_at"], self._now_iso())
+        if state != "open":
+            raise TournamentError(409, "check_in_" + state, "The check-in has not opened yet." if state == "not_open" else "The check-in is closed.")
+        mine = next((d for d, _ in self.docs.list("entrant", tournament_id=t["id"], account=acc.id)), None)
+        if mine is None or mine["status"] not in self.ACTIVE:
+            raise TournamentError(409, "not_signed_up", "You have not signed up (or you are on the waiting list).")
+        if mine["status"] == "registered":
+            self._update("entrant", mine["id"], lambda d: {**d, "status": "confirmed", "checked_in_at": self._now_iso()} if d["status"] == "registered" else None)
+            self._update("tournament", t["id"], lambda x: {**x, "entries": {**(x.get("entries") or {}), acc.id: "confirmed"}})
+        return self.registration_view(self._get("tournament", t["id"])[0], acc)
+
     def add_entrant(self, acc, tournament_id, who, seed=None) -> dict:
-        """An admin adds a player (registration by the players themselves comes with T6)."""
+        """An admin adds a player by hand (an exception: the players sign up themselves). Not counted against the cap's check, but it takes a place."""
         self._admin(acc)
         t, _ = self._get("tournament", tournament_id)
         p = self._account(who)
-        if any(d["account_a"] == p.id and d["status"] not in ("withdrawn",) for d, _ in self.docs.list("entrant", tournament_id=t["id"])):
+        old = next((d for d, _ in self.docs.list("entrant", tournament_id=t["id"], account=p.id)), None)
+        if old is not None and old["status"] in self.ACTIVE:
             raise TournamentError(409, "already_in", f"{p.username} is already an entrant.")
-        doc = {"id": self.docs.next_id("entrant"), "tournament_id": t["id"], "account_a": p.id, "status": "confirmed", "seed": self._seed(seed), "group": None,
-               "added_by": acc.id, "created_at": self._now_iso()}
-        self.docs.put("entrant", doc["id"], doc, 0, doc["created_at"])
+        self._update("tournament", t["id"], lambda x: {**x, "entries": {**(x.get("entries") or {}), p.id: "confirmed"}})
+        if old is not None:
+            doc = self._update("entrant", old["id"], lambda d: {**d, "status": "confirmed", "seed": self._seed(seed) if seed is not None else d["seed"], "added_by": acc.id})
+        else:
+            doc = {"id": self.docs.next_id("entrant"), "tournament_id": t["id"], "account_a": p.id, "status": "confirmed", "seed": self._seed(seed), "group": None,
+                   "added_by": acc.id, "created_at": self._now_iso()}
+            self.docs.put("entrant", doc["id"], doc, 0, doc["created_at"])
         self._audit(acc, t["id"], "entrant_added", doc["id"], {"account": p.id, "username": p.username, "seed": doc["seed"]})
+        self._tell([p.id], {"type": "registered", "tournament": t["id"], "message": f"An admin added you to {t['name']}."})
         return {**doc, "username": p.username}
 
     @staticmethod
@@ -735,6 +867,10 @@ class MatchService:
                 d["group"] = _text(group, "group") or None
             return d
         d = self._update("entrant", entrant_id, change)
+        if status is not None and status != before["status"]:
+            self._update("tournament", d["tournament_id"], lambda x: {**x, "entries": {**(x.get("entries") or {}), d["account_a"]: status}})
+            if before["status"] in self.ACTIVE and status not in self.ACTIVE:
+                self._promote(d["tournament_id"])
         self._audit(acc, d["tournament_id"], "entrant_changed", d["id"], {"before": before, "after": {"status": d["status"], "seed": d["seed"], "group": d["group"]}}, why)
         return d
 

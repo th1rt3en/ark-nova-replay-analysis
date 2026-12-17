@@ -151,3 +151,39 @@ def check_slot(raw):
             return {"from": raw["from"], "take": raw.get("take", "winner")}
         raise ModelError("bad_slot", 'A slot is a player, {"from": "TS12", "take": "winner" | "loser"} or {"bye": true}.')
     return None
+
+
+MAX_CAP = 1024
+
+
+def check_registration(raw) -> Optional[dict]:
+    """How players sign up (plan section 11): {opens_at, closes_at, cap, check_in: {opens_at, closes_at} | None}; None = no sign-up (the admin adds the entrants).
+    A missing opening = open now, a missing closing = open until an admin closes it. With a check-in, a player who signed up is only an entrant once they checked in."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ModelError("bad_registration", "registration is {opens_at, closes_at, cap, check_in} or null.")
+    out = {"opens_at": iso_time(raw.get("opens_at"), "registration opening"), "closes_at": iso_time(raw.get("closes_at"), "registration closing"), "cap": raw.get("cap"), "check_in": None}
+    if out["opens_at"] and out["closes_at"] and out["closes_at"] <= out["opens_at"]:
+        raise ModelError("bad_registration", "The registration closes before it opens.")
+    if out["cap"] is not None and (not isinstance(out["cap"], int) or isinstance(out["cap"], bool) or not 2 <= out["cap"] <= MAX_CAP):
+        raise ModelError("bad_registration", f"The cap is a number of players from 2 to {MAX_CAP}, or null: no cap.")
+    ci = raw.get("check_in")
+    if ci:
+        if not isinstance(ci, dict):
+            raise ModelError("bad_registration", "check_in is {opens_at, closes_at}.")
+        c = {"opens_at": iso_time(ci.get("opens_at"), "check-in opening"), "closes_at": iso_time(ci.get("closes_at"), "check-in closing")}
+        if not c["opens_at"] or not c["closes_at"] or c["closes_at"] <= c["opens_at"]:
+            raise ModelError("bad_registration", "The check-in needs an opening and a later closing.")
+        out["check_in"] = c
+    return out
+
+
+def window_state(opens_at: Optional[str], closes_at: Optional[str], now_iso: str) -> str:
+    """"not_open" | "open" | "closed" for a window of UTC ISO times (minutes; the strings compare in time order)."""
+    now = now_iso[:16]
+    if opens_at and now < opens_at[:16]:
+        return "not_open"
+    if closes_at and now >= closes_at[:16]:
+        return "closed"
+    return "open"

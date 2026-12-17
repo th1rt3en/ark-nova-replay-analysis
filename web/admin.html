@@ -98,6 +98,19 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
     <select id="tpick"></select>
   </p>
   <div id="tdetail" hidden>
+  <p><a id="tpublic" href="#">The public page of this tournament</a> (where the players sign up)</p>
+  <h3>Sign-up</h3>
+  <p class="muted small" id="regnow"></p>
+  <form id="regform" class="row">
+    <label>Opens <input type="datetime-local" id="ropens"></label>
+    <label>Closes <input type="datetime-local" id="rcloses"></label>
+    <label>Cap <input type="number" id="rcap" min="2" max="1024" placeholder="none"></label>
+    <label>Check-in from <input type="datetime-local" id="rciopens"></label>
+    <label>to <input type="datetime-local" id="rcicloses"></label>
+    <input id="rreason" placeholder="Reason (for a change)" maxlength="80">
+    <button type="submit" class="go">Save the sign-up</button>
+    <button type="button" id="regoff">No sign-up</button>
+  </form>
   <h3>Stages</h3>
   <form id="newstage" class="row">
     <input id="sname" placeholder="Stage name, e.g. Final Four" maxlength="80" required>
@@ -106,10 +119,11 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
   </form>
   <div id="tstages"></div>
   <h3>Entrants</h3>
+  <p class="muted small">The players sign up themselves on the public page. Adding a player here is an exception (it ignores the sign-up dates and the cap).</p>
   <form id="newentrant" class="row">
     <input id="ename" placeholder="Player (username)" maxlength="40" required>
     <input id="eseed" type="number" step="any" placeholder="Seed (optional)" aria-label="Seed">
-    <button type="submit" class="go">Add entrant</button>
+    <button type="submit" class="go">Add a player by hand</button>
   </form>
   <div id="tentrants"></div>
   <h3>Series and matches</h3>
