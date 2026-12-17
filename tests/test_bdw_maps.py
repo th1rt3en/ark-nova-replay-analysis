@@ -25,16 +25,30 @@ def test_the_maps_are_data_with_a_full_board():
 
 def test_the_pool_has_the_maps_only_when_asked():
     plain = game.new_game({"game_mode": "free-select", "marine_worlds_flag": False}, ["1", "2"], tail_seed=3)
-    asked = game.new_game({"game_mode": "free-select", "marine_worlds_flag": False, "bdw_maps": True}, ["1", "2"], tail_seed=3)
+    asked = game.new_game({"game_mode": "free-select", "marine_worlds_flag": False, "map_options": {"bdw": True}}, ["1", "2"], tail_seed=3)
     assert not any(m.startswith("BDW") for m in plain.map_select["pool"])
     assert asked.map_select["pool"][-4:] == ["BDW1", "BDW2", "BDW3", "BDW4"]
     s = game.apply(asked, Action(0, "choose_map", {"map": "BDW3"}))
     s = game.apply(s, Action(1, "choose_map", {"map": "BDW4"}))
     assert s.config.maps == ["BDW3", "BDW4"] and [p.map_id for p in s.players] == ["BDW3", "BDW4"]
-    one = game.new_game({"game_mode": "free-select", "marine_worlds_flag": False, "bdw_maps": True, "maps_to_exclude": ["BDW2"]}, ["1", "2"], tail_seed=3)
+    one = game.new_game({"game_mode": "free-select", "marine_worlds_flag": False, "map_options": {"bdw": True}, "maps_to_exclude": ["BDW2"]}, ["1", "2"], tail_seed=3)
     assert "BDW2" not in one.map_select["pool"] and "BDW1" in one.map_select["pool"]
     with pytest.raises(game.IllegalAction):
         game.apply(plain, Action(0, "choose_map", {"map": "BDW1"}))               # a map that is not on offer cannot be picked
+
+
+def test_the_bdw_maps_are_a_map_pack_and_the_old_flag_still_reads():
+    from ark_nova.engine import map_select
+    from ark_nova.engine.state import GameState
+    assert map_select.normalize({"bdw": True}) == {"bdw": True} and map_select.normalize({}, bdw_maps=True) == {"bdw": True}
+    assert map_select.allowed_ids({"bdw": True, "pack1": True})[-4:] == ["BDW1", "BDW2", "BDW3", "BDW4"]
+    assert not any(m.startswith("BDW") for m in map_select.allowed_ids({"pack1": True, "pack2": True, "alt": "include"}))
+    old = game.new_game({"game_mode": "free-select", "marine_worlds_flag": False, "bdw_maps": True}, ["1", "2"], tail_seed=3)        # (the old option of new_game)
+    assert old.config.map_options == {"bdw": True} and not old.config.bdw_maps and old.map_select["pool"][-4:] == ["BDW1", "BDW2", "BDW3", "BDW4"]
+    d = old.to_dict()                                                       # a state saved before the change: the flag, no pack
+    d["config"]["map_options"], d["config"]["bdw_maps"] = {}, True
+    saved = GameState.from_dict(d)
+    assert map_select.pool(saved.config)[-4:] == ["BDW1", "BDW2", "BDW3", "BDW4"]
 
 
 def test_the_association_board_of_each_map():
@@ -313,7 +327,7 @@ def test_construction_yard_only_the_new_spaces_pay_placement_bonuses():
 # ---- the pool, the sandbox, the viewer -------------------------------------------------------------------------------------------------
 
 def test_the_fourth_notepad_space_of_each_map_is_offered():
-    s = game.new_game({"game_mode": "free-select", "marine_worlds_flag": False, "bdw_maps": True}, ["1", "2"], tail_seed=3)
+    s = game.new_game({"game_mode": "free-select", "marine_worlds_flag": False, "map_options": {"bdw": True}}, ["1", "2"], tail_seed=3)
     s = game.apply(game.apply(s, Action(0, "choose_map", {"map": "BDW1"})), Action(1, "choose_map", {"map": "BDW2"}))
     offered = lambda seat: dict(association.notepad_bonuses(s, s.players[seat]))             # noqa: E731
     assert offered(0)[3] == {"type": "project-support", "value": 1} and offered(1)[3] == {"type": "size-5", "value": 1}
@@ -338,9 +352,9 @@ def test_management_zoo_the_project_space_puts_an_unused_base_project_on_the_boa
 def test_the_sandbox_offers_the_maps_only_when_asked_and_the_viewer_draws_them():
     from ark_nova.replay import sandbox
     assert not any(m["id"].startswith("BDW") for m in sandbox.available_maps(False))
-    assert [m["id"] for m in sandbox.available_maps(False, True)][-4:] == ["BDW1", "BDW2", "BDW3", "BDW4"]
-    s, meta = sandbox.new_game(False, ["BDW3", "BDW4"], 0, seed=5, bdw_maps=True)
-    assert s.config.maps == ["BDW3", "BDW4"] and s.config.bdw_maps
+    assert [m["id"] for m in sandbox.available_maps(False, {"bdw": True})][-4:] == ["BDW1", "BDW2", "BDW3", "BDW4"]
+    s, meta = sandbox.new_game(False, ["BDW3", "BDW4"], 0, seed=5, map_options={"bdw": True})
+    assert s.config.maps == ["BDW3", "BDW4"] and s.config.map_options == {"bdw": True} and sandbox.skeleton(s)["map_options"] == {"bdw": True}
     with pytest.raises(sandbox.SandboxError):
         sandbox.new_game(False, ["BDW3", "1"], 0)                                                # not without the option
     view = sandbox.map_view("BDW3")
@@ -353,17 +367,18 @@ def test_a_live_game_can_ask_for_the_maps():
     from ark_nova.live.fake import FakeKeeper
     from ark_nova.live.service import LiveService
     svc = LiveService(FakeKeeper())
-    g = svc.create(bdw_maps=True, game_mode="free-select")
-    assert g["game_id"]
-    snap = svc.keeper.get(g["game_id"]) if hasattr(svc.keeper, "get") else None
+    g = svc.create(map_options={"bdw": True}, game_mode="free-select")
+    assert svc._load(g["game_id"]).state.map_select["pool"][-4:] == ["BDW1", "BDW2", "BDW3", "BDW4"]
+    old = svc.create(bdw_maps=True, game_mode="free-select")                                    # (the old flag: a caller made before the change)
+    assert svc._load(old["game_id"]).state.config.map_options == {"bdw": True}
     plain = svc.create(game_mode="free-select")
-    assert plain["game_id"] != g["game_id"]
+    assert not any(m.startswith("BDW") for m in svc._load(plain["game_id"]).state.map_select["pool"])
 
 
 def test_ark960_can_have_the_maps_in_its_pool():
     from ark_nova.engine import ark960
     assert all(ark960.applicable(m) for m in ("BDW1", "BDW2", "BDW3", "BDW4"))
-    s = game.new_game({"game_mode": "ark960", "marine_worlds_flag": False, "bdw_maps": True, "maps_to_exclude": [m["id"] for m in data.maps()]}, ["1", "2"], tail_seed=9)
+    s = game.new_game({"game_mode": "ark960", "marine_worlds_flag": False, "map_options": {"bdw": True}, "maps_to_exclude": [m["id"] for m in data.maps()]}, ["1", "2"], tail_seed=9)
     assert s.config.maps[0] == s.config.maps[1] and s.config.maps[0].startswith("BDW") and s.players[0].bonus_layout
 
 
@@ -371,8 +386,16 @@ def test_a_lobby_game_can_ask_for_the_maps():
     from ark_nova.live.lobbies import MemoryLobbies as Twin
     lobbies = Twin()
     acct = {"id": "A1", "username": "alice"}
-    v = lobbies.op_create(acct, {"game_mode": "ark960", "marine_worlds": False, "bdw_maps": True})
-    assert v["bdw_maps"] is True and lobbies.op_create({"id": "A2", "username": "bob"}, {"game_mode": "ark960"})["bdw_maps"] is False
+    v = lobbies.op_create(acct, {"game_mode": "ark960", "marine_worlds": False, "map_options": {"bdw": True}})
+    assert v["map_options"] == {"bdw": True} and lobbies.op_create({"id": "A2", "username": "bob"}, {"game_mode": "ark960"})["map_options"] == {}
+    old = lobbies.op_create({"id": "A3", "username": "cat"}, {"game_mode": "ark960", "bdw_maps": True})          # (the old flag of a page made before the change)
+    assert old["map_options"] == {"bdw": True} and "bdw_maps" not in old
+
+
+def test_a_tournament_setting_has_the_pack_and_reads_the_old_flag():
+    from ark_nova.tournaments.service import check_settings
+    assert check_settings({"map_options": {"bdw": True, "pack1": True}}) == {"map_options": {"pack1": True, "bdw": True}}
+    assert check_settings({"bdw_maps": True}) == {"map_options": {"bdw": True}}
 
 
 def test_construction_yard_the_crane_move_is_told_apart_from_a_new_building():

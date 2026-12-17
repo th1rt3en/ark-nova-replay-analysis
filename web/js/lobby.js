@@ -101,7 +101,7 @@ function draw() {
   if (!view || gone) return;
   if (view.status === 'started' && view.game && view.is_member) { location.href = '/play.html?game=' + encodeURIComponent(view.game.game_id); return; }      // (the seat belongs to the account: no key in the link)
   $('title').textContent = `${view.host}'s lobby`;
-  $('sub').replaceChildren(el('span', { className: 'tag' }, view.mode_label + (view.map ? ': ' + view.map : '')), el('span', { className: 'tag' }, view.marine_worlds ? 'Marine Worlds' : 'Base'), ...(view.bdw_maps ? [el('span', { className: 'tag' }, 'BDW map pack')] : []), ...mapOptionTags(view.map_options).map((t) => el('span', { className: 'tag' }, t)), el('span', { className: 'tag' }, view.rated ? 'Rated' : 'Friendly'), ` ${view.players}/${view.seats} players`,
+  $('sub').replaceChildren(el('span', { className: 'tag' }, view.mode_label + (view.map ? ': ' + view.map : '')), el('span', { className: 'tag' }, view.marine_worlds ? 'Marine Worlds' : 'Base'), ...(view.peaceful ? [el('span', { className: 'tag' }, 'Peaceful')] : []), ...mapOptionTags(view.map_options).map((t) => el('span', { className: 'tag' }, t)), el('span', { className: 'tag' }, view.rated ? 'Rated' : 'Friendly'), ` ${view.players}/${view.seats} players`,
     !view.is_member && view.status === 'open' ? el('span', { className: 'note' }, ' · You are looking at this lobby: click an empty seat to join.') : '');
   const refocus = searchBox && document.activeElement === searchBox, caret = refocus ? searchBox.selectionStart : 0;
   $('seats').replaceChildren(...view.seats_detail.map(seatCard));

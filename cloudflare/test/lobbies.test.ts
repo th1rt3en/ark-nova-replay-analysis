@@ -227,16 +227,30 @@ describe("the push", () => {
     });
 });
 
+describe("peaceful mode", () => {
+    it("is kept with the lobby and handed over when the game starts", async () => {
+        const { A: a, B: b } = fresh("peace");
+        const lob = await ok("create", { account: a, settings: { peaceful: true } });
+        expect(lob.peaceful).toBe(true);
+        await ok("join", { account: b, lobby_id: lob.id, seat: 1 });
+        expect((await ok("begin_start", { account: a, lobby_id: lob.id })).peaceful).toBe(true);
+        expect((await ok("create", { account: fresh("peace2").A, settings: {} })).peaceful).toBe(false);
+    });
+});
+
 describe("the BDW map pack option", () => {
     it("is kept with the lobby and handed over when the game starts", async () => {
         const { A: a, B: b } = fresh("bdw");
-        const lob = await ok("create", { account: a, settings: { bdw_maps: true } });
-        expect(lob.bdw_maps).toBe(true);
+        const lob = await ok("create", { account: a, settings: { map_options: { bdw: true, pack1: true } } });
+        expect(lob.map_options).toEqual({ pack1: true, bdw: true });
         await ok("join", { account: b, lobby_id: lob.id, seat: 1 });
         const info = await ok("begin_start", { account: a, lobby_id: lob.id });
-        expect(info.bdw_maps).toBe(true);
+        expect(info.map_options).toEqual({ pack1: true, bdw: true });
         const plain = await ok("create", { account: fresh("bdw2").A, settings: {} });
-        expect(plain.bdw_maps).toBe(false);
+        expect(plain.map_options).toEqual({});
+        const old = await ok("create", { account: fresh("bdw3").A, settings: { bdw_maps: true } });      // (the old flag of a page made before the change)
+        expect(old.map_options).toEqual({ bdw: true });
+        expect(old.bdw_maps).toBeUndefined();
     });
 });
 

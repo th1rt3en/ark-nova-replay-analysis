@@ -188,7 +188,7 @@ class LiveService:
 
     def create(self, marine_worlds: bool = False, tail_seed: int | None = None, game_mode: str | None = None, time_control: dict | None = None, rated: bool = False, account=None,
                seat_accounts: list | None = None, creator_seat: int | None = None, custom_map_record: dict | None = None, bdw_maps: bool = False, map_options: dict | None = None,
-               tournament: dict | None = None) -> dict:
+               tournament: dict | None = None, peaceful: bool = False) -> dict:
         """A new table: returns its id and the secret token of each seat (the tokens are never stored, only their hashes). Seat 0 plays first; the creator gets seat 0 or 1 by chance (`creator_seat`).
         With `seat_accounts` (the account ids by seat, from a lobby) the seats belong to those accounts: their keys are derived from them and no link carries a key.
         `tournament` (a tournament match, `tournaments/service.py`): kept in the config as it is ({match_id, ...}); with `tie_to_second` a true tie goes to seat 1, the player who went second."""
@@ -202,9 +202,9 @@ class LiveService:
             raise IllegalMove(f"the game mode must be one of {list(map_select.MODES)}", 422)
         if mode == custom_map.MODE and not custom_map_record:
             raise IllegalMove("choose a map for the game mode custom-map", 422)
+        map_options = map_select.normalize(map_options, bdw_maps)          # (bdw_maps: the old separate flag of the BDW maps, now the map pack `bdw`; still taken from old callers)
         options = {"game_mode": mode, "marine_worlds_flag": bool(marine_worlds), "confirm_turns": True, **({"custom_map": custom_map_record} if mode == custom_map.MODE else {}),
-                   **({"bdw_maps": True} if bdw_maps and mode != custom_map.MODE else {}),
-                   **({"map_options": map_select.normalize(map_options)} if map_select.normalize(map_options) and mode != custom_map.MODE else {})}
+                   **({"map_options": map_options} if map_options and mode != custom_map.MODE else {}), **({"peaceful": True} if peaceful else {})}    # (peaceful: the hostile abilities get their peaceful effects)
         if mode == ark960.MODE:
             time_control = ark960.time_control()                              # (the time control is part of the mode)
         try:
@@ -263,7 +263,7 @@ class LiveService:
     def lobby(self, game_id: str) -> dict:
         s = self.keeper.state(game_id)
         return {"game_id": game_id, "status": s["status"], "version": s["version"], "names": [x["name"] for x in s["seats"]], "rated": bool(s["config"].get("rated")),
-                "tournament": bool(s["config"].get("tournament"))}         # (a tournament game: the players' cursors go to the casters, cast.js)
+                "peaceful": bool((s["config"].get("options") or {}).get("peaceful")), "tournament": bool(s["config"].get("tournament"))}         # (a tournament game: the players' cursors go to the casters, cast.js)
 
     def study_expire(self, game_id: str) -> dict:
         """Ark960: the study time is over (a page asks for it when its countdown ends). The server checks its own clock; then every seat that is not ready is made ready, so the game
@@ -311,7 +311,7 @@ class LiveService:
         hidden = ark and s["status"] == "waiting"                                # (Ark960: nobody sees the map before the game starts)
         no_projects = hidden or (ark and s["status"] == "playing" and ark960.pre_draft(self._load(game_id).state))      # (nor the base projects before the end of the action card draft)
         study = {"seconds": ark960.study_seconds(), "started_at": s["config"].get("study_started_at"), "now": int(time.time() * 1000)} if ark else None
-        return {"game_id": game_id, "study": study, "clock": tc.view(s["config"]["clock"], int(time.time() * 1000)) if s["config"].get("clock") else None, "status": s["status"], "version": s["version"], "seat": seat, "rated": bool(s["config"].get("rated")), "named": [bool(x["name"]) for x in s["seats"]], "marine_worlds": bool(v.get("marine_worlds")),
+        return {"game_id": game_id, "study": study, "clock": tc.view(s["config"]["clock"], int(time.time() * 1000)) if s["config"].get("clock") else None, "status": s["status"], "version": s["version"], "seat": seat, "rated": bool(s["config"].get("rated")), "named": [bool(x["name"]) for x in s["seats"]], "marine_worlds": bool(v.get("marine_worlds")), "peaceful": bool((s["config"].get("options") or {}).get("peaceful")),
                 "first_player": 0, "players": [{"seat": i, "id": str(i + 1), "name": x["name"] or f"Seat {i + 1}", "color": (v.get("colors") or [None, None])[i]} for i, x in enumerate(s["seats"])],
                 "maps": [] if hidden else v.get("maps") or [], "map_names": {m["id"]: m["name"] for m in _pickable_maps() if m.get("geometry")}, "map_images": {m["id"]: f"/maps/map-{PICTURE_OF.get(m['id'], m['id'])}.jpg" for m in _pickable_maps() if m.get("geometry")}, "map_views": self._map_views() if not v.get("maps") and not hidden else {}, "cards": v.get("cards"), "base_projects": [] if no_projects else v.get("base_projects") or [], "shapes": fork.shapes(), "engine_version": s["engine_version"],
                 "abandon": self.abandon_view(s["config"]), "paused": public_pause(s["config"].get("paused"))}

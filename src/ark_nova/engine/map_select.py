@@ -6,7 +6,8 @@
 - `free-select`: both players pick any map of the pool (the same one is allowed);
 - `ark960`: like `random-mirrored`, on the maps that `ark960.applicable` allows, and the placement bonuses are at random places (`engine/ark960.py`).
 The pool is the maps 1-8 and, with `GameConfig.map_options` (`normalize`): `pack1` adds the maps 9 and 10, `pack2` the maps 11-14 and T1 (the Marine Worlds maps 10-14 only in a Marine Worlds game),
-`alt` = "include" adds the alternative maps 1a-8a, "replace" plays 1a-8a in place of 1-8; the beginner maps 0 / A are never in it; minus `GameConfig.maps_to_exclude`; `GameConfig.bdw_maps` adds the four Board Design Workshop maps BDW1..BDW4. A game that is given its `maps` (a replay, a test) skips all this.
+`alt` = "include" adds the alternative maps 1a-8a, "replace" plays 1a-8a in place of 1-8; the beginner maps 0 / A are never in it; `bdw` adds the four Board Design Workshop maps BDW1..BDW4 (a map pack like the others; the old separate flag `GameConfig.bdw_maps` of saved states is read as `bdw`); minus
+`GameConfig.maps_to_exclude`. A game that is given its `maps` (a replay, a test) skips all this.
 
 `GameState.map_select` (JSON): `mode`, `pool`, `offers` (per seat what it chooses from), `chosen`, `stage` (pick | done). The players pick at the same
 time with `choose_map {map}`.
@@ -30,21 +31,24 @@ PACK2_MAPS = ("11", "12", "13", "14", "T1")
 ALT_CHOICES = ("off", "include", "replace")
 
 
-def normalize(options) -> dict:
-    """The map options of a game: {"pack1": bool, "pack2": bool, "alt": "off" | "include" | "replace"}. Anything else is left out; the default (nothing set) is {}."""
+def normalize(options, bdw_maps: bool = False) -> dict:
+    """The map options of a game: {"pack1": bool, "pack2": bool, "bdw": bool, "alt": "off" | "include" | "replace"}. Anything else is left out; the default (nothing set) is {}.
+    `bdw_maps` is the old separate flag of the BDW maps (requests and states made before the BDW maps became a map pack): it turns `bdw` on."""
     o = options if isinstance(options, dict) else {}
     out = {}
     if o.get("pack1"):
         out["pack1"] = True
     if o.get("pack2"):
         out["pack2"] = True
+    if o.get("bdw") or bdw_maps:
+        out["bdw"] = True
     if o.get("alt") in ("include", "replace"):
         out["alt"] = o["alt"]
     return out
 
 
 def allowed_ids(options) -> list:
-    """The map ids the options allow, in the order of the data: 1-8, the alternative maps (added or in their place), the packs."""
+    """The map ids the options allow, in the order of the data: 1-8, the alternative maps (added or in their place), the packs, then the BDW maps."""
     o = normalize(options)
     have = {m["id"] for m in data.maps() if m.get("geometry")}
     want = set(ALT_MAPS if o.get("alt") == "replace" else BASE_MAPS)
@@ -56,7 +60,8 @@ def allowed_ids(options) -> list:
         want |= set(PACK1_MAPS)
     if o.get("pack2"):
         want |= set(PACK2_MAPS)
-    return [m["id"] for m in data.maps() if m.get("geometry") and m["id"] in want]
+    ids = [m["id"] for m in data.maps() if m.get("geometry") and m["id"] in want]
+    return ids + [m["id"] for m in data.bdw_maps()] if o.get("bdw") else ids
 DEAL = 2
 
 
@@ -67,10 +72,8 @@ class MapSelectError(Exception):
 def pool(config) -> list:
     """The maps of a new game, in the order of the data (the variants 'a' follow the numbers)."""
     excluded = {str(m) for m in (config.maps_to_exclude or [])}
-    ids = [m for m in allowed_ids(getattr(config, "map_options", None)) if m not in UNSUPPORTED_MAPS and m not in excluded
-           and (config.marine_worlds or m not in MARINE_WORLDS_MAPS)]
-    if getattr(config, "bdw_maps", False):                           # the Board Design Workshop maps
-        ids += [m["id"] for m in data.bdw_maps() if m["id"] not in excluded]
+    options = normalize(getattr(config, "map_options", None), getattr(config, "bdw_maps", False))
+    ids = [m for m in allowed_ids(options) if m not in UNSUPPORTED_MAPS and m not in excluded and (config.marine_worlds or m not in MARINE_WORLDS_MAPS)]
     return [m for m in ids if ark960.applicable(m)] if getattr(config, "game_mode", None) == ark960.MODE else ids
 
 

@@ -20,7 +20,8 @@ from ark_nova.tournaments.store import DocStore
 READY_SECONDS = 120                     # a Ready the page has not renewed for this long has lapsed (the page renews it every 30 s)
 STARTING_SECONDS = 60                   # a start that did not finish (a crash between the steps) is given up after this long
 FORMATS = {"Bo1": (1, 1), "Bo2": (2, None), "Bo3": (3, 2), "Bo5": (5, 3), "Bo7": (7, 4)}          # format -> (games, wins needed; None: every game is played)
-SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "bdw_maps", "map_options", "first_player")
+SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "first_player")
+OLD_SETTING_KEYS = ("bdw_maps",)            # taken and folded into map_options.bdw (the BDW maps became a map pack)
 FIRST_PLAYER = ("random", "player_a")
 MAX_TEXT = 80
 
@@ -48,7 +49,7 @@ def check_settings(raw) -> dict:
     """The game options of a tournament / series / match (only the ones given; the later ones override the earlier ones)."""
     if raw is None:
         return {}
-    if not isinstance(raw, dict) or set(raw) - set(SETTING_KEYS):
+    if not isinstance(raw, dict) or set(raw) - set(SETTING_KEYS) - set(OLD_SETTING_KEYS):
         raise TournamentError(422, "bad_settings", f"The settings may hold {', '.join(SETTING_KEYS)}.")
     out = {}
     if "game_mode" in raw and raw["game_mode"] is not None:
@@ -61,11 +62,11 @@ def check_settings(raw) -> dict:
         except tc.ClockError as e:
             raise TournamentError(422, "bad_settings", str(e))
         out["time_control"] = raw["time_control"]
-    for k in ("marine_worlds", "bdw_maps"):
-        if k in raw and raw[k] is not None:
+    for k in ("marine_worlds", "peaceful"):
+        if raw.get(k) is not None:
             out[k] = bool(raw[k])
-    if "map_options" in raw and raw["map_options"] is not None:
-        out["map_options"] = map_select.normalize(raw["map_options"]) or {}
+    if raw.get("map_options") is not None or raw.get("bdw_maps"):
+        out["map_options"] = map_select.normalize(raw.get("map_options"), bool(raw.get("bdw_maps"))) or {}
     if "first_player" in raw and raw["first_player"] is not None:
         if raw["first_player"] not in FIRST_PLAYER:
             raise TournamentError(422, "bad_settings", "first_player is random or player_a.")
@@ -401,7 +402,7 @@ class MatchService:
         t = (self.docs.get("tournament", m["tournament_id"]) or ({}, 0))[0]
         try:
             made = self.live.create(marine_worlds=bool(settings.get("marine_worlds")), game_mode=settings.get("game_mode"), time_control=settings.get("time_control"),
-                                    rated=True, account=accs[0], seat_accounts=seat_ids, bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"),
+                                    rated=True, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"),
                                     tournament={"match_id": m["id"], "tournament_id": m["tournament_id"], "tournament_name": t.get("name", ""), "series_id": m.get("series_id"),
                                                 "game_no": m.get("game_no"), "tie_to_second": True})
             for seat, a in enumerate(accs):

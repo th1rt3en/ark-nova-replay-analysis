@@ -23,7 +23,7 @@ function render(lobbies) {
   for (const l of lobbies) {
     const join = el('a', { href: '/lobby.html?id=' + encodeURIComponent(l.id), className: 'btnlink', title: 'Look at the lobby: you join by clicking an empty seat there' }, l.full ? 'View' : 'Open');       // (opening a lobby does not seat you)
     t.append(el('tr', {}, el('td', {}, l.host), el('td', { className: 'count' }, `${l.players}/${l.seats}`), el('td', {}, l.mode_label + (l.map ? ': ' + l.map : '')),
-      el('td', {}, el('span', { className: 'tag' }, l.marine_worlds ? 'Marine Worlds' : 'Base'), el('span', { className: 'tag' }, l.rated ? 'Rated' : 'Friendly')), el('td', {}, join)));
+      el('td', {}, el('span', { className: 'tag' }, l.marine_worlds ? 'Marine Worlds' : 'Base'), ...(l.peaceful ? [el('span', { className: 'tag' }, 'Peaceful')] : []), el('span', { className: 'tag' }, l.rated ? 'Rated' : 'Friendly')), el('td', {}, join)));
   }
   box.replaceChildren(t);
 }
@@ -72,13 +72,13 @@ async function boot() {
   for (const m of ark) mode.append(el('option', { value: m.id, title: m.description }, m.label));
   const hint = () => { const m = ark.find((x) => x.id === mode.value); setHelp($('modehelp'), m ? m.description : ''); };
   const mapOpts = mapOptionControls();
-  $('mw').parentElement.after(...mapOpts.nodes);
+  $('peaceful').parentElement.after(...mapOpts.nodes);
   mode.onchange = hint; hint();
   $('createform').onsubmit = async (e) => {
     e.preventDefault();
     $('msg').textContent = ''; $('createbtn').disabled = true;
     try {
-      const v = await call('', { game_mode: mode.value, marine_worlds: $('mw').checked, bdw_maps: $('bdw').checked, map_options: mapOpts.value(), rated: $('rated').checked });
+      const v = await call('', { game_mode: mode.value, marine_worlds: $('mw').checked, peaceful: $('peaceful').checked, map_options: mapOpts.value(), rated: $('rated').checked });
       location.href = '/lobby.html?id=' + encodeURIComponent(v.id);
     } catch (err) { $('msg').textContent = err.message; $('createbtn').disabled = !account; }
   };

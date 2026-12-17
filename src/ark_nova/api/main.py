@@ -27,6 +27,7 @@ from ark_nova.api.ratelimit import BodyLimitMiddleware, rate_limit_middleware
 from ark_nova.api.tableid import parse_table_id
 from ark_nova.config import Settings
 from ark_nova.parser.verify import verify_log
+from ark_nova.engine import map_select
 from ark_nova.engine.game import IllegalAction
 from ark_nova.engine.state import GameState
 from ark_nova.live.keeper import LiveError
@@ -800,12 +801,12 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         return JSONResponse(result)
 
     @app.get("/api/sandbox/maps")
-    async def sandbox_maps(marine_worlds: bool = False, bdw_maps: bool = False, pack1: bool = False, pack2: bool = False, alt: str = "off"):
-        return JSONResponse({"maps": sandbox.available_maps(marine_worlds, bdw_maps, {"pack1": pack1, "pack2": pack2, "alt": alt})})
+    async def sandbox_maps(marine_worlds: bool = False, bdw: bool = False, bdw_maps: bool = False, pack1: bool = False, pack2: bool = False, alt: str = "off"):
+        return JSONResponse({"maps": sandbox.available_maps(marine_worlds, {"pack1": pack1, "pack2": pack2, "bdw": bdw or bdw_maps, "alt": alt})})       # (bdw_maps: the old name, a page loaded before the change)
 
     @app.get("/api/sandbox/map/{map_id}")
     async def sandbox_map(map_id: str):
-        if map_id not in {m["id"] for m in sandbox.available_maps(True, True, {"pack1": True, "pack2": True, "alt": "include"})} | {"0", "A"}:       # (any map can be shown, whatever the options of the game)
+        if map_id not in {m["id"] for m in sandbox.available_maps(True, {"pack1": True, "pack2": True, "bdw": True, "alt": "include"})} | {"0", "A"}:       # (any map can be shown, whatever the options of the game)
             return _error(404, "no_map", "No such map.")
         return JSONResponse(sandbox.map_view(map_id))
 
@@ -816,8 +817,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         try:
             body = _json_object(await request.body())
             setup = bool(body.get("setup"))
-            placeholder = (sandbox.available_maps(bool(body.get("marine_worlds")), bool(body.get("bdw_maps")), body.get("map_options")) or [{"id": "1"}])[0]["id"]          # (the setup starts on the first map the options allow)
-            state, meta = sandbox.new_game(bool(body.get("marine_worlds")), [placeholder, placeholder] if setup else [str(m) for m in body["maps"]], 0 if setup else int(body["controller"]), bdw_maps=bool(body.get("bdw_maps")), map_options=body.get("map_options"))
+            options = map_select.normalize(body.get("map_options"), bool(body.get("bdw_maps")))              # (bdw_maps: the old separate flag, a page loaded before the change)
+            placeholder = (sandbox.available_maps(bool(body.get("marine_worlds")), options) or [{"id": "1"}])[0]["id"]          # (the setup starts on the first map the options allow)
+            state, meta = sandbox.new_game(bool(body.get("marine_worlds")), [placeholder, placeholder] if setup else [str(m) for m in body["maps"]], 0 if setup else int(body["controller"]), map_options=options, peaceful=bool(body.get("peaceful")))
             steps = await run_in_threadpool(sandbox.first_step, state, meta)
         except (ValueError, KeyError, TypeError) as e:
             return _error(422, "invalid", str(e) if isinstance(e, sandbox.SandboxError) else "Send {marine_worlds, maps, controller}.")

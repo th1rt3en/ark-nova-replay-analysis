@@ -65,7 +65,7 @@
   if (!game) {                                                       // no game yet: make one
     $('lobbytext').textContent = 'Play a game against a friend. You get two links: keep one, send the other.';
     const mw = document.createElement('input'); mw.type = 'checkbox';
-    const bdw = document.createElement('input'); bdw.type = 'checkbox';
+    const peaceful = document.createElement('input'); peaceful.type = 'checkbox';
     const mode = document.createElement('select');
     const opts = await fetch('/api/live/options').then((r) => (r.ok ? r.json() : Promise.reject(r))).catch(() => ({ game_modes: [], default: '' }));          // (live games off: 404, read as no options)
     for (const m of opts.game_modes) { const o = document.createElement('option'); o.value = m.id; o.textContent = m.label; o.title = m.description; mode.append(o); }
@@ -99,12 +99,12 @@
     mode.addEventListener('change', syncTc); syncTc();
     const kind = await ratedChoice();
     const { mapOptionControls } = await import('/js/mapopts.js'); const mo = mapOptionControls();
-    $('lobbyform').append(...(kind ? [kind.node] : []), stack('Game mode', mode, hint), tcField, check('Marine Worlds', mw), ...mo.nodes, check('Include BDW map pack', bdw, 'BDW1 Management Zoo, BDW2 Construction Yard, BDW3 Enigma Isle and BDW4 Vast Valley join the map pool.'), button('Create the game'));
+    $('lobbyform').append(...(kind ? [kind.node] : []), stack('Game mode', mode, hint), tcField, check('Marine Worlds', mw), check('Peaceful mode', peaceful, 'The animals with hostile abilities help their owner instead: Venom gives X tokens, Constriction becomes Clever, Pilfering 1 gives 3 money or Sprint 1, Pilfering 2 becomes Sprint 2, Hypnosis becomes Determination.'), ...mo.nodes, button('Create the game'));
     $('lobbyform').onsubmit = async (e) => {
       e.preventDefault();
       const submit = e.submitter; if (submit) submit.disabled = true;                      // (one click, one game)
       const time_control = custom ? { start: Math.round(+startIn.value * 60), increment: Math.round(+incIn.value) } : { speed: speed.value };
-      const r = await api('', { marine_worlds: mw.checked, bdw_maps: bdw.checked, map_options: mo.value(), game_mode: mode.value, time_control, rated: kind ? kind.isRated() : false });
+      const r = await api('', { marine_worlds: mw.checked, peaceful: peaceful.checked, map_options: mo.value(), game_mode: mode.value, time_control, rated: kind ? kind.isRated() : false });
       if (!r.ok) { $('lobbytext').textContent = r.body.message || 'The game could not be created.'; if (submit) submit.disabled = false; return; }
       const g = r.body, base = location.origin + '/play.html?game=' + g.game_id;
       $('lobbyform').hidden = true;
@@ -138,7 +138,7 @@
   const info = setup.body;
   if (['finished', 'conceded'].includes(info.status)) { location.replace('/end.html?game=' + game); return; }
   if (token && info.seat !== null && !info.named[info.seat]) {          // a seat that has not given its name yet
-    $('lobbytitle').textContent = 'Join game ' + game + (info.rated ? ' (rated)' : '');
+    $('lobbytitle').textContent = 'Join game ' + game + (info.rated || info.peaceful ? ' (' + [...(info.rated ? ['rated'] : []), ...(info.peaceful ? ['peaceful mode'] : [])].join(', ') + ')' : '');
     const name = document.createElement('input'); name.type = 'text'; name.maxLength = 40; name.required = true; name.value = store('playerName') || '';
     if (info.rated) {                                                  // a rated game: the seat belongs to an account, its name is the account's
       const me = await whoAmI();

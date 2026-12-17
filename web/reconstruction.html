@@ -20,7 +20,7 @@
   <p class="lobbytext">Play against a bot that only passes, on a board you set up and can edit at any time. You choose your seat and the maps in the game.</p>
   <form id="lobbyform">
     <label class="lobbycheck"><input type="checkbox" id="mw"><span><b>Marine Worlds</b><button type="button" class="helpmark" data-tip="Play with the Marine Worlds expansion: its cards, maps and projects.">?</button></span></label>
-    <label class="lobbycheck"><input type="checkbox" id="bdw"><span><b>BDW map pack</b><button type="button" class="helpmark" data-tip="Adds Management Zoo, Construction Yard, Enigma Isle and Vast Valley to the maps you can pick.">?</button></span></label>
+    <label class="lobbycheck"><input type="checkbox" id="peaceful"><span><b>Peaceful mode</b><button type="button" class="helpmark" data-tip="The animals with hostile abilities help their owner instead: Venom gives X tokens, Constriction becomes Clever, Pilfering 1 gives 3 money or Sprint 1, Pilfering 2 becomes Sprint 2, Hypnosis becomes Determination.">?</button></span></label>
     <button type="submit" id="start">Start the sandbox</button>
     <div id="lobbymsg" role="status" class="muted"></div>
   </form>
@@ -89,13 +89,13 @@
   }
   $('lobby').hidden = false;
   let mapOptions = () => ({});
-  import('/js/mapopts.js').then(({ mapOptionControls }) => { const mo = mapOptionControls(); $('mw').closest('label').after(...mo.nodes); mapOptions = mo.value; });
+  import('/js/mapopts.js').then(({ mapOptionControls }) => { const mo = mapOptionControls(); $('peaceful').closest('label').after(...mo.nodes); mapOptions = mo.value; });
   $('lobbyform').onsubmit = async (e) => {
     e.preventDefault();
     $('start').disabled = true; $('lobbymsg').textContent = 'Starting…';
     try {
       const res = await fetch('/api/sandbox/new', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ marine_worlds: $('mw').checked, bdw_maps: $('bdw').checked, map_options: mapOptions(), setup: true }) });
+        body: JSON.stringify({ marine_worlds: $('mw').checked, peaceful: $('peaceful').checked, map_options: mapOptions(), setup: true }) });
       const body = await res.json();
       if (!res.ok) throw new Error(body.message || 'could not start');
       sessionStorage.setItem('sandboxGame', JSON.stringify(body));

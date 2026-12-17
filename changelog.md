@@ -1,3 +1,25 @@
+## Every time in the reader's local time — 17 December 2026
+
+Owner 2026-12-17: deadlines, schedules and every other time are shown in the reader's own time zone.
+- `web/js/localtime.js` is the one place that formats a time: `localTime` (with the zone's name), new `localShort` (tables), `localDate`, `timeCell` (a `<time>` with the full local time and the UTC time as its tooltip); `fromLocalInput` / `toLocalInput` for `datetime-local` inputs.
+- `web/js/admin.js`: every table time (roles, audit logs, casting requests, cast attempts, the tournament match times) is a `timeCell` (they were UTC text).
+- `web/js/my_maps.js` (last change), `web/js/account.js` (a BGA player's last game): the local date.
+
+## Peaceful mode for games on the site — 17 December 2026
+
+Owner 2026-12-17: the engine's peaceful mode (the hostile abilities Venom, Constriction, Pilfering and Hypnosis help their owner instead) can be chosen for a new game; off by default.
+- A "Peaceful mode" tile (with a help mark listing the replacements) after Marine Worlds in `web/adventure-playground.html` (`#peaceful`), `web/reconstruction.html` (`#peaceful`) and the create form of `web/js/play-page.js`; the map option tiles now follow it.
+- The forms send `peaceful: true|false`; `web/js/lobbies.js` (list) and `web/js/lobby.js` (lobby header) show a "Peaceful" tag; the join title of `play-page.js` says "(peaceful mode)".
+- Server: `/api/games/{id}` and `/setup` carry `peaceful`, the sandbox skeleton too.
+
+## The BDW maps are a map pack — 17 December 2026
+
+Owner 2026-12-17: the BDW maps are not a setting of their own any more but a map pack, like Map Pack 1 and 2.
+- `web/js/mapopts.js`: a fourth tile "Include BDW map pack" (`value()` gives `bdw`; `mapOptionTags` names it "BDW map pack"). The separate BDW checkbox is gone from `web/adventure-playground.html`, `web/reconstruction.html` and the create form of `web/js/play-page.js`; `web/js/lobbies.js` / `play-page.js` / `reconstruction.html` send only `map_options`.
+- `web/js/lobby.js`: the BDW tag comes from `mapOptionTags(view.map_options)` (the view has no `bdw_maps` any more).
+- `web/js/sandbox.js`: `sbMapOptions()` reads a game kept in the tab with the old `bdw_maps` flag as `map_options.bdw`; `/api/sandbox/maps` takes `bdw` (the old `bdw_maps` still works).
+- Server: `map_select.normalize(options, bdw_maps)` folds the old flag in everywhere (engine, sandbox, live games, lobbies in the Python twin and the Worker, tournament settings). Deploy the Worker before Cloud Run.
+
 ## The custom game mode Ark360 is now Ark960 — 16 December 2026
 
 Owner 2026-12-16: a clean rename, everywhere; the older entries below keep the old name as history.

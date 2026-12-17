@@ -269,13 +269,17 @@ async function sbShowMap(seat, id) {
   S.replay.maps[seat] = mapViews[id];
   render();
 }
+// the map options of the sandbox game (a game kept in the tab from before the BDW maps became a map pack has the old flag bdw_maps)
+function sbMapOptions() {
+  return { ...(S.replay.map_options || {}), ...(S.replay.bdw_maps ? { bdw: true } : {}) };
+}
 export function sbSetupBar(bar) {
   const set = S.replay.setup;
   bar.hidden = false;
   bar.replaceChildren();
   if (!S.sbMapList) {
     S.sbMapList = [];
-    fetch('/api/sandbox/maps?marine_worlds=' + (S.replay.marine_worlds ? 'true' : 'false') + '&bdw_maps=' + (S.replay.bdw_maps ? 'true' : 'false') + '&pack1=' + !!(S.replay.map_options || {}).pack1 + '&pack2=' + !!(S.replay.map_options || {}).pack2 + '&alt=' + ((S.replay.map_options || {}).alt || 'off')).then((r) => r.json()).then((b) => { S.sbMapList = b.maps; if (S.replay.setup) render(); });
+    fetch('/api/sandbox/maps?marine_worlds=' + (S.replay.marine_worlds ? 'true' : 'false') + '&bdw=' + !!sbMapOptions().bdw + '&pack1=' + !!sbMapOptions().pack1 + '&pack2=' + !!sbMapOptions().pack2 + '&alt=' + (sbMapOptions().alt || 'off')).then((r) => r.json()).then((b) => { S.sbMapList = b.maps; if (S.replay.setup) render(); });
   }
   if (set.stage === 'seat') {
     bar.append(el('b', '', 'Choose the seat you play'));
@@ -299,7 +303,7 @@ export function sbSetupBar(bar) {
     if (seat === 0) { set.stage = 'map1'; set.maps[1] = null; render(); return; }
     ok.disabled = true;
     const res = await fetch('/api/sandbox/new', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                                  body: JSON.stringify({ marine_worlds: S.replay.marine_worlds, bdw_maps: !!S.replay.bdw_maps, map_options: S.replay.map_options || {}, maps: set.maps, controller: set.controller }) });
+                                                  body: JSON.stringify({ marine_worlds: S.replay.marine_worlds, map_options: sbMapOptions(), maps: set.maps, controller: set.controller }) });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) { ok.disabled = false; renderForkMoves(body.message || 'could not start'); return; }
     sessionStorage.setItem('sandboxGame', JSON.stringify(body));

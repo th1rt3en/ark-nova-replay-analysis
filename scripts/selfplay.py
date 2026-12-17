@@ -59,7 +59,7 @@ def play(seed: int, budget: int, mw: bool, mode: str, bdw: bool = False) -> dict
     t0 = time.time()
     try:
         st = new_game({"game_mode": mode, "marine_worlds_flag": mw, "confirm_turns": True,
-                       **({"bdw_maps": True, "maps_to_exclude": [m["id"] for m in __import__("ark_nova.data", fromlist=["maps"]).maps()]} if bdw else {})}, ["1", "2"], seed)
+                       **({"map_options": {"bdw": True}, "maps_to_exclude": [m["id"] for m in __import__("ark_nova.data", fromlist=["maps"]).maps()]} if bdw else {})}, ["1", "2"], seed)
         for _ in range(budget):
             if st.phase is Phase.OVER:
                 out["end"] = "over"

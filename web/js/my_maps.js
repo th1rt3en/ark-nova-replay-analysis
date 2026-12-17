@@ -1,5 +1,6 @@
 // [module] The page of the saved maps (web/my_maps.html): the maps of the logged-in account (at most 3), each with its name and id; open one in the map editor, rename it, delete it.
 // The map editor (map_editor.js) saves them: POST /api/maps (a new one), PUT /api/maps/<id> (the same one again, or a new name), DELETE /api/maps/<id>.
+import { localDate } from '/js/localtime.js';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 let account = null, limit = 3;
@@ -11,7 +12,7 @@ async function call(method, path, body) {
   return data;
 }
 const say = (text) => { $('msg').textContent = text || ''; };
-const day = (iso) => (iso || '').slice(0, 10);
+const day = (iso) => localDate(iso);
 
 function render(maps) {
   $('count').textContent = `(${maps.length} of ${limit})`;

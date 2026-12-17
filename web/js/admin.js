@@ -1,6 +1,7 @@
 // [module] The admin page (web/admin.html, docs/casting_plan.md section 3): the holders of the account roles (admin, caster), grant / revoke, and the admins' audit log.
 // The casters' requests (section 5): GET /api/casting/requests, POST /api/casting/registrations/<id>/approve | reject | revoke.
 // The Games tab: GET /api/admin/games/<id> and its POSTs (see below). GET /api/admin/roles, GET /api/admin/accounts?q= (the account picker), POST /api/admin/roles {account, role, action: grant | revoke}, GET /api/admin/audit. Everything is drawn as text (never innerHTML): names come from users.
+import { timeCell } from '/js/localtime.js';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -11,7 +12,7 @@ async function call(method, path, body) {
   return data;
 }
 const say = (text) => { $('msg').textContent = text || ''; };
-const when = (iso) => (iso || '').replace('T', ' ').slice(0, 16);
+const when = (iso) => timeCell(iso);                                // (the reader's local time, docs/tournament_revamp_plan.md section 8)
 
 function renderHolders(rows) {
   if (!rows.length) { $('holders').replaceChildren(el('p', { className: 'empty' }, 'Nobody holds a role.')); return; }
@@ -235,7 +236,7 @@ function matchRow(m) {
   const r = m.result;
   const res = r ? `${r.winner === null ? 'draw' : r.players[r.winner].username + ' won'} (${r.outcome})` : '';
   return el('tr', {}, el('td', {}, el('a', { href: '/match?id=' + encodeURIComponent(m.id) }, m.id)), el('td', {}, `${m.players.a.username} – ${m.players.b.username}`),
-    el('td', {}, m.series ? `${m.series.id} game ${m.series.game_no}` : ''), el('td', {}, m.status), el('td', {}, m.time.at ? `${m.time.at}${m.time.agreed ? '' : ' (proposed)'}` : ''),
+    el('td', {}, m.series ? `${m.series.id} game ${m.series.game_no}` : ''), el('td', {}, m.status), el('td', {}, ...(m.time.at ? [timeCell(m.time.at), m.time.agreed ? '' : ' (proposed)'] : [])),
     el('td', {}, m.game_id || ''), el('td', {}, res), el('td', {}, ...acts));
 }
 

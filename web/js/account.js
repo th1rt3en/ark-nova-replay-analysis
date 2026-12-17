@@ -1,5 +1,6 @@
 // The account widget: "Log in / Sign up" or the player's name and rating, on every page that includes this module (docs/accounts_plan.md).
 // It asks GET /api/auth/me and shows nothing when the accounts are not switched on (404).
+import { localDate } from '/js/localtime.js';
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
 async function call(path, body) {
@@ -173,7 +174,7 @@ export function bgaChoice(c) {
   if (c.matches.length) {
     box.append(el('p', {}, c.matches.length === 1 ? 'A BGA player uses this username:' : `${c.matches.length} BGA players have used this username. Pick yours:`));
     for (const m of c.matches) {
-      box.append(radio(m.bga_player_id, `BGA player ${m.bga_player_id} · Elo ${m.elo} · ${m.games} games · last game ${(m.last_game_at || '').slice(0, 10) || 'unknown'}${m.available ? '' : ' (already has an account)'}`, !m.available));
+      box.append(radio(m.bga_player_id, `BGA player ${m.bga_player_id} · Elo ${m.elo} · ${m.games} games · last game ${localDate(m.last_game_at) || 'unknown'}${m.available ? '' : ' (already has an account)'}`, !m.available));
     }
     box.append(radio('', "None of these, I'm a new player (you start at 0)", false));
     box.append(el('p', { className: 'acctwarn' }, 'The BGA player id you choose will be used to set your starting Elo. This is done once and cannot be changed afterwards.'));
