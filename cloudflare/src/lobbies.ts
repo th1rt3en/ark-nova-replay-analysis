@@ -399,7 +399,7 @@ export class Lobbies extends DurableObject<Env> {
         const invites = [...this.lobbies.values()].filter((l) => l.status === "open").flatMap((lob) => lob.invites.filter((i) => i.status === "pending" && i.to_id === a.id).map((i) => ({
             id: i.id, lobby: lob.id, host: lob.seats[0]!.username, mode: lob.mode, mode_label: MODE_LABELS[lob.mode] ?? lob.mode, marine_worlds: lob.marine_worlds, rated: lob.rated })));
         const notices = this.notices.get(a.id) ?? [];
-        this.notices.delete(a.id);
+        if (this.notices.delete(a.id)) this.dirty = true;                 // (saved: the notices live in the storage too, and an object that wakes from it would hand them out again)
         return { invites, notices };
     }
 

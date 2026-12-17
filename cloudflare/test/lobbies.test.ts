@@ -1,4 +1,5 @@
 import { env, exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { sign } from "../src/auth";
 
@@ -257,6 +258,8 @@ describe("notices from Cloud Run", () => {
         expect(await ok("tell", { account_id: a.id, notice: { type: "role_grant", role: "caster" } })).toEqual({ ok: true });
         expect((await ok("inbox", { account: a })).notices.map((n: any) => n.type)).toEqual(["role_grant"]);
         expect((await ok("inbox", { account: a })).notices).toEqual([]);
+        const stored = await runInDurableObject(env.LOBBIES.get(env.LOBBIES.idFromName("lobbies")), (_o: any, state: DurableObjectState) => state.storage.get<any>("state"));
+        expect((stored?.notices ?? []).filter(([id]: [string, any[]]) => id === a.id)).toEqual([]);          // (the read notice is gone from the storage too: an object that wakes from it must not hand it out again)
         expect((await call("tell", { account_id: a.id, notice: { no: "type" } })).status).toBe(422);
         expect((await call("tell", { account_id: a.id, notice: { type: "x", text: "y".repeat(3000) } })).status).toBe(422);
     });
