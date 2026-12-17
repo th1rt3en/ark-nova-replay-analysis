@@ -97,15 +97,37 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
   <p>
     <select id="tpick"></select>
   </p>
-  <form id="newmatch" class="row" hidden>
-    <input id="pa" placeholder="Player A (username)" maxlength="40" required>
-    <input id="pb" placeholder="Player B (username)" maxlength="40" required>
+  <div id="tdetail" hidden>
+  <h3>Stages</h3>
+  <form id="newstage" class="row">
+    <input id="sname" placeholder="Stage name, e.g. Final Four" maxlength="80" required>
+    <input id="srounds" type="number" min="0" max="64" value="1" title="Number of rounds" aria-label="Number of rounds">
+    <button type="submit" class="go">Add stage</button>
+  </form>
+  <div id="tstages"></div>
+  <h3>Entrants</h3>
+  <form id="newentrant" class="row">
+    <input id="ename" placeholder="Player (username)" maxlength="40" required>
+    <input id="eseed" type="number" step="any" placeholder="Seed (optional)" aria-label="Seed">
+    <button type="submit" class="go">Add entrant</button>
+  </form>
+  <div id="tentrants"></div>
+  <h3>Series and matches</h3>
+  <form id="newmatch" class="row">
+    <input id="pa" placeholder="Player A, winner of TS12, loser of TS12 or bye" maxlength="40" required title="A username, or a place still to be decided: winner of TS12, loser of TS12, bye">
+    <input id="pb" placeholder="Player B (the same)" maxlength="40" required>
     <input id="plabel" placeholder="Label (optional)" maxlength="80">
     <select id="pformat"><option value="">One match</option><option>Bo1</option><option>Bo2</option><option>Bo3</option><option>Bo5</option><option>Bo7</option></select>
+    <select id="phead" title="Finals only: the series starts 1-0 for a player"><option value="">No head start</option><option value="a">1-0 head start for A</option><option value="b">1-0 head start for B</option></select>
+    <select id="pstage" title="The stage and round of the series"></select>
+    <label title="The last game is played with or without Marine Worlds by a coin flip, shown when the game before it ends"><input type="checkbox" id="pcoin"> Last game: Marine Worlds by coin flip</label>
     <button type="submit" class="go">Add</button>
   </form>
   <p class="msg" id="tmsg" role="alert"></p>
   <div id="tlist"></div>
+  <h3>Audit log</h3>
+  <div id="taudit"></div>
+  </div>
 </section>
 </div>
 <div class="tabpanel" role="tabpanel" data-panel="games" hidden>

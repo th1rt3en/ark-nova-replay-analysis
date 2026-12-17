@@ -1,7 +1,7 @@
 // [module] The admin page (web/admin.html, docs/casting_plan.md section 3): the holders of the account roles (admin, caster), grant / revoke, and the admins' audit log.
 // The casters' requests (section 5): GET /api/casting/requests, POST /api/casting/registrations/<id>/approve | reject | revoke.
 // The Games tab: GET /api/admin/games/<id> and its POSTs (see below). GET /api/admin/roles, GET /api/admin/accounts?q= (the account picker), POST /api/admin/roles {account, role, action: grant | revoke}, GET /api/admin/audit. Everything is drawn as text (never innerHTML): names come from users.
-import { timeCell } from '/js/localtime.js';
+import { fromLocalInput, timeCell, toLocalInput } from '/js/localtime.js';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -240,17 +240,85 @@ function matchRow(m) {
     el('td', {}, m.game_id || ''), el('td', {}, res), el('td', {}, ...acts));
 }
 
+// a player field of the series form: a username, or a place still to be decided ("winner of TS12", "loser of TS12", "bye")
+function slotOf(text) {
+  const m = /^(winner|loser)\s+of\s+(TS\d+)$/i.exec(text);
+  if (m) return { from: m[2].toUpperCase(), take: m[1].toLowerCase() };
+  return /^bye$/i.test(text) ? { bye: true } : text;
+}
+const seriesPlayer = (s, side) => (s.players && s.players[side] ? s.players[side].username : s.slots && s.slots[side] ? (s.slots[side].bye ? 'bye' : `${s.slots[side].take || 'winner'} of ${s.slots[side].from}`) : '?');
+
+function drawStages(d) {
+  const box = $('tstages');
+  const real = d.stages.filter((st) => !st.virtual);
+  const sel = $('pstage'), was = sel.value;
+  sel.replaceChildren(el('option', { value: '' }, 'No stage'), ...real.flatMap((st) => (st.rounds.length ? st.rounds.map((r) => el('option', { value: `${st.id}/${r.no}` }, `${st.name}: ${r.name}`)) : [el('option', { value: `${st.id}/` }, st.name)])));
+  sel.value = [...sel.options].some((o) => o.value === was) ? was : '';
+  if (!real.length) { box.replaceChildren(el('p', { className: 'empty' }, 'No stages yet: series added without a stage are listed below.')); return; }
+  const t = el('table');
+  t.append(el('tr', {}, ...['Stage', 'Round', 'Opens', 'Deadline', 'Series', 'Extend the deadline'].map((h) => el('th', {}, h))));
+  for (const st of real) {
+    if (!st.rounds.length) t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${st.series_ids.length} series`)));
+    for (const r of st.rounds) {
+      const when = el('input', { type: 'datetime-local', value: toLocalInput(r.deadline) });
+      const why = el('input', { placeholder: 'Reason', maxLength: 80 });
+      const go = el('button', { type: 'button', className: 'linkbtn' }, 'Set');
+      go.onclick = async () => {
+        tsay('');
+        try { await api('POST', `/stages/${st.id}/deadline`, { round: r.no, deadline: fromLocalInput(when.value), reason: why.value.trim() }); loadTournament(); } catch (e) { tsay(e.message); }
+      };
+      const count = d.series.filter((x) => x.stage_id === st.id && x.round === r.no).length;
+      t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', {}, r.name), el('td', {}, timeCell(r.opens_at)), el('td', {}, r.deadline ? timeCell(r.deadline) : 'none'), el('td', {}, String(count)), el('td', {}, when, ' ', why, ' ', go)));
+    }
+  }
+  box.replaceChildren(t);
+}
+
+function drawEntrants(d) {
+  if (!d.entrants.length) { $('tentrants').replaceChildren(el('p', { className: 'empty' }, 'No entrants yet.')); return; }
+  const t = el('table');
+  t.append(el('tr', {}, ...['Entrant', 'Player', 'Seed', 'Status', ''].map((h) => el('th', {}, h))));
+  for (const e of d.entrants) {
+    const acts = [];
+    for (const [label, status] of [['Withdraw', 'withdrawn'], ['Disqualify', 'disqualified']]) {
+      if (e.status !== 'confirmed') break;
+      const b = el('button', { type: 'button', className: 'linkbtn' }, label);
+      b.onclick = async () => {
+        const reason = prompt(`${label} ${e.username}: the reason`);
+        if (!reason) return;
+        try { await api('POST', `/entrants/${e.id}`, { status, reason }); loadTournament(); } catch (err) { tsay(err.message); }
+      };
+      acts.push(b, ' ');
+    }
+    t.append(el('tr', {}, el('td', {}, e.id), el('td', {}, e.username), el('td', {}, e.seed === null ? '' : String(e.seed)), el('td', {}, e.status), el('td', {}, ...acts)));
+  }
+  $('tentrants').replaceChildren(t);
+}
+
+async function drawAudit() {
+  try {
+    const d = await api('GET', `/tournaments/${encodeURIComponent(picked)}/audit`);
+    if (!d.audit.length) { $('taudit').replaceChildren(el('p', { className: 'empty' }, 'Nothing yet.')); return; }
+    const t = el('table');
+    t.append(el('tr', {}, ...['When', 'Admin', 'What', 'Target', 'Reason'].map((h) => el('th', {}, h))));
+    for (const a of d.audit.slice(0, 200)) t.append(el('tr', {}, el('td', {}, when(a.at)), el('td', {}, a.actor), el('td', {}, a.action.replaceAll('_', ' ')), el('td', {}, a.target), el('td', {}, a.reason)));
+    $('taudit').replaceChildren(t);
+  } catch (e) { $('taudit').replaceChildren(el('p', { className: 'empty' }, e.message)); }
+}
+
 async function loadTournament() {
-  $('newmatch').hidden = !picked;
+  $('tdetail').hidden = !picked;
   if (!picked) { $('tlist').replaceChildren(); return; }
   try {
     const d = await api('GET', '/tournaments/' + encodeURIComponent(picked));
+    drawStages(d); drawEntrants(d); drawAudit();
     const t = el('table');
-    t.append(el('tr', {}, ...['Match', 'Players', 'Series', 'Status', 'Time (UTC)', 'Table', 'Result', ''].map((h) => el('th', {}, h))));
+    t.append(el('tr', {}, ...['Match', 'Players', 'Series', 'Status', 'Time', 'Table', 'Result', ''].map((h) => el('th', {}, h))));
     for (const s of d.series) {
       const cancel = el('button', { type: 'button', className: 'linkbtn' }, `Cancel ${s.id}`);
       cancel.onclick = async () => { if (!confirm(`Cancel the series ${s.id}?`)) return; try { await api('POST', `/series/${s.id}/cancel`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
-      t.append(el('tr', {}, el('th', { colSpan: 8 }, `${s.id} ${s.format} ${s.label || ''} · ${s.score.a}-${s.score.b} · ${s.status}${s.winner ? ' · winner ' + s.winner : ''} `, s.status === 'open' ? cancel : '')));
+      const where = s.stage_id ? ` · ${(d.stages.find((x) => x.id === s.stage_id) || {}).name || s.stage_id}${s.round ? ' round ' + s.round : ''}` : '';
+      t.append(el('tr', {}, el('th', { colSpan: 8 }, `${s.id} ${s.format} ${s.label || ''}${where} · ${seriesPlayer(s, 'a')} – ${seriesPlayer(s, 'b')} · ${s.score.a}-${s.score.b} · ${s.status}${s.bye ? ' (bye)' : ''}${s.winner ? ' · winner ' + s.winner : ''} `, ['open', 'pending'].includes(s.status) ? cancel : '')));
       for (const m of s.matches) t.append(matchRow(m));
     }
     for (const m of d.matches) t.append(matchRow(m));
@@ -277,12 +345,33 @@ $('newtour').onsubmit = async (e) => {
 };
 $('newmatch').onsubmit = async (e) => {
   e.preventDefault(); tsay('');
-  const body = { a: $('pa').value.trim(), b: $('pb').value.trim(), label: $('plabel').value.trim() || null };
+  const body = { a: slotOf($('pa').value.trim()), b: slotOf($('pb').value.trim()), label: $('plabel').value.trim() || null };
   try {
-    if ($('pformat').value) await api('POST', `/tournaments/${encodeURIComponent(picked)}/series`, { ...body, format: $('pformat').value });
-    else await api('POST', `/tournaments/${encodeURIComponent(picked)}/matches`, body);
-    $('pa').value = $('pb').value = $('plabel').value = '';
+    const fmt = $('pformat').value, head = $('phead').value, [stageId, roundNo] = ($('pstage').value || '/').split('/');
+    if (fmt) {
+      const games = { Bo1: 1, Bo2: 2, Bo3: 3, Bo5: 5, Bo7: 7 }[fmt];
+      const format = head ? { games, head_start: { slot: head, wins: 1 } } : fmt;
+      const left = games - (head ? 1 : 0);
+      await api('POST', `/tournaments/${encodeURIComponent(picked)}/series`, { ...body, format, stage_id: stageId || null, round: roundNo ? Number(roundNo) : null,
+        games: $('pcoin').checked ? { [left]: { marine_worlds: 'coin' } } : null });
+    } else await api('POST', `/tournaments/${encodeURIComponent(picked)}/matches`, body);
+    $('pa').value = $('pb').value = $('plabel').value = ''; $('pcoin').checked = false; $('phead').value = '';
     loadTournament();
+  } catch (err) { tsay(err.message); }
+};
+$('newstage').onsubmit = async (e) => {
+  e.preventDefault(); tsay('');
+  const n = Math.max(0, Math.min(64, Number($('srounds').value) || 0));
+  try {
+    await api('POST', `/tournaments/${encodeURIComponent(picked)}/stages`, { stage: { name: $('sname').value.trim(), rounds: Array.from({ length: n }, (_, i) => ({ name: n === 1 ? $('sname').value.trim() : `Round ${i + 1}` })) } });
+    $('sname').value = ''; loadTournament();
+  } catch (err) { tsay(err.message); }
+};
+$('newentrant').onsubmit = async (e) => {
+  e.preventDefault(); tsay('');
+  try {
+    await api('POST', `/tournaments/${encodeURIComponent(picked)}/entrants`, { player: $('ename').value.trim(), seed: $('eseed').value === '' ? null : Number($('eseed').value) });
+    $('ename').value = $('eseed').value = ''; loadTournament();
   } catch (err) { tsay(err.message); }
 };
 // ---- the casters' requests (docs/casting_plan.md section 5)
@@ -292,7 +381,7 @@ async function loadRequests() {
     const d = await api('GET', '/casting/requests');
     if (!d.requests.length) { $('reqs').replaceChildren(el('p', { className: 'empty' }, 'No requests.')); return; }
     const t = el('table');
-    t.append(el('tr', {}, ...['Caster', 'For', 'Players', 'Asked (UTC)', 'State', 'Warnings', ''].map((h) => el('th', {}, h))));
+    t.append(el('tr', {}, ...['Caster', 'For', 'Players', 'Asked', 'State', 'Warnings', ''].map((h) => el('th', {}, h))));
     for (const r of d.requests) {
       const acts = [];
       const btn = (label, what, ask) => {

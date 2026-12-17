@@ -218,7 +218,7 @@ const OPS: Record<string, Op> = {
     "audit.list": async (db, a) => (await db.prepare("SELECT id, at, actor_id, action, target_id, detail FROM admin_audit ORDER BY id DESC LIMIT ?").bind(Math.min(500, num(a.limit))).all()).results,
     // ---- tournament documents (migrations/0007_tournaments.sql): a write names the version it replaces (0 = new), so two writes at once cannot both win
     "tdoc.next_id": async (db, a) => {
-        const kind = str(a.kind), prefix = ({ tournament: "TR", series: "TS", match: "TM", registration: "CR" } as Record<string, string>)[kind];
+        const kind = str(a.kind), prefix = ({ tournament: "TR", series: "TS", match: "TM", registration: "CR", entrant: "TE", stage: "TG", audit: "TA" } as Record<string, string>)[kind];
         if (!prefix) throw new Error("unknown kind");
         const row = await db.prepare("INSERT INTO counters (name, value) VALUES (?, 1) ON CONFLICT(name) DO UPDATE SET value = value + 1 RETURNING value").bind("tdoc_" + kind).first<{ value: number }>();
         return prefix + row!.value;

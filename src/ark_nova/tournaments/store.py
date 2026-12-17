@@ -1,6 +1,6 @@
 """The tournament documents (`tournament_docs`, D1 migration 0007) behind one interface: `MemoryDocs` (tests), `SqliteDocs` (the dev server's file), `D1Docs` (`tournaments/d1.py`).
 
-A document is a JSON object of a `kind` (tournament / series / match / registration of a caster) with an id TR{n} / TS{n} / TM{n} / CR{n}. The columns `tournament_id`, `account_a`,
+A document is a JSON object of a `kind` (tournament / series / match / registration of a caster / entrant / stage / audit entry) with an id TR{n} / TS{n} / TM{n} / CR{n} / TE{n} / TG{n} / TA{n}. The columns `tournament_id`, `account_a`,
 `account_b`, `status`, `ref_id` (what a registration is for: a match or series id) are copied from the document so the lists can be read by them. Every write names the version it replaces (0 for a new document) and fails (None) when somebody else wrote first: the caller reads
 again and decides again.
 """
@@ -9,7 +9,7 @@ import sqlite3
 import threading
 from typing import Optional, Protocol
 
-KINDS = {"tournament": "TR", "series": "TS", "match": "TM", "registration": "CR"}
+KINDS = {"tournament": "TR", "series": "TS", "match": "TM", "registration": "CR", "entrant": "TE", "stage": "TG", "audit": "TA"}      # (entrant / stage / audit: docs/tournament_revamp_plan.md T0)
 
 
 class DocStore(Protocol):

@@ -1,3 +1,10 @@
+## Tournaments: stages, entrants, series formats and the audit log on the admin page — 17 December 2026
+
+docs/tournament_revamp_plan.md, work packages T0 / T1 (backend + the admin tools; the public tournament pages are T7).
+- `web/admin.html` Tournaments tab: the chosen tournament opens `#tdetail` with Stages (`#newstage`: a name and a number of rounds; `#tstages`: every round with its opening and deadline as local times and a row to set a new deadline with a reason), Entrants (`#newentrant`, `#tentrants` with Withdraw / Disqualify, which ask for a reason), Series and matches (the old form, now with `#phead` head start 1-0 for A / B, `#pstage` stage and round, `#pcoin` last game by coin flip; a player field also takes "winner of TS12", "loser of TS12" or "bye") and the Audit log (`#taudit`).
+- `web/js/admin.js`: `drawStages`, `drawEntrants`, `drawAudit`, `slotOf`, `seriesPlayer`; the table headers no longer say UTC (the times are local).
+- `web/js/match.js`: the settings line names a coin game ("a coin flip, shown when the game before ends") and Peaceful mode.
+
 ## Every time in the reader's local time — 17 December 2026
 
 Owner 2026-12-17: deadlines, schedules and every other time are shown in the reader's own time zone.

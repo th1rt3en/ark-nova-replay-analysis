@@ -7,23 +7,31 @@
   tournament's `first_player` (random by default) or the admin's choice for the match; in a series the players alternate. A true tie goes to the player who went second.
 - A series (Bo1 / Bo2 / Bo3 / Bo5 / Bo7) creates its matches at once; a match opens when the one before it ends; Bo2 plays both games, the others stop at the wins needed.
 - When the table ends (`on_game_end`, a `LiveService` end hook) the match keeps its result; a game abandoned by agreement opens the match again.
+
+The revamp (docs/tournament_revamp_plan.md, T0 / T1): a tournament has entrants (TE) and stages (TG, with rounds); a series belongs to a stage and a round, has a format
+(`model.series_spec`: games, wins needed, per-game scoring, a head start), settings per game (`games`, with a coin flip that nobody sees before the game before it ends) and
+slots that can wait for the winner / loser of another series. Every admin change is in the audit log (TA). A tournament of the first system has no stages: it is read as one
+manual stage.
 """
 import secrets
 import time
+from types import SimpleNamespace
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
 from ark_nova.engine import custom_map, gamestats, map_select
 from ark_nova.live import clock as tc
+from ark_nova.tournaments import model
 from ark_nova.tournaments.store import DocStore
 
 READY_SECONDS = 120                     # a Ready the page has not renewed for this long has lapsed (the page renews it every 30 s)
 STARTING_SECONDS = 60                   # a start that did not finish (a crash between the steps) is given up after this long
-FORMATS = {"Bo1": (1, 1), "Bo2": (2, None), "Bo3": (3, 2), "Bo5": (5, 3), "Bo7": (7, 4)}          # format -> (games, wins needed; None: every game is played)
+FORMATS = model.OLD_FORMATS                 # format -> (games, wins needed; None: every game is played); a format can also be a spec (model.series_spec)
 SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "first_player")
 OLD_SETTING_KEYS = ("bdw_maps",)            # taken and folded into map_options.bdw (the BDW maps became a map pack)
 FIRST_PLAYER = ("random", "player_a")
 MAX_TEXT = 80
+SimpleAcc = lambda account_id: SimpleNamespace(id=account_id)          # noqa: E731  (who made a document, for `_new_match`)
 
 
 class TournamentError(Exception):
@@ -45,8 +53,9 @@ def _text(v, field: str, required: bool = False) -> str:
     return v.strip()
 
 
-def check_settings(raw) -> dict:
-    """The game options of a tournament / series / match (only the ones given; the later ones override the earlier ones)."""
+def check_settings(raw, allow_coin: bool = False) -> dict:
+    """The game options of a tournament / stage / round / series / game (only the ones given; the later ones override the earlier ones). `allow_coin`: the settings of one game
+    of a series, where `marine_worlds` may be "coin" (drawn when the series is made, shown when the game before it ends)."""
     if raw is None:
         return {}
     if not isinstance(raw, dict) or set(raw) - set(SETTING_KEYS) - set(OLD_SETTING_KEYS):
@@ -62,9 +71,16 @@ def check_settings(raw) -> dict:
         except tc.ClockError as e:
             raise TournamentError(422, "bad_settings", str(e))
         out["time_control"] = raw["time_control"]
-    for k in ("marine_worlds", "peaceful"):
-        if raw.get(k) is not None:
-            out[k] = bool(raw[k])
+    if allow_coin and raw.get("marine_worlds") == "coin":
+        out["marine_worlds"] = "coin"
+    elif raw.get("marine_worlds") is not None:
+        if not isinstance(raw["marine_worlds"], bool):
+            raise TournamentError(422, "bad_settings", "marine_worlds is true or false" + (' or "coin"' if allow_coin else " (a coin flip is set for one game of a series)") + ".")
+        out["marine_worlds"] = raw["marine_worlds"]
+    if raw.get("peaceful") is not None:
+        if not isinstance(raw["peaceful"], bool):
+            raise TournamentError(422, "bad_settings", "peaceful is true or false.")
+        out["peaceful"] = raw["peaceful"]
     if raw.get("map_options") is not None or raw.get("bdw_maps"):
         out["map_options"] = map_select.normalize(raw.get("map_options"), bool(raw.get("bdw_maps"))) or {}
     if "first_player" in raw and raw["first_player"] is not None:
@@ -85,6 +101,13 @@ def _iso_time(v) -> Optional[str]:
     if t.tzinfo is None:
         raise TournamentError(422, "bad_time", "The time must carry its time zone.")
     return t.astimezone(timezone.utc).isoformat(timespec="minutes")
+
+
+def _model(fn, *args, **kw):
+    try:
+        return fn(*args, **kw)
+    except model.ModelError as e:
+        raise TournamentError(422, e.code, e.message) from None
 
 
 class MatchService:
@@ -164,8 +187,9 @@ class MatchService:
     # ---- tournaments --------------------------------------------------------------------------------------------------------------------
     def create_tournament(self, acc, name, settings=None) -> dict:
         self._admin(acc)
-        doc = {"id": self.docs.next_id("tournament"), "name": _text(name, "name", True), "settings": check_settings(settings), "created_by": acc.id, "created_at": self._now_iso()}
+        doc = {"id": self.docs.next_id("tournament"), "name": _text(name, "name", True), "settings": check_settings(settings), "stage_ids": [], "created_by": acc.id, "created_at": self._now_iso()}
         self.docs.put("tournament", doc["id"], doc, 0, doc["created_at"])
+        self._audit(acc, doc["id"], "tournament_created", doc["id"], {"name": doc["name"]})
         return doc
 
     def edit_tournament(self, acc, tournament_id, name=None, settings=None) -> dict:
@@ -208,23 +232,127 @@ class MatchService:
         self._tell([pa.id, pb.id], {"type": "match_created", "match": m["id"], "message": f"New tournament match {m['id']} ({t['name']}): {pa.username} against {pb.username}. Open /match?id={m['id']}"})
         return self.view(m["id"], acc)
 
-    def create_series(self, acc, tournament_id, a, b, fmt, label=None, settings=None) -> dict:
+    def create_series(self, acc, tournament_id, a, b, fmt, label=None, settings=None, stage_id=None, round_no=None, games=None) -> dict:
+        """A series between two players, or between places still to be decided (`a` / `b` = {"from": "TS12", "take": "winner" | "loser"} or {"bye": true}). `fmt` is an old name
+        ("Bo3") or a spec (`model.series_spec`); `games` = {"3": settings of game 3} (marine_worlds may be "coin"); `stage_id` / `round_no` place it in the tournament."""
         self._admin(acc)
         t, _ = self._get("tournament", tournament_id)
-        if fmt not in FORMATS:
-            raise TournamentError(422, "bad_format", f"The format is one of {', '.join(FORMATS)}.")
-        pa, pb = self._pair(a, b)
-        if acc.id in (pa.id, pb.id):
+        spec = _model(model.series_spec, fmt)
+        stage = self._stage_of(t, stage_id, round_no)
+        if spec["head_start"] and stage is not None and stage["type"] not in model.FINAL_STAGE_TYPES:
+            raise TournamentError(422, "head_start", "A head start is only for finals, never in a group or league stage.")
+        slots, accounts = {}, {}
+        for side, who in (("a", a), ("b", b)):
+            slot = _model(model.check_slot, who)
+            if slot is None:
+                accounts[side] = self._account(who)
+                slots[side] = {"account": accounts[side].id}
+            else:
+                if slot.get("from"):
+                    src, _ = self._get("series", slot["from"])
+                    if src["tournament_id"] != t["id"]:
+                        raise TournamentError(422, "bad_slot", "A slot can only wait for a series of the same tournament.")
+                    if src["status"] == "finished" and (src.get("winner") in ("a", "b") or src.get("bye")):        # (already decided: the place is known now)
+                        won = src.get("winner") in ("a", "b")
+                        who_id = src["account_" + (src["winner"] if slot["take"] == "winner" else ("b" if src["winner"] == "a" else "a"))] if won else ""
+                        if who_id:
+                            accounts[side] = self.accounts.by_id(who_id)
+                            slot = {**slot, "account": who_id}
+                        else:
+                            slot = {**slot, "bye": True}
+                slots[side] = slot
+        if len(accounts) == 2 and accounts["a"].id == accounts["b"].id:
+            raise TournamentError(422, "same_player", "The two players must be two different accounts.")
+        if acc.id in {p.id for p in accounts.values()}:
             raise TournamentError(403, "own_match", "An admin cannot create a series they play in: ask another admin.")
-        games, _ = FORMATS[fmt]
+        if all(x.get("bye") for x in slots.values()):
+            raise TournamentError(422, "bad_slot", "A series needs at least one player.")
+        per_game = self._games_settings(games, spec)
+        coins = {n: {"marine_worlds": secrets.randbelow(2) == 1} for n, g in per_game.items() if g.get("marine_worlds") == "coin"}       # (drawn now, shown when the game before ends)
         sid = self.docs.next_id("series")
-        sset, lab = check_settings(settings), _text(label, "label")
-        ids = [self._new_match(acc, t["id"], pa, pb, lab, {}, None, sid, n, "open" if n == 1 else "waiting")["id"] for n in range(1, games + 1)]
-        doc = {"id": sid, "tournament_id": t["id"], "label": lab, "account_a": pa.id, "account_b": pb.id, "format": fmt, "settings": sset, "status": "open",
-               "score": {"a": 0, "b": 0}, "winner": None, "match_ids": ids, "created_by": acc.id, "created_at": self._now_iso()}
+        doc = {"id": sid, "tournament_id": t["id"], "stage_id": stage["id"] if stage else None, "round": round_no if stage else None, "label": _text(label, "label"),
+               "account_a": accounts["a"].id if "a" in accounts else "", "account_b": accounts["b"].id if "b" in accounts else "", "slots": slots,
+               "format": fmt if isinstance(fmt, str) else model.format_label(spec), "spec": spec, "settings": check_settings(settings), "games": per_game, "coins": coins,
+               "status": "pending", "score": model.start_score(spec), "winner": None, "match_ids": [], "created_by": acc.id, "created_at": self._now_iso()}
         self.docs.put("series", sid, doc, 0, doc["created_at"])
-        self._tell([pa.id, pb.id], {"type": "series_created", "series": sid, "message": f"New tournament series {sid} ({t['name']}, {fmt}): {pa.username} against {pb.username}. Game 1 is {ids[0]}: open /match?id={ids[0]}"})
+        self._audit(acc, t["id"], "series_created", sid, {"format": doc["format"], "slots": slots, "stage_id": doc["stage_id"], "round": doc["round"]})
+        self._settle_slots(sid)
         return self.series_view(sid)
+
+    def _games_settings(self, games, spec: dict) -> dict:
+        if games in (None, {}):
+            return {}
+        if not isinstance(games, dict):
+            raise TournamentError(422, "bad_games", 'games is {"3": settings of game 3, ...}.')
+        out = {}
+        for k, v in games.items():
+            n = str(k)
+            if not n.isdigit() or not 1 <= int(n) <= model.games_to_play(spec):
+                raise TournamentError(422, "bad_games", f"The games of this series are 1 to {model.games_to_play(spec)}.")
+            out[n] = check_settings(v, allow_coin=True)
+        return out
+
+    def _stage_of(self, t: dict, stage_id, round_no) -> Optional[dict]:
+        if stage_id in (None, ""):
+            if round_no not in (None, ""):
+                raise TournamentError(422, "bad_round", "A round belongs to a stage: give the stage.")
+            return None
+        st, _ = self._get("stage", stage_id)
+        if st["tournament_id"] != t["id"]:
+            raise TournamentError(422, "bad_stage", "That stage belongs to another tournament.")
+        if round_no not in (None, "") and (not isinstance(round_no, int) or isinstance(round_no, bool) or not any(r["no"] == round_no for r in st["rounds"])):
+            raise TournamentError(422, "bad_round", f"{st['name']} has no round {round_no}.")
+        return st
+
+    def _settle_slots(self, sid: str) -> None:
+        """A pending series whose two players are known opens (its games are made); a player against a bye wins it at once; two byes give a bye further on."""
+        s, _ = self._get("series", sid)
+        if s["status"] != "pending":
+            return
+        sa, sb = s["slots"]["a"], s["slots"]["b"]
+        if sa.get("account") and sb.get("account"):
+            if sa["account"] == sb["account"]:
+                return                                                     # (the same player on both sides: the admin has to sort it out)
+            self._open_series(sid)
+        elif (sa.get("bye") and (sb.get("account") or sb.get("bye"))) or (sb.get("bye") and sa.get("account")):
+            winner = "a" if sa.get("account") else "b" if sb.get("account") else None
+            s = self._update("series", sid, lambda x: {**x, "status": "finished", "winner": winner, "bye": True} if x["status"] == "pending" else None)
+            if s.get("bye"):
+                self._fill_dependents(s)
+
+    def _open_series(self, sid: str) -> None:
+        s, _ = self._get("series", sid)
+        if s["match_ids"] or s["status"] != "pending":
+            return
+        pa, pb = self.accounts.by_id(s["account_a"]), self.accounts.by_id(s["account_b"])
+        n_games = model.games_to_play(model.spec_of(s))
+        ids = [self._new_match(SimpleAcc(s["created_by"]), s["tournament_id"], pa, pb, s["label"], {}, None, sid, n, "open" if n == 1 else "waiting")["id"] for n in range(1, n_games + 1)]
+        s = self._update("series", sid, lambda x: {**x, "match_ids": ids, "status": "open"} if x["status"] == "pending" and not x["match_ids"] else None)
+        if s["match_ids"] == ids:
+            t = (self.docs.get("tournament", s["tournament_id"]) or ({}, 0))[0]
+            self._tell([pa.id, pb.id], {"type": "series_created", "series": sid, "message": f"New tournament series {sid} ({t.get('name', '')}, {s['format']}): {pa.username} against {pb.username}. Game 1 is {ids[0]}: open /match?id={ids[0]}"})
+
+    def _fill_dependents(self, s: dict) -> None:
+        """A decided series puts its winner / loser into the series that wait for it (a drawn series fills nothing: an admin decides)."""
+        if s.get("winner") not in ("a", "b") and not s.get("bye"):
+            return
+        won = s["account_" + s["winner"]] if s.get("winner") in ("a", "b") else None
+        lost = s["account_" + ("b" if s["winner"] == "a" else "a")] if s.get("winner") in ("a", "b") else None
+        for d, _ in self.docs.list("series", tournament_id=s["tournament_id"]):
+            if d["status"] != "pending":
+                continue
+            changed = False
+            for side in ("a", "b"):
+                slot = d["slots"][side]
+                if slot.get("from") == s["id"] and not slot.get("account"):
+                    who = won if slot.get("take", "winner") == "winner" else lost
+                    changed = True
+                    d["slots"][side] = {**slot, "account": who} if who else {**slot, "bye": True}
+                    d["account_" + side] = who or ""
+            if changed:
+                new = {"slots": d["slots"], "account_a": d["account_a"], "account_b": d["account_b"]}
+                self._update("series", d["id"], lambda x: {**x, **new} if x["status"] == "pending" else None)
+                self._settle_slots(d["id"])
 
     def edit_match(self, acc, match_id, label=None, settings=None, first=None, a=None, b=None) -> dict:
         """Label, settings, the first player and the players, before the game starts. A player who is replaced is told; the casters who are now a player lose their registration (C3)."""
@@ -270,7 +398,8 @@ class MatchService:
             self._not_own(acc, s)
             for mid in s["match_ids"]:
                 self._update("match", mid, lambda m: {**m, "status": "cancelled"} if m["status"] in ("open", "waiting") else None)
-            self._update("series", doc_id, lambda x: {**x, "status": "cancelled"} if x["status"] == "open" else None)
+            self._update("series", doc_id, lambda x: {**x, "status": "cancelled"} if x["status"] in ("open", "pending") else None)
+            self._audit(acc, s["tournament_id"], "series_cancelled", doc_id)
             self._tell([s["account_a"], s["account_b"]], {"type": "series_cancelled", "series": doc_id, "message": f"The tournament series {doc_id} was cancelled."})
             return self.series_view(doc_id)
 
@@ -282,6 +411,7 @@ class MatchService:
                 raise TournamentError(409, "in_series", "A match of a series is cancelled with its series.")
             return {**m, "status": "cancelled"}
         m = self._update("match", doc_id, change)
+        self._audit(acc, m["tournament_id"], "match_cancelled", m["id"])
         self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_cancelled", "match": m["id"], "message": f"The tournament match {m['id']} was cancelled."})
         return self.view(m["id"], acc)
 
@@ -296,7 +426,8 @@ class MatchService:
             if m["game_id"]:
                 m["games"] = [*m["games"], {"game_id": m["game_id"], "status": "reset"}]
             return {**m, "status": "open", "game_id": None, "seat0": None, "ready": {}, "starting_at": None}
-        self._update("match", match_id, change)
+        m = self._update("match", match_id, change)
+        self._audit(acc, m["tournament_id"], "match_reset", m["id"], {"game": (m["games"][-1] if m["games"] else {}).get("game_id")})
         return self.view(match_id, acc)
 
     # ---- the match time: set by an admin or a player, agreed when both players confirmed it -----------------------------------------------
@@ -343,10 +474,17 @@ class MatchService:
     def _fresh_ready(self, m: dict, side: str) -> bool:
         return self._ms() - int(m["ready"].get(side) or 0) <= READY_SECONDS * 1000
 
-    def _settings_of(self, m: dict) -> dict:
+    def _settings_of(self, m: dict, reveal: bool = True) -> dict:
+        """The settings of a game: tournament, stage, round, series, the series' settings of this game, the game's own (each later one overrides). A coin game shows "coin"
+        until `reveal` (the game before it has ended): then the side the coin fell on."""
         t = (self.docs.get("tournament", m["tournament_id"]) or ({}, 0))[0]
         s = (self.docs.get("series", m["series_id"]) or ({}, 0))[0] if m.get("series_id") else {}
-        return {**(t.get("settings") or {}), **(s.get("settings") or {}), **(m.get("settings") or {})}
+        st = (self.docs.get("stage", s["stage_id"]) or ({}, 0))[0] if s.get("stage_id") else {}
+        rd = next((r for r in st.get("rounds") or [] if r["no"] == s.get("round")), {})
+        game = dict((s.get("games") or {}).get(str(m.get("game_no")), {}))
+        if game.get("marine_worlds") == "coin" and reveal:
+            game.update((s.get("coins") or {}).get(str(m.get("game_no")), {}))
+        return {**(t.get("settings") or {}), **(st.get("settings") or {}), **(rd.get("settings") or {}), **(s.get("settings") or {}), **game, **(m.get("settings") or {})}
 
     def _first_side(self, m: dict, settings: dict) -> str:
         """Who goes first: the admin's choice for the match, else (a match of a series after the first) the one who went second in the game before, else the tournament's rule."""
@@ -485,10 +623,8 @@ class MatchService:
             s["counted"] = [*(s.get("counted") or []), m["id"]]
             if winner_side:
                 s["score"] = {**s["score"], winner_side: s["score"][winner_side] + 1}
-            games, need = FORMATS[s["format"]]
             played = len(s["counted"])
-            decided = (need is not None and max(s["score"].values()) >= need) or played >= games
-            if decided:
+            if model.decided(model.spec_of(s), s["score"], played):
                 s["status"] = "finished"
                 sa, sb = s["score"]["a"], s["score"]["b"]
                 s["winner"] = "a" if sa > sb else "b" if sb > sa else "draw"
@@ -500,6 +636,7 @@ class MatchService:
             for mid in s["match_ids"]:
                 self._update("match", mid, lambda x: {**x, "status": "not_needed"} if x["status"] == "waiting" else None)
             self._tell([s["account_a"], s["account_b"]], {"type": "series_finished", "series": sid, "message": f"The series {sid} has ended {s['score']['a']}-{s['score']['b']}."})
+            self._fill_dependents(s)
         elif nxt.get("id"):
             n = self._update("match", nxt["id"], lambda x: {**x, "status": "open"} if x["status"] == "waiting" else None)
             self._tell([n["account_a"], n["account_b"], *self.casters_of(n)], {"type": "match_open", "match": n["id"], "message": f"Game {n['game_no']} of the series {sid} can be played: open /match?id={n['id']}"})
@@ -514,9 +651,9 @@ class MatchService:
         side = self._side(m, acc)
         is_admin = acc is not None and self.roles.has(acc, "admin") and side is None
         ready = {k: self._fresh_ready(m, k) for k in ("a", "b")} if m["status"] == "open" else {"a": False, "b": False}
-        settings = self._settings_of(m)
+        settings = self._settings_of(m, reveal=m["status"] not in ("waiting", "not_needed"))
         return {"id": m["id"], "tournament": {"id": t.get("id"), "name": t.get("name")}, "label": m["label"], "status": m["status"],
-                "series": {"id": s["id"], "format": s["format"], "game_no": m["game_no"], "score": s["score"], "status": s["status"]} if s else None,
+                "series": {"id": s["id"], "format": s["format"], "game_no": m["game_no"], "score": s["score"], "status": s["status"], "stage_id": s.get("stage_id"), "round": s.get("round")} if s else None,
                 "players": {"a": {"id": m["account_a"], "username": names.get(m["account_a"], m["account_a"])}, "b": {"id": m["account_b"], "username": names.get(m["account_b"], m["account_b"])}},
                 "settings": settings, "first": m.get("first"), "seat0": m.get("seat0"),
                 "time": {"at": m["match_time"], "set_by": m["time_set_by"], "confirmed": m["time_confirmed"], "agreed": bool(m["match_time"]) and all(m["time_confirmed"].values())},
@@ -525,8 +662,13 @@ class MatchService:
                 "you": {"side": side, "admin": is_admin, "can_ready": side is not None and m["status"] == "open", "can_set_time": (side is not None or is_admin) and m["status"] in ("open", "waiting")}}
 
     def series_view(self, series_id) -> dict:
+        """A series with its games. The coin of a game is shown once the game before it has ended (its game is open or played), never before (plan T1)."""
         s, _ = self._get("series", series_id)
-        return {**{k: v for k, v in s.items() if k != "counted"}, "matches": [self.view(mid) for mid in s["match_ids"]]}
+        matches = [self.view(mid) for mid in s["match_ids"]]
+        shown = {str(m["series"]["game_no"]) for m in matches if m["status"] not in ("waiting", "not_needed")}
+        names = self._names([s["account_a"], s["account_b"]])
+        return {**{k: v for k, v in s.items() if k not in ("counted", "coins")}, "spec": model.spec_of(s), "coins": {n: c for n, c in (s.get("coins") or {}).items() if n in shown},
+                "players": {x: {"id": s["account_" + x], "username": names.get(s["account_" + x], "")} if s["account_" + x] else None for x in ("a", "b")}, "matches": matches}
 
     def mine(self, acc) -> list[dict]:
         """The open and coming matches of a player (the profile and the match list)."""
@@ -535,12 +677,140 @@ class MatchService:
         return [self.view(d["id"], acc) for d, _ in self.docs.list("match", account=acc.id) if d["status"] in ("open", "waiting", "starting", "started")]
 
     def of_tournament(self, tournament_id) -> dict:
+        """The public view of a tournament: its stages (a tournament of the first system shows one manual stage, `virtual`), entrants, series and single matches."""
         t, _ = self._get("tournament", tournament_id)
-        return {"tournament": t, "series": [self.series_view(d["id"]) for d, _ in self.docs.list("series", tournament_id=t["id"])],
+        series = [self.series_view(d["id"]) for d, _ in self.docs.list("series", tournament_id=t["id"])]
+        stages = [self._get("stage", sid)[0] for sid in t.get("stage_ids") or []]
+        out_stages = [{**st, "series_ids": [x["id"] for x in series if x.get("stage_id") == st["id"]]} for st in stages]
+        loose = [x["id"] for x in series if not x.get("stage_id")]
+        if loose or not out_stages:
+            out_stages.append({"id": None, "virtual": True, "type": "manual", "name": "Series" if out_stages else "Matches", "settings": {}, "rounds": [], "series_ids": loose})
+        return {"tournament": t, "stages": out_stages, "entrants": self.entrants(t["id"]), "series": series,
                 "matches": [self.view(d["id"]) for d, _ in self.docs.list("match", tournament_id=t["id"]) if not d.get("series_id")]}
 
+    # ---- entrants ------------------------------------------------------------------------------------------------------------------------
+    def entrants(self, tournament_id) -> list[dict]:
+        rows = [d for d, _ in self.docs.list("entrant", tournament_id=tournament_id)]
+        names = self._names([d["account_a"] for d in rows])
+        return [{**d, "username": names.get(d["account_a"], d["account_a"])} for d in rows]
+
+    def add_entrant(self, acc, tournament_id, who, seed=None) -> dict:
+        """An admin adds a player (registration by the players themselves comes with T6)."""
+        self._admin(acc)
+        t, _ = self._get("tournament", tournament_id)
+        p = self._account(who)
+        if any(d["account_a"] == p.id and d["status"] not in ("withdrawn",) for d, _ in self.docs.list("entrant", tournament_id=t["id"])):
+            raise TournamentError(409, "already_in", f"{p.username} is already an entrant.")
+        doc = {"id": self.docs.next_id("entrant"), "tournament_id": t["id"], "account_a": p.id, "status": "confirmed", "seed": self._seed(seed), "group": None,
+               "added_by": acc.id, "created_at": self._now_iso()}
+        self.docs.put("entrant", doc["id"], doc, 0, doc["created_at"])
+        self._audit(acc, t["id"], "entrant_added", doc["id"], {"account": p.id, "username": p.username, "seed": doc["seed"]})
+        return {**doc, "username": p.username}
+
+    @staticmethod
+    def _seed(v):
+        if v in (None, ""):
+            return None
+        if not isinstance(v, (int, float)) or isinstance(v, bool):
+            raise TournamentError(422, "bad_seed", "A seed is a number.")
+        return v
+
+    def edit_entrant(self, acc, entrant_id, status=None, seed=None, group=None, reason=None) -> dict:
+        """An admin changes an entrant's seed or group, or withdraws / disqualifies them (a reason is needed for those; what happens to their series is T5)."""
+        self._admin(acc)
+        if status is not None and status not in ("confirmed", "withdrawn", "disqualified"):
+            raise TournamentError(422, "bad_status", "The status is confirmed, withdrawn or disqualified.")
+        why = _text(reason, "reason")
+        if status in ("withdrawn", "disqualified") and not why:
+            raise TournamentError(422, "bad_reason", "Give the reason.")
+        before = {}
+
+        def change(d):
+            before.update(status=d["status"], seed=d["seed"], group=d["group"])
+            if status is not None:
+                d["status"] = status
+            if seed is not None:
+                d["seed"] = self._seed(seed)
+            if group is not None:
+                d["group"] = _text(group, "group") or None
+            return d
+        d = self._update("entrant", entrant_id, change)
+        self._audit(acc, d["tournament_id"], "entrant_changed", d["id"], {"before": before, "after": {"status": d["status"], "seed": d["seed"], "group": d["group"]}}, why)
+        return d
+
+    # ---- stages and rounds ---------------------------------------------------------------------------------------------------------------
+    def create_stage(self, acc, tournament_id, stage) -> dict:
+        self._admin(acc)
+        t, _ = self._get("tournament", tournament_id)
+        st = _model(model.check_stage, stage, check_settings)
+        doc = {"id": self.docs.next_id("stage"), "tournament_id": t["id"], **st, "status": "open", "created_by": acc.id, "created_at": self._now_iso()}
+        self.docs.put("stage", doc["id"], doc, 0, doc["created_at"])
+        self._update("tournament", t["id"], lambda x: {**x, "stage_ids": [*(x.get("stage_ids") or []), doc["id"]]})
+        self._audit(acc, t["id"], "stage_created", doc["id"], {"type": doc["type"], "name": doc["name"], "rounds": len(doc["rounds"])})
+        return doc
+
+    def edit_stage(self, acc, stage_id, name=None, settings=None, rounds=None, reason=None) -> dict:
+        """The name, the settings or the rounds (their names, openings and deadlines: an extended deadline is in the audit log with its reason)."""
+        self._admin(acc)
+        before = {}
+
+        def change(st):
+            before.update(name=st["name"], settings=st["settings"], rounds=st["rounds"])
+            if name is not None:
+                st["name"] = _model(model._text, name, "stage name", True)
+            if settings is not None:
+                st["settings"] = check_settings(settings)
+            if rounds is not None:
+                new = _model(model.check_rounds, rounds, check_settings)
+                if len(new) < len(st["rounds"]) and any(d.get("stage_id") == st["id"] and (d.get("round") or 0) > len(new) for d, _ in self.docs.list("series", tournament_id=st["tournament_id"])):
+                    raise TournamentError(409, "round_in_use", "A round that has series cannot be removed.")
+                st["rounds"] = new
+            return st
+        st = self._update("stage", stage_id, change)
+        self._audit(acc, st["tournament_id"], "stage_changed", st["id"], {"before": before, "after": {"name": st["name"], "settings": st["settings"], "rounds": st["rounds"]}}, _text(reason, "reason"))
+        return st
+
+    def extend_deadline(self, acc, stage_id, round_no, deadline, reason) -> dict:
+        """An admin moves a round's deadline (at any time, plan section 10); the players of its series that are not decided are told."""
+        self._admin(acc)
+        why = _text(reason, "reason")
+        if not why:
+            raise TournamentError(422, "bad_reason", "Give the reason.")
+        at = _model(model.iso_time, deadline, "deadline")
+        before = {}
+
+        def change(st):
+            rd = next((r for r in st["rounds"] if r["no"] == round_no), None)
+            if rd is None:
+                raise TournamentError(404, "no_round", f"{st['name']} has no round {round_no}.")
+            if rd["opens_at"] and at and at <= rd["opens_at"]:
+                raise TournamentError(422, "bad_deadline", "The deadline is before the round opens.")
+            before["deadline"] = rd["deadline"]
+            rd["deadline"] = at
+            return st
+        st = self._update("stage", stage_id, change)
+        self._audit(acc, st["tournament_id"], "deadline_extended", f"{st['id']}/{round_no}", {"before": before["deadline"], "after": at}, why)
+        who = [x for d, _ in self.docs.list("series", tournament_id=st["tournament_id"]) if d.get("stage_id") == st["id"] and d.get("round") == round_no and d["status"] in ("pending", "open")
+               for x in (d["account_a"], d["account_b"])]
+        self._tell(who, {"type": "deadline", "stage": st["id"], "round": round_no, "time": at, "message": f"The deadline of {st['name']}, round {round_no} is now {{time}}."})
+        return st
+
+    # ---- the audit log ------------------------------------------------------------------------------------------------------------------
+    def _audit(self, acc, tournament_id: str, action: str, target: str, detail: Optional[dict] = None, reason: str = "", public: bool = False) -> None:
+        doc = {"id": self.docs.next_id("audit"), "tournament_id": tournament_id, "account_a": acc.id, "action": action, "target": target, "detail": detail or {},
+               "reason": reason or "", "public": bool(public), "at": self._now_iso()}
+        self.docs.put("audit", doc["id"], doc, 0, doc["at"])
+
+    def audit(self, acc, tournament_id) -> list[dict]:
+        """Every admin change of a tournament, newest first (admins)."""
+        self._admin(acc)
+        rows = [d for d, _ in self.docs.list("audit", tournament_id=tournament_id, limit=5000)]
+        names = self._names([d["account_a"] for d in rows])
+        return [{**d, "actor": names.get(d["account_a"], d["account_a"])} for d in reversed(rows)]
+
     def results(self, acc, tournament_id) -> dict:
-        """The stored results of a tournament (admins): every finished match in playing order and every decided series (docs/casting_plan.md 4.4; the reports are built elsewhere)."""
+        """The stored results of a tournament (admins): every finished match in playing order and every decided series (docs/casting_plan.md 4.4; the reports are built elsewhere).
+        The colleague's spreadsheets read this shape: keep it as it is (a change gets a new version and is announced first, docs/tournament_revamp_plan.md section 9)."""
         self._admin(acc)
         t, _ = self._get("tournament", tournament_id)
         return {"tournament": {"id": t["id"], "name": t["name"]},

@@ -228,6 +228,7 @@ describe("tournament documents", () => {
         const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
         expect([await res("tdoc.next_id", { kind: "match" }), await res("tdoc.next_id", { kind: "match" }), await res("tdoc.next_id", { kind: "tournament" })]).toEqual(["TM1", "TM2", "TR1"]);
         expect((await op("tdoc.next_id", { kind: "lobby" })).status).toBe(422);
+        expect([await res("tdoc.next_id", { kind: "entrant" }), await res("tdoc.next_id", { kind: "stage" }), await res("tdoc.next_id", { kind: "audit" })]).toEqual(["TE1", "TG1", "TA1"]);
         const doc = (status: string) => ({ kind: "match", id: "TM1", data: JSON.stringify({ status }), tournament_id: "TR1", account_a: "P1", account_b: "P2", status, at: "t" });
         expect(await res("tdoc.put", { ...doc("open"), expected: 0 })).toBe(1);
         expect(await res("tdoc.put", { ...doc("again"), expected: 0 })).toBeNull();

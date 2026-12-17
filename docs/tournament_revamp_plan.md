@@ -313,6 +313,18 @@ Only admins create and run tournaments (decided). An admin can do the following 
 
 T0-T3 are enough to run an Ostrich-style monthly tournament. T4-T6 are needed for the Emu seasons.
 
+### Progress
+
+| Package | State |
+|---|---|
+| T0 Model | built 2026-12-17 (commit after 7ec5082): entrants, stages (manual only), rounds, the audit log, settings resolution, slots and byes, old tournaments read as one manual stage; the admin page's Tournaments tab |
+| T0b BDW as a map pack | built and on dev 2026-12-17 (7ec5082) |
+| T0c Peaceful in live games | built and on dev 2026-12-17 (7ec5082); the board itself shows no badge (no new zones on the board), the lobbies and the join title do |
+| T0d Local time | built and on dev 2026-12-17 (7ec5082): `web/js/localtime.js` already existed; the admin page, the map list and the account dialog use it now |
+| T1 Series formats, per-game settings | built 2026-12-17: specs with a head start (finals only), per-game settings, the hidden coin; `time_control: "none"` and `rated: false` are still to do |
+| T2-T9 | not started |
+
+
 ## 14. Decisions taken (2026-12-17)
 
 | Topic | Decision |

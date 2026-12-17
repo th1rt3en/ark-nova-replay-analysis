@@ -345,7 +345,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     app.add_middleware(BodyLimitMiddleware)                                    # (added last, so it runs first: the bytes that arrive are counted, whatever the headers say)
     # Features switched off (DISABLED_FEATURES): their public routes answer "coming soon". The replay and the fork stay; the internal routes (the daily rollover) keep working.
     gated = {"live": ("/api/games", "/api/live", "/api/lobbies", "/api/chat"), "accounts": ("/api/auth", "/api/players", "/api/leaderboard", "/api/maps", "/api/admin/roles", "/api/admin/audit"), "minigames": ("/api/minigames",), "sandbox": ("/api/sandbox",)}
-    gated["casting"] = ("/api/tournaments", "/api/series", "/api/matches", "/api/casting", "/api/cast/")             # (the tournaments need the live games and the accounts too: off with any of the three)
+    gated["casting"] = ("/api/tournaments", "/api/series", "/api/matches", "/api/stages", "/api/entrants", "/api/casting", "/api/cast/")             # (the tournaments need the live games and the accounts too: off with any of the three)
     for needs in ("live", "accounts"):
         gated[needs] = gated[needs] + gated["casting"]
     blocked = tuple(path for name, paths in gated.items() if name in st.disabled_features for path in paths)

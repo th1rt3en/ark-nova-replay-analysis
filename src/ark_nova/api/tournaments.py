@@ -58,7 +58,32 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
 
     @app.post("/api/tournaments/{tournament_id}/series")
     async def create_series(request: Request, tournament_id: str):
-        return await act(request, matches.create_series, tournament_id, body_keys=("a", "b", "format", "label", "settings"))
+        return await act(request, matches.create_series, tournament_id, body_keys=("a", "b", "format", "label", "settings", "stage_id", "round", "games"))
+
+    @app.get("/api/tournaments/{tournament_id}/audit")
+    async def tournament_audit(request: Request, tournament_id: str):
+        return JSONResponse({"audit": await run_in_threadpool(matches.audit, await who(request), tournament_id)}, headers=NO_STORE)
+
+    # ---- entrants and stages (docs/tournament_revamp_plan.md T0)
+    @app.post("/api/tournaments/{tournament_id}/entrants")
+    async def add_entrant(request: Request, tournament_id: str):
+        return await act(request, matches.add_entrant, tournament_id, body_keys=("player", "seed"))
+
+    @app.post("/api/entrants/{entrant_id}")
+    async def edit_entrant(request: Request, entrant_id: str):
+        return await act(request, matches.edit_entrant, entrant_id, body_keys=("status", "seed", "group", "reason"))
+
+    @app.post("/api/tournaments/{tournament_id}/stages")
+    async def create_stage(request: Request, tournament_id: str):
+        return await act(request, matches.create_stage, tournament_id, body_keys=("stage",))
+
+    @app.post("/api/stages/{stage_id}")
+    async def edit_stage(request: Request, stage_id: str):
+        return await act(request, matches.edit_stage, stage_id, body_keys=("name", "settings", "rounds", "reason"))
+
+    @app.post("/api/stages/{stage_id}/deadline")
+    async def extend_deadline(request: Request, stage_id: str):
+        return await act(request, matches.extend_deadline, stage_id, body_keys=("round", "deadline", "reason"))
 
     # ---- series
     @app.get("/api/series/{series_id}")
