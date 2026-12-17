@@ -35,7 +35,7 @@ The revamp should do three things:
 | ostrich_sep_25 | single elimination | Bo3 | 1a-8a random mirror | base | — |
 | ostrich_oct_25 | single elimination | Bo3 | 1a-8a random mirror | Marine Worlds, fast | — |
 | ostrich_nov_25 | single elimination | Bo3 | 1a-8a random mirror | G1 base, G2 MW, G3 by an earlier coin flip; fast | per-game settings |
-| ostrich_dec_25 | single elimination, longer final deadline | Bo3 | Sydney without bans; 11-14 + T1 | MW, Friendly, no timer | unrated, untimed |
+| ostrich_dec_25 | single elimination, longer final deadline | Bo3 | Sydney without bans; 11-14 + T1 | MW, Friendly, no timer | untimed (rated on our platform: every tournament game is) |
 | ostrich_jan_26 | single elimination | Bo3 | "Sydney 2.0" (rules on Discord); 1a-8a + 9 | mixed G1 base / G2 MW / G3 random; fast | — |
 | ostrich_feb_26 | single elimination | Bo3 | every game on 14 (Lagoon) | MW | — |
 | ostrich_jul_26 | league: 4 opponents each → top 4 SF / F | Bo3 | Darwin, no bans; all maps | MW | picks before the table (not on the clock); colours alternate; tiebreakers: match wins, game record, H2H, SB |
@@ -55,7 +55,7 @@ Requirements that follow (every one is covered below):
 - **R7. Scheduling.** Rounds with deadlines and a longer final deadline. The players arrange their games on the platform, so the crutches of hand-run scheduling (phase gating, contact persons, checkpoints) are not needed (section 8).
 - **R8. Standings.** Points, configurable tiebreaker chains, and Sonneborn-Berger (SB) per game or per series.
 - **R9. Policies.** True tie, time-outs (loss, or loss with a replay option), forced conditions, server-issue replays, walkovers.
-- **R10. Rated or friendly; timed or untimed.**
+- **R10. Timed or untimed.** Every tournament game is rated on our platform (owner 2026-12-17: no friendly tournament games; dec_25 was Friendly only on BGA).
 - **R11. Registration, seeding, group draw, public pages** (replacing Challonge, Sheets and Forms).
 - **R12. Platform-only content.** Ark960, the BDW maps, custom maps, peaceful mode, engine rule flags (forced and disallowed upgrades).
 - **R13. Admin powers at any point.** Extend deadlines, disqualify players, override game and series results.
@@ -131,7 +131,7 @@ The settings block is the current `SETTING_KEYS` plus new keys:
 | `marine_worlds` | bool, or `"coin"` | `"coin"` is a coin flip that decides whether a game is played with Marine Worlds or the base game (nov_25 / jan_26 game 3). The flip is drawn when the series is created and stored, but nobody sees it, the players included, until game n-1 ends (decided: game 3's flip is revealed after game 2). Then it shows on the series page and in a notice. If the series ends before that game, it is never revealed |
 | `map_pool` | an explicit list of map ids, or `map_options` + `exclude` | e.g. "1a-8a + 9", "11-14 + T1", "all but 9 and 10". `map_options` = {pack1, pack2, bdw, alt}: the BDW maps are a map pack like Map Pack 1 and 2, with no separate setting. The tournament's custom maps are ids in the explicit list |
 | `time_control` | preset / custom / `"none"` | `"none"` is new (dec_25 had no timer): no clock, no overtime claim |
-| `rated` | bool | always true today; dec_25 was Friendly. Per tournament or per stage |
+| `rated` | — | not a setting: every tournament game is rated (owner 2026-12-17) |
 | `peaceful` | bool, default `false` | peaceful mode: the animals with hostile abilities get their peaceful effects instead (Venom, Constriction, Pilfering, Hypnosis). The engine already has it (`GameConfig.peaceful`, `animal_abilities.peaceful_effects`, fitted to BGA's peaceful logs), but only replays use it. Work package T0c makes it reachable from live games |
 | `rules` | ruleset block (docs/custom_rulesets_plan.md) | engine rule flags; the first ones are `upgrade_order` and `no_upgrade` (see below) |
 | `draft_action_cards` | bool | if a tournament wants the action card draft |
@@ -321,7 +321,7 @@ T0-T3 are enough to run an Ostrich-style monthly tournament. T4-T6 are needed fo
 | T0b BDW as a map pack | built and on dev 2026-12-17 (7ec5082) |
 | T0c Peaceful in live games | built and on dev 2026-12-17 (7ec5082); the board itself shows no badge (no new zones on the board), the lobbies and the join title do |
 | T0d Local time | built and on dev 2026-12-17 (7ec5082): `web/js/localtime.js` already existed; the admin page, the map list and the account dialog use it now |
-| T1 Series formats, per-game settings | built 2026-12-17: specs with a head start (finals only), per-game settings, the hidden coin; `time_control: "none"` (an untimed table: no clocks, no overtime claim) and `rated: false` (a friendly game) at any level of the settings, and a tournament's own time control is kept for Ark960 |
+| T1 Series formats, per-game settings | built 2026-12-17: specs with a head start (finals only), per-game settings, the hidden coin; `time_control: "none"` (an untimed table: no clocks, no overtime claim) at any level of the settings (no `rated: false`: every tournament game is rated, owner 2026-12-17), and a tournament's own time control is kept for Ark960 |
 | T6 Registration and seeding | the sign-up is built 2026-12-17 (players register / leave / check in, cap, waiting list, admin exceptions, `web/tournament.html`); the seed sources are still to do |
 | T2 Map procedures | built 2026-12-17: `tournaments/mapproc.py` (fixed, random_mirror, random_each, sydney, darwin, free_pick, admin; bans with a ban order and who bans first; White by chance / slot / seed; the pool checks; Ark960 only with a symmetric procedure), the engine starts on given maps (`new_game` option `maps`, `map_select.begin_given`), the match page's steps and the admin's override. The worst case of the pool check is exact: Sydney uses at most 2 maps per pair of games (an asymmetric game and its rematch share them), Darwin 2 per game. Custom maps in a pool are not taken yet (they are behind `CUSTOM_MAP_LOBBIES`) |
 | T3 Stages | round robin (groups by seed pots / at random / by hand, one or two legs, circle-method rounds), league (N opponents, default 4, a random ring: no repeats, White in N/2; odd N x odd count refused with the suggestion), single elimination (standard seeding, byes to the top seeds, third place) and double elimination (upper / lower brackets named as the config says, crossed drops, Grand Final with a head start for the upper winner) built 2026-12-17: `tournaments/brackets.py` + `MatchService.draw_stage` (`POST /api/stages/{id}/draw`, once, all or nothing, the seed kept). Not yet: playoff, determination and tiebreak (they need the standings, T4), the reset final of a double elimination, an advance from one stage into the next (until T4 the admin draws the next stage with `players` in seed order) |

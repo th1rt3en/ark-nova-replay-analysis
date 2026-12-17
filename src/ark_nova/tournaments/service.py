@@ -32,7 +32,7 @@ from ark_nova.tournaments.store import DocStore
 READY_SECONDS = 120                     # a Ready the page has not renewed for this long has lapsed (the page renews it every 30 s)
 STARTING_SECONDS = 60                   # a start that did not finish (a crash between the steps) is given up after this long
 FORMATS = model.OLD_FORMATS                 # format -> (games, wins needed; None: every game is played); a format can also be a spec (model.series_spec)
-SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "first_player", "rated")
+SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "first_player")      # (no `rated`: every tournament game is rated, owner 2026-12-17)
 OLD_SETTING_KEYS = ("bdw_maps",)            # taken and folded into map_options.bdw (the BDW maps became a map pack)
 FIRST_PLAYER = ("random", "player_a", "white")      # white: the series' White (the map procedure's `white` rule) goes first in game 1
 MAX_TEXT = 80
@@ -84,10 +84,6 @@ def check_settings(raw, allow_coin: bool = False) -> dict:
         if not isinstance(raw["marine_worlds"], bool):
             raise TournamentError(422, "bad_settings", "marine_worlds is true or false" + (' or "coin"' if allow_coin else " (a coin flip is set for one game of a series)") + ".")
         out["marine_worlds"] = raw["marine_worlds"]
-    if raw.get("rated") is not None:
-        if not isinstance(raw["rated"], bool):
-            raise TournamentError(422, "bad_settings", "rated is true or false (false: a friendly game, no rating change).")
-        out["rated"] = raw["rated"]
     if raw.get("peaceful") is not None:
         if not isinstance(raw["peaceful"], bool):
             raise TournamentError(422, "bad_settings", "peaceful is true or false.")
@@ -621,7 +617,7 @@ class MatchService:
         t = (self.docs.get("tournament", m["tournament_id"]) or ({}, 0))[0]
         try:
             made = self.live.create(marine_worlds=bool(settings.get("marine_worlds")), game_mode=settings.get("game_mode"), time_control=settings.get("time_control"),
-                                    rated=settings.get("rated", True) is not False, keep_time_control=settings.get("time_control") is not None, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"), maps=maps,
+                                    rated=True, keep_time_control=settings.get("time_control") is not None, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"), maps=maps,
                                     tournament={"match_id": m["id"], "tournament_id": m["tournament_id"], "tournament_name": t.get("name", ""), "series_id": m.get("series_id"),
                                                 "game_no": m.get("game_no"), "tie_to_second": True})
             for seat, a in enumerate(accs):

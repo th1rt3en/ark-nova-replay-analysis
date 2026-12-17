@@ -359,7 +359,7 @@ $('newtour').onsubmit = async (e) => {
   e.preventDefault(); tsay('');
   try {
     const t = await api('POST', '/tournaments', { name: $('tname').value.trim(), settings: { first_player: $('tfirst').value, marine_worlds: $('tmw').checked,
-      ...($('tuntimed').checked ? { time_control: 'none' } : {}), ...($('tfriendly').checked ? { rated: false } : {}) } });
+      ...($('tuntimed').checked ? { time_control: 'none' } : {}) } });
     picked = t.id; $('tname').value = ''; loadTournaments();
   } catch (err) { tsay(err.message); }
 };
