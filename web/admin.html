@@ -36,6 +36,11 @@
 .admintabs button { padding: .35rem 1.1rem .4rem; border: 3px solid var(--ink, #17262b); border-radius: 999px; background: var(--paper, #fff8e6); color: var(--ink, #17262b);
   box-shadow: 0 3px 0 var(--ink, #17262b); font: 700 16px 'Park Label', system-ui, sans-serif; cursor: pointer; }
 body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-selected="true"] { background: var(--sun, #f07030); color: #fff; text-shadow: 0 2px 0 rgba(23, 38, 43, .45); }
+.wizard { border: 1px solid rgba(0, 0, 0, .25); border-radius: 8px; padding: .5rem 1rem; margin: .5rem 0; background: rgba(255, 255, 255, .45); }
+.wzsteps { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding-left: 1.2rem; margin: .25rem 0; font-size: .9em; }
+.wzsteps li { opacity: .6; } .wzsteps li.on { opacity: 1; font-weight: bold; } .wzsteps li.done { opacity: .85; }
+.wzrow { flex-wrap: wrap; gap: .4rem .8rem; align-items: center; margin: .3rem 0; }
+.wizard .err { color: #a3221a; }
 </style>
 </head>
 <body class="landing poster m-editor">
@@ -95,6 +100,8 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
     <label title="No clocks in the games (no overtime claim)"><input type="checkbox" id="tuntimed"> Untimed</label>
     <input id="torder" placeholder="Upgrades first, e.g. build" size="20" maxlength="80" title="Rule: the action cards whose upgrades must come first, in order (animals, build, cards, sponsors, association); every other upgrade waits until they are done">
     <input id="tnoup" placeholder="No upgrade, e.g. sponsors" size="20" maxlength="80" title="Rule: action cards that cannot be upgraded in the games">
+    <select id="ttie" title="Policy: a true tie (same score, same tiebreak)"><option value="second">True tie: the second player wins</option><option value="draw">True tie: a draw</option></select>
+    <select id="ttimeout" title="Policy: the opponent's clock has run out"><option value="claim">Time-out: claim the win</option><option value="claim_or_replay">Time-out: claim the win or ask for a replay</option></select>
     <button type="submit" class="go">Create</button>
   </form>
   <form id="fromtpl" class="row" title="A tournament with the settings and stages of a past one; edit it afterwards">
@@ -104,6 +111,8 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
     <button type="button" id="tplpreview">Preview</button>
     <button type="submit" class="go">Create from template</button>
   </form>
+  <p><button type="button" id="wzopen">New tournament, step by step...</button></p>
+  <div id="wizard" class="wizard" hidden></div>
   <p id="tplnote" class="muted small"></p>
   <div id="tplout"></div>
   <p>
@@ -122,6 +131,12 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
     <input id="rreason" placeholder="Reason (for a change)" maxlength="80">
     <button type="submit" class="go">Save the sign-up</button>
     <button type="button" id="regoff">No sign-up</button>
+  </form>
+  <h3>Settings of the games</h3>
+  <p class="muted small">The defaults of every game of this tournament (time control, Marine Worlds, maps, rules, policies), as JSON. A change applies to the games that start after it; a stage or series with settings of its own keeps them.</p>
+  <form id="setform">
+    <textarea id="tsettings" rows="6" cols="90" spellcheck="false"></textarea>
+    <div class="row"><input id="setreason" placeholder="Reason" maxlength="80"> <button type="submit" class="go">Save the settings</button></div>
   </form>
   <h3>Behind</h3>
   <p class="muted small">Series past their deadline, a map step waiting more than a day, no time agreed after 3 days, or a series an override reached after it had started. Nothing happens by itself: extend, step in or set the result.</p>
@@ -192,7 +207,7 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
       <input id="porder" placeholder="Ban order 1-2-1" size="10" maxlength="40">
       <select id="pbanner" title="Who bans first"><option value="white">White bans first</option><option value="black">Black bans first</option></select>
       <select id="pwhite" title="Who is White"><option value="random">White: by chance</option><option value="a">White: player A</option><option value="b">White: player B</option>
-        <option value="higher_seed">White: the higher seed</option><option value="lower_seed">White: the lower seed</option></select>
+        <option value="balanced" title="League / round robin: every player is White in half of its series">White: balanced (league)</option><option value="higher_seed">White: the higher seed</option><option value="lower_seed">White: the lower seed</option></select>
     </div>
   </form>
   <p class="msg" id="tmsg" role="alert"></p>
@@ -221,6 +236,7 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
 </div>
 </main>
 <script type="module" src="/js/admin.js"></script>
+<script type="module" src="/js/admin_wizard.js"></script>
 <script type="module" src="/js/account.js"></script>
 </body>
 </html>

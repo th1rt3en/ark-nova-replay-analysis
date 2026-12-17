@@ -100,5 +100,5 @@ def test_the_templates_are_listed_and_need_an_admin():
 def test_every_template_previews():
     w = Cup()
     for key, tpl in templates.TEMPLATES.items():
-        p = _ok(w.admin.post("/api/tournaments/preview", json={"stages": tpl["stages"], "players": tpl["players"]}))
+        p = _ok(w.admin.post("/api/tournaments/preview", json={"stages": tpl["stages"], "players": tpl["players"], "settings": tpl["settings"]}))
         assert p["stages"][0]["players"] == tpl["players"] and p["stages"][-1]["series"] >= 1, key

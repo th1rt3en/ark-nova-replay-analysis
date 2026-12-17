@@ -127,13 +127,13 @@ TEMPLATES = {
     "ostrich_jul_26": {
         "name": "Ostrich League (July 2026)", "players": 12,
         "settings": {"marine_worlds": True, "map_options": {"pack1": True, "pack2": True, "alt": "include"}},
-        "stages": _league_to_top4("Bo3", "Bo3", {"type": "darwin"}, {"points": "auto", "tiebreakers": TIEBREAKERS}),
+        "stages": _league_to_top4("Bo3", "Bo3", {"type": "darwin", "white": "balanced"}, {"points": "auto", "tiebreakers": TIEBREAKERS}, top_maps={"type": "darwin"}),
         "note": "Darwin without bans; the picks are made before the table, off the clock.",
     },
     "ostrich_aug_26": {
         "name": "Ostrich League (August 2026)", "players": 12,
         "settings": {"marine_worlds": True, "map_options": {"pack1": True, "pack2": True, "alt": "include"}, "rules": {"upgrade_order": ["build"]}},
-        "stages": _league_to_top4("Bo3", "Bo3", _sydney(exclude=["9", "10"]), {"points": "auto", "tiebreakers": TIEBREAKERS}),
+        "stages": _league_to_top4("Bo3", "Bo3", _sydney(exclude=["9", "10"], white="balanced"), {"points": "auto", "tiebreakers": TIEBREAKERS}, top_maps=_sydney(exclude=["9", "10"])),
         "note": "The first upgrade must be Build (an engine rule: nothing else can be upgraded first). 9 and 10 are out of the pool.",
     },
     "ostrich_sep_26": {

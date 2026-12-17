@@ -169,6 +169,12 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
             return bad
         return await run(service.timeout, game_id, token_of(request) or "")
 
+    @app.post("/api/games/{game_id}/timeout_replay")
+    async def timeout_replay(game_id: str, request: Request):
+        if (bad := game_or_404(game_id)):
+            return bad
+        return await run(service.timeout_replay, game_id, token_of(request) or "")
+
     @app.get("/api/games/{game_id}/seat")
     async def my_seat(game_id: str, request: Request):
         """The seat of the logged-in account in a game between accounts (a lobby's game) and its key: the page keeps it in memory, no link carries it. 404 when the account has no seat."""

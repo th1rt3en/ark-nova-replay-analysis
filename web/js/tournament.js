@@ -74,7 +74,8 @@ function settingsText(s = {}) {
   return [s.marine_worlds === true ? 'With Marine Worlds' : s.marine_worlds === 'coin' ? 'Marine Worlds or not by a coin flip' : 'Without Marine Worlds', MODE[s.game_mode] || '', tc,
     s.peaceful ? 'peaceful mode (the hostile animals use their peaceful effects)' : '', ...rulesText(s.rules), `maps from ${packs.join(', ')}${mo.alt === 'replace' ? ' (the alternative maps in place of 1-8)' : ''}`,
     { player_a: 'the first player of game 1 is the first-named player', white: 'White goes first in game 1', random: 'the first player of game 1 is drawn' }[s.first_player || 'random'],
-    'later games alternate', 'every game is rated', 'a true tie goes to the player who went second'].filter(Boolean).join('; ') + '.';
+    'later games alternate', 'every game is rated', (s.policies || {}).true_tie === 'draw' ? 'a true tie is a draw' : 'a true tie goes to the player who went second',
+    (s.policies || {}).time_out === 'claim_or_replay' ? "when a clock runs out, the other player claims the win or asks for the game to be played again" : ''].filter(Boolean).join('; ') + '.';
 }
 const TB = { series_wins: 'series won', game_diff: 'game record', game_wins: 'games won', h2h: 'head-to-head (if they all met)', sb_series: 'Sonneborn-Berger', sb_game: 'Sonneborn-Berger per game',
   buchholz: 'Buchholz', tiebreak_match: 'a tiebreak match', coin: 'a coin flip' };
@@ -101,13 +102,23 @@ function bracket(st, byId, who) {
     const col = el('div', { className: 'bcol' }, el('h4', {}, rd.name));
     for (const sid of ids.filter((x) => byId[x].round === rd.no)) {
       const s = byId[sid], m = s.matches.find((x) => x.status === 'open' || x.status === 'started') || s.matches[0];
-      const line = (x) => el('div', { className: 'bline' + (s.winner === x ? ' win' : '') + (!s.players[x] ? ' tbd' : '') }, el('span', {}, who(s, x)), el('span', {}, s.bye ? '' : String(s.score[x])));
+      const hs = s.spec && s.spec.head_start;                                 // (the head start is in the score: mark it)
+      const score = (x) => s.bye ? '' : String(s.score[x]) + (hs && hs.slot === x ? '*' : '');
+      const line = (x) => el('div', { className: 'bline' + (s.winner === x ? ' win' : '') + (!s.players[x] ? ' tbd' : '') }, el('span', {}, who(s, x)), el('span', { title: hs && hs.slot === x ? `includes a ${hs.wins}-0 head start` : '' }, score(x)));
       const inner = el('div', {}, line('a'), line('b'));
+      if (hs) inner.append(el('div', { className: 'bhs muted small' }, `* ${hs.wins}-0 head start`));
       col.append(el('div', { className: 'bbox', title: s.label || '' }, m ? el('a', { href: '/match?id=' + encodeURIComponent(m.id) }, inner) : inner));
     }
     box.append(col);
   }
   return box;
+}
+
+// the casters of a series (public): those of the whole series, then those of single games
+function castText(s) {
+  const names = [...(s.cast_by || [])];
+  for (const m of s.matches || []) for (const n of m.cast_by || []) if (!names.includes(n)) names.push(n);
+  return names.length ? ` · cast by ${names.join(', ')}` : '';
 }
 
 // ---- the games of a series: time, watch, replay
@@ -117,6 +128,8 @@ function gamesOf(s) {
     if (['not_needed', 'cancelled'].includes(m.status)) continue;
     const g = m.series ? `Game ${m.series.game_no}` : 'Game';
     const bits = [];
+    const own = (m.cast_by || []).filter((n) => !(s.cast_by || []).includes(n));
+    if (own.length) bits.push(` · cast by ${own.join(', ')}`);
     if (['starting', 'started'].includes(m.status) && m.game_id) bits.push(' · ', el('a', { href: '/play.html?game=' + encodeURIComponent(m.game_id) }, 'Watch'));
     if (m.result) {
       const r = m.result;
@@ -160,7 +173,7 @@ function drawTournament(d) {
       return el('div', {}, rd.name ? el('p', {}, el('b', {}, rd.name), rd.deadline ? ` · deadline ${localTime(rd.deadline)}` : '') : '',
         list.length ? el('ul', {}, ...list.map((s) => el('li', {}, s.matches.length ? el('a', { href: '/match?id=' + encodeURIComponent(s.matches.find((m) => m.status === 'open')?.id || s.matches[0].id) }, s.id) : s.id,
           ` ${who(s, 'a')} – ${who(s, 'b')} · ${s.format} · ${s.score.a}-${s.score.b}${s.status === 'finished' ? (s.bye ? ' (bye)' : ' · finished') : s.status === 'pending' ? ' · waiting for the players' : ''}`
-          + `${s.override ? ` · ${s.override.walkover ? 'walkover' : 'set by an admin'}${s.override.reason ? ' (' + s.override.reason + ')' : ''}` : ''}${s.annulled ? ' · annulled' : ''}`, gamesOf(s)))) : el('p', { className: 'empty' }, 'No series yet.'));
+          + `${s.override ? ` · ${s.override.walkover ? 'walkover' : 'set by an admin'}${s.override.reason ? ' (' + s.override.reason + ')' : ''}` : ''}${s.annulled ? ' · annulled' : ''}${castText(s)}`, gamesOf(s)))) : el('p', { className: 'empty' }, 'No series yet.'));
     }));
   }) : [el('p', { className: 'empty' }, 'Nothing yet.')]));
   $('box').hidden = false;

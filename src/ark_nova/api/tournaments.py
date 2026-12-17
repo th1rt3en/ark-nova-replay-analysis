@@ -53,8 +53,13 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
 
     @app.post("/api/tournaments/preview")
     async def preview_stages(request: Request):
-        """{stages: [{type, name, config}], players}: what the stages would make (admins; nothing is stored)."""
-        return await act(request, matches.preview_stages, body_keys=("stages", "players"))
+        """{stages: [{type, name, config}], players, settings?, registration?}: what the stages would make (admins; nothing is stored; the wizard's checks)."""
+        return await act(request, matches.preview_stages, body_keys=("stages", "players", "settings", "registration"))
+
+    @app.post("/api/tournaments/build")
+    async def build_tournament(request: Request):
+        """{name, settings, stages, registration, players}: the admin wizard creates a tournament with its stages (checked by the preview first)."""
+        return await act(request, matches.build_tournament, body_keys=("name", "settings", "stages", "registration", "players"))
 
     @app.get("/api/tournaments/mine")
     async def my_tournaments(request: Request):

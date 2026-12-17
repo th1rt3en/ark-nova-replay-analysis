@@ -45,7 +45,8 @@ from ark_nova.tournaments.store import DocStore
 READY_SECONDS = 120                     # a Ready the page has not renewed for this long has lapsed (the page renews it every 30 s)
 STARTING_SECONDS = 60                   # a start that did not finish (a crash between the steps) is given up after this long
 FORMATS = model.OLD_FORMATS                 # format -> (games, wins needed; None: every game is played); a format can also be a spec (model.series_spec)
-SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "first_player", "rules")      # (no `rated`: every tournament game is rated, owner 2026-12-17)
+SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "first_player", "rules", "policies")
+POLICIES = {"true_tie": ("second", "draw"), "time_out": ("claim", "claim_or_replay")}     # (section 9 of the plan; the first is the default)      # (no `rated`: every tournament game is rated, owner 2026-12-17)
 OLD_SETTING_KEYS = ("bdw_maps",)            # taken and folded into map_options.bdw (the BDW maps became a map pack)
 FIRST_PLAYER = ("random", "player_a", "white")      # white: the series' White (the map procedure's `white` rule) goes first in game 1
 MAX_TEXT = 80
@@ -107,6 +108,11 @@ def check_settings(raw, allow_coin: bool = False) -> dict:
         out["peaceful"] = raw["peaceful"]
     if raw.get("map_options") is not None or raw.get("bdw_maps"):
         out["map_options"] = map_select.normalize(raw.get("map_options"), bool(raw.get("bdw_maps"))) or {}
+    if raw.get("policies") is not None:
+        pol = raw["policies"]
+        if not isinstance(pol, dict) or set(pol) - set(POLICIES) or any(pol[k] not in POLICIES[k] for k in pol):
+            raise TournamentError(422, "bad_settings", "policies is {" + ", ".join(f"{k}: {' | '.join(v)}" for k, v in POLICIES.items()) + "}.")
+        out["policies"] = {k: v for k, v in pol.items() if v != POLICIES[k][0]}
     if raw.get("rules") is not None:
         try:
             out["rules"] = ruleset.normalize(raw["rules"])                  # (engine rule flags, e.g. {"upgrade_order": ["build"]}: aug_26's forced first upgrade)
@@ -223,6 +229,12 @@ class MatchService:
             live.end_hooks.append(self.on_game_end)
 
     # ---- helpers --------------------------------------------------------------------------------------------------------------------------
+    def _cast_by(self, match: dict) -> list:
+        """The approved casters of a match by name: public (owner 2026-12-17; who signed up and was not approved stays private)."""
+        ids = self.casters_of(match)
+        names = self._names(ids)
+        return [names.get(i, i) for i in ids]
+
     def casters_of(self, match: dict) -> list:
         """The approved casters of a match (account ids): they get the match's notices."""
         return self.casters.approved_of(match) if self.casters is not None else []
@@ -315,7 +327,7 @@ class MatchService:
         before = {}
 
         def change(t):
-            before.update(name=t["name"], registration=t.get("registration"))
+            before.update(name=t["name"], registration=t.get("registration"), settings=t.get("settings"))
             if name is not None:
                 t["name"] = _text(name, "name", True)
             if settings is not None:
@@ -325,7 +337,9 @@ class MatchService:
             return t
         t = self._update("tournament", tournament_id, change)
         if registration is not None or name is not None:
-            self._audit(acc, t["id"], "tournament_changed", t["id"], {"before": before, "after": {"name": t["name"], "registration": t.get("registration")}}, _text(reason, "reason"))
+            self._audit(acc, t["id"], "tournament_changed", t["id"], {"before": {k: before.get(k) for k in ("name", "registration")}, "after": {"name": t["name"], "registration": t.get("registration")}}, _text(reason, "reason"))
+        if settings is not None and t.get("settings") != before.get("settings"):
+            self._audit(acc, t["id"], "settings_changed", t["id"], {"before": before.get("settings"), "after": t.get("settings")}, _text(reason, "reason"))
         return t
 
     def tournaments(self) -> list[dict]:
@@ -479,6 +493,8 @@ class MatchService:
         rule = (s.get("procedure") or {}).get("white", "random")
         if rule in ("a", "b"):
             return rule
+        if rule == "balanced":
+            return "a"  # the league / round robin draws put every player in slot a in half of its series
         if rule in ("higher_seed", "lower_seed"):
             seeds = {}
             for side in ("a", "b"):
@@ -719,7 +735,8 @@ class MatchService:
             made = self.live.create(marine_worlds=bool(settings.get("marine_worlds")), game_mode=settings.get("game_mode"), time_control=settings.get("time_control"),
                                     rated=True, keep_time_control=settings.get("time_control") is not None, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), rules=settings.get("rules") or None, bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"), maps=maps,
                                     tournament={"match_id": m["id"], "tournament_id": m["tournament_id"], "tournament_name": t.get("name", ""), "series_id": m.get("series_id"),
-                                                "game_no": m.get("game_no"), "tie_to_second": True})
+                                                "game_no": m.get("game_no"), "tie_to_second": (settings.get("policies") or {}).get("true_tie") != "draw",
+                                                **({"replay_on_timeout": True} if (settings.get("policies") or {}).get("time_out") == "claim_or_replay" else {})})
             for seat, a in enumerate(accs):
                 self.live.join(made["game_id"], made["tokens"][seat], a.username, a)
         except Exception:
@@ -1042,6 +1059,7 @@ class MatchService:
                 "ready": ready, "game_id": m["game_id"], "result": {**m["result"], "admin": _public_admin(m["result"].get("admin"))} if m.get("result") and m["result"].get("admin") else m["result"],
                 "games": [{k: v for k, v in g.items() if k not in ("reason", "result")} for g in m["games"]], "maps": maps,
                 "casters": self.casters.signed_up(m, acc) if self.casters is not None else None,
+                "cast_by": self._cast_by(m),
                 "you": {"side": side, "admin": is_admin, "can_ready": side is not None and m["status"] == "open" and not (maps and maps.get("step")) and not (maps and not (maps.get("game") or {}).get("maps")), "can_set_time": (side is not None or is_admin) and m["status"] in ("open", "waiting")}}
 
     def series_view(self, series_id) -> dict:
@@ -1053,8 +1071,10 @@ class MatchService:
         s, _ = self._get("series", series_id)
         matches = [self.view(mid) for mid in s["match_ids"]]
         shown = {str(m["series"]["game_no"]) for m in matches if m["status"] not in ("waiting", "not_needed")}
-        names = self._names([s["account_a"], s["account_b"]])
-        return {**{k: v for k, v in s.items() if k not in ("counted", "coins", "mapstate", "override", "annulled", "voided", "kept", "reminded")}, "override": _public_admin(s.get("override")),
+        cast = [e["account"] for e in s.get("casters", []) if e.get("scope") == "series"]
+        names = self._names([s["account_a"], s["account_b"], *cast])
+        return {**{k: v for k, v in s.items() if k not in ("counted", "coins", "mapstate", "override", "annulled", "voided", "kept", "reminded", "casters")}, "override": _public_admin(s.get("override")),
+                "cast_by": [names.get(i, i) for i in dict.fromkeys(cast)],                # (the approved casters of the whole series, by name: public, owner 2026-12-17)
                 "annulled": bool(s.get("annulled")), "maps": mapproc.public(s.get("mapstate"), len(s["match_ids"])), "spec": model.spec_of(s), "coins": {n: c for n, c in (s.get("coins") or {}).items() if n in shown},
                 "players": {x: {"id": s["account_" + x], "username": names.get(s["account_" + x], "")} if s["account_" + x] else None for x in ("a", "b")}, "matches": matches}
 
@@ -1390,16 +1410,30 @@ class MatchService:
     def create_from_template(self, acc, key, name=None, registration=None) -> dict:
         """A new tournament with the template's settings and stages (the stages' places in the list become their ids); edited afterwards like any other."""
         tpl = self.template(acc, key)
-        t = self.create_tournament(acc, name or tpl["name"], tpl["settings"], registration)
+        t = self._create_with_stages(acc, name or tpl["name"], tpl["settings"], tpl["stages"], registration)
+        self._audit(acc, t["id"], "from_template", t["id"], {"template": key})
+        return t
+
+    def build_tournament(self, acc, name, settings=None, stages=None, registration=None, players=None) -> dict:
+        """The admin wizard's last step: a tournament with its stages at once (stages named by their place in the list, as in the preview). Everything is checked
+        first by the preview for `players` entrants, so a mistake creates nothing."""
+        self._admin(acc)
+        _text(name, "name", True)
+        if not stages:
+            raise TournamentError(422, "bad_stages", "Give 1 to 12 stages.")
+        self.preview_stages(acc, stages, players if players is not None else 8, settings, registration)
+        return self._create_with_stages(acc, name, settings, stages, registration)
+
+    def _create_with_stages(self, acc, name, settings, stages, registration) -> dict:
+        t = self.create_tournament(acc, name, settings, registration)
         ids = []
-        for raw in tpl["stages"]:
+        for raw in stages:
             cfg = dict(raw.get("config") or {})
             if "from" in cfg:
                 cfg["from"] = ids[cfg["from"]]
             if cfg.get("sources"):
                 cfg["sources"] = [{**x, "stage": ids[x["stage"]]} for x in cfg["sources"]]
             ids.append(self.create_stage(acc, t["id"], {**raw, "config": cfg})["id"])
-        self._audit(acc, t["id"], "from_template", t["id"], {"template": key})
         return self._get("tournament", t["id"])[0]
 
     # ---- stages and rounds ---------------------------------------------------------------------------------------------------------------
@@ -1989,10 +2023,15 @@ class MatchService:
             out.append({"group": g or None, **tbl, "tiebreak_needed": [[names.get(p, p) for p in b] for b in tbl["tiebreak_needed"]], "_needed": tbl["tiebreak_needed"]})
         return out
 
-    def preview_stages(self, acc, raw_stages, players) -> dict:
+    def preview_stages(self, acc, raw_stages, players, settings=None, registration=None) -> dict:
         """What a chain of stages would make for `players` entrants, before anything is created (the admin's setup form): per stage its players, rounds, series,
-        byes and the most games one player can play. Nothing is stored. A later stage names an earlier one by its place in the list (`from: 0`, `sources: [{stage: 0, ...}]`)."""
+        byes and the most games one player can play. Nothing is stored. A later stage names an earlier one by its place in the list (`from: 0`, `sources: [{stage: 0, ...}]`).
+        The wizard also sends the tournament's `settings` and `registration`: checked the same way as when they are stored (an error names the part)."""
         self._admin(acc)
+        if settings is not None:
+            check_settings(settings)
+        if registration is not None:
+            _model(model.check_registration, registration)
         if not isinstance(raw_stages, list) or not 1 <= len(raw_stages) <= 12:
             raise TournamentError(422, "bad_stages", "Give 1 to 12 stages.")
         if not isinstance(players, int) or isinstance(players, bool) or not 2 <= players <= brackets.MAX_ENTRANTS:
@@ -2015,9 +2054,14 @@ class MatchService:
             if srcs is not None:
                 cfg["sources"] = [{**x, "stage": "TG0"} if isinstance(x, dict) else x for x in srcs] if isinstance(srcs, list) else srcs
             try:
+                whole = model.check_stage({**(raw or {}), "name": (raw or {}).get("name") or STAGE_NAMES.get(kind, kind), "config": cfg}, check_settings)  # (as create_stage checks it)
                 cfg = brackets.check_config(kind, cfg, model.series_spec)
+                if settings is not None:                                     # (the map packs of the tournament decide the pool: checked only when they are given)
+                    self._check_maps(whole, settings)
             except (brackets.DrawError, model.ModelError) as e:
                 raise TournamentError(422, e.code, f"Stage {i + 1}: {e.message}")
+            except TournamentError as e:
+                raise TournamentError(e.status, e.code, f"Stage {i + 1}: {e.message}")
             if kind in brackets.FROM_TYPES:
                 before = ref(src, i)
                 tables = before["tables"]
@@ -2060,6 +2104,21 @@ class MatchService:
                        tables=tables, smallest=smallest, winners=winners)
             out.append(row)
         return {"players": players, "stages": [{k: v for k, v in r.items() if k not in ("tables", "smallest", "winners")} for r in out]}
+
+    @staticmethod
+    def _check_maps(st: dict, tour_settings: dict) -> None:
+        """The map procedure of a stage for each format it plays, with the settings its games get (as `draw_stage` checks it before a draw)."""
+        cfg, maps = st["config"], st["config"].get("maps")
+        if not maps:
+            return
+        base = {**tour_settings, **(st.get("settings") or {})}
+        for role, fmt in (cfg.get("formats") or {}).items():
+            proc = (maps.get(role) or maps.get("default")) if isinstance(maps, dict) and "type" not in maps else maps
+            if not proc:
+                continue
+            spec = _model(model.series_spec, fmt)
+            per = [{**base, **(cfg.get("games") or {}).get(str(n), {})} for n in range(1, spec["games"] + 1)]
+            _proc(mapproc.check, proc, base, model.games_to_play(spec), {x.get("game_mode") or map_select.DEFAULT_MODE for x in per}, {x.get("marine_worlds", False) for x in per})
 
     def standings(self, stage_id) -> dict:
         """The public standings of a round robin / league stage."""

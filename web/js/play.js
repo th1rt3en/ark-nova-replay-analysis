@@ -55,6 +55,8 @@ export function tickClocks() {
   studyExpiry();
   const claim = $('claimtime');                                              // the menu's button to win on overtime: enabled while the opponent's clock is not above zero
   if (claim) claim.disabled = !(P.seat !== null && P.clock && clockLeft(1 - P.seat) <= 0);
+  const again = $('replaytime');
+  if (again) again.disabled = !(P.seat !== null && P.clock && clockLeft(1 - P.seat) <= 0);
 }
 export function clockBadge(seat) {
   if (!P.clock) return null;
@@ -153,6 +155,7 @@ export async function playLoad() {
   setClock(setup.body.clock);
   setPaused(setup.body.paused);
   setStudy(setup.body.study);
+  P.replayOnTimeout = !!setup.body.replay_on_timeout;                     // (the tournament's time-out policy lets the player ask for a replay)
   P.started = P.status !== 'waiting';
   let saved = [];                                                      // the log of the moves before this page was opened: the server has it, each line as this viewer reads it
   const logRes = await playApi('/log' + (P.token ? '?s=' + encodeURIComponent(P.token) : '')).catch(() => null);
@@ -321,7 +324,7 @@ function showGameEnd(end) {
   const conceded = end.conceded === 0 || end.conceded === 1;
   const w = end.winner === 0 || end.winner === 1 ? end.winner : null;
   try {
-    EndStats.render($('endstats'), { names, scores: end.scores || [], winner: end.winner, conceded: conceded ? end.conceded : null, status: end.abandoned ? 'abandoned' : conceded ? 'conceded' : 'finished', reason: end.reason, stats: end.stats, tieToSecond: P.tournament || !!end.tieToSecond });
+    EndStats.render($('endstats'), { names, scores: end.scores || [], winner: end.winner, conceded: conceded ? end.conceded : null, status: end.abandoned ? 'abandoned' : conceded ? 'conceded' : 'finished', reason: end.reason, stats: end.stats, tieToSecond: !!P.tieToSecond || !!end.tieToSecond });
   } catch (err) { console.error('end screen', err); return; }                // (not marked as shown: the next check draws it again)
   P.endShown = true;
   const bar = $('endbar');
@@ -545,6 +548,18 @@ export function gameMenu() {
       if (r.ok) { if (r.body.view) pushLive(r.body); P.status = 'conceded'; render(); playEndCheck(); } else renderForkMoves(r.body.message || 'could not end the game');
     };
     list.append(ot);
+    if (P.replayOnTimeout) {                                             // (tournament policy claim_or_replay: the same game is played again instead)
+      const rp = el('button', 'gamemenuitem', 'Ask for a replay: opponent out of time');
+      rp.type = 'button'; rp.id = 'replaytime'; rp.disabled = !(clockLeft(1 - P.seat) <= 0);
+      rp.title = "Available while your opponent's clock is at zero or below: this table ends without a result and the tournament opens the game again";
+      rp.onclick = async () => {
+        P.menuOpen = false; list.hidden = true;
+        if (!confirm('End this table without a result? The tournament opens the same game again.')) return;
+        const r = await playApi('/timeout_replay', {});
+        if (r.ok) { P.status = 'abandoned'; render(); playEndCheck(); } else renderForkMoves(r.body.message || 'could not ask for a replay');
+      };
+      list.append(rp);
+    }
   }
   const ab = abandonButton();
   if (ab) { ab.className = 'gamemenuitem'; const click = ab.onclick; ab.onclick = () => { P.menuOpen = false; list.hidden = true; return click(); }; list.append(ab); }

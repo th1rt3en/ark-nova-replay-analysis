@@ -279,7 +279,7 @@ class LiveService:
     def lobby(self, game_id: str) -> dict:
         s = self.keeper.state(game_id)
         return {"game_id": game_id, "status": s["status"], "version": s["version"], "names": [x["name"] for x in s["seats"]], "rated": bool(s["config"].get("rated")),
-                "peaceful": bool((s["config"].get("options") or {}).get("peaceful")), "tournament": bool(s["config"].get("tournament")), **({"rules": ruleset.describe(s["config"]["options"]["rules"])} if (s["config"].get("options") or {}).get("rules") else {})}         # (a tournament game: the players' cursors go to the casters, cast.js)
+                "peaceful": bool((s["config"].get("options") or {}).get("peaceful")), "tournament": bool(s["config"].get("tournament")), **({"tie_to_second": bool(s["config"]["tournament"].get("tie_to_second"))} if s["config"].get("tournament") else {}), **({"rules": ruleset.describe(s["config"]["options"]["rules"])} if (s["config"].get("options") or {}).get("rules") else {})}         # (a tournament game: the players' cursors go to the casters, cast.js)
 
     def study_expire(self, game_id: str) -> dict:
         """Ark960: the study time is over (a page asks for it when its countdown ends). The server checks its own clock; then every seat that is not ready is made ready, so the game
@@ -327,7 +327,7 @@ class LiveService:
         hidden = ark and s["status"] == "waiting"                                # (Ark960: nobody sees the map before the game starts)
         no_projects = hidden or (ark and s["status"] == "playing" and ark960.pre_draft(self._load(game_id).state))      # (nor the base projects before the end of the action card draft)
         study = {"seconds": ark960.study_seconds(), "started_at": s["config"].get("study_started_at"), "now": int(time.time() * 1000)} if ark else None
-        return {"game_id": game_id, "study": study, "clock": tc.view(s["config"]["clock"], int(time.time() * 1000)) if s["config"].get("clock") else None, "status": s["status"], "version": s["version"], "seat": seat, "rated": bool(s["config"].get("rated")), "named": [bool(x["name"]) for x in s["seats"]], "marine_worlds": bool(v.get("marine_worlds")), "peaceful": bool((s["config"].get("options") or {}).get("peaceful")), **({"rules": ruleset.describe(s["config"]["options"]["rules"])} if (s["config"].get("options") or {}).get("rules") else {}),
+        return {"game_id": game_id, "study": study, "clock": tc.view(s["config"]["clock"], int(time.time() * 1000)) if s["config"].get("clock") else None, "status": s["status"], "version": s["version"], "seat": seat, "rated": bool(s["config"].get("rated")), "named": [bool(x["name"]) for x in s["seats"]], "marine_worlds": bool(v.get("marine_worlds")), "peaceful": bool((s["config"].get("options") or {}).get("peaceful")), **({"rules": ruleset.describe(s["config"]["options"]["rules"])} if (s["config"].get("options") or {}).get("rules") else {}), **({"replay_on_timeout": True} if (s["config"].get("tournament") or {}).get("replay_on_timeout") else {}),
                 "first_player": 0, "players": [{"seat": i, "id": str(i + 1), "name": x["name"] or f"Seat {i + 1}", "color": (v.get("colors") or [None, None])[i]} for i, x in enumerate(s["seats"])],
                 "maps": [] if hidden else v.get("maps") or [], "map_names": {m["id"]: m["name"] for m in _pickable_maps() if m.get("geometry")}, "map_images": {m["id"]: f"/maps/map-{PICTURE_OF.get(m['id'], m['id'])}.jpg" for m in _pickable_maps() if m.get("geometry")}, "map_views": self._map_views() if not v.get("maps") and not hidden else {}, "cards": v.get("cards"), "base_projects": [] if no_projects else v.get("base_projects") or [], "shapes": fork.shapes(), "engine_version": s["engine_version"],
                 "abandon": self.abandon_view(s["config"]), "paused": public_pause(s["config"].get("paused"))}
@@ -597,6 +597,26 @@ class LiveService:
         if not tc.overtime(c.clock, int(time.time() * 1000), 1 - seat):
             raise IllegalMove("your opponent still has time on their clock", 409)
         return self._flag(game_id, c, 1 - seat)
+
+    def timeout_replay(self, game_id: str, token: str) -> dict:
+        """A tournament game whose policy lets the player ask for a replay when the opponent's time runs out (`tournament.replay_on_timeout`, emu_s3): the table
+        ends without a result and unrated (abandoned), and the tournament opens the same game again (docs/tournament_revamp_plan.md section 9)."""
+        c = self._load(game_id, fresh=True)
+        seat = self._seat_of(c, token)
+        self._not_paused(c)
+        s = self.keeper.state(game_id)
+        if not (s["config"].get("tournament") or {}).get("replay_on_timeout"):
+            raise IllegalMove("this game has no replay on a time-out", 409)
+        if c.status != "playing" or c.clock is None:
+            raise IllegalMove("this game has no clock running", 409)
+        if not tc.overtime(c.clock, int(time.time() * 1000), 1 - seat):
+            raise IllegalMove("your opponent still has time on their clock", 409)
+        why = f"replay asked by {s['seats'][seat]['name'] or 'a player'}: the opponent ran out of time"
+        self.keeper.set_status(game_id, "abandoned", end_reason=why, registry_event={"status": "abandoned", "n_actions": s["version"], "end_reason": why})
+        with self._lock:
+            self._cache.pop(game_id, None)
+        self.wrap_up(game_id)
+        return {"status": "abandoned", "replay": True}
 
     # ---- abandoning by agreement ---------------------------------------------------------------------------------------------------------
     # One player proposes, the other agrees (the game ends as `abandoned`: no winner, no record) or rejects (the proposer may not propose again for ABANDON_COOLDOWN seconds).

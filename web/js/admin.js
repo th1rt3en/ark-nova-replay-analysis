@@ -430,6 +430,7 @@ async function loadTournament() {
   try {
     const d = await api('GET', '/tournaments/' + encodeURIComponent(picked));
     lastTour = d;
+    if (document.activeElement !== $('tsettings')) $('tsettings').value = JSON.stringify(d.tournament.settings || {}, null, 4);
     drawRegistration(d); drawStages(d); drawEntrants(d); drawAudit(); drawOverdue();
     if (!seedInfo) loadSeedSources();
     const t = el('table');
@@ -480,15 +481,17 @@ async function loadTournaments() {
     loadTournament();
   } catch (e) { tsay(e.status === 404 ? 'Tournaments are not available here.' : e.message); }
 }
+document.addEventListener('tournament-created', (e) => { picked = e.detail; seedInfo = null; loadTournaments(); });   // (the wizard, admin_wizard.js)
 $('tpick').onchange = () => { picked = $('tpick').value; seedInfo = null; loadTournament(); };
 $('newtour').onsubmit = async (e) => {
   e.preventDefault(); tsay('');
   try {
     const cards = (id) => $(id).value.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
     const rules = { ...(cards('torder').length ? { upgrade_order: cards('torder') } : {}), ...(cards('tnoup').length ? { no_upgrade: cards('tnoup') } : {}) };
+    const policies = { ...($('ttie').value !== 'second' ? { true_tie: $('ttie').value } : {}), ...($('ttimeout').value !== 'claim' ? { time_out: $('ttimeout').value } : {}) };
     const t = await api('POST', '/tournaments', { name: $('tname').value.trim(), settings: { first_player: $('tfirst').value, marine_worlds: $('tmw').checked,
-      ...($('tuntimed').checked ? { time_control: 'none' } : {}), ...(Object.keys(rules).length ? { rules } : {}) } });
-    $('torder').value = $('tnoup').value = '';
+      ...($('tuntimed').checked ? { time_control: 'none' } : {}), ...(Object.keys(rules).length ? { rules } : {}), ...(Object.keys(policies).length ? { policies } : {}) } });
+    $('torder').value = $('tnoup').value = ''; $('ttie').value = 'second'; $('ttimeout').value = 'claim';
     picked = t.id; $('tname').value = ''; loadTournaments();
   } catch (err) { tsay(err.message); }
 };
@@ -514,7 +517,7 @@ $('tplpreview').onclick = async () => {
   try {
     const tpl = await api('GET', '/tournaments/templates/' + encodeURIComponent(key));
     const players = Number($('tplplayers').value) || tpl.players;
-    const p = await api('POST', '/tournaments/preview', { stages: tpl.stages, players });
+    const p = await api('POST', '/tournaments/preview', { stages: tpl.stages, players, settings: tpl.settings });
     $('tplout').replaceChildren(el('table', { className: 'grid' }, el('tr', {}, ...['Stage', 'Players', 'Rounds', 'Series', 'Byes', 'Games (at most)', 'Most games for one player'].map((h) => el('th', {}, h))),
       ...p.stages.map((x) => el('tr', {}, el('td', {}, x.name), el('td', {}, String(x.players)), el('td', {}, x.note || x.rounds.map((r) => `${r.name}: ${r.series}`).join(', ')),
         el('td', {}, String(x.series)), el('td', {}, String(x.byes)), el('td', {}, String(x.games_most)), el('td', {}, String(x.per_player_games))))));
@@ -564,6 +567,17 @@ $('regform').onsubmit = async (e) => {
     await api('POST', `/tournaments/${encodeURIComponent(picked)}`, { registration: { opens_at: fromLocalInput($('ropens').value), closes_at: fromLocalInput($('rcloses').value),
       cap: $('rcap').value === '' ? null : Number($('rcap').value), check_in: ci }, reason: $('rreason').value.trim() || null });
     $('rreason').value = ''; tsay('Sign-up saved.'); loadTournament();
+  } catch (err) { tsay(err.message); }
+};
+$('setform').onsubmit = async (e) => {
+  e.preventDefault(); tsay('');
+  let settings;
+  try { settings = JSON.parse($('tsettings').value || '{}'); } catch (err) { tsay('The settings are not valid JSON: ' + err.message); return; }
+  const reason = $('setreason').value.trim();
+  if (!reason) { tsay('Give a reason: the change goes into the audit log.'); return; }
+  try {
+    await api('POST', `/tournaments/${encodeURIComponent(picked)}`, { settings, reason });
+    $('setreason').value = ''; tsay('Settings saved.'); $('tsettings').blur(); loadTournament();
   } catch (err) { tsay(err.message); }
 };
 $('regoff').onclick = async () => {

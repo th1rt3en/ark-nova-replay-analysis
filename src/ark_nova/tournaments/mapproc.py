@@ -13,7 +13,7 @@ Procedures (`check` normalizes the config):
 - `free_pick` {pool, no_repeat (on)}: each player picks a map of their own, blind, for every game.
 - `admin`: the admin enters the maps of each game.
 Bans (sydney / darwin): `random_bans` maps are drawn out first, then `player_bans` per player in the turns of `ban_order` ("1-2-1": the first banner bans 1, the other 2, the
-first 1), starting with `first_banner` (white / black). White is a series label (`white`: random / a / higher_seed / lower_seed; a seed is a rank, 1 is the top seed).
+first 1), starting with `first_banner` (white / black). White is a series label (`white`: random / a / b / balanced / higher_seed / lower_seed; balanced = slot a, which the league and round robin draws give every player in half of its series; a seed is a rank, 1 is the top seed).
 
 The state (JSON): {"proc", "pool", "white", "bans": [{"map", "by": "random" | "a" | "b", "at"}], "ban_turns": ["b", "a", "a", "b"], "games": {"1": {"maps": {"a", "b"} | None,
 "how", "commits": {"a", "b"}, "offer", "since", "log": [...]}}, "since"}. The commits of a blind pick are secret until both are in (`public` never shows them, not even to an admin).
@@ -26,7 +26,7 @@ from ark_nova.engine import ark960, map_select
 
 TYPES = ("fixed", "random_mirror", "random_each", "sydney", "darwin", "free_pick", "admin")
 SYMMETRIC = ("fixed", "random_mirror", "admin")            # the procedures that can give both players the same map every game (the only ones Ark960 can be played with)
-WHITE_RULES = ("random", "a", "b", "higher_seed", "lower_seed")
+WHITE_RULES = ("random", "a", "b", "balanced", "higher_seed", "lower_seed")
 FIRST_BANNER = ("white", "black")
 POOL_TYPES = ("random_mirror", "random_each", "sydney", "darwin", "free_pick")
 MAX_BANS = 20

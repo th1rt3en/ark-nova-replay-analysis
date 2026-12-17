@@ -359,7 +359,8 @@ function drawBar() {
 export async function castBoot() {
   drawBar();
   const lobby = await fetch('/api/games/' + encodeURIComponent(P.id), { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-  P.tournament = !!(lobby && lobby.tournament);                             // (a tournament game: a player's cursor goes to the casters; a true tie is the second player's win)
+  P.tournament = !!(lobby && lobby.tournament);                             // (a tournament game: a player's cursor goes to the casters)
+  P.tieToSecond = !!(lobby && lobby.tie_to_second);                         // (the tournament's true-tie policy: the second player's win, or a draw)
   if (P.seat !== null) {
     if (P.tournament) startSending();
     drawBar();

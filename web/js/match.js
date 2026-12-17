@@ -61,6 +61,9 @@ function render() {
     $('gameline').append(you.side ? el('a', { className: 'btnlink', href: '/play.html?game=' + encodeURIComponent(m.game_id) }, 'Go to your table')
       : el('a', { className: 'btnlink', href: '/play.html?game=' + encodeURIComponent(m.game_id) }, 'Watch the game'));
   }
+  const castBy = m.cast_by || [];                                          // (the approved casters: public, owner 2026-12-17)
+  $('castby').hidden = !castBy.length;
+  $('castby').textContent = castBy.length ? `Cast by ${castBy.join(', ')}` : '';
   $('castbox').hidden = !Array.isArray(m.casters);
   $('cursornote').hidden = !you.side;                                      // (a player's cursor goes to the casters, docs/casting_plan.md 7.5)
   if (Array.isArray(m.casters)) {
