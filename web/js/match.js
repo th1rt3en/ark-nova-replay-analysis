@@ -31,7 +31,8 @@ function render() {
   $('seriesline').textContent = m.series ? `Game ${m.series.game_no} of the series ${m.series.id} (${m.series.format}), score ${m.series.score.a}-${m.series.score.b}` : '';
   $('status').textContent = STATUS[m.status] || m.status;
   const s = m.settings || {};
-  $('settings').textContent = [s.game_mode && `Mode ${s.game_mode}`, s.marine_worlds === 'coin' ? 'Marine Worlds or not: a coin flip, shown when the game before ends' : s.marine_worlds === true && 'Marine Worlds', s.peaceful && 'Peaceful mode', s.time_control && 'Own time control', s.first_player === 'player_a' ? `${a} goes first in game 1` : 'First player drawn by chance'].filter(Boolean).join(' · ');
+  $('settings').textContent = [s.game_mode && `Mode ${s.game_mode}`, s.marine_worlds === 'coin' ? 'Marine Worlds or not: a coin flip, shown when the game before ends' : s.marine_worlds === true && 'Marine Worlds', s.peaceful && 'Peaceful mode', s.time_control === 'none' ? 'No clock' : s.time_control && 'Own time control', s.rated === false && 'Friendly (not rated)',
+    s.first_player === 'player_a' ? `${a} goes first in game 1` : s.first_player === 'white' ? 'White goes first in game 1' : 'First player drawn by chance'].filter(Boolean).join(' · ');
 
   const t = m.time;
   if (!t.at) $('time').textContent = 'No time set.';

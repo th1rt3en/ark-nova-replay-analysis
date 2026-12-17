@@ -239,3 +239,24 @@ def test_the_document_store_refuses_a_stale_write(docs):
     assert d.put("match", "TM1", {"status": "late"}, 1, "t") is None                          # (somebody wrote version 2 meanwhile)
     assert d.get("match", "TM1") == ({"account_a": "P1", "account_b": "P2", "tournament_id": "TR1", "status": "started"}, 2)
     assert [x["status"] for x, _ in d.list("match", account="P2")] == ["started"] and d.list("match", tournament_id="TR9") == []
+
+
+def test_an_untimed_friendly_tournament_game_has_no_clock_and_moves_no_rating():
+    w = Tour()
+    before = w.ratings("Alice", "Bobby")
+    mid = w.match(w.tournament(first_player="player_a", time_control="none", rated=False))["id"]
+    assert w.alice.get(f"/api/matches/{mid}").json()["settings"] == {"first_player": "player_a", "time_control": "none", "rated": False}
+    gid = w.both_ready(mid)["game_id"]
+    cfg = w.keeper.state(gid)["config"]
+    assert cfg["clock"] is None and cfg["rated"] is False
+    w.concede(gid, 1)
+    assert w.alice.get(f"/api/matches/{mid}").json()["result"]["winner"] == 0
+    assert w.ratings("Alice", "Bobby") == before
+    assert w.admin.post("/api/tournaments", json={"name": "X", "settings": {"rated": "no"}}).json()["status"] == "bad_settings"
+
+
+def test_an_ark960_tournament_keeps_its_own_time_control():
+    w = Tour()
+    mid = w.match(w.tournament(game_mode="ark960", marine_worlds=True, time_control={"speed": "slow"}))["id"]
+    gid = w.both_ready(mid)["game_id"]
+    assert w.keeper.state(gid)["config"]["clock"]["speed"] == "slow"

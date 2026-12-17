@@ -10,6 +10,7 @@ The state is a dict kept in the keeper's config (`clock`), in milliseconds, and 
 """
 import copy
 
+NONE = "none"                    # a time control of no clocks (an untimed game: `LiveService.create` makes the table without `clock`)
 PRESETS = {"slow": (6 * 60, 118), "normal": (4 * 60, 74), "fast": (3 * 60, 46)}          # speed -> (starting clock, increment) in seconds
 DEFAULT_SPEED = "normal"
 START_RANGE = (3 * 60, 30 * 60)                                                             # the fine-grained settings, in seconds

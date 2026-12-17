@@ -188,10 +188,11 @@ class LiveService:
 
     def create(self, marine_worlds: bool = False, tail_seed: int | None = None, game_mode: str | None = None, time_control: dict | None = None, rated: bool = False, account=None,
                seat_accounts: list | None = None, creator_seat: int | None = None, custom_map_record: dict | None = None, bdw_maps: bool = False, map_options: dict | None = None,
-               tournament: dict | None = None, peaceful: bool = False, maps: list | None = None) -> dict:
+               tournament: dict | None = None, peaceful: bool = False, maps: list | None = None, keep_time_control: bool = False) -> dict:
         """A new table: returns its id and the secret token of each seat (the tokens are never stored, only their hashes). Seat 0 plays first; the creator gets seat 0 or 1 by chance (`creator_seat`).
         With `seat_accounts` (the account ids by seat, from a lobby) the seats belong to those accounts: their keys are derived from them and no link carries a key.
         `tournament` (a tournament match, `tournaments/service.py`): kept in the config as it is ({match_id, ...}); with `tie_to_second` a true tie goes to seat 1, the player who went second.
+        `time_control` "none" = an untimed game (no clocks, no overtime claim); Ark960 brings its own time control unless `keep_time_control` (a tournament that set one).
         `maps` = [map of seat 0, map of seat 1]: chosen before the table (a tournament's map procedure), the game skips its own map selection (`map_select.begin_given`)."""
         if rated and self.ratings is None:
             raise RatedRefused("rated games are not available here", 503)
@@ -208,10 +209,10 @@ class LiveService:
                    **({"map_options": map_options} if map_options and mode != custom_map.MODE else {}), **({"peaceful": True} if peaceful else {})}    # (peaceful: the hostile abilities get their peaceful effects)
         if maps is not None:
             options["maps"] = [str(m) for m in maps]
-        if mode == ark960.MODE:
+        if mode == ark960.MODE and not keep_time_control:
             time_control = ark960.time_control()                              # (the time control is part of the mode)
         try:
-            clock0 = tc.create(time_control)
+            clock0 = None if time_control == tc.NONE else tc.create(time_control)
         except tc.ClockError as e:
             raise IllegalMove(str(e), 422)
         try:
