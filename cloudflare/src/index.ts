@@ -20,7 +20,7 @@ export { Chat } from "./chat";
 export { Presence } from "./presence";
 import { runStoreOp } from "./store";
 import { sendMail } from "./mail";
-import { rollover } from "./cron";
+import { rollover, tick, HOURLY } from "./cron";
 
 const TABLE_ID = /^E\d{1,9}$/;
 const json = (data: unknown, status = 200): Response => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
@@ -141,9 +141,9 @@ export default {
 
         return json({ status: "error", message: "not found" }, 404);
     },
-    // 00:00 UTC (and a backstop at 00:10): the daily puzzles of the mini games, created by Cloud Run
-    async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-        ctx.waitUntil(rollover(env));
+    // 00:00 UTC (and a backstop at 00:10): the daily puzzles of the mini games, created by Cloud Run; every hour (where the config has HOURLY): the tournament reminders
+    async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+        ctx.waitUntil(event.cron === HOURLY ? tick(env) : rollover(env));
     },
 } satisfies ExportedHandler<Env>;
 

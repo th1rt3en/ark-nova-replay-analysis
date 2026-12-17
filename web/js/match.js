@@ -28,6 +28,9 @@ function render() {
   $('title').textContent = `${m.tournament.name || 'Tournament'}: ${m.id}`;
   $('sub').textContent = m.label || '';
   $('players').textContent = `${a} against ${b}`;
+  const av = ['a', 'b'].filter((x) => m.players[x].availability).map((x) => `${m.players[x].username} can play: ${m.players[x].availability}`);
+  $('time').title = av.join('\n');
+  $('availline').textContent = av.join(' · ');
   $('seriesline').textContent = m.series ? `Game ${m.series.game_no} of the series ${m.series.id} (${m.series.format}), score ${m.series.score.a}-${m.series.score.b}` : '';
   $('status').textContent = STATUS[m.status] || m.status;
   const s = m.settings || {};
@@ -62,13 +65,15 @@ function render() {
     $('casters').replaceChildren(...(m.casters.length ? m.casters.map((c) => el('li', {}, `${c.username}: ${c.status === 'approved' ? 'approved' : 'waiting for approval'}${c.series ? ' (whole series)' : ''}`))
       : [el('li', { className: 'muted' }, 'Nobody yet.')]));
   }
+  $('allgames').hidden = !m.series;
   const r = m.result;
   $('result').replaceChildren();
   if (r) {
     const win = r.winner === null || r.winner === undefined ? 'A draw' : `${r.players[r.winner].username} won`;
-    const how = { points: 'on points', true_tie: 'on a true tie (the player who went second wins)', conceded: 'by concession', overtime: 'on time' }[r.outcome] || '';
-    $('result').append(el('h2', {}, 'Result'), el('p', {}, `${win} ${how}: ${r.players.map((p) => `${p.username} ${p.score ?? '–'}`).join(' · ')}`),
-      el('p', {}, el('a', { href: r.replay_url }, 'Replay')));
+    const how = { points: 'on points', true_tie: 'on a true tie (the player who went second wins)', conceded: 'by concession', overtime: 'on time', admin: 'set by an admin' }[r.outcome] || '';
+    const why = r.outcome === 'admin' && r.admin && r.admin.reason ? ` (${r.admin.reason})` : '';
+    $('result').append(el('h2', {}, 'Result'), el('p', {}, `${win} ${how}${why}: ${r.players.map((p) => `${p.username} ${p.score ?? '–'}`).join(' · ')}`),
+      r.replay_url ? el('p', {}, el('a', { href: r.replay_url }, 'Replay')) : '');
   }
 }
 
@@ -159,7 +164,15 @@ $('timeform').onsubmit = async (e) => {
   e.preventDefault();
   const at = fromLocalInput($('when').value);
   if (!at) { say('Choose a day and a time.'); return; }
-  try { m = await call('POST', '/time', { time: at }); render(); say(''); } catch (err) { say(err.message); }
+  try {
+    if ($('seriestime').checked && m.series) {
+      const res = await fetch('/api/series/' + encodeURIComponent(m.series.id) + '/time', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ time: at }), cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Something went wrong.');
+      m = await call('GET', '');
+    } else m = await call('POST', '/time', { time: at });
+    render(); say('');
+  } catch (err) { say(err.message); }
 };
 $('cleartime').onclick = async () => { try { m = await call('POST', '/time', { time: null }); render(); } catch (err) { say(err.message); } };
 $('confirm').onclick = async () => { try { m = await call('POST', '/confirm_time', { time: m.time.at }); render(); } catch (err) { say(err.message); load(); } };

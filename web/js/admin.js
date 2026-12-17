@@ -230,11 +230,20 @@ function matchRow(m) {
   cancel.onclick = async () => { if (!confirm(`Cancel ${m.id}?`)) return; try { await api('POST', `/matches/${m.id}/cancel`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
   const reset = el('button', { type: 'button', className: 'linkbtn' }, 'Open again');
   reset.onclick = async () => { if (!confirm(`Open ${m.id} again? Its game stays in the history.`)) return; try { await api('POST', `/matches/${m.id}/reset`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
+  const setRes = el('button', { type: 'button', className: 'linkbtn' }, 'Set result');
+  setRes.onclick = async () => {
+    const w = (prompt(`${m.id}: the winner: a (${m.players.a.username}), b (${m.players.b.username}) or void (the game is played again)`) || '').trim().toLowerCase();
+    if (!['a', 'b', 'void'].includes(w)) return;
+    const reason = prompt('The reason'); if (!reason) return;
+    const pub = confirm('Show the reason on the public pages?');
+    try { await api('POST', `/matches/${m.id}/override`, { winner: w, reason, public: pub }); loadTournament(); } catch (e) { tsay(e.message); }
+  };
   const acts = [];
+  if (!['cancelled'].includes(m.status)) acts.push(setRes, ' ');
   if (['open', 'waiting'].includes(m.status) && !m.series) acts.push(cancel);
   if (['started', 'starting'].includes(m.status)) acts.push(reset);
   const r = m.result;
-  const res = r ? `${r.winner === null ? 'draw' : r.players[r.winner].username + ' won'} (${r.outcome})` : '';
+  const res = r ? `${r.winner === null ? 'draw' : r.players[r.winner].username + ' won'} (${r.outcome === 'admin' ? 'set by an admin' : r.outcome})` : '';
   return el('tr', {}, el('td', {}, el('a', { href: '/match?id=' + encodeURIComponent(m.id) }, m.id)), el('td', {}, `${m.players.a.username} – ${m.players.b.username}`),
     el('td', {}, m.series ? `${m.series.id} game ${m.series.game_no}` : ''), el('td', {}, m.status), el('td', {}, ...(m.time.at ? [timeCell(m.time.at), m.time.agreed ? '' : ' (proposed)'] : [])),
     el('td', {}, m.game_id || ''), el('td', {}, res), el('td', {}, ...acts));
@@ -270,7 +279,19 @@ function drawStages(d) {
         tsay('');
         try { const r = await api('POST', `/stages/${st.id}/draw`, {}); tsay(`${st.name}: ${r.series_count} series drawn.`); loadTournament(); } catch (e) { tsay(e.message); }
       };
-      t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${kind}, ${typeof (st.config.formats || {}).default === 'string' ? st.config.formats.default : 'own format'} · from ${madeFrom}${st.standings ? ` · tiebreakers: ${(st.config.standings || {}).tiebreakers.join(', ') || 'none'}` : ''}${st.draw ? ` · drawn ${new Date(st.draw.at).toLocaleString()}, seed ${st.draw.seed}` : ' · not drawn yet '}`, st.draw ? '' : draw)));
+      const redraw = el('button', { type: 'button', className: 'linkbtn' }, 'Draw again');
+      redraw.onclick = async () => {
+        const reason = prompt(`Draw ${st.name} again (only while none of its series has started)? The reason:`); if (!reason) return;
+        try { const r = await api('POST', `/stages/${st.id}/redraw`, { reason }); tsay(`${st.name}: ${r.series_count} series drawn again.`); loadTournament(); } catch (e) { tsay(e.message); }
+      };
+      const repl = el('button', { type: 'button', className: 'linkbtn' }, 'Replace a player');
+      repl.onclick = async () => {
+        const pair = (prompt(`${st.name}: the player going out and the reserve, as "out -> in" (before the player's first game of the stage)`) || '').split('->').map((x) => x.trim());
+        if (pair.length !== 2 || !pair[0] || !pair[1]) return;
+        const reason = prompt('The reason'); if (!reason) return;
+        try { const r = await api('POST', `/stages/${st.id}/replace`, { out: pair[0], in: pair[1], reason }); tsay(`${r.in} plays in place of ${r.out} (${r.series.length} series).`); loadTournament(); } catch (e) { tsay(e.message); }
+      };
+      t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${kind}, ${typeof (st.config.formats || {}).default === 'string' ? st.config.formats.default : 'own format'} · from ${madeFrom}${st.standings ? ` · tiebreakers: ${(st.config.standings || {}).tiebreakers.join(', ') || 'none'}` : ''}${st.draw ? ` · drawn ${new Date(st.draw.at).toLocaleString()}, seed ${st.draw.seed}` : ' · not drawn yet '} `, st.draw ? '' : draw, st.draw ? redraw : '', ' ', st.draw ? repl : '')));
     }
     if (!st.rounds.length && !kind) t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${st.series_ids.length} series`)));
     for (const r of st.rounds) {
@@ -286,6 +307,33 @@ function drawStages(d) {
     }
   }
   box.replaceChildren(t);
+}
+
+// the series that are behind (GET /tournaments/<id>/overdue): a new deadline for one, or keep / reset a series an override reached after it had started
+const WHY = { deadline_passed: 'deadline passed', map_step: 'map step waiting', no_time: 'no time agreed', affected: 'an override changed a player' };
+async function drawOverdue() {
+  try {
+    const d = await api('GET', `/tournaments/${encodeURIComponent(picked)}/overdue`);
+    if (!d.series.length) { $('toverdue').replaceChildren(el('p', { className: 'empty' }, 'Nothing is behind.')); return; }
+    const t = el('table');
+    t.append(el('tr', {}, ...['Series', 'Players', 'Deadline', 'Why', ''].map((h) => el('th', {}, h))));
+    for (const r of d.series) {
+      const acts = [];
+      if (r.why.some((x) => x.kind === 'affected')) {
+        for (const choice of ['keep', 'reset']) {
+          const b = el('button', { type: 'button', className: 'linkbtn' }, choice === 'keep' ? 'Keep its result' : 'Reset: play it again');
+          b.onclick = async () => { const reason = prompt('The reason'); if (!reason) return; try { await api('POST', `/series/${r.series}/affected`, { choice, reason }); loadTournament(); } catch (e) { tsay(e.message); } };
+          acts.push(b, ' ');
+        }
+      }
+      const when = el('input', { type: 'datetime-local' }), why = el('input', { placeholder: 'Reason', maxLength: 80 }), go = el('button', { type: 'button', className: 'linkbtn' }, 'New deadline');
+      go.onclick = async () => { try { await api('POST', `/series/${r.series}/deadline`, { deadline: fromLocalInput(when.value), reason: why.value.trim() }); loadTournament(); } catch (e) { tsay(e.message); } };
+      acts.push(when, ' ', why, ' ', go);
+      const text = r.why.map((x) => WHY[x.kind] + (x.kind === 'map_step' ? ` (${x.step})` : '')).join(', ');
+      t.append(el('tr', {}, el('td', {}, `${r.series} ${r.label || ''}`), el('td', {}, r.players.join(' – ')), el('td', {}, r.deadline ? timeCell(r.deadline) : 'none'), el('td', {}, text), el('td', {}, ...acts)));
+    }
+    $('toverdue').replaceChildren(t);
+  } catch (e) { tsay(e.message); }
 }
 
 function drawRegistration(d) {
@@ -309,7 +357,13 @@ function drawEntrants(d) {
       b.onclick = async () => {
         const reason = prompt(`${label} ${e.username}: the reason`);
         if (!reason) return;
-        try { await api('POST', `/entrants/${e.id}`, { status, reason }); loadTournament(); } catch (err) { tsay(err.message); }
+        const played = (prompt(`Their played series: type keep (they stay in the standings) or annul (they leave the standings, SB and head-to-head included).`) || '').trim().toLowerCase();
+        if (!['keep', 'annul'].includes(played)) { tsay('Nothing done: answer keep or annul.'); return; }
+        const pub = confirm('Show the reason on the public pages?');
+        try {
+          const r = await api('POST', `/tournaments/${encodeURIComponent(picked)}/remove`, { player: e.username, how: status, played, reason, public: pub });
+          tsay(`${r.player}: ${r.walkovers.length} walkover(s), ${r.annulled.length} annulled, ${r.byes.length} bye(s).`); loadTournament();
+        } catch (err) { tsay(err.message); }
       };
       acts.push(b, ' ');
     }
@@ -334,14 +388,38 @@ async function loadTournament() {
   if (!picked) { $('tlist').replaceChildren(); return; }
   try {
     const d = await api('GET', '/tournaments/' + encodeURIComponent(picked));
-    drawRegistration(d); drawStages(d); drawEntrants(d); drawAudit();
+    drawRegistration(d); drawStages(d); drawEntrants(d); drawAudit(); drawOverdue();
     const t = el('table');
     t.append(el('tr', {}, ...['Match', 'Players', 'Series', 'Status', 'Time', 'Table', 'Result', ''].map((h) => el('th', {}, h))));
     for (const s of d.series) {
       const cancel = el('button', { type: 'button', className: 'linkbtn' }, `Cancel ${s.id}`);
       cancel.onclick = async () => { if (!confirm(`Cancel the series ${s.id}?`)) return; try { await api('POST', `/series/${s.id}/cancel`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
+      const setS = el('button', { type: 'button', className: 'linkbtn' }, 'Set result');
+      setS.onclick = async () => {
+        const w = (prompt(`${s.id}: the winner: a (${seriesPlayer(s, 'a')}), b (${seriesPlayer(s, 'b')}), draw, or none (take the admin's result back)`) || '').trim().toLowerCase();
+        if (!['a', 'b', 'draw', 'none'].includes(w)) return;
+        let score = null, walkover = false;
+        if (w !== 'none') {
+          const sc = (prompt('The score as a-b (empty: a walkover, the winner gets the games still to play)') || '').trim();
+          const mm = /^(\d+)\s*-\s*(\d+)$/.exec(sc);
+          if (mm) score = { a: Number(mm[1]), b: Number(mm[2]) }; else if (sc) return; else walkover = w !== 'draw';
+        }
+        const reason = prompt('The reason'); if (!reason) return;
+        const pub = w !== 'none' && confirm('Show the reason on the public pages?');
+        try { await api('POST', `/series/${s.id}/override`, { winner: w === 'none' ? null : w, score, walkover, reason, public: pub }); loadTournament(); } catch (e) { tsay(e.message); }
+      };
+      const dl = el('button', { type: 'button', className: 'linkbtn' }, 'Deadline');
+      dl.onclick = async () => {
+        const when = prompt(`${s.id}: its own deadline, your local time as YYYY-MM-DD HH:MM (empty: the round's deadline)`, '');
+        if (when === null) return;
+        const at = when.trim() ? new Date(when.trim().replace(' ', 'T')) : null;
+        if (at && isNaN(at)) { tsay('That is not a time.'); return; }
+        const reason = prompt('The reason'); if (!reason) return;
+        try { await api('POST', `/series/${s.id}/deadline`, { deadline: at ? at.toISOString() : null, reason }); loadTournament(); } catch (e) { tsay(e.message); }
+      };
       const where = s.stage_id ? ` · ${(d.stages.find((x) => x.id === s.stage_id) || {}).name || s.stage_id}${s.round ? ' round ' + s.round : ''}` : '';
-      t.append(el('tr', {}, el('th', { colSpan: 8 }, `${s.id} ${s.format} ${s.label || ''}${where} · ${seriesPlayer(s, 'a')} – ${seriesPlayer(s, 'b')} · ${s.score.a}-${s.score.b} · ${s.status}${s.bye ? ' (bye)' : ''}${s.winner ? ' · winner ' + s.winner : ''}${s.procedure ? ' · maps: ' + s.procedure.type : ''} `, ['open', 'pending'].includes(s.status) ? cancel : '')));
+      t.append(el('tr', {}, el('th', { colSpan: 8 }, `${s.id} ${s.format} ${s.label || ''}${where} · ${seriesPlayer(s, 'a')} – ${seriesPlayer(s, 'b')} · ${s.score.a}-${s.score.b} · ${s.status}${s.bye ? ' (bye)' : ''}${s.winner ? ' · winner ' + s.winner : ''}${s.procedure ? ' · maps: ' + s.procedure.type : ''}${s.override ? ' · set by an admin' : ''}${s.annulled ? ' · annulled' : ''}${s.deadline ? ' · deadline ' : ''}`, s.deadline ? timeCell(s.deadline) : '', ' ',
+        ['open', 'finished'].includes(s.status) && s.matches.length ? setS : '', ' ', ['open', 'pending'].includes(s.status) ? dl : '', ' ', ['open', 'pending'].includes(s.status) ? cancel : '')));
       for (const m of s.matches) t.append(matchRow(m));
     }
     for (const m of d.matches) t.append(matchRow(m));

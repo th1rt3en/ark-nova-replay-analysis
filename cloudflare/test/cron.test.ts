@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sign, verify } from "../src/auth";
-import { ROLLOVER_PATH, rollover } from "../src/cron";
+import { ROLLOVER_PATH, TICK_PATH, rollover, tick } from "../src/cron";
 
 const env = { INTERNAL_SECRET: "test-secret", CLOUD_RUN_URL: "https://run.example/" };
 const noSleep = async () => {};
@@ -43,5 +43,14 @@ describe("the mini game rollover", () => {
         const h = await sign("test-secret", "POST", ROLLOVER_PATH, "", 1700000000);
         expect(h["X-Timestamp"]).toBe("1700000000");
         expect(h["X-Signature"]).toMatch(/^[0-9a-f]{64}$/);
+    });
+});
+
+describe("the hourly tournament tick", () => {
+    it("posts a signed request to the tick route", async () => {
+        const seen: Request[] = [];
+        expect(await tick(env, async (url, init) => { seen.push(new Request(url as string, init)); return new Response('{"sent":0}'); }, noSleep)).toBe(true);
+        expect(seen.map((r) => r.url)).toEqual(["https://run.example" + TICK_PATH]);
+        expect(await verify("test-secret", seen[0], TICK_PATH)).toBe(true);
     });
 });

@@ -1067,6 +1067,19 @@ class LiveService:
         self.keeper.notify(game_id, {"type": "admin", "what": "pause", "paused": public_pause(paused), "clock": tc.view(clock, now) if clock else None})
         return {"paused": public_pause(paused)}
 
+    def admin_end(self, game_id: str, actor_id: str | None, reason: str) -> dict:
+        """A tournament admin ends a running table without a result (a disqualification, a result the admin sets): the table is abandoned, nobody is rated, the
+        tournament records what the admin decided (docs/tournament_revamp_plan.md section 10)."""
+        s = self._admin_table(game_id, actor_id)
+        if s["status"] not in ("waiting", "playing"):
+            return {"status": s["status"]}
+        why = f"ended by an admin: {self._reason(reason)}"
+        self.keeper.set_status(game_id, "abandoned", end_reason=why, registry_event={"status": "cancelled", "n_actions": s["version"], "end_reason": why})
+        with self._lock:
+            self._cache.pop(game_id, None)
+        self.wrap_up(game_id)
+        return {"status": "abandoned"}
+
     def admin_resume(self, game_id: str, actor) -> dict:
         s = self._admin_table(game_id, actor.id)
         c = self._load(game_id, fresh=True)

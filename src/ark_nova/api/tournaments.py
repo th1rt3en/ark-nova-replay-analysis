@@ -16,7 +16,7 @@ from ark_nova.tournaments.service import MatchService, TournamentError
 NO_STORE = {"Cache-Control": "no-store"}
 
 
-def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, allowed_origins: list[str], casters: CasterService = None, cast: CastService = None) -> None:
+def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, allowed_origins: list[str], casters: CasterService = None, cast: CastService = None, internal_secret: str = "") -> None:
     @app.exception_handler(TournamentError)
     async def _tournament_error(_: Request, e: TournamentError):
         return JSONResponse(status_code=e.status, content={"status": e.code, "message": e.message})
@@ -106,6 +106,60 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     @app.post("/api/stages/{stage_id}/deadline")
     async def extend_deadline(request: Request, stage_id: str):
         return await act(request, matches.extend_deadline, stage_id, body_keys=("round", "deadline", "reason"))
+
+    @app.post("/api/stages/{stage_id}/replace")
+    async def replace_player(request: Request, stage_id: str):
+        """A reserve takes a player's place {out, in, reason} before that player's first game of the stage."""
+        return await act(request, matches.replace_player, stage_id, body_keys=("out", "in", "reason"))
+
+    @app.post("/api/stages/{stage_id}/redraw")
+    async def redraw_stage(request: Request, stage_id: str):
+        return await act(request, matches.redraw_stage, stage_id, body_keys=("reason", "players"))
+
+    # ---- the admin powers of plan section 10 (T5)
+    @app.post("/api/tournaments/{tournament_id}/remove")
+    async def remove_player(request: Request, tournament_id: str):
+        """Disqualify / withdraw {player, how: disqualified | withdrawn, played: keep | annul, reason, public}."""
+        return await act(request, matches.remove_player, tournament_id, body_keys=("player", "how", "played", "reason", "public"))
+
+    @app.get("/api/tournaments/{tournament_id}/overdue")
+    async def overdue(request: Request, tournament_id: str):
+        return JSONResponse(await run_in_threadpool(matches.overdue, await who(request), tournament_id), headers=NO_STORE)
+
+    @app.post("/api/tournaments/{tournament_id}/availability")
+    async def availability(request: Request, tournament_id: str):
+        return await act(request, matches.set_availability, tournament_id, body_keys=("text",))
+
+    @app.post("/api/series/{series_id}/override")
+    async def override_series(request: Request, series_id: str):
+        """{winner: a | b | draw | null (take it back), score: {a, b}, reason, public, walkover}."""
+        return await act(request, matches.override_series, series_id, body_keys=("winner", "score", "reason", "public", "walkover"))
+
+    @app.post("/api/series/{series_id}/affected")
+    async def resolve_affected(request: Request, series_id: str):
+        return await act(request, matches.resolve_affected, series_id, body_keys=("choice", "reason"))
+
+    @app.post("/api/series/{series_id}/deadline")
+    async def series_deadline(request: Request, series_id: str):
+        return await act(request, matches.set_series_deadline, series_id, body_keys=("deadline", "reason"))
+
+    @app.post("/api/series/{series_id}/time")
+    async def series_time(request: Request, series_id: str):
+        return await act(request, matches.propose_series_time, series_id, body_keys=("time",))
+
+    @app.post("/api/matches/{match_id}/override")
+    async def override_game(request: Request, match_id: str):
+        """{winner: a | b | void, reason, public}."""
+        return await act(request, matches.override_game, match_id, body_keys=("winner", "reason", "public"))
+
+    @app.post("/internal/tournaments/tick")
+    async def tick(request: Request):
+        """The hourly reminders, called by the Worker's cron (signed with INTERNAL_SECRET, like the mini games' rollover)."""
+        from ark_nova.api.minigames import valid_signature
+        body = await request.body()
+        if not internal_secret or not valid_signature(internal_secret, "POST", request.url.path, body, request.headers):
+            return JSONResponse(status_code=401, content={"status": "bad_signature", "message": "The signature is missing or wrong."})
+        return JSONResponse(await run_in_threadpool(matches.tick), headers=NO_STORE)
 
     # ---- series
     @app.get("/api/series/{series_id}")

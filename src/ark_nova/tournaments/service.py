@@ -20,6 +20,12 @@ are in, from everyone (admins too). An admin can make a step for a player or set
 T3 / T4: a generated stage is drawn once (`draw_stage`, `tournaments/brackets.py`). A round robin / league has standings (`standings`, `tournaments/standings.py`), computed
 from the finished series every time (never stored). The stages after it take their players from them: a playoff (top N), a determination match (two places of every
 table), a tiebreak stage (the ties that the chain sends to a tiebreak match) and any stage with `sources`. The coin of the standings is a secret of the stage's draw.
+
+T5 (plan sections 8 and 10): a series' score is recomputed from its games (`_recompute_series`), so an admin can set or void a game (`override_game`), set a series
+(`override_series`, a walkover), disqualify or withdraw a player (`remove_player`: a running game is ended without a rating, the unplayed series are walkovers, the played
+ones are kept or annulled as the admin says), put a reserve in (`replace_player`) or draw a stage again (`redraw_stage`). A changed result moves on to the series that wait
+for it while they have not started; a started one is marked `affected` and the admin keeps it or plays it again (`resolve_affected`); nothing chains by itself. Deadlines
+per round or per series; `overdue` lists what is behind; `tick` (the Worker's hourly cron) sends the reminders once each. Ratings always follow the games as played.
 """
 import random
 import secrets
@@ -99,6 +105,21 @@ def check_settings(raw, allow_coin: bool = False) -> dict:
             raise TournamentError(422, "bad_settings", "first_player is random, player_a or white.")
         out["first_player"] = raw["first_player"]
     return out
+
+
+def _public_admin(o: Optional[dict]) -> Optional[dict]:
+    """An admin's result as the pages show it: "set by an admin", the reason only when the admin ticked public (the audit log has it all)."""
+    if not o:
+        return None
+    return {k: v for k, v in o.items() if k not in ("reason", "by")} | ({"reason": o["reason"]} if o.get("public") else {})
+
+
+def _hours_between(a: str, b: str) -> float:
+    """Hours from the ISO time `a` to `b`."""
+    try:
+        return (datetime.fromisoformat(b.replace("Z", "+00:00")) - datetime.fromisoformat(a.replace("Z", "+00:00"))).total_seconds() / 3600
+    except ValueError:
+        return 0.0
 
 
 def _iso_time(v) -> Optional[str]:
@@ -371,7 +392,7 @@ class MatchService:
             at = self._now_iso()
             mapstate = mapproc.start(s["procedure"], self._white(s), self.rand, at)
             mapproc.prepare(mapstate, 1, self.rand, at)
-        s = self._update("series", sid, lambda x: {**x, "match_ids": ids, "status": "open", "mapstate": mapstate} if x["status"] == "pending" and not x["match_ids"] else None)
+        s = self._update("series", sid, lambda x: {**x, "match_ids": ids, "status": "open", "mapstate": mapstate, "opened_at": self._now_iso()} if x["status"] == "pending" and not x["match_ids"] else None)
         if s["match_ids"] == ids:
             t = (self.docs.get("tournament", s["tournament_id"]) or ({}, 0))[0]
             self._tell([pa.id, pb.id], {"type": "series_created", "series": sid, "message": f"New tournament series {sid} ({t.get('name', '')}, {s['format']}): {pa.username} against {pb.username}. Game 1 is {ids[0]}: open /match?id={ids[0]}"})
@@ -735,11 +756,16 @@ class MatchService:
         if not mid or self.docs.get("match", mid) is None:
             return
         if status == "abandoned":
+            by_admin = {}
+
             def reopen(m):
                 if m["status"] != "started" or m["game_id"] != game_id:
                     return None
-                return {**m, "status": "open", "games": [*m["games"], {"game_id": game_id, "status": "abandoned"}], "game_id": None, "seat0": None, "ready": {}}
+                by_admin["yes"] = m.get("admin_end") == game_id
+                return {**m, "status": "open", "games": [*m["games"], {"game_id": game_id, "status": "ended_by_admin" if by_admin["yes"] else "abandoned"}], "game_id": None, "seat0": None, "ready": {}}
             m = self._update("match", mid, reopen)
+            if by_admin.get("yes") or m.get("admin_end") == game_id:
+                return                                                     # (the admin's action sets the result and tells the players)
             self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_reopened", "match": mid, "game": game_id, "message": f"The game of {mid} was abandoned: the match can be played again."})
             return
         if status not in ("finished", "conceded"):
@@ -784,39 +810,123 @@ class MatchService:
                 "ended_at": kept.get("ended_at"), "recorded_at": self._now_iso()}
 
     def _advance_series(self, m: dict) -> None:
-        sid = m["series_id"]
-        winner_side = None
-        r = m["result"]
-        if r and r.get("winner") is not None:
-            winner_account = r["players"][r["winner"]]["account_id"]
-            winner_side = "a" if winner_account == m["account_a"] else "b"
-        nxt = {}
+        self._recompute_series(m["series_id"])
 
-        def change(s):
-            if m["id"] in (s.get("counted") or []) or s["status"] != "open":
+    @staticmethod
+    def _winner_side(m: dict) -> Optional[str]:
+        """The side that won a finished match (an admin's result included), None for a true draw / no result."""
+        r = m.get("result")
+        if not r:
+            return None
+        if r.get("winner_side") in ("a", "b"):
+            return r["winner_side"]
+        if r.get("winner") is None:
+            return None
+        acc = r["players"][r["winner"]]["account_id"]
+        return "a" if acc == m["account_a"] else "b" if acc == m["account_b"] else None
+
+    def _recompute_series(self, sid: str) -> dict:
+        """The score, the status and the winner of a series from its games (or the admin's result of the series), then its games: the unplayed ones are not needed once
+        it is decided, else the first game not played opens. A decided series fills the series that wait for it; a changed result goes on by `_downstream`. Idempotent."""
+        s0, _ = self._get("series", sid)
+        if s0["status"] not in ("open", "finished") or not s0["match_ids"]:
+            return s0
+        ms = [self._get("match", mid)[0] for mid in s0["match_ids"]]
+        spec = model.spec_of(s0)
+        done = [m for m in ms if m["status"] == "finished"]
+        if s0.get("override"):
+            score, winner, decided = dict(s0["override"]["score"]), s0["override"]["winner"], True
+        else:
+            score = model.start_score(spec)
+            for m in done:
+                w = self._winner_side(m)
+                if w:
+                    score[w] += 1
+            decided = model.decided(spec, score, len(done))
+            winner = ("a" if score["a"] > score["b"] else "b" if score["b"] > score["a"] else "draw") if decided else None
+        fields = {"score": score, "status": "finished" if decided else "open", "winner": winner, "counted": [m["id"] for m in done]}
+
+        def change(x):
+            if x["status"] not in ("open", "finished") or all(x.get(k) == v for k, v in fields.items()):
                 return None
-            s["counted"] = [*(s.get("counted") or []), m["id"]]
-            if winner_side:
-                s["score"] = {**s["score"], winner_side: s["score"][winner_side] + 1}
-            played = len(s["counted"])
-            if model.decided(model.spec_of(s), s["score"], played):
-                s["status"] = "finished"
-                sa, sb = s["score"]["a"], s["score"]["b"]
-                s["winner"] = "a" if sa > sb else "b" if sb > sa else "draw"
-            else:
-                nxt["id"] = s["match_ids"][played]
-            return s
+            return {**x, **fields}
         s = self._update("series", sid, change)
-        if s["status"] == "finished":
-            for mid in s["match_ids"]:
-                self._update("match", mid, lambda x: {**x, "status": "not_needed"} if x["status"] == "waiting" else None)
-            self._tell([s["account_a"], s["account_b"]], {"type": "series_finished", "series": sid, "message": f"The series {sid} has ended {s['score']['a']}-{s['score']['b']}."})
-            self._fill_dependents(s)
-        elif nxt.get("id"):
-            if s.get("mapstate"):
-                self._prepare_game(sid, len(s["counted"]) + 1)
-            n = self._update("match", nxt["id"], lambda x: {**x, "status": "open"} if x["status"] == "waiting" else None)
-            self._tell([n["account_a"], n["account_b"], *self.casters_of(n)], {"type": "match_open", "match": n["id"], "message": f"Game {n['game_no']} of the series {sid} can be played: open /match?id={n['id']}"})
+        opened = None
+        if decided:
+            for m in ms:
+                self._update("match", m["id"], lambda x: {**x, "status": "not_needed"} if x["status"] in ("waiting", "open") and not x.get("game_id") else None)
+        else:
+            for m in ms:
+                self._update("match", m["id"], lambda x: {**x, "status": "waiting"} if x["status"] == "not_needed" else None)
+            ms = [self._get("match", mid)[0] for mid in s["match_ids"]]
+            nxt = next((m for m in ms if m["status"] != "finished"), None)
+            if nxt is not None and nxt["status"] == "waiting":
+                if s.get("mapstate"):
+                    self._prepare_game(sid, nxt["game_no"])
+                opened = self._update("match", nxt["id"], lambda x: {**x, "status": "open"} if x["status"] == "waiting" else None)
+        was = (s0["status"], s0.get("winner"))
+        if (s["status"], s.get("winner")) != was:
+            if s["status"] == "finished":
+                self._tell([s["account_a"], s["account_b"]], {"type": "series_finished", "series": sid, "message": f"The series {sid} has ended {s['score']['a']}-{s['score']['b']}."})
+            if was[0] == "finished":
+                self._downstream(s)
+            else:
+                self._fill_dependents(s)
+        if opened is not None and opened["status"] == "open":
+            self._tell([opened["account_a"], opened["account_b"], *self.casters_of(opened)], {"type": "match_open", "match": opened["id"], "message": f"Game {opened['game_no']} of the series {sid} can be played: open /match?id={opened['id']}"})
+        return s
+
+    def _taken_by(self, s: dict, take: str) -> Optional[str]:
+        """Who a slot {from: s, take} gets now: the winner / loser of a decided series, None while it is not decided (a draw included)."""
+        if s.get("status") != "finished" or s.get("winner") not in ("a", "b"):
+            return None
+        return s["account_" + (s["winner"] if take == "winner" else mapproc.other(s["winner"]))] or None
+
+    def _started(self, d: dict) -> bool:
+        """A series has started once a game began or ended, a player made a map step, or an admin set its result."""
+        if d.get("override") or d["status"] == "finished":
+            return True
+        for mid in d.get("match_ids") or []:
+            m = (self.docs.get("match", mid) or ({}, 0))[0]
+            if m.get("status") in ("starting", "started", "finished") or m.get("games"):
+                return True
+        st = d.get("mapstate") or {}
+        return any(b["by"] != "random" for b in st.get("bans") or []) or any(g.get("log") for g in (st.get("games") or {}).values())
+
+    def _put_player(self, d: dict, side: str, who: Optional[str]) -> None:
+        """Puts `who` into a side of a series that has not started (its games too); None empties a waiting slot again."""
+        def change(x):
+            slot = {k: v for k, v in x["slots"][side].items() if k not in ("account", "bye")}
+            x["slots"] = {**x["slots"], side: {**slot, "account": who} if who else slot}
+            x["account_" + side] = who or ""
+            return x
+        x = self._update("series", d["id"], change)
+        for mid in x.get("match_ids") or []:
+            self._update("match", mid, lambda m: {**m, "account_" + side: who, "ready": {}, "time_confirmed": {"a": False, "b": False}} if who and m["status"] in ("open", "waiting") else None)
+        if not who and x["match_ids"]:
+            for mid in x["match_ids"]:
+                self._update("match", mid, lambda m: {**m, "status": "cancelled"} if m["status"] in ("open", "waiting") else None)
+            self._update("series", d["id"], lambda y: {**y, "status": "pending", "match_ids": [], "mapstate": None, "score": model.start_score(model.spec_of(y)), "counted": []})
+        if who:
+            self._settle_slots(d["id"])
+
+    def _downstream(self, s: dict) -> None:
+        """A series whose result changed after it was decided: the series that wait for it get the right player while they have not started; a started one is marked
+        `affected` for the admin (keep the result, or play it again: `resolve_affected`). Nothing further is changed by itself."""
+        for d, _ in self.docs.list("series", tournament_id=s["tournament_id"]):
+            for side in ("a", "b"):
+                slot = d["slots"][side]
+                if slot.get("from") != s["id"]:
+                    continue
+                who = self._taken_by(s, slot.get("take", "winner"))
+                if (d.get("account_" + side) or None) == who:
+                    continue
+                if d["status"] in ("pending", "open") and not self._started(d):
+                    self._put_player(d, side, who)
+                    if who:
+                        self._tell([who], {"type": "series_created", "series": d["id"], "message": f"After an admin's change you play the series {d['id']}."})
+                elif d["status"] != "cancelled":
+                    self._update("series", d["id"], lambda x: {**x, "affected": {"from": s["id"], "side": side, "should_be": who, "at": self._now_iso()}})
 
     # ---- reading ---------------------------------------------------------------------------------------------------------------------------
     def view(self, match_id, acc=None) -> dict:
@@ -829,6 +939,11 @@ class MatchService:
         is_admin = acc is not None and self.roles.has(acc, "admin") and side is None
         ready = {k: self._fresh_ready(m, k) for k in ("a", "b")} if m["status"] == "open" else {"a": False, "b": False}
         settings = self._settings_of(m, reveal=m["status"] not in ("waiting", "not_needed"))
+        avail = {}
+        if acc is not None:                                                # (the match page: what each player wrote about when they can play)
+            for x in ("a", "b"):
+                e = next((d for d, _ in self.docs.list("entrant", tournament_id=m["tournament_id"], account=m["account_" + x])), None)
+                avail[x] = (e or {}).get("availability") or ""
         proc = mapproc.public(s.get("mapstate"), len(s["match_ids"]), side) if s and s.get("mapstate") else None
         maps = None
         if proc is not None:
@@ -842,10 +957,11 @@ class MatchService:
             maps["names"] = {**mapproc.names(maps["choices"]), **(maps.get("names") or {})}
         return {"id": m["id"], "tournament": {"id": t.get("id"), "name": t.get("name")}, "label": m["label"], "status": m["status"],
                 "series": {"id": s["id"], "format": s["format"], "game_no": m["game_no"], "score": s["score"], "status": s["status"], "stage_id": s.get("stage_id"), "round": s.get("round")} if s else None,
-                "players": {"a": {"id": m["account_a"], "username": names.get(m["account_a"], m["account_a"])}, "b": {"id": m["account_b"], "username": names.get(m["account_b"], m["account_b"])}},
+                "players": {x: {"id": m["account_" + x], "username": names.get(m["account_" + x], m["account_" + x]), **({"availability": avail[x]} if avail.get(x) else {})} for x in ("a", "b")},
                 "settings": settings, "first": m.get("first"), "seat0": m.get("seat0"),
                 "time": {"at": m["match_time"], "set_by": m["time_set_by"], "confirmed": m["time_confirmed"], "agreed": bool(m["match_time"]) and all(m["time_confirmed"].values())},
-                "ready": ready, "game_id": m["game_id"], "result": m["result"], "games": m["games"], "maps": maps,
+                "ready": ready, "game_id": m["game_id"], "result": {**m["result"], "admin": _public_admin(m["result"].get("admin"))} if m.get("result") and m["result"].get("admin") else m["result"],
+                "games": [{k: v for k, v in g.items() if k not in ("reason", "result")} for g in m["games"]], "maps": maps,
                 "casters": self.casters.signed_up(m, acc) if self.casters is not None else None,
                 "you": {"side": side, "admin": is_admin, "can_ready": side is not None and m["status"] == "open" and not (maps and maps.get("step")) and not (maps and not (maps.get("game") or {}).get("maps")), "can_set_time": (side is not None or is_admin) and m["status"] in ("open", "waiting")}}
 
@@ -855,7 +971,8 @@ class MatchService:
         matches = [self.view(mid) for mid in s["match_ids"]]
         shown = {str(m["series"]["game_no"]) for m in matches if m["status"] not in ("waiting", "not_needed")}
         names = self._names([s["account_a"], s["account_b"]])
-        return {**{k: v for k, v in s.items() if k not in ("counted", "coins", "mapstate")}, "maps": mapproc.public(s.get("mapstate"), len(s["match_ids"])), "spec": model.spec_of(s), "coins": {n: c for n, c in (s.get("coins") or {}).items() if n in shown},
+        return {**{k: v for k, v in s.items() if k not in ("counted", "coins", "mapstate", "override", "annulled", "voided", "kept", "reminded")}, "override": _public_admin(s.get("override")),
+                "annulled": bool(s.get("annulled")), "maps": mapproc.public(s.get("mapstate"), len(s["match_ids"])), "spec": model.spec_of(s), "coins": {n: c for n, c in (s.get("coins") or {}).items() if n in shown},
                 "players": {x: {"id": s["account_" + x], "username": names.get(s["account_" + x], "")} if s["account_" + x] else None for x in ("a", "b")}, "matches": matches}
 
     def mine(self, acc) -> list[dict]:
@@ -869,7 +986,7 @@ class MatchService:
         t, _ = self._get("tournament", tournament_id)
         series = [self.series_view(d["id"]) for d, _ in self.docs.list("series", tournament_id=t["id"])]
         stages = [self._get("stage", sid)[0] for sid in t.get("stage_ids") or []]
-        out_stages = [{**self._stage_public(st), "series_ids": [x["id"] for x in series if x.get("stage_id") == st["id"]],
+        out_stages = [{**self._stage_public(st), "series_ids": [x["id"] for x in series if x.get("stage_id") == st["id"] and x["status"] != "cancelled"],
                        **({"standings": self._tables(st, stages, series)} if st["type"] in standings.TABLE_TYPES and st.get("draw") else {})} for st in stages]
         loose = [x["id"] for x in series if not x.get("stage_id")]
         if loose or not out_stages:
@@ -891,7 +1008,7 @@ class MatchService:
         rows = [d for d, _ in self.docs.list("entrant", tournament_id=t["id"], limit=5000)]
         mine = next((d for d in rows if acc is not None and d["account_a"] == acc.id), None)
         out = {"open": False, "state": "none", "count": sum(1 for d in rows if d["status"] in self.ACTIVE), "waitlist": sum(1 for d in rows if d["status"] == "waitlisted"),
-               "you": {"entrant": mine["id"], "status": mine["status"]} if mine else None}
+               "you": {"entrant": mine["id"], "status": mine["status"], "availability": mine.get("availability", "")} if mine else None}
         if reg:
             state = model.window_state(reg["opens_at"], reg["closes_at"], now)
             ci = reg.get("check_in")
@@ -1190,6 +1307,403 @@ class MatchService:
         self._tell(who, {"type": "deadline", "stage": st["id"], "round": round_no, "time": at, "message": f"The deadline of {st['name']}, round {round_no} is now {{time}}."})
         return st
 
+    # ---- admin powers (T5, plan section 10): every one needs a reason and is in the audit log ------------------------------------------------
+    @staticmethod
+    def _why(reason) -> str:
+        why = _text(reason, "reason")
+        if not why:
+            raise TournamentError(422, "bad_reason", "Give the reason.")
+        return why
+
+    def _admin_of(self, acc, doc: dict) -> None:
+        self._admin(acc)
+        self._not_own(acc, doc)
+
+    def _end_running(self, acc, m: dict, why: str) -> dict:
+        """Ends the table of a match that is being played (no rating: an admin decides the result); the match is open again afterwards."""
+        if m["status"] not in ("starting", "started"):
+            return m
+        if m["status"] == "starting" or not m.get("game_id"):
+            return self._update("match", m["id"], lambda x: {**x, "status": "open", "starting_at": None, "ready": {}} if x["status"] == "starting" else None)
+        gid = m["game_id"]
+        self._update("match", m["id"], lambda x: {**x, "admin_end": gid})
+        if self.live is not None:
+            self.live.admin_end(gid, acc.id, why)
+        m, _ = self._get("match", m["id"])
+        if m["status"] == "started" and m["game_id"] == gid:                  # (no live service, or the hook did not run: open it here)
+            m = self._update("match", m["id"], lambda x: {**x, "status": "open", "games": [*x["games"], {"game_id": gid, "status": "ended_by_admin"}], "game_id": None, "seat0": None, "ready": {}}
+                             if x["status"] == "started" and x["game_id"] == gid else None)
+        return m
+
+    def override_game(self, acc, match_id, winner, reason, public=False) -> dict:
+        """An admin sets the winner of a game (played or not; a running game is ended first) or voids it (`winner: "void"`: the game is played again; its rating stays).
+        The series and the standings follow."""
+        why = self._why(reason)
+        if winner not in ("a", "b", "void"):
+            raise TournamentError(422, "bad_winner", "winner is a, b or void (the game is played again).")
+        m, _ = self._get("match", match_id)
+        self._admin_of(acc, m)
+        if m["status"] == "cancelled":
+            raise TournamentError(409, "cancelled", "This game was cancelled.")
+        if winner == "void" and m["status"] != "finished":
+            raise TournamentError(409, "not_played", "Only a game that has been played can be voided.")
+        m = self._end_running(acc, m, why)
+        at = self._now_iso()
+        before = m.get("result")
+        names = self._names([m["account_a"], m["account_b"]])
+        t = (self.docs.get("tournament", m["tournament_id"]) or ({}, 0))[0]
+
+        def change(x):
+            if winner == "void":
+                return {**x, "status": "open", "games": [*x["games"], {"game_id": (x.get("result") or {}).get("game_id"), "status": "voided", "result": x.get("result"), "reason": why}],
+                        "result": None, "game_id": None, "seat0": None, "ready": {}}
+            admin = {"by": acc.id, "at": at, "reason": why, "public": bool(public)}
+            r = x.get("result")
+            if r and r.get("players"):
+                idx = next((i for i, p in enumerate(r["players"]) if p["account_id"] == x["account_" + winner]), None)
+                r = {**r, "winner": idx, "winner_side": winner, "outcome": "admin", "admin": admin, "original": {"winner": r.get("winner"), "outcome": r.get("outcome")}}
+            else:
+                r = {"match_id": x["id"], "series_id": x.get("series_id"), "game_no": x.get("game_no"), "tournament_id": x["tournament_id"], "tournament_name": t.get("name"), "game_id": None,
+                     "players": [{"account_id": x["account_" + k], "username": names.get(x["account_" + k], x["account_" + k]), "score": None, "map": None, "turns": None} for k in ("a", "b")],
+                     "winner": 0 if winner == "a" else 1, "winner_side": winner, "outcome": "admin", "admin": admin, "replay_url": None, "ended_at": at, "recorded_at": at}
+            return {**x, "status": "finished", "result": r}
+        m = self._update("match", match_id, change)
+        self._audit(acc, m["tournament_id"], "game_overridden", m["id"], {"before": {"winner": (before or {}).get("winner"), "outcome": (before or {}).get("outcome")}, "winner": winner}, why, public)
+        self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_override", "match": m["id"],
+                    "message": f"An admin {'voided the game of ' + m['id'] + ': it is played again' if winner == 'void' else 'set the result of ' + m['id']}" + (f" ({why})." if public else ".")})
+        if m.get("series_id"):
+            self._recompute_series(m["series_id"])
+        return self.view(m["id"], acc)
+
+    def _walkover_score(self, s: dict, winner: str) -> dict:
+        spec = model.spec_of(s)
+        score = dict(s.get("score") or model.start_score(spec))
+        played = len(s.get("counted") or [])
+        if spec.get("win_at"):
+            score[winner] = max(score[winner], spec["win_at"])
+        else:
+            score[winner] += model.games_to_play(spec) - played           # (every game still to play goes to the winner)
+        return score
+
+    def override_series(self, acc, series_id, winner, score=None, reason=None, public=False, walkover=False) -> dict:
+        """An admin sets the result of a series (a walkover, a coin flip): {winner: a | b | draw, score: {a, b}}; `winner: null` takes the admin's result away (the games
+        decide again). The games still to play are not needed; a running game is ended without a rating."""
+        why = self._why(reason)
+        s, _ = self._get("series", series_id)
+        self._admin_of(acc, s)
+        if s["status"] not in ("open", "finished") or not s["match_ids"]:
+            raise TournamentError(409, "not_open", "Only a series whose two players are known can be set.")
+        if winner is None:
+            if not s.get("override"):
+                raise TournamentError(409, "no_override", "This series has no admin's result.")
+            self._update("series", series_id, lambda x: {k: v for k, v in x.items() if k != "override"})
+        else:
+            if winner not in ("a", "b", "draw"):
+                raise TournamentError(422, "bad_winner", "winner is a, b or draw.")
+            sc = score if score is not None else (self._walkover_score(s, winner) if winner != "draw" else dict(s["score"]))
+            if not isinstance(sc, dict) or set(sc) != {"a", "b"} or not all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= model.MAX_GAMES for v in sc.values()):
+                raise TournamentError(422, "bad_score", "score is {a: games, b: games}.")
+            if (winner == "draw") != (sc["a"] == sc["b"]) or (winner == "a" and sc["a"] < sc["b"]) or (winner == "b" and sc["b"] < sc["a"]):
+                raise TournamentError(422, "bad_score", "The score does not fit the winner.")
+            for mid in s["match_ids"]:
+                m, _ = self._get("match", mid)
+                self._end_running(acc, m, why)
+            o = {"winner": winner, "score": {"a": sc["a"], "b": sc["b"]}, "walkover": bool(walkover), "by": acc.id, "at": self._now_iso(), "reason": why, "public": bool(public)}
+            self._update("series", series_id, lambda x: {**x, "override": o})
+        s = self._recompute_series(series_id)
+        self._audit(acc, s["tournament_id"], "series_overridden", series_id, {"winner": winner, "score": s["score"], "walkover": bool(walkover)}, why, public)
+        self._tell([s["account_a"], s["account_b"]], {"type": "series_override", "series": series_id,
+                    "message": f"An admin set the series {series_id}: {s['score']['a']}-{s['score']['b']}" + (f" ({why})." if public else ".") if winner else f"An admin took back the result of {series_id}: its games decide it."})
+        return self.series_view(series_id)
+
+    def resolve_affected(self, acc, series_id, choice, reason) -> dict:
+        """A series an override reached after it had started: `keep` its result (only the record notes it) or `reset` it (voided, the right player in, played again)."""
+        why = self._why(reason)
+        s, _ = self._get("series", series_id)
+        self._admin_of(acc, s)
+        aff = s.get("affected")
+        if not aff:
+            raise TournamentError(409, "not_affected", "No override reached this series.")
+        if choice not in ("keep", "reset"):
+            raise TournamentError(422, "bad_choice", "choice is keep or reset.")
+        if choice == "keep":
+            self._update("series", series_id, lambda x: {**{k: v for k, v in x.items() if k != "affected"}, "kept": [*(x.get("kept") or []), {**aff, "by": acc.id, "reason": why}]})
+        else:
+            for mid in s["match_ids"]:
+                m, _ = self._get("match", mid)
+                if m["status"] in ("starting", "started"):
+                    self._end_running(acc, m, why)
+                self._update("match", mid, lambda x: {**x, "status": "cancelled"} if x["status"] != "cancelled" else None)
+            spec = model.spec_of(s)
+
+            def reset(x):
+                slot = {k: v for k, v in x["slots"][aff["side"]].items() if k not in ("account", "bye")}
+                x["slots"] = {**x["slots"], aff["side"]: {**slot, "account": aff["should_be"]} if aff["should_be"] else slot}
+                x["account_" + aff["side"]] = aff["should_be"] or ""
+                x.update(status="pending", match_ids=[], score=model.start_score(spec), winner=None, mapstate=None, counted=[], bye=False,
+                         voided=[*(x.get("voided") or []), {"match_ids": s["match_ids"], "score": s["score"], "winner": s.get("winner"), "by": acc.id, "reason": why}])
+                for k in ("override", "affected"):
+                    x.pop(k, None)
+                return x
+            new = self._update("series", series_id, reset)
+            if s["status"] == "finished":
+                self._downstream(new)
+            self._settle_slots(series_id)
+        self._audit(acc, s["tournament_id"], "affected_" + choice, series_id, aff, why)
+        return self.series_view(series_id)
+
+    def remove_player(self, acc, tournament_id, who, how, played, reason, public=False) -> dict:
+        """Disqualifies (`how: disqualified`) or withdraws (`withdrawn`, on the player's request) a player: a running game is ended without a rating, every series still to
+        play is a walkover for the opponent, the played ones are kept or annulled (`played: keep | annul`, asked every time: annulled series leave the standings, SB and
+        H2H included); a place waiting for them in a bracket becomes a bye, so the opponent goes on."""
+        why = self._why(reason)
+        self._admin(acc)
+        if how not in ("disqualified", "withdrawn"):
+            raise TournamentError(422, "bad_how", "how is disqualified or withdrawn.")
+        if played not in ("keep", "annul"):
+            raise TournamentError(422, "bad_played", "Say what happens to their played series: keep or annul.")
+        t, _ = self._get("tournament", tournament_id)
+        p = self._account(who)
+        if p.id == acc.id:
+            raise TournamentError(403, "own_match", "An admin cannot remove themselves: ask another admin.")
+        every = [d for d, _ in self.docs.list("series", tournament_id=t["id"])]
+        if any(p.id in (d.get("account_a"), d.get("account_b")) and acc.id in (d.get("account_a"), d.get("account_b")) for d in every):
+            raise TournamentError(403, "own_match", "You play against this player: another admin must do this.")
+        done = {"walkovers": [], "annulled": [], "byes": []}
+        for d in every:
+            sides = [x for x in ("a", "b") if d.get("account_" + x) == p.id]
+            if not sides:
+                continue
+            side = sides[0]
+            if d["status"] == "finished":
+                if played == "annul" and not d.get("bye"):
+                    self._update("series", d["id"], lambda x: {**x, "annulled": {"by": acc.id, "reason": why}})
+                    done["annulled"].append(d["id"])
+            elif d["status"] == "open":
+                self.override_series(acc, d["id"], mapproc.other(side), None, f"{p.username} {'was disqualified' if how == 'disqualified' else 'withdrew'}: {why}"[:MAX_TEXT], public, walkover=True)
+                if played == "annul":
+                    self._update("series", d["id"], lambda x: {**x, "annulled": {"by": acc.id, "reason": why}})
+                done["walkovers"].append(d["id"])
+            elif d["status"] == "pending":
+                def bye(x, side=side):
+                    slot = {k: v for k, v in x["slots"][side].items() if k != "account"}
+                    x["slots"] = {**x["slots"], side: {**slot, "bye": True, "removed": p.id}}
+                    x["account_" + side] = ""
+                    return x
+                self._update("series", d["id"], bye)
+                self._settle_slots(d["id"])
+                done["byes"].append(d["id"])
+        for e, _ in self.docs.list("entrant", tournament_id=t["id"], account=p.id):
+            if e["status"] != how:
+                self._update("entrant", e["id"], lambda x: {**x, "status": how})
+                self._update("tournament", t["id"], lambda x: {**x, "entries": {**(x.get("entries") or {}), p.id: how}})
+                if e["status"] in self.ACTIVE:
+                    self._promote(t["id"])
+        self._audit(acc, t["id"], "player_" + how, p.id, {"played": played, **done}, why, public)
+        self._tell([p.id], {"type": "tournament_removed", "tournament": t["id"], "message": f"You were {'disqualified from' if how == 'disqualified' else 'withdrawn from'} {t['name']}" + (f": {why}." if public else ".")})
+        return {"player": p.username, "how": how, "played": played, **done}
+
+    def replace_player(self, acc, stage_id, out, into, reason) -> dict:
+        """A reserve takes the place of a player in a stage, before that player's first game in it (their series of the stage have not started)."""
+        why = self._why(reason)
+        self._admin(acc)
+        st, _ = self._get("stage", stage_id)
+        po, pi = self._account(out), self._account(into)
+        if acc.id in (po.id, pi.id):
+            raise TournamentError(403, "own_match", "An admin cannot change their own place: ask another admin.")
+        mine = [d for d, _ in self.docs.list("series", tournament_id=st["tournament_id"]) if d.get("stage_id") == st["id"] and d["status"] != "cancelled"]
+        theirs = [d for d in mine if po.id in (d.get("account_a"), d.get("account_b"))]
+        if not theirs and po.id not in ((st.get("draw") or {}).get("entrants") or []):
+            raise TournamentError(404, "not_in_stage", f"{po.username} does not play in {st['name']}.")
+        if any(pi.id in (d.get("account_a"), d.get("account_b")) for d in mine) or pi.id in ((st.get("draw") or {}).get("entrants") or []):
+            raise TournamentError(409, "already_in", f"{pi.username} plays in {st['name']} already.")
+        if any(self._started(d) for d in theirs):
+            raise TournamentError(409, "played", f"{po.username} has started a series of {st['name']}: disqualify or withdraw them instead.")
+        for d in theirs:
+            for side in ("a", "b"):
+                if d.get("account_" + side) == po.id:
+                    self._put_player(d, side, pi.id)
+
+        def swap(x):
+            if x.get("draw"):
+                dr = x["draw"]
+                dr["entrants"] = [pi.id if a == po.id else a for a in dr["entrants"]]
+                if dr.get("groups"):
+                    dr["groups"] = {g: [pi.id if a == po.id else a for a in v] for g, v in dr["groups"].items()}
+            return x
+        self._update("stage", st["id"], swap)
+        t, _ = self._get("tournament", st["tournament_id"])
+        mine_e = next((e for e, _ in self.docs.list("entrant", tournament_id=t["id"], account=pi.id)), None)
+        if mine_e is None:
+            self.add_entrant(acc, t["id"], pi.username)
+        elif mine_e["status"] != "confirmed":
+            self._update("entrant", mine_e["id"], lambda x: {**x, "status": "confirmed"})
+            self._update("tournament", t["id"], lambda x: {**x, "entries": {**(x.get("entries") or {}), pi.id: "confirmed"}})
+        for e, _ in self.docs.list("entrant", tournament_id=t["id"], account=po.id):
+            self._update("entrant", e["id"], lambda x: {**x, "status": "withdrawn"} if x["status"] in self.ACTIVE else None)
+            self._update("tournament", t["id"], lambda x: {**x, "entries": {**(x.get("entries") or {}), po.id: "withdrawn"}})
+        self._audit(acc, t["id"], "player_replaced", st["id"], {"out": po.id, "in": pi.id, "series": [d["id"] for d in theirs]}, why)
+        self._tell([po.id], {"type": "tournament_removed", "tournament": t["id"], "message": f"A reserve takes your place in {st['name']} of {t['name']}."})
+        self._tell([pi.id], {"type": "tournament_in", "tournament": t["id"], "message": f"You take a place in {st['name']} of {t['name']}: your series are on /tournament?id={t['id']}"})
+        return {"out": po.username, "in": pi.username, "series": [d["id"] for d in theirs]}
+
+    def redraw_stage(self, acc, stage_id, reason, players=None) -> dict:
+        """Draws a stage again (the league draw, the groups, a bracket), only while none of its series has started and no stage drawn from it exists."""
+        why = self._why(reason)
+        self._admin(acc)
+        st, _ = self._get("stage", stage_id)
+        if not st.get("draw"):
+            raise TournamentError(409, "not_drawn", "This stage has not been drawn yet.")
+        t, _ = self._get("tournament", st["tournament_id"])
+        for other_id in t.get("stage_ids") or []:
+            o, _ = self._get("stage", other_id)
+            if o.get("draw") and (o["config"].get("from") == st["id"] or any(x["stage"] == st["id"] for x in o["config"].get("sources") or [])):
+                raise TournamentError(409, "used", f"{o['name']} was drawn from this stage already.")
+        mine = [d for d, _ in self.docs.list("series", tournament_id=t["id"]) if d.get("stage_id") == st["id"] and d["status"] != "cancelled"]
+        if any(self._started(d) and not d.get("bye") for d in mine):
+            raise TournamentError(409, "started", "A series of this stage has started: it cannot be drawn again.")
+        for d in mine:
+            for mid in d["match_ids"]:
+                self._update("match", mid, lambda x: {**x, "status": "cancelled"} if x["status"] in ("open", "waiting", "not_needed") else None)
+            self._update("series", d["id"], lambda x: {**x, "status": "cancelled", "redrawn": True})
+        old = st["draw"]
+        self._update("stage", st["id"], lambda x: {**{k: v for k, v in x.items() if k != "draw"}, "old_draws": [*(x.get("old_draws") or []), {k: v for k, v in old.items() if k != "coin"}]})
+        self._tell([a for d in mine for a in (d.get("account_a"), d.get("account_b"))], {"type": "stage_redrawn", "stage": st["id"], "message": f"{st['name']} of {t['name']} was drawn again: look at your series."})
+        self._audit(acc, t["id"], "stage_redrawn", st["id"], {"old_seed": old.get("seed"), "series": len(mine)}, why)
+        return self.draw_stage(acc, stage_id, players)
+
+    # ---- deadlines, times, the overdue list and the reminders (plan section 8) ------------------------------------------------------------
+    def _deadline_of(self, s: dict, stages: Optional[dict] = None) -> Optional[str]:
+        if s.get("deadline"):
+            return s["deadline"]
+        if not s.get("stage_id"):
+            return None
+        st = (stages or {}).get(s["stage_id"]) or (self.docs.get("stage", s["stage_id"]) or ({}, 0))[0]
+        return next((r.get("deadline") for r in st.get("rounds") or [] if r["no"] == s.get("round")), None)
+
+    def set_series_deadline(self, acc, series_id, deadline, reason) -> dict:
+        """The deadline of one series (it overrides its round's; also the way to give a map step more time). The players are told; the time goes as data."""
+        why = self._why(reason)
+        s, _ = self._get("series", series_id)
+        self._admin_of(acc, s)
+        at = _model(model.iso_time, deadline, "deadline")
+        before = s.get("deadline")
+        s = self._update("series", series_id, lambda x: {**x, "deadline": at, "reminded": [r for r in x.get("reminded") or [] if r == "no_time"]})
+        self._audit(acc, s["tournament_id"], "series_deadline", series_id, {"before": before, "after": at}, why)
+        self._tell([s["account_a"], s["account_b"]], {"type": "deadline", "series": series_id, "time": at, "message": f"The deadline of the series {series_id} is now {{time}}." if at else f"The series {series_id} has no deadline of its own any more."})
+        return self.series_view(series_id)
+
+    def propose_series_time(self, acc, series_id, when) -> dict:
+        """A player (or an admin) proposes one time for every game of the series still to play ("we play all games on Sat 20:00"); each game is confirmed as before."""
+        s, _ = self._get("series", series_id)
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        if acc.id not in (s["account_a"], s["account_b"]):
+            self._admin_of(acc, s)
+        changed = 0
+        for mid in s["match_ids"]:
+            m, _ = self._get("match", mid)
+            if m["status"] in ("open", "waiting"):
+                self.set_time(acc, mid, when)
+                changed += 1
+        if not changed:
+            raise TournamentError(409, "nothing_to_play", "No game of this series is still to play.")
+        return self.series_view(series_id)
+
+    def set_availability(self, acc, tournament_id, text) -> dict:
+        """A player's free text for their opponents ("evenings CET, weekends any time")."""
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        e = next((d for d, _ in self.docs.list("entrant", tournament_id=tournament_id, account=acc.id)), None)
+        if e is None:
+            raise TournamentError(404, "not_entrant", "You are not an entrant of this tournament.")
+        v = " ".join(str(text or "").split())[:200]
+        return self._update("entrant", e["id"], lambda x: {**x, "availability": v})
+
+    NO_TIME_DAYS = 3
+    STEP_HOURS = 24
+
+    def _behind(self, s: dict, now: str, stages: dict) -> list:
+        """Why an open series is behind: [{kind, ...}] (deadline passed, a map step waiting long, no time agreed after NO_TIME_DAYS, an override that reached it)."""
+        out = []
+        if s.get("affected"):
+            out.append({"kind": "affected", **s["affected"]})
+        if s["status"] != "open":
+            return out
+        dl = self._deadline_of(s, stages)
+        if dl and dl[:16] <= now[:16]:
+            out.append({"kind": "deadline_passed", "deadline": dl})
+        ms = [(self.docs.get("match", mid) or ({}, 0))[0] for mid in s["match_ids"]]
+        cur = next((m for m in ms if m.get("status") == "open"), None)
+        if cur is not None and s.get("mapstate"):
+            step = mapproc.waiting(s["mapstate"], cur["game_no"])
+            g = (s["mapstate"].get("games") or {}).get(str(cur["game_no"])) or {}
+            times = [(step or {}).get("since"), (g.get("log") or [{}])[-1].get("at"), *[b.get("at") for b in s["mapstate"].get("bans") or []]]
+            since = max([x for x in times if x] or [now])
+            if step and step["kind"] != "admin" and _hours_between(since, now) >= self.STEP_HOURS:
+                out.append({"kind": "map_step", "step": step["kind"], "sides": step.get("sides") or [step.get("side")], "since": since})
+        if cur is not None and not (cur.get("match_time") and all(cur["time_confirmed"].values())) and s.get("opened_at") and _hours_between(s["opened_at"], now) >= 24 * self.NO_TIME_DAYS:
+            out.append({"kind": "no_time", "since": s["opened_at"]})
+        return out
+
+    def overdue(self, acc, tournament_id) -> dict:
+        """The admin's list of the series that are behind (nothing is done automatically: the admin extends, steps in or settles, plan section 8)."""
+        self._admin(acc)
+        t, _ = self._get("tournament", tournament_id)
+        stages = {x: self._get("stage", x)[0] for x in t.get("stage_ids") or []}
+        now = self._now_iso()
+        rows = []
+        for d, _ in self.docs.list("series", tournament_id=t["id"]):
+            why = self._behind(d, now, stages)
+            if why:
+                rows.append({"series": d["id"], "label": d["label"], "stage_id": d.get("stage_id"), "round": d.get("round"), "players": [d["account_a"], d["account_b"]], "deadline": self._deadline_of(d, stages), "why": why})
+        names = self._names([a for r in rows for a in r["players"]])
+        for r in rows:
+            r["players"] = [names.get(a, a) for a in r["players"]]
+        return {"tournament": t["id"], "now": now, "series": rows}
+
+    REMINDERS = (("48h", 48), ("24h", 24))
+
+    def tick(self) -> dict:
+        """The hourly reminders (a Worker cron calls `POST /internal/tournaments/tick`): the deadline in 48 h, in 24 h, no time agreed after NO_TIME_DAYS. Each is sent
+        once per series (`reminded`, written before the notice: a repeated or a late tick sends nothing twice; a late one sends only the nearest deadline reminder)."""
+        now = self._now_iso()
+        sent = 0
+        for t in self.tournaments():
+            stages = {x: (self.docs.get("stage", x) or ({}, 0))[0] for x in t.get("stage_ids") or []}
+            for d, _ in self.docs.list("series", tournament_id=t["id"]):
+                if d["status"] != "open":
+                    continue
+                had = set(d.get("reminded") or [])
+                dl = self._deadline_of(d, stages)
+                notices, marks = [], set()
+                if dl and dl[:16] > now[:16]:
+                    left = _hours_between(now, dl)
+                    if left <= 24 and "24h" not in had:
+                        marks |= {"24h", "48h"}
+                    elif left <= 48 and "48h" not in had:
+                        marks |= {"48h"}
+                    if marks:
+                        notices.append({"type": "reminder", "series": d["id"], "time": dl, "message": f"The deadline of your series {d['id']} is {{time}}."})
+                if "no_time" not in had and any(x["kind"] == "no_time" for x in self._behind(d, now, stages)):
+                    marks.add("no_time")
+                    notices.append({"type": "reminder", "series": d["id"], "message": f"Your series {d['id']} has no agreed time yet: propose one on its match page."})
+                if not marks:
+                    continue
+                mine = {}
+
+                def mark(x):
+                    if marks <= set(x.get("reminded") or []):
+                        return None
+                    mine["yes"] = True
+                    return {**x, "reminded": sorted(set(x.get("reminded") or []) | marks)}
+                self._update("series", d["id"], mark)
+                if mine.get("yes"):
+                    for n in notices:
+                        self._tell([d["account_a"], d["account_b"]], n)
+                        sent += 1
+        return {"now": now, "sent": sent}
+
     # ---- standings (T4) and the players of the stages made from them ---------------------------------------------------------------------
     @staticmethod
     def _counted(s: dict) -> Optional[dict]:
@@ -1214,7 +1728,7 @@ class MatchService:
             stages = [self._get("stage", x)[0] for x in t.get("stage_ids") or []]
         tb_ids = {x["id"] for x in stages if x["type"] == "tiebreak" and x["config"].get("from") == st["id"]}
         tiebreaks = [r for r in (self._counted(d) for d in series if d.get("stage_id") in tb_ids) if r]
-        mine = [d for d in series if d.get("stage_id") == st["id"]]
+        mine = [d for d in series if d.get("stage_id") == st["id"] and d["status"] != "cancelled"]
         groups = draw.get("groups") or {"": draw["entrants"]}
         names = self._names(draw["entrants"])
         out = []

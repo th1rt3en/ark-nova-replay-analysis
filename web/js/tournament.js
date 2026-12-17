@@ -58,6 +58,8 @@ function drawTournament(d) {
   $('register').textContent = r.cap && r.count >= r.cap ? 'Join the waiting list' : 'Sign up';
   $('unregister').hidden = !(r.open && active);
   $('checkin').hidden = !(r.check_in_state === 'open' && you && you.status === 'registered');
+  $('availform').hidden = !active;
+  if (active && document.activeElement !== $('avail')) $('avail').value = you.availability || '';
   const shown = d.entrants.filter((e) => ['registered', 'confirmed', 'waitlisted'].includes(e.status));
   $('entrants').replaceChildren(shown.length ? el('ol', {}, ...shown.map((e) => el('li', {}, e.username, e.status === 'confirmed' ? '' : e.status === 'registered' ? ' (not checked in)' : ' (waiting list)')))
     : el('p', { className: 'empty' }, 'Nobody yet.'));
@@ -70,7 +72,8 @@ function drawTournament(d) {
       const list = st.series_ids.map((x) => byId[x]).filter((s) => s && (rd.no === null || s.round === rd.no));
       return el('div', {}, rd.name ? el('p', {}, el('b', {}, rd.name), rd.deadline ? ` · deadline ${localTime(rd.deadline)}` : '') : '',
         list.length ? el('ul', {}, ...list.map((s) => el('li', {}, s.matches.length ? el('a', { href: '/match?id=' + encodeURIComponent(s.matches.find((m) => m.status === 'open')?.id || s.matches[0].id) }, s.id) : s.id,
-          ` ${who(s, 'a')} – ${who(s, 'b')} · ${s.format} · ${s.score.a}-${s.score.b}${s.status === 'finished' ? (s.bye ? ' (bye)' : ' · finished') : s.status === 'pending' ? ' · waiting for the players' : ''}`))) : el('p', { className: 'empty' }, 'No series yet.'));
+          ` ${who(s, 'a')} – ${who(s, 'b')} · ${s.format} · ${s.score.a}-${s.score.b}${s.status === 'finished' ? (s.bye ? ' (bye)' : ' · finished') : s.status === 'pending' ? ' · waiting for the players' : ''}`
+          + `${s.override ? ` · ${s.override.walkover ? 'walkover' : 'set by an admin'}${s.override.reason ? ' (' + s.override.reason + ')' : ''}` : ''}${s.annulled ? ' · annulled' : ''}`))) : el('p', { className: 'empty' }, 'No series yet.'));
     }));
   }) : [el('p', { className: 'empty' }, 'Nothing yet.')]));
   $('box').hidden = false;
@@ -89,6 +92,10 @@ async function load() {
     drawTournament(await call('GET', '/' + encodeURIComponent(id)));
   } catch (e) { say(e.status === 404 ? 'No such tournament (or tournaments are not available here).' : e.message); }
 }
+$('availform').onsubmit = async (e) => {
+  e.preventDefault(); say('');
+  try { await call('POST', `/${encodeURIComponent(id)}/availability`, { text: $('avail').value }); say('Saved: your opponents see it.'); } catch (err) { say(err.message); }
+};
 for (const [btn, path] of [['register', 'register'], ['unregister', 'unregister'], ['checkin', 'check_in']]) {
   $(btn).onclick = async () => {
     say('');

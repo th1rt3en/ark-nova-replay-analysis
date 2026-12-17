@@ -1,3 +1,14 @@
+## Tournaments: admin results, disqualification, reserves, new draws, deadlines per series, the Behind list, availability — 17 December 2026
+
+docs/tournament_revamp_plan.md T5 (sections 8 and 10). Every admin action asks for a reason (a `prompt`) and is in the audit log; "public" decides whether the pages show the reason.
+- `web/admin.html` `#toverdue` (heading "Behind", above Stages) + `admin.js` `drawOverdue`: the series past their deadline, with a map step waiting more than a day, with no time agreed after 3 days, or reached by an override after they started (`GET /api/tournaments/<id>/overdue`); each row has a new deadline (local time + reason) and, for an affected series, "Keep its result" / "Reset: play it again" (`POST /api/series/<id>/affected`).
+- Series rows: "Set result" (winner a / b / draw / none = take the admin's result back, a score "2-1" or empty = walkover; `POST /api/series/<id>/override`) and "Deadline" (its own deadline, `POST /api/series/<id>/deadline`); the line shows "set by an admin", "annulled" and the series' deadline. Game rows: "Set result" (a / b / void = played again; `POST /api/matches/<id>/override`); the result column says "set by an admin".
+- Entrant rows: Withdraw / Disqualify now ask whether the played series are kept or annulled and use `POST /api/tournaments/<id>/remove` (a running game is ended without a rating, the unplayed series are walkovers, a bracket place becomes a bye); the message counts walkovers, annulled series and byes.
+- Drawn stages: "Draw again" (`POST /api/stages/<id>/redraw`, only before any series of the stage started) and "Replace a player" ("out -> in", `POST /api/stages/<id>/replace`, before that player's first game of the stage).
+- `web/match.html` / `match.js`: "for every game of the series" next to Propose this time (`#allgames`, `POST /api/series/<id>/time`); `#availline` shows what each player wrote about when they can play; an admin's result reads "set by an admin" with the public reason, without a Replay link when no game was played.
+- `web/tournament.html` / `tournament.js`: an entrant writes when they can play (`#availform`, `POST /api/tournaments/<id>/availability`); series lines show walkover / set by an admin (with the public reason) / annulled.
+- Reminders arrive as the usual bottom-right notices (`type: "reminder"`, the deadline as `time` data).
+
 ## Tournaments: standings, playoffs, determination and tiebreak matches — 17 December 2026
 
 docs/tournament_revamp_plan.md T4 (and the rest of T3): a round robin / league has standings, computed by the server from the results every time; later stages take their players from them.

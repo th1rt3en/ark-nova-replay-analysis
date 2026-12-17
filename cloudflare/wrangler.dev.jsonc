@@ -13,7 +13,7 @@
             { "name": "PRESENCE", "class_name": "Presence" }  // who is on the site right now (src/presence.ts)
         ]
     },
-    "triggers": { "crons": ["0 0 * * *", "10 0 * * *"] },       // the daily mini game rollover of the dev Cloud Run service (src/cron.ts)
+    "triggers": { "crons": ["0 0 * * *", "10 0 * * *", "0 * * * *"] },       // the daily mini game rollover of the dev Cloud Run service, and the hourly tournament reminders (src/cron.ts)
     "d1_databases": [
         { "binding": "DB", "database_name": "ark-nova-accounts-dev", "database_id": "b0836f32-e282-4f93-89d1-29a66abae675", "migrations_dir": "migrations" }
     ],

@@ -41,9 +41,11 @@
 
   <h2>Time</h2>
   <p id="time"></p>
+  <p class="muted small" id="availline"></p>
   <form id="timeform" class="row" hidden>
     <input type="datetime-local" id="when">
     <button type="submit" class="go" id="propose">Propose this time</button>
+    <label id="allgames" hidden title="The same time for every game of the series still to play (each is confirmed as usual)"><input type="checkbox" id="seriestime"> for every game of the series</label>
     <button type="button" id="cleartime">No time</button>
   </form>
   <p><button type="button" class="go" id="confirm" hidden>Confirm this time</button></p>

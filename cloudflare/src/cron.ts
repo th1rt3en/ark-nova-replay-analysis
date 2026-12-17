@@ -5,21 +5,34 @@ import { sign } from "./auth";
 export const ROLLOVER_PATH = "/internal/minigames/rollover";
 const WAITS_S = [0, 10, 30];                                  // seconds before each attempt
 
-export async function rollover(
-    env: { INTERNAL_SECRET?: string; CLOUD_RUN_URL?: string },
-    fetchImpl: typeof fetch = fetch,
-    sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
-): Promise<boolean> {
-    if (!env.CLOUD_RUN_URL || !env.INTERNAL_SECRET) { console.error("rollover: CLOUD_RUN_URL or INTERNAL_SECRET is missing"); return false; }
+// Every hour (cron "0 * * * *", HOURLY): the tournament reminders (deadline in 48 h / 24 h, no time agreed), sent once each by Cloud Run (docs/tournament_revamp_plan.md T5).
+export const TICK_PATH = "/internal/tournaments/tick";
+export const HOURLY = "0 * * * *";
+
+type CronEnv = { INTERNAL_SECRET?: string; CLOUD_RUN_URL?: string };
+type Sleep = (ms: number) => Promise<void>;
+
+async function signedPost(env: CronEnv, path: string, label: string, fetchImpl: typeof fetch, sleep: Sleep): Promise<boolean> {
+    if (!env.CLOUD_RUN_URL || !env.INTERNAL_SECRET) { console.error(`${label}: CLOUD_RUN_URL or INTERNAL_SECRET is missing`); return false; }
     for (const wait of WAITS_S) {
         if (wait) await sleep(wait * 1000);
         try {
-            const res = await fetchImpl(env.CLOUD_RUN_URL.replace(/\/$/, "") + ROLLOVER_PATH, { method: "POST", headers: await sign(env.INTERNAL_SECRET, "POST", ROLLOVER_PATH, "") });
-            if (res.ok) { console.log("rollover:", await res.text()); return true; }
-            console.error("rollover: Cloud Run answered", res.status);
+            const res = await fetchImpl(env.CLOUD_RUN_URL.replace(/\/$/, "") + path, { method: "POST", headers: await sign(env.INTERNAL_SECRET, "POST", path, "") });
+            if (res.ok) { console.log(`${label}:`, await res.text()); return true; }
+            console.error(`${label}: Cloud Run answered`, res.status);
         } catch (e) {
-            console.error("rollover: the call failed", String(e));
+            console.error(`${label}: the call failed`, String(e));
         }
     }
     return false;
+}
+
+const realSleep: Sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function rollover(env: CronEnv, fetchImpl: typeof fetch = fetch, sleep: Sleep = realSleep): Promise<boolean> {
+    return signedPost(env, ROLLOVER_PATH, "rollover", fetchImpl, sleep);
+}
+
+export async function tick(env: CronEnv, fetchImpl: typeof fetch = fetch, sleep: Sleep = realSleep): Promise<boolean> {
+    return signedPost(env, TICK_PATH, "tournament tick", fetchImpl, sleep);
 }

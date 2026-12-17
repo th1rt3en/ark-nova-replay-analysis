@@ -413,7 +413,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         app.state.casters = CasterService(app.state.matches)
         from ark_nova.tournaments.cast import CastService
         app.state.cast = CastService(app.state.casters, _cast_store(st, accounts), secret=st.internal_secret or None)
-        add_tournament_routes(app, accounts, app.state.matches, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()], casters=app.state.casters, cast=app.state.cast)
+        add_tournament_routes(app, accounts, app.state.matches, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()], casters=app.state.casters, cast=app.state.cast, internal_secret=st.internal_secret)
     if live is not None:                                                            # the chat of the tables (and, with the accounts, of the lobbies)
         from ark_nova.api.chat import add_routes as add_chat_routes
         from ark_nova.live.chat import ChatService, HttpChat, MemoryChat
