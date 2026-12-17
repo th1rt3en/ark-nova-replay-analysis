@@ -116,6 +116,16 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     async def redraw_stage(request: Request, stage_id: str):
         return await act(request, matches.redraw_stage, stage_id, body_keys=("reason", "players"))
 
+    # ---- seeds (T6)
+    @app.get("/api/tournaments/{tournament_id}/seed_sources")
+    async def seed_sources(request: Request, tournament_id: str):
+        return JSONResponse(await run_in_threadpool(matches.seed_sources), headers=NO_STORE)
+
+    @app.post("/api/tournaments/{tournament_id}/seeds")
+    async def compute_seeds(request: Request, tournament_id: str):
+        """{definition: {source, window | order}, reason}: seeds every active entrant."""
+        return await act(request, matches.compute_seeds, tournament_id, body_keys=("definition", "reason"))
+
     # ---- the admin powers of plan section 10 (T5)
     @app.post("/api/tournaments/{tournament_id}/remove")
     async def remove_player(request: Request, tournament_id: str):

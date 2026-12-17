@@ -52,6 +52,14 @@ log = logging.getLogger(__name__)
 FORK_ROUTE = re.compile(r"^/api/(fork(/|$)|tables/[^/]+/forks?(/|$))")       # the fork's routes (DISABLED_FEATURES "fork"): open, apply, export, an exported fork
 
 
+def _bq_index_class():
+    try:
+        from ark_nova.storage.index import BigQueryIndex
+        return BigQueryIndex
+    except Exception:                                                              # noqa: BLE001
+        return type(None)
+
+
 def _default_index(settings: Settings) -> TableIndex:
     if not (settings.bq_table and settings.bq_logs_table):
         return NotConfiguredIndex()
@@ -410,6 +418,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         from ark_nova.tournaments.service import MatchService
         from ark_nova.tournaments.casters import CasterService
         app.state.matches = MatchService(_tournament_docs(st, accounts), accounts.store, app.state.roles, live=live, notify=app.state.lobbies.tell)
+        if st.bq_table and isinstance(app.state.index, _bq_index_class()):                       # (the seeds by BGA Elo read the games view: only where the replay index is BigQuery)
+            from ark_nova.tournaments.seeding import BigQueryEloHistory
+            app.state.matches.bga_history = BigQueryEloHistory(st.bq_table)
         app.state.casters = CasterService(app.state.matches)
         from ark_nova.tournaments.cast import CastService
         app.state.cast = CastService(app.state.casters, _cast_store(st, accounts), secret=st.internal_secret or None)

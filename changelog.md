@@ -1,3 +1,9 @@
+## Tournaments: seeds — 17 December 2026
+
+docs/tournament_revamp_plan.md T6 (section 11): the admin computes the seeds once, from a source.
+- `web/admin.html` `#seedform` (in Entrants, above the table): the source (`#seedsrc`: Peak BGA Elo, Emu Elo, Platform rating, The admin's order; the BGA ones are greyed out "(not here)" where the server has no BigQuery), the window of a BGA source (`#seedwin`: a BGA season `#seedseason`, a month `#seedmonth`, or from / to `#seedfrom` / `#seedto`), the order for the manual source (`#seedorder`, usernames separated by commas), a reason and "Compute seeds" (`POST /api/tournaments/<id>/seeds` after a confirm; `GET .../seed_sources` fills the form).
+- `admin.js` `drawEntrants`: the Seed column is a button that changes the seed by hand (a prompt, then the reason; empty = no seed), and a new column From shows the value and the definition it came from.
+
 ## Tournaments: admin results, disqualification, reserves, new draws, deadlines per series, the Behind list, availability — 17 December 2026
 
 docs/tournament_revamp_plan.md T5 (sections 8 and 10). Every admin action asks for a reason (a `prompt`) and is in the audit log; "public" decides whether the pages show the reason.

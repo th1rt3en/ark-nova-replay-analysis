@@ -36,7 +36,7 @@ from typing import Callable, Optional
 
 from ark_nova.engine import custom_map, gamestats, map_select
 from ark_nova.live import clock as tc
-from ark_nova.tournaments import brackets, mapproc, model, standings
+from ark_nova.tournaments import brackets, mapproc, model, seeding, standings
 from ark_nova.tournaments.store import DocStore
 
 READY_SECONDS = 120                     # a Ready the page has not renewed for this long has lapsed (the page renews it every 30 s)
@@ -156,6 +156,8 @@ class MatchService:
         self.clock = clock or time.time
         self.rand = random.SystemRandom()                                  # (the map draws: bans, random maps; tests may set a seeded Random)
         self.casters = None                                                # the caster registrations (`tournaments/casters.py` CasterService sets itself here)
+        self.bga_history = None                                            # (player ids, start, end) -> {id: {peak, current}}: `seeding.BigQueryEloHistory` when BigQuery is set up
+        self.seasons = seeding.seasons                                     # () -> BGA's seasons
         if live is not None:
             live.end_hooks.append(self.on_game_end)
 
@@ -1165,6 +1167,54 @@ class MatchService:
                 self._promote(d["tournament_id"])
         self._audit(acc, d["tournament_id"], "entrant_changed", d["id"], {"before": before, "after": {"status": d["status"], "seed": d["seed"], "group": d["group"]}}, why)
         return d
+
+    # ---- seeds (T6, plan section 11): computed once when the admin asks, stored with their definition; edited by hand afterwards (edit_entrant) ----------
+    def seed_sources(self) -> dict:
+        return {"sources": [{"id": k, "label": seeding.LABELS[k]} for k in seeding.SOURCES], "seasons": self.seasons(), "bga": self.bga_history is not None}
+
+    def compute_seeds(self, acc, tournament_id, definition, reason=None) -> dict:
+        """Seeds every active entrant (signed up or confirmed) by `definition` (`seeding.check`): rank 1 = the best value; an entrant without a value has no seed (they go
+        last). The value and the definition stay in the entrant documents (a recompute is a new admin action in the audit log, it never happens by itself)."""
+        self._admin(acc)
+        t, _ = self._get("tournament", tournament_id)
+        try:
+            defn = seeding.check(definition, self.seasons())
+        except seeding.SeedError as e:
+            raise TournamentError(422, e.code, e.message) from None
+        rows = [e for e in self.entrants(t["id"]) if e["status"] in self.ACTIVE]
+        if not rows:
+            raise TournamentError(409, "no_entrants", "Nobody to seed yet.")
+        ids = [e["account_a"] for e in rows]
+        if defn["source"] == "manual":
+            from ark_nova.accounts.service import lookup_name
+            by_name = {lookup_name(e["username"]): e["account_a"] for e in rows}
+            order = []
+            for name in defn["order"]:
+                a = by_name.get(lookup_name(name))
+                if a is None:
+                    raise TournamentError(422, "not_entrant", f"{name} is not an entrant.")
+                if a in order:
+                    raise TournamentError(422, "bad_order", f"{name} is listed twice.")
+                order.append(a)
+            vals = {a: float(len(order) - i) for i, a in enumerate(order)}
+            seeds = seeding.ranks(vals, ids)
+            vals = {a: None for a in ids}
+        else:
+            try:
+                vals = seeding.values(defn, ids, self.bga_history, self.accounts.ratings_of)
+            except seeding.SeedError as e:
+                raise TournamentError(503 if e.code == "no_bga" else 422, e.code, e.message) from None
+            except Exception:                                              # noqa: BLE001 (BigQuery failed: nothing is written)
+                raise TournamentError(503, "seed_lookup_failed", "The BGA Elo lookup failed: try again later.") from None
+            seeds = seeding.ranks(vals, ids)
+        at = self._now_iso()
+        source = {**defn, "at": at, "by": acc.id}
+        for e in rows:
+            v = vals.get(e["account_a"])
+            self._update("entrant", e["id"], lambda x, e=e, v=v: {**x, "seed": seeds[e["account_a"]], "seed_value": round(v, 1) if v is not None else None, "seed_source": source})
+        self._audit(acc, t["id"], "seeds_computed", t["id"], {"definition": defn, "seeded": sum(1 for v in seeds.values() if v), "unseeded": sum(1 for v in seeds.values() if not v)}, _text(reason, "reason"))
+        out = sorted(self.entrants(t["id"]), key=lambda e: (e.get("seed") is None, e.get("seed") or 0))
+        return {"definition": defn, "entrants": [e for e in out if e["status"] in self.ACTIVE]}
 
     # ---- stages and rounds ---------------------------------------------------------------------------------------------------------------
     def create_stage(self, acc, tournament_id, stage) -> dict:

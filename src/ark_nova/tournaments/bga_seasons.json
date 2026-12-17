@@ -1,0 +1,4 @@
+{
+    "_note": "BGA's seasons for seeding by peak / Emu Elo (tournaments/seeding.py): {name, start, end} in UTC ISO 8601, end excluded. Add a season by hand when BGA starts one.",
+    "seasons": []
+}

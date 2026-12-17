@@ -21,7 +21,7 @@ dev = ["pytest>=8", "httpx>=0.27", "pytest-xdist>=3"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-ark_nova = ["data/*.json", "minigames/manifest.json", "minigames/sql/*.sql", "tournaments/*.txt"]
+ark_nova = ["data/*.json", "minigames/manifest.json", "minigames/sql/*.sql", "tournaments/*.txt", "tournaments/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

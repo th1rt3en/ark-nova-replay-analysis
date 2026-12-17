@@ -146,6 +146,16 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
     <input id="eseed" type="number" step="any" placeholder="Seed (optional)" aria-label="Seed">
     <button type="submit" class="go">Add a player by hand</button>
   </form>
+  <form id="seedform" class="row" title="Seeds are computed once, when you press the button, and stored with how they were made; edit one by hand afterwards in the table">
+    <select id="seedsrc"></select>
+    <select id="seedwin"><option value="season">BGA season</option><option value="month">Month</option><option value="range">From - to</option></select>
+    <select id="seedseason"></select>
+    <input id="seedmonth" type="month">
+    <input id="seedfrom" type="date" title="From (UTC)"> <input id="seedto" type="date" title="To (UTC, not included)">
+    <input id="seedorder" placeholder="The admin's order: usernames, the best first, separated by commas" size="50" maxlength="2000">
+    <input id="seedreason" placeholder="Reason (optional)" maxlength="80">
+    <button type="submit" class="go">Compute seeds</button>
+  </form>
   <div id="tentrants"></div>
   <h3>Series and matches</h3>
   <form id="newmatch" class="row">

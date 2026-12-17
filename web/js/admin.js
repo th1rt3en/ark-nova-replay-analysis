@@ -345,10 +345,42 @@ function drawRegistration(d) {
   $('rciopens').value = toLocalInput(r.check_in && r.check_in.opens_at); $('rcicloses').value = toLocalInput(r.check_in && r.check_in.closes_at);
 }
 
+// seeding (T6): the sources and BGA's seasons from GET /tournaments/<id>/seed_sources; the form shows the fields of the chosen source
+let seedInfo = null;
+async function loadSeedSources() {
+  try {
+    seedInfo = await api('GET', `/tournaments/${encodeURIComponent(picked)}/seed_sources`);
+    $('seedsrc').replaceChildren(...seedInfo.sources.map((x) => el('option', { value: x.id, disabled: !seedInfo.bga && ['bga_peak', 'emu_elo'].includes(x.id) }, x.label + (!seedInfo.bga && ['bga_peak', 'emu_elo'].includes(x.id) ? ' (not here)' : ''))));
+    $('seedsrc').value = seedInfo.bga ? 'emu_elo' : 'platform_elo';
+    $('seedseason').replaceChildren(...(seedInfo.seasons.length ? seedInfo.seasons.map((x) => el('option', { value: x.name }, x.name)) : [el('option', { value: '' }, 'No seasons listed yet')]));
+    seedFields();
+  } catch (e) { tsay(e.message); }
+}
+function seedFields() {
+  const src = $('seedsrc').value, bga = ['bga_peak', 'emu_elo'].includes(src), win = $('seedwin').value;
+  $('seedwin').hidden = !bga; $('seedseason').hidden = !(bga && win === 'season'); $('seedmonth').hidden = !(bga && win === 'month');
+  $('seedfrom').hidden = $('seedto').hidden = !(bga && win === 'range'); $('seedorder').hidden = src !== 'manual';
+}
+$('seedsrc').onchange = seedFields; $('seedwin').onchange = seedFields;
+$('seedform').onsubmit = async (e) => {
+  e.preventDefault(); tsay('');
+  const src = $('seedsrc').value, definition = { source: src };
+  if (['bga_peak', 'emu_elo'].includes(src)) {
+    const win = $('seedwin').value;
+    definition.window = win === 'season' ? { season: $('seedseason').value } : win === 'month' ? { month: $('seedmonth').value } : { from: $('seedfrom').value + 'T00:00:00Z', to: $('seedto').value + 'T00:00:00Z' };
+  }
+  if (src === 'manual') definition.order = $('seedorder').value.split(',').map((x) => x.trim()).filter(Boolean);
+  if (!confirm('Compute the seeds of every entrant now? Their current seeds are replaced (a drawn stage keeps its draw).')) return;
+  try {
+    const r = await api('POST', `/tournaments/${encodeURIComponent(picked)}/seeds`, { definition, reason: $('seedreason').value.trim() || null });
+    tsay(`${r.definition.label}: ${r.entrants.filter((x) => x.seed).length} seeded, ${r.entrants.filter((x) => !x.seed).length} without a value (they go last).`); loadTournament();
+  } catch (err) { tsay(err.message); }
+};
+
 function drawEntrants(d) {
   if (!d.entrants.length) { $('tentrants').replaceChildren(el('p', { className: 'empty' }, 'No entrants yet.')); return; }
   const t = el('table');
-  t.append(el('tr', {}, ...['Entrant', 'Player', 'Seed', 'Status', ''].map((h) => el('th', {}, h))));
+  t.append(el('tr', {}, ...['Entrant', 'Player', 'Seed', 'From', 'Status', ''].map((h) => el('th', {}, h))));
   for (const e of d.entrants) {
     const acts = [];
     for (const [label, status] of [['Withdraw', 'withdrawn'], ['Disqualify', 'disqualified']]) {
@@ -367,7 +399,15 @@ function drawEntrants(d) {
       };
       acts.push(b, ' ');
     }
-    t.append(el('tr', {}, el('td', {}, e.id), el('td', {}, e.username), el('td', {}, e.seed === null ? '' : String(e.seed)), el('td', {}, e.status), el('td', {}, ...acts)));
+    const seedBtn = el('button', { type: 'button', className: 'linkbtn' }, e.seed === null || e.seed === undefined ? 'set' : String(e.seed));
+    seedBtn.title = 'Change the seed by hand';
+    seedBtn.onclick = async () => {
+      const v = prompt(`${e.username}: the seed (1 = the top seed; empty = no seed)`, e.seed ?? ''); if (v === null) return;
+      const reason = prompt('The reason'); if (!reason) return;
+      try { await api('POST', `/entrants/${e.id}`, { seed: v.trim() === '' ? '' : Number(v), reason }); loadTournament(); } catch (err) { tsay(err.message); }
+    };
+    const from = e.seed_source ? `${e.seed_value ?? '–'} · ${e.seed_source.label}` : '';
+    t.append(el('tr', {}, el('td', {}, e.id), el('td', {}, e.username), el('td', {}, seedBtn), el('td', { className: 'small' }, from), el('td', {}, e.status), el('td', {}, ...acts)));
   }
   $('tentrants').replaceChildren(t);
 }
@@ -389,6 +429,7 @@ async function loadTournament() {
   try {
     const d = await api('GET', '/tournaments/' + encodeURIComponent(picked));
     drawRegistration(d); drawStages(d); drawEntrants(d); drawAudit(); drawOverdue();
+    if (!seedInfo) loadSeedSources();
     const t = el('table');
     t.append(el('tr', {}, ...['Match', 'Players', 'Series', 'Status', 'Time', 'Table', 'Result', ''].map((h) => el('th', {}, h))));
     for (const s of d.series) {
@@ -436,7 +477,7 @@ async function loadTournaments() {
     loadTournament();
   } catch (e) { tsay(e.status === 404 ? 'Tournaments are not available here.' : e.message); }
 }
-$('tpick').onchange = () => { picked = $('tpick').value; loadTournament(); };
+$('tpick').onchange = () => { picked = $('tpick').value; seedInfo = null; loadTournament(); };
 $('newtour').onsubmit = async (e) => {
   e.preventDefault(); tsay('');
   try {
