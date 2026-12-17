@@ -40,7 +40,7 @@ function setFmt(st, role, v) {
 function input(label, get, set, props = {}) {
   const i = el('input', { value: get() ?? '', ...props });
   i.onchange = () => set(props.type === 'number' ? (i.value === '' ? undefined : Number(i.value)) : i.type === 'checkbox' ? i.checked : i.value.trim());
-  if (props.type === 'checkbox') { i.checked = !!get(); i.onchange = () => set(i.checked); }
+  if (props.type === 'checkbox') { i.checked = !!get(); i.onchange = () => set(i.checked); return el('label', {}, i, ' ' + label); }   // (the box before its words)
   return el('label', {}, label + ' ', i);
 }
 function select(label, opts, get, set) {
@@ -57,7 +57,7 @@ function stepStart() {
     try {
       const t = await api('GET', '/tournaments/templates/' + encodeURIComponent(v));
       W = { name: W.name || t.name, players: t.players || W.players, settings: structuredClone(t.settings || {}), stages: structuredClone(t.stages || []), registration: W.registration, _template: v };
-      say(t.note || 'Template loaded: change anything in the next steps.', true); draw();
+      draw(); say(t.note || 'Template loaded: change anything in the next steps.', true);
     } catch (e) { say(e.message); }
   });
   return [el('p', { className: 'muted small' }, 'A name, how many players you expect (for the checks and the preview), and a blank tournament or a past one to start from.'),
@@ -202,7 +202,7 @@ function stepPreview() {
   const box = el('div', {}, el('p', { className: 'muted' }, 'Checking...'));
   const p = payload();
   api('POST', '/tournaments/preview', { stages: p.stages, players: p.players, settings: p.settings, registration: p.registration })
-    .then((d) => box.replaceChildren(el('p', {}, `${W.name || '(no name yet)'} for ${d.players} players:`), previewTable(d), el('p', { className: 'muted small' }, 'Rules: ' + JSON.stringify(W.settings))))
+    .then((d) => box.replaceChildren(el('p', {}, `${W.name || '(no name yet)'} for ${d.players} players:`), previewTable(d), el('p', { className: 'muted small' }, 'Settings as they will be stored: ' + JSON.stringify(W.settings))))
     .catch((e) => box.replaceChildren(el('p', { className: 'err' }, e.message)));
   return [box];
 }

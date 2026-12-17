@@ -2040,7 +2040,7 @@ class MatchService:
 
         def ref(x, i):
             if not isinstance(x, int) or isinstance(x, bool) or not 0 <= x < i:
-                raise TournamentError(422, "bad_config", f"Stage {i + 1} names a stage before it by its place in the list (0 = the first).")
+                raise TournamentError(422, "bad_config", f"Stage {i + 1} must take its players from a stage before it in the list" + (" (the first stage cannot: it has no stage before it)." if i == 0 else "."))
             return out[x]
 
         for i, raw in enumerate(raw_stages):
