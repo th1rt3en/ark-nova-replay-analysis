@@ -12,7 +12,12 @@ The revamp (docs/tournament_revamp_plan.md, T0 / T1): a tournament has entrants 
 (`model.series_spec`: games, wins needed, per-game scoring, a head start), settings per game (`games`, with a coin flip that nobody sees before the game before it ends) and
 slots that can wait for the winner / loser of another series. Every admin change is in the audit log (TA). A tournament of the first system has no stages: it is read as one
 manual stage.
+
+T2: a series can have a map procedure (`tournaments/mapproc.py`: fixed, random mirror / each, Sydney, Darwin, free pick, admin). It runs before each game's table is made,
+off the clock: the game waits (`ready` refuses) until its maps are known, and its table is made on them (`LiveService.create(maps=...)`). The blind picks are secret until both
+are in, from everyone (admins too). An admin can make a step for a player or set the maps of a game that has not started (both in the audit log).
 """
+import random
 import secrets
 import time
 from types import SimpleNamespace
@@ -21,7 +26,7 @@ from typing import Callable, Optional
 
 from ark_nova.engine import custom_map, gamestats, map_select
 from ark_nova.live import clock as tc
-from ark_nova.tournaments import model
+from ark_nova.tournaments import mapproc, model
 from ark_nova.tournaments.store import DocStore
 
 READY_SECONDS = 120                     # a Ready the page has not renewed for this long has lapsed (the page renews it every 30 s)
@@ -29,7 +34,7 @@ STARTING_SECONDS = 60                   # a start that did not finish (a crash b
 FORMATS = model.OLD_FORMATS                 # format -> (games, wins needed; None: every game is played); a format can also be a spec (model.series_spec)
 SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "first_player")
 OLD_SETTING_KEYS = ("bdw_maps",)            # taken and folded into map_options.bdw (the BDW maps became a map pack)
-FIRST_PLAYER = ("random", "player_a")
+FIRST_PLAYER = ("random", "player_a", "white")      # white: the series' White (the map procedure's `white` rule) goes first in game 1
 MAX_TEXT = 80
 SimpleAcc = lambda account_id: SimpleNamespace(id=account_id)          # noqa: E731  (who made a document, for `_new_match`)
 
@@ -85,7 +90,7 @@ def check_settings(raw, allow_coin: bool = False) -> dict:
         out["map_options"] = map_select.normalize(raw.get("map_options"), bool(raw.get("bdw_maps"))) or {}
     if "first_player" in raw and raw["first_player"] is not None:
         if raw["first_player"] not in FIRST_PLAYER:
-            raise TournamentError(422, "bad_settings", "first_player is random or player_a.")
+            raise TournamentError(422, "bad_settings", "first_player is random, player_a or white.")
         out["first_player"] = raw["first_player"]
     return out
 
@@ -110,11 +115,19 @@ def _model(fn, *args, **kw):
         raise TournamentError(422, e.code, e.message) from None
 
 
+def _proc(fn, *args, **kw):
+    try:
+        return fn(*args, **kw)
+    except mapproc.ProcError as e:
+        raise TournamentError(422 if e.code not in ("no_step", "wrong_step", "not_your_step") else 409, e.code, e.message) from None
+
+
 class MatchService:
     def __init__(self, docs: DocStore, accounts_store, roles, live=None, notify: Optional[Callable[[str, dict], None]] = None, clock: Optional[Callable[[], float]] = None):
         self.docs, self.accounts, self.roles, self.live = docs, accounts_store, roles, live
         self.notify = notify                                               # (account id, notice) -> None: the one-shot notices of the pages
         self.clock = clock or time.time
+        self.rand = random.SystemRandom()                                  # (the map draws: bans, random maps; tests may set a seeded Random)
         self.casters = None                                                # the caster registrations (`tournaments/casters.py` CasterService sets itself here)
         if live is not None:
             live.end_hooks.append(self.on_game_end)
@@ -246,9 +259,10 @@ class MatchService:
         self._tell([pa.id, pb.id], {"type": "match_created", "match": m["id"], "message": f"New tournament match {m['id']} ({t['name']}): {pa.username} against {pb.username}. Open /match?id={m['id']}"})
         return self.view(m["id"], acc)
 
-    def create_series(self, acc, tournament_id, a, b, fmt, label=None, settings=None, stage_id=None, round_no=None, games=None) -> dict:
+    def create_series(self, acc, tournament_id, a, b, fmt, label=None, settings=None, stage_id=None, round_no=None, games=None, maps=None) -> dict:
         """A series between two players, or between places still to be decided (`a` / `b` = {"from": "TS12", "take": "winner" | "loser"} or {"bye": true}). `fmt` is an old name
-        ("Bo3") or a spec (`model.series_spec`); `games` = {"3": settings of game 3} (marine_worlds may be "coin"); `stage_id` / `round_no` place it in the tournament."""
+        ("Bo3") or a spec (`model.series_spec`); `games` = {"3": settings of game 3} (marine_worlds may be "coin"); `stage_id` / `round_no` place it in the tournament;
+        `maps` = the map procedure (`mapproc.check`; none: each game's engine draws its maps by the game mode, as before)."""
         self._admin(acc)
         t, _ = self._get("tournament", tournament_id)
         spec = _model(model.series_spec, fmt)
@@ -282,14 +296,19 @@ class MatchService:
         if all(x.get("bye") for x in slots.values()):
             raise TournamentError(422, "bad_slot", "A series needs at least one player.")
         per_game = self._games_settings(games, spec)
+        series_settings = check_settings(settings)
+        base = {**(t.get("settings") or {}), **((stage or {}).get("settings") or {}), **(next((r for r in (stage or {}).get("rounds") or [] if r["no"] == round_no), {}).get("settings") or {}), **series_settings}
+        n_games = model.games_to_play(spec)
+        each = [{**base, **per_game.get(str(n), {})} for n in range(1, n_games + 1)]
+        proc = _proc(mapproc.check, maps, base, n_games, {g.get("game_mode") or map_select.DEFAULT_MODE for g in each}, {g.get("marine_worlds", False) for g in each})
         coins = {n: {"marine_worlds": secrets.randbelow(2) == 1} for n, g in per_game.items() if g.get("marine_worlds") == "coin"}       # (drawn now, shown when the game before ends)
         sid = self.docs.next_id("series")
         doc = {"id": sid, "tournament_id": t["id"], "stage_id": stage["id"] if stage else None, "round": round_no if stage else None, "label": _text(label, "label"),
                "account_a": accounts["a"].id if "a" in accounts else "", "account_b": accounts["b"].id if "b" in accounts else "", "slots": slots,
-               "format": fmt if isinstance(fmt, str) else model.format_label(spec), "spec": spec, "settings": check_settings(settings), "games": per_game, "coins": coins,
+               "format": fmt if isinstance(fmt, str) else model.format_label(spec), "spec": spec, "settings": series_settings, "games": per_game, "coins": coins, "procedure": proc, "mapstate": None,
                "status": "pending", "score": model.start_score(spec), "winner": None, "match_ids": [], "created_by": acc.id, "created_at": self._now_iso()}
         self.docs.put("series", sid, doc, 0, doc["created_at"])
-        self._audit(acc, t["id"], "series_created", sid, {"format": doc["format"], "slots": slots, "stage_id": doc["stage_id"], "round": doc["round"]})
+        self._audit(acc, t["id"], "series_created", sid, {"format": doc["format"], "slots": slots, "stage_id": doc["stage_id"], "round": doc["round"], "procedure": proc})
         self._settle_slots(sid)
         return self.series_view(sid)
 
@@ -341,10 +360,37 @@ class MatchService:
         pa, pb = self.accounts.by_id(s["account_a"]), self.accounts.by_id(s["account_b"])
         n_games = model.games_to_play(model.spec_of(s))
         ids = [self._new_match(SimpleAcc(s["created_by"]), s["tournament_id"], pa, pb, s["label"], {}, None, sid, n, "open" if n == 1 else "waiting")["id"] for n in range(1, n_games + 1)]
-        s = self._update("series", sid, lambda x: {**x, "match_ids": ids, "status": "open"} if x["status"] == "pending" and not x["match_ids"] else None)
+        mapstate = None
+        if s.get("procedure"):
+            at = self._now_iso()
+            mapstate = mapproc.start(s["procedure"], self._white(s), self.rand, at)
+            mapproc.prepare(mapstate, 1, self.rand, at)
+        s = self._update("series", sid, lambda x: {**x, "match_ids": ids, "status": "open", "mapstate": mapstate} if x["status"] == "pending" and not x["match_ids"] else None)
         if s["match_ids"] == ids:
             t = (self.docs.get("tournament", s["tournament_id"]) or ({}, 0))[0]
             self._tell([pa.id, pb.id], {"type": "series_created", "series": sid, "message": f"New tournament series {sid} ({t.get('name', '')}, {s['format']}): {pa.username} against {pb.username}. Game 1 is {ids[0]}: open /match?id={ids[0]}"})
+            if s.get("mapstate"):
+                self._tell_step(s, 1)
+
+    def _white(self, s: dict) -> str:
+        """White of a series (the map procedure's `white` rule): a / b, the higher (seed 1 is the top) or lower seed, or a coin flip (also when a seed is missing or equal)."""
+        rule = (s.get("procedure") or {}).get("white", "random")
+        if rule in ("a", "b"):
+            return rule
+        if rule in ("higher_seed", "lower_seed"):
+            seeds = {}
+            for side in ("a", "b"):
+                e = next((d for d, _ in self.docs.list("entrant", tournament_id=s["tournament_id"], account=s["account_" + side])), None)
+                seeds[side] = (e or {}).get("seed")
+            if all(isinstance(v, (int, float)) for v in seeds.values()) and seeds["a"] != seeds["b"]:
+                top = "a" if seeds["a"] < seeds["b"] else "b"
+                return top if rule == "higher_seed" else mapproc.other(top)
+        return "a" if secrets.randbelow(2) == 0 else "b"
+
+    def _maps_of(self, s: Optional[dict], n) -> Optional[dict]:
+        """The maps of game `n` by side, when the series' procedure has decided them (None: not yet, or no procedure)."""
+        st = (s or {}).get("mapstate")
+        return ((st or {}).get("games", {}).get(str(n)) or {}).get("maps") if st else None
 
     def _fill_dependents(self, s: dict) -> None:
         """A decided series puts its winner / loser into the series that wait for it (a drawn series fills nothing: an admin decides)."""
@@ -509,6 +555,10 @@ class MatchService:
             prev = self.docs.get("match", s["match_ids"][m["game_no"] - 2])
             if prev and prev[0].get("seat0") in ("a", "b"):
                 return "b" if prev[0]["seat0"] == "a" else "a"
+        if settings.get("first_player") == "white" and m.get("series_id"):
+            s, _ = self._get("series", m["series_id"])
+            if (s.get("mapstate") or {}).get("white") in ("a", "b"):
+                return s["mapstate"]["white"]
         return "a" if settings.get("first_player") == "player_a" else ("a" if secrets.randbelow(2) == 0 else "b")
 
     def ready(self, acc, match_id, on: bool = True) -> dict:
@@ -528,6 +578,8 @@ class MatchService:
                 if m["status"] in ("starting", "started"):
                     return None
                 raise TournamentError(409, "not_open", "This match cannot be played now.")
+            if on and self._maps_pending(m):
+                raise TournamentError(409, "maps_pending", "The maps of this game are not chosen yet.")
             other = "b" if side == "a" else "a"
             if not on:
                 m["ready"] = {k: v for k, v in m["ready"].items() if k != side}
@@ -546,15 +598,24 @@ class MatchService:
             m = self._start(m)
         return self.view(match_id, acc)
 
+    def _maps_pending(self, m: dict) -> bool:
+        if not m.get("series_id"):
+            return False
+        s = (self.docs.get("series", m["series_id"]) or ({}, 0))[0]
+        return bool(s.get("procedure")) and self._maps_of(s, m["game_no"]) is None
+
     def _start(self, m: dict) -> dict:
         settings = self._settings_of(m)
         first = self._first_side(m, settings)
         seat_ids = [m["account_a"], m["account_b"]] if first == "a" else [m["account_b"], m["account_a"]]
+        s = (self.docs.get("series", m["series_id"]) or ({}, 0))[0] if m.get("series_id") else None
+        by_side = self._maps_of(s, m.get("game_no"))
+        maps = [by_side[first], by_side["b" if first == "a" else "a"]] if by_side else None
         accs = [self.accounts.by_id(i) for i in seat_ids]
         t = (self.docs.get("tournament", m["tournament_id"]) or ({}, 0))[0]
         try:
             made = self.live.create(marine_worlds=bool(settings.get("marine_worlds")), game_mode=settings.get("game_mode"), time_control=settings.get("time_control"),
-                                    rated=True, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"),
+                                    rated=True, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"), maps=maps,
                                     tournament={"match_id": m["id"], "tournament_id": m["tournament_id"], "tournament_name": t.get("name", ""), "series_id": m.get("series_id"),
                                                 "game_no": m.get("game_no"), "tie_to_second": True})
             for seat, a in enumerate(accs):
@@ -565,6 +626,100 @@ class MatchService:
         m = self._update("match", m["id"], lambda x: {**x, "status": "started", "game_id": made["game_id"], "seat0": first, "ready": {}, "starting_at": None})
         self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_started", "match": m["id"], "game": made["game_id"], "message": f"{m['id']} has started: table {made['game_id']}."})
         return m
+
+    # ---- the map procedure (T2) ---------------------------------------------------------------------------------------------------------
+    def _prepare_game(self, sid: str, n: int) -> None:
+        at = self._now_iso()
+
+        def change(x):
+            st = x.get("mapstate")
+            if not st or self._maps_of(x, n) is not None:
+                return None
+            mapproc.prepare(st, n, self.rand, at)
+            return x
+        s = self._update("series", sid, change)
+        self._tell_step(s, n)
+
+    def _tell_step(self, s: dict, n: int) -> None:
+        st = s.get("mapstate")
+        if not st or n > len(s["match_ids"]):
+            return
+        w = mapproc.waiting(st, n)
+        mid = s["match_ids"][n - 1]
+        if w is None:
+            maps = self._maps_of(s, n)
+            self._tell([s["account_a"], s["account_b"]], {"type": "maps_set", "series": s["id"], "match": mid, "message": f"The maps of game {n} of {s['id']} are set ({maps['a']} / {maps['b']}): open /match?id={mid}"})
+            return
+        sides = [w["side"]] if w.get("side") else w.get("sides", [])
+        what = {"ban": "ban a map", "pick": "pick your map", "offer": "offer two maps", "take": "take one of the two maps on offer"}.get(w["kind"])
+        if what:
+            self._tell([s["account_" + x] for x in sides], {"type": "map_step", "series": s["id"], "match": mid, "message": f"{s['id']} game {n}: {what}. Open /match?id={mid}"})
+
+    def map_step(self, acc, match_id, kind, maps, side=None) -> dict:
+        """A step of the map procedure for the game of `match_id`: a player's own (`side` from the account), or an admin's for a player (`side` given; in the audit log)."""
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        m, _ = self._get("match", match_id)
+        if not m.get("series_id"):
+            raise TournamentError(409, "no_procedure", "This match has no map procedure.")
+        mine = self._side(m, acc)
+        if mine is None:
+            self._admin(acc)
+            self._not_own(acc, m)
+            if side not in ("a", "b"):
+                raise TournamentError(422, "bad_side", "Say for which player (a or b) the step is made.")
+        elif side not in (None, mine):
+            raise FORBIDDEN
+        side = mine or side
+        if m["status"] != "open":
+            raise TournamentError(409, "not_open", "The maps of this game cannot be chosen now.")
+        at, n = self._now_iso(), m["game_no"]
+
+        def change(x):
+            if not x.get("mapstate"):
+                raise TournamentError(409, "no_procedure", "This series has no map procedure.")
+            _proc(mapproc.act, x["mapstate"], n, side, kind, maps, at, acc.id)
+            return x
+        s = self._update("series", m["series_id"], change)
+        if mine is None:
+            self._audit(acc, s["tournament_id"], "map_step_for_player", s["id"], {"game": n, "side": side, "kind": kind,
+                        **({} if kind == "pick" else {"maps": maps})})          # (a blind pick stays secret in the audit too)
+        self._tell_step(s, n)
+        return self.view(match_id, acc)
+
+    def set_game_maps(self, acc, match_id, a, b, reason=None) -> dict:
+        """An admin sets the maps of a game that has not started (the `admin` procedure, or an override of any other; a reason is needed then)."""
+        self._admin(acc)
+        m, _ = self._get("match", match_id)
+        self._not_own(acc, m)
+        if not m.get("series_id"):
+            raise TournamentError(409, "no_procedure", "This match has no map procedure.")
+        if m["status"] not in ("open", "waiting"):
+            raise TournamentError(409, "started", "This game has started or ended.")
+        s, _ = self._get("series", m["series_id"])
+        if not s.get("procedure"):
+            raise TournamentError(409, "no_procedure", "This series has no map procedure.")
+        override = s["procedure"]["type"] != "admin"
+        if override and not _text(reason, "reason"):
+            raise TournamentError(422, "bad_reason", "Say why the maps are set by hand.")
+        mw = {**self._settings_of(m)}.get("marine_worlds") is True
+        modes = self._settings_of(m).get("game_mode")
+        for x in (a, b):
+            if not mapproc.playable(str(x or ""), mw):
+                raise TournamentError(422, "bad_map", f"The map {x} cannot be played in this game.")
+        if modes == "ark960" and str(a) != str(b):
+            raise TournamentError(422, "ark960_asymmetric", "Ark960 needs the same map for both players.")
+        at, n = self._now_iso(), m["game_no"]
+
+        def change(x):
+            if not x.get("mapstate"):
+                raise TournamentError(409, "not_open", "The series has not opened yet: its players are not known.")
+            mapproc.set_maps(x["mapstate"], n, a, b, at, acc.id, "override" if override else "admin")
+            return x
+        s = self._update("series", s["id"], change)
+        self._audit(acc, s["tournament_id"], "game_maps_set", s["id"], {"game": n, "a": str(a), "b": str(b)}, _text(reason, "reason"))
+        self._tell_step(s, n)
+        return self.view(match_id, acc)
 
     # ---- the end of a game -----------------------------------------------------------------------------------------------------------
     def on_game_end(self, game_id: str, kept: dict, status: str, state) -> None:
@@ -652,6 +807,8 @@ class MatchService:
             self._tell([s["account_a"], s["account_b"]], {"type": "series_finished", "series": sid, "message": f"The series {sid} has ended {s['score']['a']}-{s['score']['b']}."})
             self._fill_dependents(s)
         elif nxt.get("id"):
+            if s.get("mapstate"):
+                self._prepare_game(sid, len(s["counted"]) + 1)
             n = self._update("match", nxt["id"], lambda x: {**x, "status": "open"} if x["status"] == "waiting" else None)
             self._tell([n["account_a"], n["account_b"], *self.casters_of(n)], {"type": "match_open", "match": n["id"], "message": f"Game {n['game_no']} of the series {sid} can be played: open /match?id={n['id']}"})
 
@@ -666,14 +823,25 @@ class MatchService:
         is_admin = acc is not None and self.roles.has(acc, "admin") and side is None
         ready = {k: self._fresh_ready(m, k) for k in ("a", "b")} if m["status"] == "open" else {"a": False, "b": False}
         settings = self._settings_of(m, reveal=m["status"] not in ("waiting", "not_needed"))
+        proc = mapproc.public(s.get("mapstate"), len(s["match_ids"]), side) if s and s.get("mapstate") else None
+        maps = None
+        if proc is not None:
+            n = str(m["game_no"])
+            maps = {"type": proc["type"], "game": proc["games"].get(n), "step": proc["steps"].get(n) if m["status"] == "open" else None, "white": proc["white"],
+                    "bans": proc["bans"], "available": proc["available"], "pool": proc["pool"], "names": proc["names"], "played": proc["played"]}
+        elif s and s.get("procedure"):
+            maps = {"type": s["procedure"]["type"], "game": None, "step": None}
+        if maps is not None and is_admin and m["status"] in ("open", "waiting"):
+            maps["choices"] = mapproc.every_map(settings.get("marine_worlds") is True)
+            maps["names"] = {**mapproc.names(maps["choices"]), **(maps.get("names") or {})}
         return {"id": m["id"], "tournament": {"id": t.get("id"), "name": t.get("name")}, "label": m["label"], "status": m["status"],
                 "series": {"id": s["id"], "format": s["format"], "game_no": m["game_no"], "score": s["score"], "status": s["status"], "stage_id": s.get("stage_id"), "round": s.get("round")} if s else None,
                 "players": {"a": {"id": m["account_a"], "username": names.get(m["account_a"], m["account_a"])}, "b": {"id": m["account_b"], "username": names.get(m["account_b"], m["account_b"])}},
                 "settings": settings, "first": m.get("first"), "seat0": m.get("seat0"),
                 "time": {"at": m["match_time"], "set_by": m["time_set_by"], "confirmed": m["time_confirmed"], "agreed": bool(m["match_time"]) and all(m["time_confirmed"].values())},
-                "ready": ready, "game_id": m["game_id"], "result": m["result"], "games": m["games"],
+                "ready": ready, "game_id": m["game_id"], "result": m["result"], "games": m["games"], "maps": maps,
                 "casters": self.casters.signed_up(m, acc) if self.casters is not None else None,
-                "you": {"side": side, "admin": is_admin, "can_ready": side is not None and m["status"] == "open", "can_set_time": (side is not None or is_admin) and m["status"] in ("open", "waiting")}}
+                "you": {"side": side, "admin": is_admin, "can_ready": side is not None and m["status"] == "open" and not (maps and maps.get("step")) and not (maps and not (maps.get("game") or {}).get("maps")), "can_set_time": (side is not None or is_admin) and m["status"] in ("open", "waiting")}}
 
     def series_view(self, series_id) -> dict:
         """A series with its games. The coin of a game is shown once the game before it has ended (its game is open or played), never before (plan T1)."""
@@ -681,7 +849,7 @@ class MatchService:
         matches = [self.view(mid) for mid in s["match_ids"]]
         shown = {str(m["series"]["game_no"]) for m in matches if m["status"] not in ("waiting", "not_needed")}
         names = self._names([s["account_a"], s["account_b"]])
-        return {**{k: v for k, v in s.items() if k not in ("counted", "coins")}, "spec": model.spec_of(s), "coins": {n: c for n, c in (s.get("coins") or {}).items() if n in shown},
+        return {**{k: v for k, v in s.items() if k not in ("counted", "coins", "mapstate")}, "maps": mapproc.public(s.get("mapstate"), len(s["match_ids"])), "spec": model.spec_of(s), "coins": {n: c for n, c in (s.get("coins") or {}).items() if n in shown},
                 "players": {x: {"id": s["account_" + x], "username": names.get(s["account_" + x], "")} if s["account_" + x] else None for x in ("a", "b")}, "matches": matches}
 
     def mine(self, acc) -> list[dict]:

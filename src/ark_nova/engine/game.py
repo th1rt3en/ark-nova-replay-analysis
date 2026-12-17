@@ -147,9 +147,9 @@ def assign_maps(state: GameState, maps: list) -> None:
 
 def new_game(options: dict, player_ids: list, tail_seed: int = 0) -> GameState:
     """A new game from the options of the lobby: `{"game_mode": "original" | "random-mirrored" | "free-select" (default random-mirrored),
-    "marine_worlds_flag": true | false (default true), "maps_to_exclude": [3, "3a", 11, "T1"] (default []), "map_options": {"pack1": bool, "pack2": bool, "bdw": bool, "alt": "off" | "include" | "replace"} (default: the maps 1-8), "bdw_maps": the old flag of the BDW maps = map_options.bdw, "peaceful": true | false (default false: the hostile abilities, see GameConfig.peaceful)}`. The 3 base projects are drawn at random; a Marine
+    "marine_worlds_flag": true | false (default true), "maps_to_exclude": [3, "3a", 11, "T1"] (default []), "map_options": {"pack1": bool, "pack2": bool, "bdw": bool, "alt": "off" | "include" | "replace"} (default: the maps 1-8), "bdw_maps": the old flag of the BDW maps = map_options.bdw, "peaceful": true | false (default false: the hostile abilities, see GameConfig.peaceful), "maps": [map of seat 0, map of seat 1] (chosen before the table, by a tournament's map procedure: `map_select.begin_given`)}`. The 3 base projects are drawn at random; a Marine
     Worlds game drafts the action cards after the maps."""
-    unknown = set(options) - {"game_mode", "marine_worlds_flag", "maps_to_exclude", "confirm_turns", "strict_actions", "custom_map", "bdw_maps", "map_options", "peaceful"}
+    unknown = set(options) - {"game_mode", "marine_worlds_flag", "maps_to_exclude", "confirm_turns", "strict_actions", "custom_map", "bdw_maps", "map_options", "peaceful", "maps"}
     if unknown:
         raise ValueError(f"unknown options {sorted(unknown)}")
     mw = bool(options.get("marine_worlds_flag", True))
@@ -163,6 +163,11 @@ def new_game(options: dict, player_ids: list, tail_seed: int = 0) -> GameState:
                         maps_to_exclude=[str(m) for m in options.get("maps_to_exclude") or []], draft_action_cards=mw, confirm_turns=bool(options.get("confirm_turns", False)), strict_actions=bool(options.get("strict_actions", False)),
                         custom_map=options.get("custom_map"), map_options=map_select.normalize(options.get("map_options"), bool(options.get("bdw_maps", False))),
                         peaceful=bool(options.get("peaceful", False)))
+    if options.get("maps") is not None:
+        map_select.check_given(config, options["maps"])
+        state = initial_state(config, SeedSpec(tail_seed=tail_seed))
+        map_select.begin_given(state, options["maps"])
+        return state
     return start_game(config, SeedSpec(tail_seed=tail_seed))
 
 

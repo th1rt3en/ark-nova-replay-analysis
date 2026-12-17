@@ -1,3 +1,10 @@
+## Tournaments: the map procedure of a series on the match page and the admin page — 17 December 2026
+
+docs/tournament_revamp_plan.md section 6, work package T2: the maps of each game of a series are chosen before its table (off the clock).
+- `web/match.html` gets `#mapbox` (shown when the series has a map procedure): the procedure and White (`#mapproc`), the bans and the maps played (`#mapbans`), the maps of this game or the two on offer or the viewer's own blind pick (`#mapgame`), the step it waits for (`#mapstep`), and `#mapform`, a map chooser for the player whose step it is (Ban / Pick / Offer with two choosers / Take; an admin gets a "for <player>" chooser in front and makes the step for that player). `#mapadmin`: an admin sets the maps of the game by hand (two choosers of every playable map, a reason, needed unless the procedure is "the admin sets them").
+- `web/js/match.js`: `renderMaps` (the chooser is redrawn only when the step changes, so the 5 s poll does not reset a choice); `POST /api/matches/<id>/map_step` {kind, maps, side}, `POST /api/matches/<id>/maps` {a, b, reason}. The Ready box stays hidden until the game's maps are known (the server refuses Ready with `maps_pending`).
+- `web/admin.html` / `admin.js`: a second row of the series form (`#procrow`): the procedure (`#ptype`), the fixed map, the pool (ids separated by commas; empty = the settings' map packs), random bans, bans per player, the ban order ("1-2-1"), who bans first, who is White (`procedureOf`); the series line shows "maps: sydney".
+
 ## Tournaments: the players sign up themselves — 17 December 2026
 
 Owner 2026-12-17: the players register for a tournament, not the admins (docs/tournament_revamp_plan.md section 11).

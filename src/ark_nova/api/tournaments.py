@@ -70,7 +70,7 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
 
     @app.post("/api/tournaments/{tournament_id}/series")
     async def create_series(request: Request, tournament_id: str):
-        return await act(request, matches.create_series, tournament_id, body_keys=("a", "b", "format", "label", "settings", "stage_id", "round", "games"))
+        return await act(request, matches.create_series, tournament_id, body_keys=("a", "b", "format", "label", "settings", "stage_id", "round", "games", "maps"))
 
     @app.get("/api/tournaments/{tournament_id}/audit")
     async def tournament_audit(request: Request, tournament_id: str):
@@ -129,6 +129,16 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     @app.post("/api/matches/{match_id}/reset")
     async def reset_match(request: Request, match_id: str):
         return await act(request, matches.reset, match_id)
+
+    @app.post("/api/matches/{match_id}/map_step")
+    async def map_step(request: Request, match_id: str):
+        """{kind: ban | pick | offer | take, maps: a map id (two for an offer), side: for an admin who makes the step for a player}"""
+        return await act(request, matches.map_step, match_id, body_keys=("kind", "maps", "side"))
+
+    @app.post("/api/matches/{match_id}/maps")
+    async def set_game_maps(request: Request, match_id: str):
+        """An admin sets the maps of the game {a, b, reason}."""
+        return await act(request, matches.set_game_maps, match_id, body_keys=("a", "b", "reason"))
 
     @app.post("/api/matches/{match_id}/time")
     async def set_time(request: Request, match_id: str):

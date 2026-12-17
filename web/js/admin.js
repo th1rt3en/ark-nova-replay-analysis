@@ -327,7 +327,7 @@ async function loadTournament() {
       const cancel = el('button', { type: 'button', className: 'linkbtn' }, `Cancel ${s.id}`);
       cancel.onclick = async () => { if (!confirm(`Cancel the series ${s.id}?`)) return; try { await api('POST', `/series/${s.id}/cancel`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
       const where = s.stage_id ? ` · ${(d.stages.find((x) => x.id === s.stage_id) || {}).name || s.stage_id}${s.round ? ' round ' + s.round : ''}` : '';
-      t.append(el('tr', {}, el('th', { colSpan: 8 }, `${s.id} ${s.format} ${s.label || ''}${where} · ${seriesPlayer(s, 'a')} – ${seriesPlayer(s, 'b')} · ${s.score.a}-${s.score.b} · ${s.status}${s.bye ? ' (bye)' : ''}${s.winner ? ' · winner ' + s.winner : ''} `, ['open', 'pending'].includes(s.status) ? cancel : '')));
+      t.append(el('tr', {}, el('th', { colSpan: 8 }, `${s.id} ${s.format} ${s.label || ''}${where} · ${seriesPlayer(s, 'a')} – ${seriesPlayer(s, 'b')} · ${s.score.a}-${s.score.b} · ${s.status}${s.bye ? ' (bye)' : ''}${s.winner ? ' · winner ' + s.winner : ''}${s.procedure ? ' · maps: ' + s.procedure.type : ''} `, ['open', 'pending'].includes(s.status) ? cancel : '')));
       for (const m of s.matches) t.append(matchRow(m));
     }
     for (const m of d.matches) t.append(matchRow(m));
@@ -352,6 +352,18 @@ $('newtour').onsubmit = async (e) => {
     picked = t.id; $('tname').value = ''; loadTournaments();
   } catch (err) { tsay(err.message); }
 };
+// the map procedure of a new series (tournaments/mapproc.py `check`; empty: each game's engine draws its maps by the game mode)
+function procedureOf() {
+  const type = $('ptype').value;
+  if (!type) return null;
+  const num = (id) => ($(id).value === '' ? undefined : Number($(id).value));
+  const pool = $('ppool').value.split(/[\s,]+/).filter(Boolean);
+  const p = { type, white: $('pwhite').value };
+  if (type === 'fixed') p.map = $('pmap').value.trim();
+  if (pool.length && !['fixed', 'admin'].includes(type)) p.pool = pool;
+  if (['sydney', 'darwin'].includes(type)) Object.assign(p, { random_bans: num('prandom') || 0, player_bans: num('pbans') || 0, ban_order: $('porder').value.trim() || null, first_banner: $('pbanner').value });
+  return p;
+}
 $('newmatch').onsubmit = async (e) => {
   e.preventDefault(); tsay('');
   const body = { a: slotOf($('pa').value.trim()), b: slotOf($('pb').value.trim()), label: $('plabel').value.trim() || null };
@@ -362,7 +374,7 @@ $('newmatch').onsubmit = async (e) => {
       const format = head ? { games, head_start: { slot: head, wins: 1 } } : fmt;
       const left = games - (head ? 1 : 0);
       await api('POST', `/tournaments/${encodeURIComponent(picked)}/series`, { ...body, format, stage_id: stageId || null, round: roundNo ? Number(roundNo) : null,
-        games: $('pcoin').checked ? { [left]: { marine_worlds: 'coin' } } : null });
+        games: $('pcoin').checked ? { [left]: { marine_worlds: 'coin' } } : null, maps: procedureOf() });
     } else await api('POST', `/tournaments/${encodeURIComponent(picked)}/matches`, body);
     $('pa').value = $('pb').value = $('plabel').value = ''; $('pcoin').checked = false; $('phead').value = '';
     loadTournament();

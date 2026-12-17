@@ -84,7 +84,7 @@ def test_bad_options_are_refused():
     with pytest.raises(ValueError):
         new_game({"game_mode": "draft"}, ["a", "b"])
     with pytest.raises(ValueError):
-        new_game({"maps": ["1", "1"]}, ["a", "b"])
+        new_game({"maps": ["1"]}, ["a", "b"])                              # (maps chosen before the table: one per seat; see tests/test_tournament_maps.py)
     with pytest.raises(ValueError):
         new_game({"game_mode": "original", "maps_to_exclude": [m["id"] for m in game.data.maps() if m["id"] not in ("1", "2", "4")]}, ["a", "b"])      # fewer than 4 maps left
 

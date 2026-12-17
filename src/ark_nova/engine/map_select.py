@@ -7,7 +7,7 @@
 - `ark960`: like `random-mirrored`, on the maps that `ark960.applicable` allows, and the placement bonuses are at random places (`engine/ark960.py`).
 The pool is the maps 1-8 and, with `GameConfig.map_options` (`normalize`): `pack1` adds the maps 9 and 10, `pack2` the maps 11-14 and T1 (the Marine Worlds maps 10-14 only in a Marine Worlds game),
 `alt` = "include" adds the alternative maps 1a-8a, "replace" plays 1a-8a in place of 1-8; the beginner maps 0 / A are never in it; `bdw` adds the four Board Design Workshop maps BDW1..BDW4 (a map pack like the others; the old separate flag `GameConfig.bdw_maps` of saved states is read as `bdw`); minus
-`GameConfig.maps_to_exclude`. A game that is given its `maps` (a replay, a test) skips all this.
+`GameConfig.maps_to_exclude`. A game that is given its `maps` (a replay, a test) skips all this; `new_game` option `maps` (a tournament's map procedure, `begin_given`) skips the choice but keeps the rest (Ark960's layout).
 
 `GameState.map_select` (JSON): `mode`, `pool`, `offers` (per seat what it chooses from), `chosen`, `stage` (pick | done). The players pick at the same
 time with `choose_map {map}`.
@@ -112,6 +112,36 @@ def begin(state) -> None:
     state.map_select = {"mode": mode, "pool": maps, "offers": offers, "chosen": [None, None], "stage": "pick"}
     state.phase = Phase.SETUP
     state.prompt = Prompt(kind="map_select", player=0, args={})
+
+
+def check_given(config, maps) -> list:
+    """The two maps a tournament series chose for a game (`new_game` option `maps`, one per seat): known, supported, Marine Worlds maps only in a Marine Worlds game, and in
+    Ark960 the same map for both that the mode can be played on. A custom map is not given this way (the game mode `custom-map` has its own record)."""
+    if not isinstance(maps, (list, tuple)) or len(maps) != 2:
+        raise ValueError("maps: give one map per seat")
+    out = [str(m) for m in maps]
+    mode = getattr(config, "game_mode", None) or DEFAULT_MODE
+    if mode == custom_map.MODE:
+        raise ValueError("the game mode custom-map takes its map from the record, not from maps")
+    for m in out:
+        try:
+            rec = data.map_by_id(m)
+        except KeyError:
+            raise ValueError(f"unknown map {m!r}") from None
+        if m in UNSUPPORTED_MAPS or not rec.get("geometry") or m.endswith("-legacy") or m.startswith("custom-"):
+            raise ValueError(f"the map {m!r} cannot be played")
+        if m in MARINE_WORLDS_MAPS and not config.marine_worlds:
+            raise ValueError(f"the map {m!r} needs Marine Worlds")
+    if mode == ark960.MODE and (out[0] != out[1] or not ark960.applicable(out[0])):
+        raise ValueError("Ark960 needs the same map for both players, one the mode can be played on")
+    return out
+
+
+def begin_given(state, maps) -> None:
+    """The game starts on maps chosen before the table (a tournament's map procedure): the selection is done at once, as in random-mirrored (Ark960 gets its layout)."""
+    chosen = check_given(state.config, maps)
+    state.map_select = {"mode": state.config.game_mode or DEFAULT_MODE, "pool": sorted(set(chosen)), "offers": [[chosen[0]], [chosen[1]]], "chosen": chosen, "stage": "done", "given": True}
+    _finish(state)
 
 
 def legal(state) -> list:

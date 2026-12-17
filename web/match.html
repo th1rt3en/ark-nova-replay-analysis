@@ -25,6 +25,19 @@
   <p id="seriesline" class="muted"></p>
   <p id="status"></p>
   <p id="settings" class="muted small"></p>
+  <section id="mapbox" hidden>
+    <h2>Maps</h2>
+    <p id="mapproc" class="muted small"></p>
+    <p id="mapbans" class="small"></p>
+    <p id="mapgame"></p>
+    <p id="mapstep"></p>
+    <form id="mapform" class="row" hidden></form>
+    <form id="mapadmin" class="row" hidden>
+      <label>Set the maps by hand: <select id="mapa"></select> / <select id="mapb"></select></label>
+      <input id="mapreason" placeholder="Reason (needed unless the admin sets every map)" size="36">
+      <button type="submit">Set the maps</button>
+    </form>
+  </section>
 
   <h2>Time</h2>
   <p id="time"></p>

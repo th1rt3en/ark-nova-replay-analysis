@@ -136,6 +136,19 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
     <select id="pstage" title="The stage and round of the series"></select>
     <label title="The last game is played with or without Marine Worlds by a coin flip, shown when the game before it ends"><input type="checkbox" id="pcoin"> Last game: Marine Worlds by coin flip</label>
     <button type="submit" class="go">Add</button>
+    <div class="row" id="procrow" title="How the maps of each game are chosen (before the table, off the clock)">
+      <select id="ptype"><option value="">Maps: by the game mode (as before)</option><option value="fixed">Fixed map</option><option value="random_mirror">Random, the same for both</option>
+        <option value="random_each">Random, one each</option><option value="sydney">Sydney (blind picks)</option><option value="darwin">Darwin (offer and take)</option>
+        <option value="free_pick">Each picks a map</option><option value="admin">The admin sets them</option></select>
+      <input id="pmap" placeholder="Map (fixed)" size="6" maxlength="8">
+      <input id="ppool" placeholder="Pool: 1,2,3a,... (empty: the settings' map packs)" size="34" maxlength="400">
+      <input id="prandom" type="number" min="0" max="20" placeholder="Random bans" title="Random bans" style="width:7em">
+      <input id="pbans" type="number" min="0" max="20" placeholder="Bans each" title="Player bans per player" style="width:7em">
+      <input id="porder" placeholder="Ban order 1-2-1" size="10" maxlength="40">
+      <select id="pbanner" title="Who bans first"><option value="white">White bans first</option><option value="black">Black bans first</option></select>
+      <select id="pwhite" title="Who is White"><option value="random">White: by chance</option><option value="a">White: player A</option><option value="b">White: player B</option>
+        <option value="higher_seed">White: the higher seed</option><option value="lower_seed">White: the lower seed</option></select>
+    </div>
   </form>
   <p class="msg" id="tmsg" role="alert"></p>
   <div id="tlist"></div>

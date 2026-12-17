@@ -183,7 +183,7 @@ The steps have no deadline and no automatic action (decided). A step that has be
 
 Other rules for the procedures:
 
-- **Pool checks at creation.** The pool must hold enough maps for the worst case: the bans plus 2 maps for every game (an asymmetric game uses 2). For example, a Bo3 with 2 random + 2 × 2 player bans needs at least 6 + 3 × 2 = 12 maps. The admin page shows the count and refuses a pool that is too small.
+- **Pool checks at creation.** The pool must hold enough maps for the worst case: the bans plus what the games can use up. Sydney: 2 maps per pair of games (an asymmetric game and its reverse rematch share them), so a Bo3 with 2 random + 2 × 2 player bans needs at least 6 + 4 = 10 maps. Darwin: 2 per game. A pool that is too small is refused with the count (`pool_too_small`).
 - **Engine side.** The game is created with `GameConfig.maps = [map_a, map_b]`, which is already supported per seat, plus `game_mode` for what else changes. The engine's own map selection step (`map_select.begin`) is skipped when the maps are given. Sydney and Darwin need nothing new in the engine, only in the service.
 - **Blind picks.** They are hidden from everyone, admins included, until both players have picked (decided: never shown early). A pick an admin makes on a player's behalf is blind in the same way.
 - **Audit trail.** Every ban and pick is stored with a time stamp and shown to casters and spectators after the reveal, so casters can narrate the draft.
@@ -323,7 +323,8 @@ T0-T3 are enough to run an Ostrich-style monthly tournament. T4-T6 are needed fo
 | T0d Local time | built and on dev 2026-12-17 (7ec5082): `web/js/localtime.js` already existed; the admin page, the map list and the account dialog use it now |
 | T1 Series formats, per-game settings | built 2026-12-17: specs with a head start (finals only), per-game settings, the hidden coin; `time_control: "none"` and `rated: false` are still to do |
 | T6 Registration and seeding | the sign-up is built 2026-12-17 (players register / leave / check in, cap, waiting list, admin exceptions, `web/tournament.html`); the seed sources are still to do |
-| T2-T5, T7-T9 | not started (T7: a first public tournament page exists for the sign-up) |
+| T2 Map procedures | built 2026-12-17: `tournaments/mapproc.py` (fixed, random_mirror, random_each, sydney, darwin, free_pick, admin; bans with a ban order and who bans first; White by chance / slot / seed; the pool checks; Ark960 only with a symmetric procedure), the engine starts on given maps (`new_game` option `maps`, `map_select.begin_given`), the match page's steps and the admin's override. The worst case of the pool check is exact: Sydney uses at most 2 maps per pair of games (an asymmetric game and its rematch share them), Darwin 2 per game. Custom maps in a pool are not taken yet (they are behind `CUSTOM_MAP_LOBBIES`) |
+| T3-T5, T7-T9 | not started (T7: a first public tournament page exists for the sign-up) |
 
 
 ## 14. Decisions taken (2026-12-17)

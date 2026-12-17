@@ -2,6 +2,8 @@
 // needs both players' confirmation), Ready (renewed every 30 s while the page is open; the game starts when both are ready and the page goes to the table), the result.
 // The casters who signed up (`m.casters`: given to the players, the casters and the admins only, null for anybody else).
 // GET /api/matches/<id>, POST .../time {time}, .../confirm_time {time}, .../ready {ready}. Everything is drawn as text.
+// The map procedure of the series (`m.maps`, tournaments/mapproc.py): the bans, the maps of this game, the step it waits for (ban / blind pick / offer / take) with a map
+// chooser for the player whose step it is, POST .../map_step {kind, maps, side}; an admin can make the step for a player (side) or set the maps, POST .../maps {a, b, reason}.
 import { fromLocalInput, localTime, toLocalInput } from './localtime.js';
 
 const $ = (id) => document.getElementById(id);
@@ -41,6 +43,7 @@ function render() {
   if (you.can_set_time && document.activeElement !== $('when')) $('when').value = toLocalInput(t.at);
   $('confirm').hidden = !(you.side && t.at && !t.confirmed[you.side] && ['open', 'waiting'].includes(m.status));
 
+  renderMaps(a, b, you);
   $('playbox').hidden = !you.can_ready;
   const other = you.side === 'a' ? 'b' : 'a';
   if (you.can_ready) {
@@ -67,6 +70,63 @@ function render() {
       el('p', {}, el('a', { href: r.replay_url }, 'Replay')));
   }
 }
+
+const PROC = { fixed: 'Fixed map', random_mirror: 'Random map, the same for both', random_each: 'A random map for each player', sydney: 'Sydney system (blind picks, reverse rematch)',
+  darwin: 'Darwin system (one player offers two maps, the other takes one)', free_pick: 'Each player picks a map', admin: 'The admin sets the maps' };
+const HOW = { fixed: 'fixed', random: 'drawn at random', mirror: 'both picked it: a mirror game', asymmetric: 'different picks: the next game is the reverse rematch', rematch: 'the reverse rematch',
+  offer: 'offered and taken', pick: 'picked', admin: 'set by the admin', override: 'set by an admin' };
+const VERB = { ban: 'ban a map', pick: 'pick a map (blind: hidden until both have picked)', offer: 'offer two maps', take: 'take one of the two maps on offer' };
+let mapKey = '';
+
+function renderMaps(a, b, you) {
+  const mp = m.maps;
+  $('mapbox').hidden = !mp;
+  if (!mp) return;
+  const nm = (x) => (mp.names && mp.names[x] && mp.names[x] !== x ? `${x} ${mp.names[x]}` : x);
+  const who = (side) => m.players[side].username;
+  $('mapproc').textContent = [PROC[mp.type] || mp.type, mp.white && `White: ${who(mp.white)}`].filter(Boolean).join(' · ');
+  const bans = (mp.bans || []).map((x) => `${nm(x.map)} (${x.by === 'random' ? 'drawn' : who(x.by)})`);
+  $('mapbans').textContent = [bans.length && `Banned: ${bans.join(', ')}`, mp.played && mp.played.length && `Played: ${mp.played.map(nm).join(', ')}`].filter(Boolean).join(' · ');
+  const g = mp.game || {};
+  $('mapgame').textContent = g.maps ? `This game: ${a} on ${nm(g.maps.a)}, ${b} on ${nm(g.maps.b)} (${HOW[g.how] || g.how})`
+    : g.offer ? `On offer: ${g.offer.map(nm).join(' and ')}` : g.your_pick ? `Your pick: ${nm(g.your_pick)} (hidden from ${who(you.side === 'a' ? 'b' : 'a')} until they pick)` : '';
+  const st = mp.step;
+  const sides = st ? (st.side ? [st.side] : st.sides || []) : [];
+  const mine = st && you.side && sides.includes(you.side);
+  const forPlayer = st && you.admin && st.kind !== 'admin';
+  $('mapstep').textContent = !st ? '' : st.kind === 'admin' ? 'Waiting for the admin to set the maps.'
+    : mine ? `Your turn: ${VERB[st.kind]}.` : `Waiting for ${sides.map(who).join(' and ')} to ${VERB[st.kind]}.`;
+  const key = JSON.stringify([st, mp.available, you.side, you.admin]);
+  if (key !== mapKey) {                                                // (redrawn only when the step changes: the poll would reset a choice being made)
+    mapKey = key;
+    const form = $('mapform');
+    form.replaceChildren();
+    if (mine || forPlayer) {
+      const opts = st.kind === 'take' ? st.offer : mp.available || [];
+      const pick = () => el('select', {}, ...opts.map((x) => el('option', { value: x }, nm(x))));
+      const s1 = pick(), s2 = st.kind === 'offer' ? pick() : null;
+      if (s2 && opts.length > 1) s2.selectedIndex = 1;
+      const side = forPlayer ? el('select', {}, ...sides.map((x) => el('option', { value: x }, `for ${who(x)}`))) : null;
+      form.append(...[side, s1, s2, el('button', { type: 'submit', className: 'go' }, { ban: 'Ban', pick: 'Pick', offer: 'Offer', take: 'Take' }[st.kind])].filter(Boolean));
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const body = { kind: st.kind, maps: s2 ? [s1.value, s2.value] : s1.value, ...(side ? { side: side.value } : {}) };
+        try { m = await call('POST', '/map_step', body); say(''); render(); } catch (err) { say(err.message); }
+      };
+    }
+    form.hidden = !(mine || forPlayer);
+    const adm = you.admin && ['open', 'waiting'].includes(m.status) && mp.choices && mp.game !== undefined;
+    $('mapadmin').hidden = !adm;
+    if (adm) {
+      const all = mp.choices;
+      for (const sel of [$('mapa'), $('mapb')]) sel.replaceChildren(...all.map((x) => el('option', { value: x }, nm(x))));
+    }
+  }
+}
+$('mapadmin').onsubmit = async (e) => {
+  e.preventDefault();
+  try { m = await call('POST', '/maps', { a: $('mapa').value, b: $('mapb').value, reason: $('mapreason').value || null }); say(''); mapKey = ''; render(); } catch (err) { say(err.message); }
+};
 
 async function load() {
   try {
