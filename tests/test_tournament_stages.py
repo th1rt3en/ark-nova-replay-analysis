@@ -138,4 +138,4 @@ def test_a_league_draw_from_a_list_of_players():
     series = _ok(w.admin.get(f"/api/tournaments/{w.tid}"))["series"]
     count = Counter(s["players"][x]["username"] for s in series for x in "ab")
     assert set(count.values()) == {2} and all(s["format"] == "Bo3" and s["stage_id"] == st["id"] for s in series)
-    assert w.admin.post(f"/api/tournaments/{w.tid}/stages", json={"stage": {"name": "P", "type": "playoff"}}).json()["status"] == "not_built"
+    assert w.admin.post(f"/api/tournaments/{w.tid}/stages", json={"stage": {"name": "P", "type": "playoff"}}).json()["status"] == "bad_config"        # (a playoff is made from a stage before)

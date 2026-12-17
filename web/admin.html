@@ -116,7 +116,8 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
   <form id="newstage" class="row">
     <input id="sname" placeholder="Stage name, e.g. Final Four" maxlength="80" required>
     <select id="stype" title="A manual stage gets its series by hand; the others are drawn from the confirmed entrants"><option value="manual">Manual</option><option value="league">League</option>
-      <option value="round_robin">Round robin (groups)</option><option value="single_elim">Single elimination</option><option value="double_elim">Double elimination</option></select>
+      <option value="round_robin">Round robin (groups)</option><option value="single_elim">Single elimination</option><option value="double_elim">Double elimination</option>
+      <option value="playoff">Playoff (top N of a table)</option><option value="determination">Determination match (two places)</option><option value="tiebreak">Tiebreak matches</option></select>
     <input id="srounds" type="number" min="0" max="64" value="1" title="Number of rounds (manual stage; a drawn stage makes its own)" aria-label="Number of rounds">
     <input id="sformat" placeholder="Format, e.g. Bo3" size="8" maxlength="8" title="The series format of a drawn stage">
     <input id="sopp" type="number" min="1" max="64" placeholder="Opponents (4)" title="League: opponents per entrant" style="width:8em">
@@ -125,6 +126,12 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
     <label title="Single elimination: a match for third place"><input type="checkbox" id="sthird"> Third place</label>
     <input id="sgf" placeholder="Grand Final, e.g. Bo7" size="10" maxlength="8" title="Double elimination: the Grand Final format">
     <label title="Double elimination: the upper bracket's winner starts the Grand Final 1-0"><input type="checkbox" id="sgfhead"> 1-0 head start</label>
+    <select id="sfrom" title="Playoff, determination, tiebreak: the round robin or league it is made from"></select>
+    <input id="stop" type="number" min="1" max="1024" placeholder="Top (4)" title="Playoff: the top N of every table go on" style="width:6em">
+    <input id="sranks" placeholder="Places, e.g. 2,3" size="10" maxlength="12" title="Determination: the two places that meet (the better one first); a head start goes to it">
+    <input id="ssources" placeholder="Players from, e.g. TG2:1 TG3:winners" size="24" maxlength="200" title="Any drawn stage: take its players from stages before (a table's places, or a determination stage's winners), in seed order; empty = the confirmed entrants">
+    <select id="spoints" title="Round robin / league: the points"><option value="auto">Points: by the format</option><option value="series">Points: 1 per series won</option><option value="games">Points: 1 per game won</option></select>
+    <input id="stb" placeholder="Tiebreakers: series_wins game_diff h2h sb_series" size="40" maxlength="200" title="Round robin / league, in order: series_wins, game_diff, game_wins, h2h, sb_series, sb_game, buchholz, tiebreak_match, coin">
     <label title="Every series of the stage uses the map procedure set in the series form below"><input type="checkbox" id="smaps"> Maps as in the series row</label>
     <button type="submit" class="go">Add stage</button>
   </form>

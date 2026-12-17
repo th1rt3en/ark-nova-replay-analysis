@@ -3,8 +3,8 @@
 - A series format (`spec`) is {"games": n, "win_at": w | None, "scoring": "series" | "per_game", "head_start": {"slot": "a" | "b", "wins": k} | None}. "Bo3" and the other old names
   still work. `win_at` None = every game is played (Bo2, `per_game`: each game counts in the standings). A head start is only for finals (plan section 4): the series starts k-0 and
   plays at most games - k games.
-- A stage {"type", "name", "config", "settings", "rounds": [{"no", "name", "opens_at", "deadline", "settings"}]}. Only `manual` stages are built so far (the admin makes the series);
-  the generated types come with work package T3.
+- A stage {"type", "name", "config", "settings", "rounds": [{"no", "name", "opens_at", "deadline", "settings"}]}. A `manual` stage gets its series by hand, the other types
+  are drawn (`brackets.py`; the playoff, determination and tiebreak stages from the standings of a stage before, `standings.py`).
 - A slot of a series is an entrant ({"entrant": "TE4"} or an account) or a place still to be decided: {"from": "TS12", "take": "winner" | "loser"} or {"bye": true}.
 """
 from datetime import datetime, timezone
@@ -15,7 +15,7 @@ from ark_nova.tournaments import brackets
 OLD_FORMATS = {"Bo1": (1, 1), "Bo2": (2, None), "Bo3": (3, 2), "Bo5": (5, 3), "Bo7": (7, 4)}          # the names of the first system: (games, wins needed)
 MAX_GAMES = 9
 STAGE_TYPES = ("manual", "round_robin", "league", "single_elim", "double_elim", "playoff", "determination", "tiebreak")
-BUILT_STAGE_TYPES = ("manual", "round_robin", "league", "single_elim", "double_elim")     # (playoff, determination and tiebreak need the standings: T4)
+BUILT_STAGE_TYPES = STAGE_TYPES
 FINAL_STAGE_TYPES = ("manual", "single_elim", "double_elim", "playoff", "determination", "tiebreak")      # (a head start is refused in a group or league stage)
 MAX_ROUNDS = 64
 MAX_NAME = 80

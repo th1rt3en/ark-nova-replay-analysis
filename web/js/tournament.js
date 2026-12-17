@@ -29,6 +29,23 @@ function regLine(r) {
   return parts.join(' ');
 }
 
+// The standings of a round robin / league (computed by the server from the results: tournaments/standings.py); "decided by" says which tiebreaker settled each place.
+const DECIDED = { points: 'points', series_wins: 'series won', game_diff: 'game record', game_wins: 'games won', h2h: 'head-to-head', sb_series: 'Sonneborn-Berger',
+  sb_game: 'Sonneborn-Berger (games)', buchholz: 'Buchholz', tiebreak_match: 'tiebreak match', coin: 'coin flip' };
+const num = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0$/, ''));
+function standingsTable(tbl) {
+  const extra = tbl.tiebreakers.filter((k) => ['sb_series', 'sb_game', 'buchholz'].includes(k));
+  const t = el('table', { className: 'standings' });
+  t.append(el('tr', {}, ...['#', 'Player', 'Played', 'W', 'D', 'L', 'Games', 'Points', ...extra.map((k) => DECIDED[k]), 'Place decided by'].map((h) => el('th', {}, h))));
+  for (const r of tbl.rows) {
+    t.append(el('tr', {}, el('td', {}, String(r.rank)), el('td', {}, r.username), el('td', {}, String(r.played)), el('td', {}, String(r.won)), el('td', {}, String(r.drawn)),
+      el('td', {}, String(r.lost)), el('td', {}, `${r.game_wins}-${r.game_losses}`), el('td', {}, num(r.points)), ...extra.map((k) => el('td', {}, num(r[k]))),
+      el('td', {}, r.tied ? (r.pending ? 'tied: tiebreak match to play' : 'tied') : DECIDED[r.decided_by] || r.decided_by)));
+  }
+  const head = tbl.group ? el('p', {}, el('b', {}, `Group ${tbl.group}`), tbl.complete ? ' · final' : '') : el('p', {}, el('b', {}, 'Table'), tbl.complete ? ' · final' : '');
+  return el('div', {}, head, t, el('p', { className: 'muted small' }, `Points ${tbl.points === 'games' ? 'per game won' : tbl.points === 'series' ? 'per series won' : 'by the format'}; tiebreakers: ${tbl.tiebreakers.map((k) => DECIDED[k]).join(', ') || 'none'}.`));
+}
+
 function drawTournament(d) {
   const t = d.tournament, r = d.registration, you = r.you;
   document.title = `${t.name} - Park Nova`;
@@ -49,7 +66,7 @@ function drawTournament(d) {
   const stages = d.stages.filter((st) => st.series_ids.length || !st.virtual);
   $('stages').replaceChildren(...(stages.length ? stages.map((st) => {
     const rounds = st.rounds.length ? st.rounds : [{ no: null, name: '' }];
-    return el('div', {}, el('h3', {}, st.name), ...rounds.map((rd) => {
+    return el('div', {}, el('h3', {}, st.name), ...(st.standings || []).map(standingsTable), ...rounds.map((rd) => {
       const list = st.series_ids.map((x) => byId[x]).filter((s) => s && (rd.no === null || s.round === rd.no));
       return el('div', {}, rd.name ? el('p', {}, el('b', {}, rd.name), rd.deadline ? ` · deadline ${localTime(rd.deadline)}` : '') : '',
         list.length ? el('ul', {}, ...list.map((s) => el('li', {}, s.matches.length ? el('a', { href: '/match?id=' + encodeURIComponent(s.matches.find((m) => m.status === 'open')?.id || s.matches[0].id) }, s.id) : s.id,

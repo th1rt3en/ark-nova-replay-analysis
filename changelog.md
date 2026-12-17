@@ -1,3 +1,10 @@
+## Tournaments: standings, playoffs, determination and tiebreak matches — 17 December 2026
+
+docs/tournament_revamp_plan.md T4 (and the rest of T3): a round robin / league has standings, computed by the server from the results every time; later stages take their players from them.
+- `web/tournament.html` / `js/tournament.js` `standingsTable`: under the name of a round robin / league stage, one table per group (or one for the league): place, player, played, W / D / L, games won-lost, points, the Sonneborn-Berger / Buchholz columns when the tiebreakers use them, and "Place decided by" (points, head-to-head, game record, ..., "tied: tiebreak match to play"); a line under it says how points are counted and the tiebreakers in order. A small `table.standings` style in the page's head.
+- `web/admin.html` `#newstage`: three more types (Playoff = top N of a table, Determination match = two places of every table, Tiebreak matches) and their fields: made from (`#sfrom`, the round robin / league stages), top N (`#stop`), the two places (`#sranks`, "2,3"), players from earlier stages for any drawn stage (`#ssources`, "TG2:1 TG3:winners"), the points (`#spoints`) and the tiebreaker chain (`#stb`, names separated by spaces) of a round robin / league.
+- `web/js/admin.js` `drawStages`: the stage line says where the players come from and the tiebreakers; the Draw it confirm names the source. A draw that cannot be made yet (the table still being played, a shared place, a tie waiting for its tiebreak match) shows the server's message.
+
 ## Tournaments: drawn stages on the admin page — 17 December 2026
 
 docs/tournament_revamp_plan.md T3: a stage can be a league, a round robin or a single / double elimination, drawn by the server from the confirmed entrants.

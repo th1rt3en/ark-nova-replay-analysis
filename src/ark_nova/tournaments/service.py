@@ -16,6 +16,10 @@ manual stage.
 T2: a series can have a map procedure (`tournaments/mapproc.py`: fixed, random mirror / each, Sydney, Darwin, free pick, admin). It runs before each game's table is made,
 off the clock: the game waits (`ready` refuses) until its maps are known, and its table is made on them (`LiveService.create(maps=...)`). The blind picks are secret until both
 are in, from everyone (admins too). An admin can make a step for a player or set the maps of a game that has not started (both in the audit log).
+
+T3 / T4: a generated stage is drawn once (`draw_stage`, `tournaments/brackets.py`). A round robin / league has standings (`standings`, `tournaments/standings.py`), computed
+from the finished series every time (never stored). The stages after it take their players from them: a playoff (top N), a determination match (two places of every
+table), a tiebreak stage (the ties that the chain sends to a tiebreak match) and any stage with `sources`. The coin of the standings is a secret of the stage's draw.
 """
 import random
 import secrets
@@ -26,7 +30,7 @@ from typing import Callable, Optional
 
 from ark_nova.engine import custom_map, gamestats, map_select
 from ark_nova.live import clock as tc
-from ark_nova.tournaments import brackets, mapproc, model
+from ark_nova.tournaments import brackets, mapproc, model, standings
 from ark_nova.tournaments.store import DocStore
 
 READY_SECONDS = 120                     # a Ready the page has not renewed for this long has lapsed (the page renews it every 30 s)
@@ -865,7 +869,8 @@ class MatchService:
         t, _ = self._get("tournament", tournament_id)
         series = [self.series_view(d["id"]) for d, _ in self.docs.list("series", tournament_id=t["id"])]
         stages = [self._get("stage", sid)[0] for sid in t.get("stage_ids") or []]
-        out_stages = [{**st, "series_ids": [x["id"] for x in series if x.get("stage_id") == st["id"]]} for st in stages]
+        out_stages = [{**self._stage_public(st), "series_ids": [x["id"] for x in series if x.get("stage_id") == st["id"]],
+                       **({"standings": self._tables(st, stages, series)} if st["type"] in standings.TABLE_TYPES and st.get("draw") else {})} for st in stages]
         loose = [x["id"] for x in series if not x.get("stage_id")]
         if loose or not out_stages:
             out_stages.append({"id": None, "virtual": True, "type": "manual", "name": "Series" if out_stages else "Matches", "settings": {}, "rounds": [], "series_ids": loose})
@@ -1049,11 +1054,33 @@ class MatchService:
         self._admin(acc)
         t, _ = self._get("tournament", tournament_id)
         st = _model(model.check_stage, stage, check_settings)
+        self._check_sources(t, st)
         doc = {"id": self.docs.next_id("stage"), "tournament_id": t["id"], **st, "status": "open", "created_by": acc.id, "created_at": self._now_iso()}
         self.docs.put("stage", doc["id"], doc, 0, doc["created_at"])
         self._update("tournament", t["id"], lambda x: {**x, "stage_ids": [*(x.get("stage_ids") or []), doc["id"]]})
         self._audit(acc, t["id"], "stage_created", doc["id"], {"type": doc["type"], "name": doc["name"], "rounds": len(doc["rounds"])})
-        return doc
+        return self._stage_public(doc)
+
+    @staticmethod
+    def _stage_public(st: dict) -> dict:
+        """A stage as the pages get it: without the coin of its standings (a secret, or a player could know who wins a coin flip before the stage ends)."""
+        if not st.get("draw") or "coin" not in st["draw"]:
+            return st
+        return {**st, "draw": {k: v for k, v in st["draw"].items() if k != "coin"}}
+
+    def _check_sources(self, t: dict, st: dict) -> None:
+        """The stages a new stage takes its players from: stages of the same tournament made before it, of a kind that has what is taken."""
+        cfg = st["config"]
+        wanted = ([{"stage": cfg["from"], "ranks": [1]}] if cfg.get("from") else []) + list(cfg.get("sources") or [])
+        for src in wanted:
+            if src["stage"] not in (t.get("stage_ids") or []):
+                raise TournamentError(422, "bad_source", f"{src['stage']} is not a stage of this tournament made before this one.")
+            other, _ = self._get("stage", src["stage"])
+            if src.get("take") == "winners":
+                if other["type"] != "determination":
+                    raise TournamentError(422, "bad_source", "Only a determination stage gives its winners; take the places of a round robin or a league.")
+            elif other["type"] not in standings.TABLE_TYPES:
+                raise TournamentError(422, "bad_source", f"{other['name']} has no table: places come from a round robin or a league.")
 
     def draw_stage(self, acc, stage_id, players=None) -> dict:
         """The draw of a generated stage (round robin, league, single / double elimination; `tournaments/brackets.py`): its rounds and every series, the later ones waiting
@@ -1068,7 +1095,9 @@ class MatchService:
         t, _ = self._get("tournament", st["tournament_id"])
         seed = secrets.randbits(32)
         rand = random.Random(seed)
-        if players is not None:
+        if players is None and (st["config"].get("from") or st["config"].get("sources")):
+            entrants = self._entrants_from(t, st)
+        elif players is not None:
             if not isinstance(players, list) or not players:
                 raise TournamentError(422, "bad_players", "players is a list of usernames, in seed order.")
             accs = [self._account(x) for x in players]
@@ -1095,7 +1124,8 @@ class MatchService:
         def set_rounds(x):
             old = x.get("rounds") or []
             x["rounds"] = [old[i] if i < len(old) else {"no": i + 1, "name": name, "opens_at": None, "deadline": None, "settings": {}} for i, name in enumerate(made["rounds"])] + old[len(made["rounds"]):]
-            x["draw"] = {"seed": seed, "at": at, "by": acc.id, "entrants": [e["account"] for e in entrants], "series": {}, **({"groups": {g: [entrants[i]["account"] for i in v] for g, v in made["groups"].items()}} if made.get("groups") else {})}
+            x["draw"] = {"seed": seed, "at": at, "by": acc.id, "entrants": [e["account"] for e in entrants], "series": {}, **({"groups": {g: [entrants[i]["account"] for i in v] for g, v in made["groups"].items()}} if made.get("groups") else {}),
+                         **({"coin": secrets.randbits(64)} if st["type"] in standings.TABLE_TYPES else {})}
             return x
         self._update("stage", st["id"], set_rounds)
         ids = {}
@@ -1112,7 +1142,7 @@ class MatchService:
             ids[item["key"]] = sv["id"]
         self._update("stage", st["id"], lambda x: {**x, "draw": {**x["draw"], "series": ids}})
         self._audit(acc, t["id"], "stage_drawn", st["id"], {"type": st["type"], "seed": seed, "entrants": len(entrants), "series": len(ids)})
-        return {**self._get("stage", st["id"])[0], "series_count": len(ids)}
+        return {**self._stage_public(self._get("stage", st["id"])[0]), "series_count": len(ids)}
 
     def edit_stage(self, acc, stage_id, name=None, settings=None, rounds=None, reason=None) -> dict:
         """The name, the settings or the rounds (their names, openings and deadlines: an extended deadline is in the audit log with its reason)."""
@@ -1133,7 +1163,7 @@ class MatchService:
             return st
         st = self._update("stage", stage_id, change)
         self._audit(acc, st["tournament_id"], "stage_changed", st["id"], {"before": before, "after": {"name": st["name"], "settings": st["settings"], "rounds": st["rounds"]}}, _text(reason, "reason"))
-        return st
+        return self._stage_public(st)
 
     def extend_deadline(self, acc, stage_id, round_no, deadline, reason) -> dict:
         """An admin moves a round's deadline (at any time, plan section 10); the players of its series that are not decided are told."""
@@ -1153,12 +1183,114 @@ class MatchService:
             before["deadline"] = rd["deadline"]
             rd["deadline"] = at
             return st
-        st = self._update("stage", stage_id, change)
+        st = self._stage_public(self._update("stage", stage_id, change))
         self._audit(acc, st["tournament_id"], "deadline_extended", f"{st['id']}/{round_no}", {"before": before["deadline"], "after": at}, why)
         who = [x for d, _ in self.docs.list("series", tournament_id=st["tournament_id"]) if d.get("stage_id") == st["id"] and d.get("round") == round_no and d["status"] in ("pending", "open")
                for x in (d["account_a"], d["account_b"])]
         self._tell(who, {"type": "deadline", "stage": st["id"], "round": round_no, "time": at, "message": f"The deadline of {st['name']}, round {round_no} is now {{time}}."})
         return st
+
+    # ---- standings (T4) and the players of the stages made from them ---------------------------------------------------------------------
+    @staticmethod
+    def _counted(s: dict) -> Optional[dict]:
+        """A finished series as a result of the standings (a bye, an annulled series, a series without a result: none). Game wins without a head start."""
+        if s.get("status") != "finished" or s.get("bye") or s.get("annulled") or not s.get("account_a") or not s.get("account_b") or s.get("winner") not in ("a", "b", "draw"):
+            return None
+        spec = model.spec_of(s)
+        hs = spec.get("head_start") or {}
+        score = s.get("score") or {"a": 0, "b": 0}
+        return {"a": s["account_a"], "b": s["account_b"], "ga": score["a"] - (hs.get("wins", 0) if hs.get("slot") == "a" else 0),
+                "gb": score["b"] - (hs.get("wins", 0) if hs.get("slot") == "b" else 0), "winner": s["winner"], "per_game": spec["scoring"] == "per_game"}
+
+    def _tables(self, st: dict, stages: Optional[list] = None, series: Optional[list] = None) -> list:
+        """The tables of a drawn round robin (one per group) or league (one): [{"group", "rows" (with usernames), "complete", "tiebreak_needed", ...}]."""
+        draw = st.get("draw")
+        if st["type"] not in standings.TABLE_TYPES or not draw:
+            return []
+        if series is None:
+            series = [d for d, _ in self.docs.list("series", tournament_id=st["tournament_id"])]
+        if stages is None:
+            t = (self.docs.get("tournament", st["tournament_id"]) or ({}, 0))[0]
+            stages = [self._get("stage", x)[0] for x in t.get("stage_ids") or []]
+        tb_ids = {x["id"] for x in stages if x["type"] == "tiebreak" and x["config"].get("from") == st["id"]}
+        tiebreaks = [r for r in (self._counted(d) for d in series if d.get("stage_id") in tb_ids) if r]
+        mine = [d for d in series if d.get("stage_id") == st["id"]]
+        groups = draw.get("groups") or {"": draw["entrants"]}
+        names = self._names(draw["entrants"])
+        out = []
+        for g, members in groups.items():
+            inside = set(members)
+            own = [d for d in mine if d.get("account_a") in inside and d.get("account_b") in inside]
+            complete = bool(own) and all(d["status"] == "finished" for d in own)
+            tbl = standings.table(members, [r for r in (self._counted(d) for d in own) if r], st["config"].get("standings"), complete, tuple(tiebreaks), draw.get("coin"))
+            for row in tbl["rows"]:
+                row["username"] = names.get(row["account"], row["account"])
+            out.append({"group": g or None, **tbl, "tiebreak_needed": [[names.get(p, p) for p in b] for b in tbl["tiebreak_needed"]], "_needed": tbl["tiebreak_needed"]})
+        return out
+
+    def standings(self, stage_id) -> dict:
+        """The public standings of a round robin / league stage."""
+        st, _ = self._get("stage", stage_id)
+        if st["type"] not in standings.TABLE_TYPES:
+            raise TournamentError(409, "no_table", "Only a round robin or a league has standings.")
+        return {"stage": {"id": st["id"], "name": st["name"], "type": st["type"]}, "drawn": bool(st.get("draw")),
+                "tables": [{k: v for k, v in x.items() if k != "_needed"} for x in self._tables(st)]}
+
+    def _entrants_from(self, t: dict, st: dict) -> list:
+        """The players of a stage made from the stages before it, in seed order (with `block` = the table / pair they come from, for a determination or tiebreak)."""
+        cfg = st["config"]
+
+        def tables_of(sid):
+            src, _ = self._get("stage", sid)
+            if not src.get("draw"):
+                raise TournamentError(409, "not_drawn", f"{src['name']} has not been drawn yet.")
+            return src, self._tables(src)
+
+        def taken(tbl, ranks):
+            try:
+                return standings.take(tbl, ranks)
+            except standings.StandingsError as e:
+                names = self._names(e.players)
+                who = f" ({', '.join(names.get(p, p) for p in e.players)})" if e.players else ""
+                raise TournamentError(409, e.code, f"{e.message}{who}" if tbl.get("group") is None else f"Group {tbl['group']}: {e.message}{who}") from None
+        out = []
+        if st["type"] == "determination":
+            _, tables = tables_of(cfg["from"])
+            for tbl in tables:
+                for p in taken(tbl, cfg["ranks"]):
+                    out.append({"account": p, "block": tbl["group"] or ""})
+        elif st["type"] == "tiebreak":
+            _, tables = tables_of(cfg["from"])
+            for tbl in tables:
+                if not tbl["complete"]:
+                    raise TournamentError(409, "not_complete", "The stage before has series still to play.")
+                for k, block in enumerate(tbl["_needed"]):
+                    for p in block:
+                        out.append({"account": p, "block": f"{tbl['group'] or ''}{'' if len(tbl['_needed']) == 1 else ' ' + str(k + 1)}".strip()})
+            if not out:
+                raise TournamentError(409, "no_ties", "No tie of the stage before needs a tiebreak match.")
+        else:
+            sources = [{"stage": cfg["from"], "ranks": list(range(1, cfg["top"] + 1))}] if st["type"] == "playoff" else cfg["sources"]
+            for src in sources:
+                if src.get("take") == "winners":
+                    other, _ = self._get("stage", src["stage"])
+                    keys = list(((other.get("draw") or {}).get("series") or {}).values())
+                    if not keys:
+                        raise TournamentError(409, "not_drawn", f"{other['name']} has not been drawn yet.")
+                    for sid in keys:
+                        s, _ = self._get("series", sid)
+                        if s["status"] != "finished" or s.get("winner") not in ("a", "b"):
+                            raise TournamentError(409, "not_complete", f"{other['name']} has series still to decide ({sid}).")
+                        out.append({"account": s["account_" + s["winner"]]})
+                    continue
+                _, tables = tables_of(src["stage"])
+                by_rank = [taken(tbl, src["ranks"]) for tbl in tables]
+                for i in range(len(src["ranks"])):                          # (by place, then by group: A1, B1, A2, B2 ...)
+                    out.extend({"account": got[i]} for got in by_rank)
+        if len({e["account"] for e in out}) != len(out):
+            raise TournamentError(409, "twice", "A player would come into this stage twice: check the sources.")
+        names = self._names([e["account"] for e in out])
+        return [{**e, "username": names.get(e["account"], e["account"]), "seed": i + 1} for i, e in enumerate(out)]
 
     # ---- the audit log ------------------------------------------------------------------------------------------------------------------
     def _audit(self, acc, tournament_id: str, action: str, target: str, detail: Optional[dict] = None, reason: str = "", public: bool = False) -> None:

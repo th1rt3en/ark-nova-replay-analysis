@@ -254,19 +254,23 @@ function drawStages(d) {
   const sel = $('pstage'), was = sel.value;
   sel.replaceChildren(el('option', { value: '' }, 'No stage'), ...real.flatMap((st) => (st.rounds.length ? st.rounds.map((r) => el('option', { value: `${st.id}/${r.no}` }, `${st.name}: ${r.name}`)) : [el('option', { value: `${st.id}/` }, st.name)])));
   sel.value = [...sel.options].some((o) => o.value === was) ? was : '';
+  const from = $('sfrom'), fromWas = from.value;
+  from.replaceChildren(el('option', { value: '' }, 'Made from: (stage)'), ...real.filter((st) => ['round_robin', 'league'].includes(st.type)).map((st) => el('option', { value: st.id }, `${st.id} ${st.name}`)));
+  from.value = [...from.options].some((o) => o.value === fromWas) ? fromWas : '';
   if (!real.length) { box.replaceChildren(el('p', { className: 'empty' }, 'No stages yet: series added without a stage are listed below.')); return; }
   const t = el('table');
   t.append(el('tr', {}, ...['Stage', 'Round', 'Opens', 'Deadline', 'Series', 'Extend the deadline'].map((h) => el('th', {}, h))));
   for (const st of real) {
-    const kind = { league: 'league', round_robin: 'round robin', single_elim: 'single elimination', double_elim: 'double elimination' }[st.type];
+    const kind = { league: 'league', round_robin: 'round robin', single_elim: 'single elimination', double_elim: 'double elimination', playoff: 'playoff', determination: 'determination', tiebreak: 'tiebreak' }[st.type];
+    const madeFrom = st.config.from ? `the table of ${st.config.from}` : st.config.sources ? st.config.sources.map((x) => `${x.stage} ${x.take === 'winners' ? 'winners' : 'places ' + x.ranks.join(',')}`).join(' + ') : 'the confirmed entrants (by seed)';
     if (kind) {
       const draw = el('button', { type: 'button', className: 'linkbtn' }, 'Draw it');
       draw.onclick = async () => {
-        if (!confirm(`Draw ${st.name} from the confirmed entrants (by seed)? It is done once.`)) return;
+        if (!confirm(`Draw ${st.name} from ${madeFrom}? It is done once.`)) return;
         tsay('');
         try { const r = await api('POST', `/stages/${st.id}/draw`, {}); tsay(`${st.name}: ${r.series_count} series drawn.`); loadTournament(); } catch (e) { tsay(e.message); }
       };
-      t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${kind}, ${typeof (st.config.formats || {}).default === 'string' ? st.config.formats.default : 'own format'}${st.draw ? ` · drawn ${new Date(st.draw.at).toLocaleString()}, seed ${st.draw.seed}` : ' · not drawn yet '}`, st.draw ? '' : draw)));
+      t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${kind}, ${typeof (st.config.formats || {}).default === 'string' ? st.config.formats.default : 'own format'} · from ${madeFrom}${st.standings ? ` · tiebreakers: ${(st.config.standings || {}).tiebreakers.join(', ') || 'none'}` : ''}${st.draw ? ` · drawn ${new Date(st.draw.at).toLocaleString()}, seed ${st.draw.seed}` : ' · not drawn yet '}`, st.draw ? '' : draw)));
     }
     if (!st.rounds.length && !kind) t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${st.series_ids.length} series`)));
     for (const r of st.rounds) {
@@ -418,6 +422,20 @@ $('newstage').onsubmit = async (e) => {
     if (type === 'double_elim' && $('sgf').value.trim()) {
       const g = fmtOf($('sgf').value.trim());
       config.formats = { grand_final: $('sgfhead').checked && g ? { games: g, head_start: { slot: 'a', wins: 1 } } : $('sgf').value.trim() };
+    }
+    if (['playoff', 'determination', 'tiebreak'].includes(type)) config.from = $('sfrom').value;
+    if (type === 'playoff' && $('stop').value) config.top = Number($('stop').value);
+    if (type === 'determination' && $('sranks').value.trim()) config.ranks = $('sranks').value.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (type === 'tiebreak' && !$('sformat').value.trim()) config.format = 'Bo1';
+    if (['round_robin', 'league', 'single_elim', 'double_elim'].includes(type) && $('ssources').value.trim()) {
+      config.sources = $('ssources').value.trim().split(/\s+/).map((part) => {
+        const [stage, what] = part.split(':');
+        return what === 'winners' ? { stage, take: 'winners' } : { stage, ranks: (what || '1').split(',').map(Number) };
+      });
+    }
+    if (['round_robin', 'league'].includes(type)) {
+      config.standings = { points: $('spoints').value };
+      if ($('stb').value.trim()) config.standings.tiebreakers = $('stb').value.trim().split(/[\s,]+/).filter(Boolean);
     }
     if ($('smaps').checked && procedureOf()) config.maps = procedureOf();
     stage.config = config;
