@@ -77,6 +77,7 @@ class GameConfig:
     peaceful: bool = False                # the game variant where the hostile effects (Venom, Constriction, Pilfering, Hypnosis) are replaced
     map_options: dict = field(default_factory=dict)   # a new game: which maps are in the pool, see engine/map_select.py `normalize` ({pack1, pack2, bdw, alt}); empty = the maps 1-8
     bdw_maps: bool = False                # OLD, only read: states saved before the BDW maps became the map pack `map_options.bdw` (map_select.pool reads it as `bdw`); new code never sets it
+    rules: dict[str, Any] = field(default_factory=dict)   # the ruleset of the game (engine/ruleset.py: upgrade_order, no_upgrade); {} = the standard game
     custom_map: Optional[dict[str, Any]] = None    # game_mode custom-map: the map made in the map editor that both players play (the normalized record of engine/custom_map.py; the state carries it so a reload needs no store)
 
 

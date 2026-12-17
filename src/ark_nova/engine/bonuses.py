@@ -7,7 +7,7 @@ until the step ends. Kinds: `upgrade` (flip an action card), `threshold2` (conse
 from itertools import combinations
 
 from ark_nova import data
-from ark_nova.engine import gamestats, recorder
+from ark_nova.engine import gamestats, recorder, ruleset
 from ark_nova.engine.actions import Action
 from ark_nova.engine.state import Token, played
 
@@ -48,7 +48,7 @@ def draw_conservation_bonuses(rng, marine_worlds: bool) -> dict:
 
 def defer(state, effect: dict) -> None:
     """A pending effect that arises while another one resolves: it joins the open prompt or waits for the end of the step."""
-    if effect["kind"] in ("upgrade", "threshold2") and not upgradable(state.players[effect["player"]])             and not (effect["kind"] == "threshold2" and worker_tokens(state.players[effect["player"]], "supply_")):
+    if effect["kind"] in ("upgrade", "threshold2") and not upgradable(state.players[effect["player"]], state.config.rules)             and not (effect["kind"] == "threshold2" and worker_tokens(state.players[effect["player"]], "supply_")):
         return                                                          # nothing left to upgrade (or hire)
     if state.prompt is not None and state.prompt.kind == "effects":
         state.prompt.args["pending"].append(effect)
@@ -350,8 +350,11 @@ def move_options(state, p, e) -> list:
     return out
 
 
-def upgradable(p) -> list:
-    return [c.type for c in p.action_cards if c.level < 2]
+def upgradable(p, rules: dict | None = None) -> list:
+    """The action cards the player may upgrade now: level I cards, as far as the game's ruleset lets them (engine/ruleset.py: the forced order, the forbidden cards).
+    Every source of an upgrade goes through here (the pending effects `upgrade` / `threshold2`)."""
+    out = [c.type for c in p.action_cards if c.level < 2]
+    return ruleset.allowed_upgrades(rules, p, out) if rules else out
 
 
 def adapt_counts(state, p, e: dict) -> tuple:
@@ -377,7 +380,7 @@ def legal(state, e: dict, i: int, seat: int) -> list:
     if k == "gain_worker":                                  # the worker of the reputation track (space 8): the player takes it
         return [Action(seat, "choose_effect", {"index": i, "apply": "gain_worker"})] if worker_tokens(p, "supply_") else [Action(seat, "skip_effect", {"index": i})]
     if k in ("upgrade", "threshold2"):
-        out += [Action(seat, "choose_effect", {"index": i, "upgrade": t}) for t in upgradable(p)]
+        out += [Action(seat, "choose_effect", {"index": i, "upgrade": t}) for t in upgradable(p, state.config.rules)]
         if k == "threshold2" and worker_tokens(p, "supply_"):
             out.append(Action(seat, "choose_effect", {"index": i, "hire": True}))
         if not out or e.get("optional"):
@@ -463,6 +466,8 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
             c = next((c for c in p.action_cards if c.type == a.get("upgrade") and c.level < 2), None)
             if c is None:
                 raise fx.IllegalEffect("no such action card to upgrade")
+            if state.config.rules and c.type not in upgradable(p, state.config.rules):
+                raise fx.IllegalEffect(f"the rules of this game do not let {c.type} be upgraded now ({' '.join(ruleset.describe(state.config.rules))})")
             c.level = 2
             recorder.mark(state, "upgrade")  # (fork / sandbox: a board per log line, recorder.py)
     elif k == "threshold_bonus":

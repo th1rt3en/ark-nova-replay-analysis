@@ -21,8 +21,8 @@ This report lists every cloud service the site uses beyond the original replay s
   - the match page asked Cloud Run every 5 s, now it gets a push and asks once a minute;
   - the hourly reminder tick woke Cloud Run even with no tournament running, now it does not;
   - the series chat's push topic was dropped by the Worker.
-- **Not checked, possibly the largest hidden GCP cost:**
-  - every `gcloud run deploy --source` leaves a container image in Artifact Registry; nothing deletes them;
+- **Artifact Registry:** a cleanup rule keeps the 3 newest images per service (about 4–5 GB stored, ~$0.45 a month; section 6).
+- **Not checked:**
   - the BigQuery backup table of 2026-12-16 doubles the raw table's storage until it is dropped.
 
 ## 2. The services
@@ -153,7 +153,7 @@ Develop's own use is small next to these and is left out. It shares the same Goo
 
 ## 6. To check, in order of likely cost (each needs a read of the GCP project or the Cloudflare dashboard)
 
-1. **Artifact Registry.** Every source deploy of both services pushes an image to `cloud-run-source-deploy`, and nothing deletes the old ones. Storage is 0.5 GB free, then about $0.10 per GB-month. After many deploys this could be several dollars a month, more than everything in section 4 A. **Fix:** a cleanup policy that keeps the last 5–10 images per service.
+1. **Artifact Registry** (checked 2026-12-17). The repository `cloud-run-source-deploy` (us-central1) holds the images of every Cloud Run service and job of the project: the two of this site and the others (logs processing, player list, SETI, ...). It has a cleanup policy: `keep-3-latest` (the 3 newest versions of each image) + `delete-the-rest`, active (not a dry run). On 2026-12-17: 21 images, 4.2 GB, because the cleanup runs about once a day and develop had 6 images from that day. Steady state: at most 3 per service, about 4–5 GB, roughly $0.40–0.45 a month past the 0.5 GB free. The owner chose to keep 3 (a rollback to the last two revisions still works).
 2. **BigQuery storage.** The backup table of 2026-12-16 doubles the raw table's storage (10 GiB free, then about $0.023 per GB-month active, half that after 90 days). It can be dropped after 2026-12-23.
 3. **`replay_cache/` in GCS.** It grows by about 160 KB per table and code version: a replay plus its states. Every replay-code version leaves a full set behind. **Fix:** a lifecycle rule (delete after about 30 days). The bucket is shared, so it needs your go-ahead.
 4. **The real traffic.** The Cloud Run billing report and `INFORMATION_SCHEMA.JOBS` for BigQuery would replace the assumed traffic of section 4. The Cloudflare dashboard shows the Worker, DO and D1 counts directly.

@@ -128,3 +128,9 @@ The first custom mode is a game mode (`game_mode: "ark960"`, `engine/map_select.
 5. Custom variants: examples of what you want, and whether they have two levels.
 6. Custom maps: do they need an ability and notepad slots, and is the viewer rendering in scope?
 7. Randomization: mirrored layouts, bonus sources, extra constraints.
+
+## Built: the ruleset block and the upgrade rules (items 1 and 3, 2026-12-17)
+
+- `GameConfig.rules` (the option `rules` of `new_game`), normalized and checked by `engine/ruleset.py` (`normalize` is the linter: unknown flags, unknown cards, a card named twice, a card both forced and forbidden); the id is `ruleset_id` (R + a hash; '' for the standard game). The catalog of the foundation (item 2) is not needed yet: these flags read no card data.
+- `upgrade_order` (a list of action cards: the n-th upgrade must go to the n-th card while the list is not done; the next card is the first of the list not upgraded yet, so a card already upgraded by other means counts) and `no_upgrade`. `bonuses.upgradable(p, rules)` is the single filter, `bonuses.resolve` refuses another card.
+- Answers to the open questions: the Cards reputation cap keeps its printed rule (with Cards in `no_upgrade` reputation stays at 9 all game); one list for both players; the action card type, not a variant.

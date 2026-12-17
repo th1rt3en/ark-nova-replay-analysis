@@ -138,7 +138,7 @@
   const info = setup.body;
   if (['finished', 'conceded'].includes(info.status)) { location.replace('/end.html?game=' + game); return; }
   if (token && info.seat !== null && !info.named[info.seat]) {          // a seat that has not given its name yet
-    $('lobbytitle').textContent = 'Join game ' + game + (info.rated || info.peaceful ? ' (' + [...(info.rated ? ['rated'] : []), ...(info.peaceful ? ['peaceful mode'] : [])].join(', ') + ')' : '');
+    $('lobbytitle').textContent = 'Join game ' + game + (info.rated || info.peaceful ? ' (' + [...(info.rated ? ['rated'] : []), ...(info.peaceful ? ['peaceful mode'] : [])].join(', ') + ')' : '') + ((info.rules || []).length ? ' · ' + info.rules.join(' ') : '');
     const name = document.createElement('input'); name.type = 'text'; name.maxLength = 40; name.required = true; name.value = store('playerName') || '';
     if (info.rated) {                                                  // a rated game: the seat belongs to an account, its name is the account's
       const me = await whoAmI();

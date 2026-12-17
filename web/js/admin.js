@@ -471,6 +471,7 @@ async function loadTournament() {
 }
 
 async function loadTournaments() {
+  if (!tplList.length) loadTemplates();
   try {
     const d = await api('GET', '/tournaments');
     const sel = $('tpick');
@@ -483,11 +484,51 @@ $('tpick').onchange = () => { picked = $('tpick').value; seedInfo = null; loadTo
 $('newtour').onsubmit = async (e) => {
   e.preventDefault(); tsay('');
   try {
+    const cards = (id) => $(id).value.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    const rules = { ...(cards('torder').length ? { upgrade_order: cards('torder') } : {}), ...(cards('tnoup').length ? { no_upgrade: cards('tnoup') } : {}) };
     const t = await api('POST', '/tournaments', { name: $('tname').value.trim(), settings: { first_player: $('tfirst').value, marine_worlds: $('tmw').checked,
-      ...($('tuntimed').checked ? { time_control: 'none' } : {}) } });
+      ...($('tuntimed').checked ? { time_control: 'none' } : {}), ...(Object.keys(rules).length ? { rules } : {}) } });
+    $('torder').value = $('tnoup').value = '';
     picked = t.id; $('tname').value = ''; loadTournaments();
   } catch (err) { tsay(err.message); }
 };
+// ---- the template library (T9): a new tournament from a past one, with a preview of what its stages make for N players
+let tplList = [];
+async function loadTemplates() {
+  try {
+    tplList = (await api('GET', '/tournaments/templates')).templates;
+    $('tplkey').replaceChildren(el('option', { value: '' }, 'From a template...'), ...tplList.map((x) => el('option', { value: x.key }, `${x.name} (${x.stages.map((s) => s.name).join(' → ')})`)));
+  } catch (err) { $('fromtpl').hidden = true; return; }
+  $('fromtpl').hidden = false;
+}
+$('tplkey').onchange = () => {
+  const x = tplList.find((t) => t.key === $('tplkey').value);
+  $('tplnote').textContent = x ? x.note : '';
+  if (x && !$('tplplayers').value) $('tplplayers').placeholder = `Players (${x.players})`;
+  $('tplout').replaceChildren();
+};
+$('tplpreview').onclick = async () => {
+  tsay('');
+  const key = $('tplkey').value;
+  if (!key) { tsay('Choose a template.'); return; }
+  try {
+    const tpl = await api('GET', '/tournaments/templates/' + encodeURIComponent(key));
+    const players = Number($('tplplayers').value) || tpl.players;
+    const p = await api('POST', '/tournaments/preview', { stages: tpl.stages, players });
+    $('tplout').replaceChildren(el('table', { className: 'grid' }, el('tr', {}, ...['Stage', 'Players', 'Rounds', 'Series', 'Byes', 'Games (at most)', 'Most games for one player'].map((h) => el('th', {}, h))),
+      ...p.stages.map((x) => el('tr', {}, el('td', {}, x.name), el('td', {}, String(x.players)), el('td', {}, x.note || x.rounds.map((r) => `${r.name}: ${r.series}`).join(', ')),
+        el('td', {}, String(x.series)), el('td', {}, String(x.byes)), el('td', {}, String(x.games_most)), el('td', {}, String(x.per_player_games))))));
+  } catch (err) { tsay(err.message); }
+};
+$('fromtpl').onsubmit = async (e) => {
+  e.preventDefault(); tsay('');
+  if (!$('tplkey').value) { tsay('Choose a template.'); return; }
+  try {
+    const t = await api('POST', '/tournaments/from_template', { template: $('tplkey').value, name: $('tplname').value.trim() || null });
+    picked = t.id; $('tplname').value = ''; $('tplout').replaceChildren(); loadTournaments();
+  } catch (err) { tsay(err.message); }
+};
+
 // the map procedure of a new series (tournaments/mapproc.py `check`; empty: each game's engine draws its maps by the game mode)
 function procedureOf() {
   const type = $('ptype').value;

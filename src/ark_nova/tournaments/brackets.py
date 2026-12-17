@@ -48,7 +48,7 @@ def check_config(kind: str, cfg: dict, series_spec) -> dict:
     if not isinstance(cfg, dict):
         raise DrawError("bad_config", "config is an object.")
     out = {}
-    roles = ("default",) + {"single_elim": ("third_place",), "playoff": ("third_place",), "double_elim": ("upper", "lower", "grand_final")}.get(kind, ())
+    roles = ("default",) + {"single_elim": ("final", "third_place"), "playoff": ("final", "third_place"), "double_elim": ("upper", "lower", "grand_final")}.get(kind, ())
     fmts = cfg.get("formats") or {}
     if not isinstance(fmts, dict) or set(fmts) - set(roles):
         raise DrawError("bad_config", f"formats has the keys {', '.join(roles)}.")
@@ -76,7 +76,13 @@ def check_config(kind: str, cfg: dict, series_spec) -> dict:
         except standings.StandingsError as e:
             raise DrawError(e.code, e.message) from None
     if cfg.get("maps") is not None:
-        out["maps"] = cfg["maps"]                                             # (checked by the service, with the stage's settings)
+        maps = cfg["maps"]                                                     # (checked by the service, with the stage's settings)
+        if isinstance(maps, dict) and "type" not in maps:                      # (a procedure per role: {"default": {...}, "lower": {...}})
+            if not maps or set(maps) - set(roles):
+                raise DrawError("bad_config", f"maps is a map procedure, or one per role: {', '.join(roles)}.")
+        out["maps"] = maps
+    if cfg.get("games") is not None:
+        out["games"] = cfg["games"]                                            # (the settings of game n of every series: checked by model.check_stage)
     if kind == "round_robin":
         if cfg.get("groups") is not None and cfg.get("group_size") is not None:
             raise DrawError("bad_config", "Give the number of groups or their size, not both.")
@@ -280,7 +286,7 @@ def single_elim(n: int, third_place: bool, prefix: str = "U", name: Optional[str
                 a, b = (_e(s1 - 1) if s1 <= n else {"bye": True}), (_e(s2 - 1) if s2 <= n else {"bye": True})
             else:
                 a, b = _w(f"{prefix}{r - 1}M{2 * j + 1}"), _w(f"{prefix}{r - 1}M{2 * j + 2}")
-            items.append({"key": key, "round": r, "a": a, "b": b, "label": rounds[-1] + (f" {j + 1}" if count > 1 else ""), "role": "upper" if name else "default"})
+            items.append({"key": key, "round": r, "a": a, "b": b, "label": rounds[-1] + (f" {j + 1}" if count > 1 else ""), "role": "upper" if name else "final" if r == k else "default"})
     if third_place and k >= 2:
         rounds.append("Third place")
         items.append({"key": "P3", "round": k + 1, "a": _l(f"{prefix}{k - 1}M1"), "b": _l(f"{prefix}{k - 1}M2"), "label": "Third place", "role": "third_place"})

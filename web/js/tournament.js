@@ -59,12 +59,20 @@ function fmtText(f) {
   if (f.head_start) t += `, the ${f.head_start.slot === 'a' ? 'better-placed / upper-bracket' : 'second'} player starts ${f.head_start.wins}-0`;
   return t;
 }
+const CARD = { animals: 'Animals', build: 'Build', cards: 'Cards', sponsors: 'Sponsors', association: 'Association' };
+function rulesText(r = {}) {
+  const out = [];
+  const order = r.upgrade_order || [];
+  if (order.length) out.push(`the upgrades must go to ${order.map((t) => CARD[t] || t).join(', then ')} first (nothing else can be upgraded before)`);
+  if ((r.no_upgrade || []).length) out.push(`${r.no_upgrade.map((t) => CARD[t] || t).join(', ')} cannot be upgraded`);
+  return out;
+}
 function settingsText(s = {}) {
   const tc = s.time_control === 'none' ? 'no clock' : s.time_control ? (s.time_control.speed ? `the ${s.time_control.speed} time control` : `${Math.round(s.time_control.start / 60)} min + ${s.time_control.increment} s a turn`) : 'the normal time control';
   const mo = s.map_options || {};
   const packs = ['the base maps', mo.pack1 && 'Map Pack 1', mo.pack2 && 'Map Pack 2', mo.bdw && 'the Board Design Workshop maps', mo.alt === 'include' && 'the alternative maps'].filter(Boolean);
   return [s.marine_worlds === true ? 'With Marine Worlds' : s.marine_worlds === 'coin' ? 'Marine Worlds or not by a coin flip' : 'Without Marine Worlds', MODE[s.game_mode] || '', tc,
-    s.peaceful ? 'peaceful mode (the hostile animals use their peaceful effects)' : '', `maps from ${packs.join(', ')}${mo.alt === 'replace' ? ' (the alternative maps in place of 1-8)' : ''}`,
+    s.peaceful ? 'peaceful mode (the hostile animals use their peaceful effects)' : '', ...rulesText(s.rules), `maps from ${packs.join(', ')}${mo.alt === 'replace' ? ' (the alternative maps in place of 1-8)' : ''}`,
     { player_a: 'the first player of game 1 is the first-named player', white: 'White goes first in game 1', random: 'the first player of game 1 is drawn' }[s.first_player || 'random'],
     'later games alternate', 'every game is rated', 'a true tie goes to the player who went second'].filter(Boolean).join('; ') + '.';
 }

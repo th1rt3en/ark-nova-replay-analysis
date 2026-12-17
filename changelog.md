@@ -7757,3 +7757,13 @@ Owner, 2026-12-13: "Optimize this so it doesn't eat all the gcp/cloudflare quota
 - **Push for the match page** (cost, 2026-12-17): `match.js` listens to `match:<id>` and `series:<id>` on the push socket (`onPush`) and asks only every 60 s while the socket is open (`SAFETY_MS`; 5 s without one, as before); a tab coming back into view asks at once. The service announces every change of a match or series document. The Worker's hub (`lobbies.ts`) now takes the topics `chat:TS7`, `match:TM12`, `series:TS7` (it took only E / L ids, so the series chat heard nothing and waited for its 30 s safety poll).
 - **The hourly tick** wakes Cloud Run only when a series is open (`cron.ts tick` reads D1 first).
 - **The tournament page reads each kind of document once** (server side, `_ReadMemo`): no change to the JSON.
+
+## 159. Rule flags of a tournament (work package T8)
+
+- `web/admin.html` / `js/admin.js`: the new-tournament form has **Upgrades first** (`#torder`, e.g. `build` or `build animals`) and **No upgrade** (`#tnoup`), sent as `settings.rules` {upgrade_order, no_upgrade}.
+- `js/tournament.js` (`rulesText`) and `js/match.js` write the rules with the other settings; `js/play-page.js` adds the game's `rules` sentences (from `/api/games/{id}`) to the join title.
+- In the game nothing new is drawn: an upgrade prompt simply offers only the allowed cards (the engine's legal actions).
+
+## 160. Tournament templates (work package T9)
+
+- `web/admin.html` / `js/admin.js`: under the new-tournament form, **From a template** (`#fromtpl`: `#tplkey` the template, `#tplname`, `#tplplayers`, **Preview** `#tplpreview` -> `#tplout`, **Create from template**); `#tplnote` shows what the template does differently from the past tournament. The list is loaded with the tournaments (`loadTemplates`, hidden for a non-admin).

@@ -145,6 +145,15 @@ def check_stage(raw, check_settings) -> dict:
             config = brackets.check_config(kind, config, series_spec)
         except brackets.DrawError as e:
             raise ModelError(e.code, e.message) from None
+    if isinstance(config.get("games"), dict):                                 # (the settings of game n of every series of the stage; marine_worlds may be "coin")
+        games = {}
+        for n, v in config["games"].items():
+            if not str(n).isdigit() or not 1 <= int(n) <= MAX_GAMES:
+                raise ModelError("bad_stage", f"games is {{\"1\": settings, ...}} for games 1 to {MAX_GAMES}.")
+            games[str(int(n))] = check_settings(v, allow_coin=True)
+        config = {**config, "games": games}
+    elif config.get("games") is not None:
+        raise ModelError("bad_stage", 'games is {"1": settings, ...}.')
     return {"type": kind, "name": _text(raw.get("name"), "stage name", True), "config": config, "settings": check_settings(raw.get("settings")),
             "rounds": check_rounds(raw.get("rounds"), check_settings)}
 

@@ -38,6 +38,19 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     async def create_tournament(request: Request):
         return await act(request, matches.create_tournament, body_keys=("name", "settings", "registration"))
 
+    @app.get("/api/tournaments/templates")
+    async def template_list(request: Request):
+        return JSONResponse({"templates": await run_in_threadpool(matches.template_list, await who(request))}, headers=NO_STORE)
+
+    @app.get("/api/tournaments/templates/{key}")
+    async def template(request: Request, key: str):
+        return JSONResponse(await run_in_threadpool(matches.template, await who(request), key), headers=NO_STORE)
+
+    @app.post("/api/tournaments/from_template")
+    async def from_template(request: Request):
+        """{template, name, registration}: a new tournament with the template's settings and stages."""
+        return await act(request, matches.create_from_template, body_keys=("template", "name", "registration"))
+
     @app.post("/api/tournaments/preview")
     async def preview_stages(request: Request):
         """{stages: [{type, name, config}], players}: what the stages would make (admins; nothing is stored)."""
