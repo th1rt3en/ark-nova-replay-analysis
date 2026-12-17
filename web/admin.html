@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/css/park-fonts.css">
 <link rel="stylesheet" href="/css/poster-page.css">
 <link rel="stylesheet" href="/css/poster-content.css">
+<link rel="stylesheet" href="/css/admin_wizard.css">
 <style>
 /* the account picker of the Roles tab (js/admin.js): the matches as you type */
 .picker { position: relative; display: inline-block; }
@@ -36,13 +37,6 @@
 .admintabs button { padding: .35rem 1.1rem .4rem; border: 3px solid var(--ink, #17262b); border-radius: 999px; background: var(--paper, #fff8e6); color: var(--ink, #17262b);
   box-shadow: 0 3px 0 var(--ink, #17262b); font: 700 16px 'Park Label', system-ui, sans-serif; cursor: pointer; }
 body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-selected="true"] { background: var(--sun, #f07030); color: #fff; text-shadow: 0 2px 0 rgba(23, 38, 43, .45); }
-.wizard { border: 1px solid rgba(0, 0, 0, .25); border-radius: 8px; padding: .5rem 1rem; margin: .5rem 0; background: rgba(255, 255, 255, .45); }
-.wzsteps { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding-left: 1.2rem; margin: .25rem 0; font-size: .9em; }
-.wzsteps li { opacity: .6; } .wzsteps li.on { opacity: 1; font-weight: bold; } .wzsteps li.done { opacity: .85; }
-.wzrow { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; margin: .45rem 0; }
-.wizard label { display: inline-flex; gap: .35rem; align-items: center; }
-.wizard .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-.wizard .err { color: #a3221a; }
 </style>
 </head>
 <body class="landing poster m-editor">
@@ -113,7 +107,7 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
     <button type="button" id="tplpreview">Preview</button>
     <button type="submit" class="go">Create from template</button>
   </form>
-  <p><button type="button" id="wzopen">New tournament, step by step...</button></p>
+  <div class="wzopenbox"><button type="button" class="go" id="wzopen">New tournament, step by step</button><span class="muted small">Stages, formats, maps, rules and sign-up, checked as you go.</span></div>
   <div id="wizard" class="wizard" hidden></div>
   <p id="tplnote" class="muted small"></p>
   <div id="tplout"></div>
