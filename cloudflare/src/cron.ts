@@ -9,7 +9,7 @@ const WAITS_S = [0, 10, 30];                                  // seconds before 
 export const TICK_PATH = "/internal/tournaments/tick";
 export const HOURLY = "0 * * * *";
 
-type CronEnv = { INTERNAL_SECRET?: string; CLOUD_RUN_URL?: string };
+type CronEnv = { INTERNAL_SECRET?: string; CLOUD_RUN_URL?: string; DB?: D1Database };
 type Sleep = (ms: number) => Promise<void>;
 
 async function signedPost(env: CronEnv, path: string, label: string, fetchImpl: typeof fetch, sleep: Sleep): Promise<boolean> {
@@ -33,6 +33,16 @@ export async function rollover(env: CronEnv, fetchImpl: typeof fetch = fetch, sl
     return signedPost(env, ROLLOVER_PATH, "rollover", fetchImpl, sleep);
 }
 
+// Cloud Run is only woken when a series is open (one indexed read of D1, where the tournament documents live: migration 0007): with no tournament running the tick
+// costs one Worker request and nothing on Cloud Run (a wake there bills its whole start-up, ~720 a month otherwise). A failed read wakes it anyway.
 export async function tick(env: CronEnv, fetchImpl: typeof fetch = fetch, sleep: Sleep = realSleep): Promise<boolean> {
+    if (env.DB) {
+        try {
+            const open = await env.DB.prepare("SELECT 1 FROM tournament_docs WHERE kind = 'series' AND status = 'open' LIMIT 1").first();
+            if (!open) return true;
+        } catch (e) {
+            console.log(`tournament tick: D1 read failed (${e}), asking Cloud Run anyway`);
+        }
+    }
     return signedPost(env, TICK_PATH, "tournament tick", fetchImpl, sleep);
 }

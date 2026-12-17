@@ -53,4 +53,17 @@ describe("the hourly tournament tick", () => {
         expect(seen.map((r) => r.url)).toEqual(["https://run.example" + TICK_PATH]);
         expect(await verify("test-secret", seen[0], TICK_PATH)).toBe(true);
     });
+
+    it("does not wake Cloud Run when no series is open", async () => {
+        const db = (row: unknown) => ({ prepare: () => ({ first: async () => row }) }) as unknown as D1Database;
+        let calls = 0;
+        const post = async () => { calls++; return new Response('{"sent":0}'); };
+        expect(await tick({ ...env, DB: db(null) }, post, noSleep)).toBe(true);
+        expect(calls).toBe(0);
+        expect(await tick({ ...env, DB: db({ 1: 1 }) }, post, noSleep)).toBe(true);
+        expect(calls).toBe(1);
+        const broken = { prepare: () => { throw new Error("D1 down"); } } as unknown as D1Database;
+        expect(await tick({ ...env, DB: broken }, post, noSleep)).toBe(true);
+        expect(calls).toBe(2);
+    });
 });

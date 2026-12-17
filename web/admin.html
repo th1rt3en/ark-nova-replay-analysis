@@ -136,8 +136,11 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
     <select id="spoints" title="Round robin / league: the points"><option value="auto">Points: by the format</option><option value="series">Points: 1 per series won</option><option value="games">Points: 1 per game won</option></select>
     <input id="stb" placeholder="Tiebreakers: series_wins game_diff h2h sb_series" size="40" maxlength="200" title="Round robin / league, in order: series_wins, game_diff, game_wins, h2h, sb_series, sb_game, buchholz, tiebreak_match, coin">
     <label title="Every series of the stage uses the map procedure set in the series form below"><input type="checkbox" id="smaps"> Maps as in the series row</label>
+    <input id="spreviewn" type="number" min="2" max="1024" placeholder="Players" title="Preview: the number of players (empty = the entrants)" style="width:6em">
+    <button type="button" id="spreview" title="What the stages so far and this one would make: rounds, series, byes, games (nothing is created)">Preview</button>
     <button type="submit" class="go">Add stage</button>
   </form>
+  <div id="stagepreview"></div>
   <div id="tstages"></div>
   <h3>Entrants</h3>
   <p class="muted small">The players sign up themselves on the public page. Adding a player here is an exception (it ignores the sign-up dates and the cap).</p>

@@ -38,6 +38,16 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     async def create_tournament(request: Request):
         return await act(request, matches.create_tournament, body_keys=("name", "settings", "registration"))
 
+    @app.post("/api/tournaments/preview")
+    async def preview_stages(request: Request):
+        """{stages: [{type, name, config}], players}: what the stages would make (admins; nothing is stored)."""
+        return await act(request, matches.preview_stages, body_keys=("stages", "players"))
+
+    @app.get("/api/tournaments/mine")
+    async def my_tournaments(request: Request):
+        """The viewer's series that are not over, with the next thing to do, and their tournaments (declared before /{tournament_id})."""
+        return JSONResponse(await run_in_threadpool(matches.my_tournaments, await who(request)), headers=NO_STORE)
+
     @app.get("/api/tournaments/{tournament_id}")
     async def get_tournament(request: Request, tournament_id: str):
         return JSONResponse(await run_in_threadpool(matches.of_tournament, tournament_id, await who(request)), headers=NO_STORE)

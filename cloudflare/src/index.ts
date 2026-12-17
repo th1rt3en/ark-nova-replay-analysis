@@ -4,7 +4,7 @@
 //   /internal/counter/<next|ensure>   -> the id counter, same rule
 //   /lobbies-ws?ticket=<ticket>       -> the Lobbies Durable Object's WebSocket (pushes; the ticket is made by Cloud Run, see auth.ts verifyTicket)
 //   /internal/lobbies/<op>            -> the lobbies of the custom games (the Lobbies Durable Object), same rule
-//   /internal/chat/<L12|E7>/<post|list> -> the chat of a lobby or a table (the Chat Durable Object of the room), same rule
+//   /internal/chat/<L12|E7|TS12>/<post|list> -> the chat of a lobby or a table (the Chat Durable Object of the room), same rule
 //   /internal/store/<op>              -> the accounts and mini game tables in D1 (src/store.ts), same signature rule
 //   /internal/mail/send               -> one account email (confirmation, password reset), sent with the send_email binding (src/mail.ts), same signature rule
 //   /presence                         -> a page's anonymous heartbeat (the Presence Durable Object, src/presence.ts); Cloud Run is not involved
@@ -112,7 +112,7 @@ export default {
             return env.LOBBIES.get(env.LOBBIES.idFromName("lobbies")).fetch(rewrite(request, "/" + m[1], ""));
         }
 
-        m = /^\/internal\/chat\/([EL]\d{1,9})\/(post|list)$/.exec(path);          // the chat of a lobby or a table: one Durable Object per room (src/chat.ts)
+        m = /^\/internal\/chat\/((?:E|L|TS)\d{1,9})\/(post|list)$/.exec(path);          // the chat of a lobby or a table: one Durable Object per room (src/chat.ts)
         if (m) {
             if (request.method !== "POST") return json({ status: "error", message: "wrong method" }, 405);
             if (!(await verify(env.INTERNAL_SECRET, request, path))) return json({ status: "error", message: "forbidden" }, 403);

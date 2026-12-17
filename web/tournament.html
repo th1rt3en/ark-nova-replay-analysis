@@ -16,6 +16,15 @@
   table.standings { border-collapse: collapse; margin: 4px 0; font-variant-numeric: tabular-nums; }
   table.standings th, table.standings td { padding: 3px 10px; border-bottom: 1px solid rgba(0, 0, 0, 0.12); text-align: right; }
   table.standings th:nth-child(2), table.standings td:nth-child(2), table.standings th:last-child, table.standings td:last-child { text-align: left; }
+  .bracket { display: flex; gap: 18px; overflow-x: auto; padding: 4px 0 10px; }
+  .bcol { display: flex; flex-direction: column; justify-content: space-around; gap: 8px; min-width: 190px; }
+  .bcol h4 { margin: 0 0 4px; font-size: 0.9em; }
+  .bbox { border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 6px; padding: 4px 8px; background: rgba(255, 255, 255, 0.55); }
+  .bbox a { text-decoration: none; color: inherit; }
+  .bline { display: flex; justify-content: space-between; gap: 8px; }
+  .bline.win { font-weight: bold; }
+  .bline.tbd { opacity: 0.6; font-style: italic; }
+  .games { margin: 2px 0 6px 1.2em; font-size: 0.92em; }
 </style>
 </head>
 <body class="landing poster m-editor">
@@ -24,6 +33,11 @@
 <h1 id="title">Tournaments</h1>
 <p class="muted" id="sub"></p>
 <p class="msg" id="msg" role="alert"></p>
+
+<section id="minebox" hidden>
+  <h2>Your series</h2>
+  <div id="mine"></div>
+</section>
 
 <section id="listbox" hidden>
   <div id="list"></div>
@@ -38,6 +52,8 @@
     <input id="avail" placeholder="When you can play, e.g. evenings CET, weekends any time" size="50" maxlength="200">
     <button type="submit">Save</button>
   </form>
+  <h2>Rules</h2>
+  <div id="rules"></div>
   <h2>Entrants</h2>
   <div id="entrants"></div>
   <h2>Stages</h2>

@@ -112,7 +112,7 @@ export class Lobbies extends DurableObject<Env> {
         try { data = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message)); } catch { return; }
         if (data && Array.isArray(data.sub)) {                                                    // {sub: ["list", "lobby:L3", "chat:L3"]}: what this page wants to hear about
             const at = (ws.deserializeAttachment() ?? { id: null, name: null, topics: [] }) as Attachment;
-            at.topics = data.sub.filter((t: unknown) => typeof t === "string" && /^[a-z]+(:[EL]\d{1,9})?$/.test(t)).slice(0, 10);
+            at.topics = data.sub.filter((t: unknown) => typeof t === "string" && /^[a-z]+(:(?:E|L|TS|TM)\d{1,9})?$/.test(t)).slice(0, 10);
             ws.serializeAttachment(at);
         }
     }
@@ -206,7 +206,7 @@ export class Lobbies extends DurableObject<Env> {
 
     /** Somebody else's page wants the topic's sockets woken (Cloud Run tells it that a chat message was written). */
     private notify(topic: string): any {
-        if (typeof topic === "string" && /^[a-z]+:[EL]\d{1,9}$/.test(topic)) this.push(topic);
+        if (typeof topic === "string" && /^[a-z]+:(?:E|L|TS|TM)\d{1,9}$/.test(topic)) this.push(topic);
         return { ok: true };
     }
 

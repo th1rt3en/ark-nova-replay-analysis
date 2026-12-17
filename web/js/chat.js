@@ -1,4 +1,4 @@
-// [module] The chat of a lobby or a table: a list of messages and a line to write one (docs: src/ark_nova/live/chat.py). `mountChat(root, { kind: 'tables' | 'lobbies', id, token })` polls
+// [module] The chat of a lobby or a table: a list of messages and a line to write one (docs: src/ark_nova/live/chat.py). `mountChat(root, { kind: 'tables' | 'lobbies' | 'series', id, token })` polls
 // `GET /api/chat/<kind>/<id>?since=<seq>` every few seconds and sends with `POST`. A player of a table writes with the seat token; a spectator must be logged in (the server says so,
 // the page then offers the log-in button of the account widget); the messages of spectators are marked. Texts are shown as plain text, never as HTML.
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -24,7 +24,7 @@ export function mountChat(root, { kind, id, token = null, onUnread = () => {} })
   }
   function add(m) {
     const row = el('div', { className: 'chatmsg ' + m.kind + (m.seat !== null ? ' seat' + m.seat : '') });
-    row.append(el('span', { className: 'chattime' }, hhmm(m.at)), ' ', el('b', { className: 'chatname' }, m.name), m.kind === 'spectator' ? el('i', { className: 'chattag' }, ' (spectator)') : '', ': ', el('span', { className: 'chattext' }, m.text));
+    row.append(el('span', { className: 'chattime' }, hhmm(m.at)), ' ', el('b', { className: 'chatname' }, m.name), m.kind === 'spectator' ? el('i', { className: 'chattag' }, ' (spectator)') : m.kind === 'admin' ? el('i', { className: 'chattag' }, ' (admin)') : '', ': ', el('span', { className: 'chattext' }, m.text));
     list.append(row);
   }
   async function poll() {

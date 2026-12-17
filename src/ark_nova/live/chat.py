@@ -20,7 +20,8 @@ from ark_nova import workerhttp
 MAX_TEXT = 500
 MIN_GAP_MS = 800
 KEEP = 300
-ROOM = re.compile(r"^[EL]\d{1,9}$")
+ROOM = re.compile(r"^(E|L|TS)\d{1,9}$")
+SERIES_KEEP_DAYS = 30                   # (a series chat lives while the players arrange their games: kept 30 days after the last message)
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
@@ -45,7 +46,7 @@ class MemoryChat:
                 return {"messages": [m for m in box["messages"] if m["seq"] > since][:200], "last": box["seq"]}
             text = _CONTROL.sub(" ", str(args.get("text") or "")).strip()
             name = str(args.get("name") or "")[:40]
-            if not text or len(text) > MAX_TEXT or not name or args.get("kind") not in ("player", "spectator"):
+            if not text or len(text) > MAX_TEXT or not name or args.get("kind") not in ("player", "spectator", "admin"):
                 raise ChatError(f"Write a message of 1 to {MAX_TEXT} characters.", 422, "bad_message")
             now = int(self.clock() * 1000)
             key = (room, args.get("sender"))
@@ -89,6 +90,7 @@ class ChatService:
     def __init__(self, live, lobbies, store=None):
         self.live, self.lobbies = live, lobbies
         self.store = store or MemoryChat()
+        self.series_access = None                                          # (series id, account) -> {"name", "kind": player | admin} or raises: `MatchService.chat_access`
 
     @staticmethod
     def _clean(text) -> str:
@@ -134,6 +136,30 @@ class ChatService:
         kind = "player" if view["is_member"] else "spectator"             # (a visitor of the lobby who has not taken a seat is a spectator)
         out = self.store.call(lobby_id, "post", text=text, sender=f"acct{account.id}", name=account.username, kind=kind, seat=view["my_seat"])
         self._announce(lobby_id)
+        return out
+
+    # ---- a tournament series: private to its two players and the admins (docs/tournament_revamp_plan.md section 12) ------------------------
+    def _series(self, series_id: str, account) -> dict:
+        if account is None:
+            raise ChatError("Log in first.", 401, "login_needed")
+        if self.series_access is None:
+            raise ChatError("Tournaments are not available here.", 404, "no_series")
+        try:
+            return self.series_access(series_id, account)
+        except Exception as e:                                               # (the tournament's own error: 403 for a stranger, 404 for no such series)
+            if isinstance(getattr(e, "status", None), int) and getattr(e, "code", None):
+                raise ChatError(getattr(e, "message", str(e)), e.status, e.code) from e
+            raise
+
+    def read_series(self, series_id: str, account, since: int) -> dict:
+        self._series(series_id, account)
+        return self.store.call(series_id, "list", since=since)
+
+    def post_series(self, series_id: str, account, text) -> dict:
+        text = self._clean(text)
+        who = self._series(series_id, account)
+        out = self.store.call(series_id, "post", text=text, sender=f"acct{account.id}", name=who["name"], kind=who["kind"], seat=who.get("seat"), keep_days=SERIES_KEEP_DAYS)
+        self._announce(series_id)
         return out
 
     def _announce(self, room: str) -> None:

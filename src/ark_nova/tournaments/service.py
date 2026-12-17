@@ -27,8 +27,11 @@ ones are kept or annulled as the admin says), put a reserve in (`replace_player`
 for it while they have not started; a started one is marked `affected` and the admin keeps it or plays it again (`resolve_affected`); nothing chains by itself. Deadlines
 per round or per series; `overdue` lists what is behind; `tick` (the Worker's hourly cron) sends the reminders once each. Ratings always follow the games as played.
 """
+import copy
 import random
 import secrets
+import threading
+from contextlib import contextmanager
 import time
 from types import SimpleNamespace
 from datetime import datetime, timezone
@@ -47,6 +50,10 @@ OLD_SETTING_KEYS = ("bdw_maps",)            # taken and folded into map_options.
 FIRST_PLAYER = ("random", "player_a", "white")      # white: the series' White (the map procedure's `white` rule) goes first in game 1
 MAX_TEXT = 80
 SimpleAcc = lambda account_id: SimpleNamespace(id=account_id)          # noqa: E731  (who made a document, for `_new_match`)
+
+
+STAGE_NAMES = {"round_robin": "Round robin", "league": "League", "single_elim": "Single elimination", "double_elim": "Double elimination", "playoff": "Playoff",
+               "determination": "Determination", "tiebreak": "Tiebreak"}
 
 
 class TournamentError(Exception):
@@ -149,13 +156,62 @@ def _proc(fn, *args, **kw):
         raise TournamentError(422 if e.code not in ("no_step", "wrong_step", "not_your_step") else 409, e.code, e.message) from None
 
 
+class _ReadMemo:
+    """The document store with a read memo for one big read (the tournament page, "my tournaments"): inside `reading()` every document is read from the store once and
+    each `list` fills the memo, so a page of 56 series and 168 games makes a handful of store calls instead of ~1,300 (each one a round trip to D1 in production). Per
+    thread (the routes run in a thread pool); a write drops the memo of the thread that writes. Hands out copies, so a caller that changes a document changes no other."""
+
+    def __init__(self, docs):
+        self._docs, self._local = docs, threading.local()
+
+    def __getattr__(self, name):
+        return getattr(self._docs, name)
+
+    def _memo(self):
+        return getattr(self._local, "memo", None)
+
+    @contextmanager
+    def reading(self):
+        if self._memo() is not None:                                      # (nested: the outer read keeps its memo)
+            yield
+            return
+        self._local.memo, self._local.names = {}, {}
+        try:
+            yield
+        finally:
+            self._local.memo = self._local.names = None
+
+    def get(self, kind, doc_id):
+        memo = self._memo()
+        if memo is None:
+            return self._docs.get(kind, doc_id)
+        if (kind, doc_id) not in memo:
+            memo[(kind, doc_id)] = self._docs.get(kind, doc_id)
+        return copy.deepcopy(memo[(kind, doc_id)])
+
+    def list(self, kind, *args, **kw):
+        memo = self._memo()
+        rows = self._docs.list(kind, *args, **kw)
+        if memo is not None:
+            for doc, ver in rows:
+                memo[(kind, doc["id"])] = (doc, ver)
+            return copy.deepcopy(rows)
+        return rows
+
+    def put(self, kind, doc_id, *args, **kw):
+        if self._memo() is not None:
+            self._local.memo.clear()
+        return self._docs.put(kind, doc_id, *args, **kw)
+
+
 class MatchService:
     def __init__(self, docs: DocStore, accounts_store, roles, live=None, notify: Optional[Callable[[str, dict], None]] = None, clock: Optional[Callable[[], float]] = None):
-        self.docs, self.accounts, self.roles, self.live = docs, accounts_store, roles, live
+        self.docs, self.accounts, self.roles, self.live = _ReadMemo(docs), accounts_store, roles, live
         self.notify = notify                                               # (account id, notice) -> None: the one-shot notices of the pages
         self.clock = clock or time.time
         self.rand = random.SystemRandom()                                  # (the map draws: bans, random maps; tests may set a seeded Random)
         self.casters = None                                                # the caster registrations (`tournaments/casters.py` CasterService sets itself here)
+        self.changed = None                                                # topic -> None: says on the pages' push hub that a match ("match:TM12") or a series ("series:TS7") changed
         self.bga_history = None                                            # (player ids, start, end) -> {id: {peak, current}}: `seeding.BigQueryEloHistory` when BigQuery is set up
         self.seasons = seeding.seasons                                     # () -> BGA's seasons
         if live is not None:
@@ -216,6 +272,11 @@ class MatchService:
             if new is None:
                 return doc
             if self.docs.put(kind, doc_id, new, ver, self._now_iso()) is not None:
+                if kind in ("match", "series") and self.changed is not None:  # (the match page listens instead of asking every few seconds)
+                    try:
+                        self.changed(f"{kind}:{doc_id}")
+                    except Exception:                                     # noqa: BLE001 (a page that is not told asks again within the minute)
+                        pass
                 return new
         raise TournamentError(409, "busy", "The match kept changing: try again.")
 
@@ -224,7 +285,14 @@ class MatchService:
 
     def _names(self, ids) -> dict:
         ids = sorted({i for i in ids if i})
-        return self.accounts.usernames(ids) if ids else {}
+        known = getattr(self.docs._local, "names", None)                 # (inside `reading()`: each name is asked once)
+        if known is None:
+            return self.accounts.usernames(ids) if ids else {}
+        missing = [i for i in ids if i not in known]
+        if missing:
+            got = self.accounts.usernames(missing)
+            known.update({i: got.get(i) for i in missing})
+        return {i: known[i] for i in ids if known.get(i) is not None}
 
     # ---- tournaments --------------------------------------------------------------------------------------------------------------------
     def create_tournament(self, acc, name, settings=None, registration=None) -> dict:
@@ -932,6 +1000,10 @@ class MatchService:
 
     # ---- reading ---------------------------------------------------------------------------------------------------------------------------
     def view(self, match_id, acc=None) -> dict:
+        with self.docs.reading():
+            return self._view(match_id, acc)
+
+    def _view(self, match_id, acc=None) -> dict:
         """What the match page shows (public: nothing in it is secret), with what the viewer may do."""
         m, _ = self._get("match", match_id)
         t = (self.docs.get("tournament", m["tournament_id"]) or ({}, 0))[0]
@@ -968,6 +1040,10 @@ class MatchService:
                 "you": {"side": side, "admin": is_admin, "can_ready": side is not None and m["status"] == "open" and not (maps and maps.get("step")) and not (maps and not (maps.get("game") or {}).get("maps")), "can_set_time": (side is not None or is_admin) and m["status"] in ("open", "waiting")}}
 
     def series_view(self, series_id) -> dict:
+        with self.docs.reading():
+            return self._series_view(series_id)
+
+    def _series_view(self, series_id) -> dict:
         """A series with its games. The coin of a game is shown once the game before it has ended (its game is open or played), never before (plan T1)."""
         s, _ = self._get("series", series_id)
         matches = [self.view(mid) for mid in s["match_ids"]]
@@ -977,6 +1053,76 @@ class MatchService:
                 "annulled": bool(s.get("annulled")), "maps": mapproc.public(s.get("mapstate"), len(s["match_ids"])), "spec": model.spec_of(s), "coins": {n: c for n, c in (s.get("coins") or {}).items() if n in shown},
                 "players": {x: {"id": s["account_" + x], "username": names.get(s["account_" + x], "")} if s["account_" + x] else None for x in ("a", "b")}, "matches": matches}
 
+    MAP_VERB = {"ban": "Ban a map", "pick": "Pick a map", "offer": "Offer two maps", "take": "Take one of the two maps on offer"}
+
+    def _next_action(self, s: dict, side: str, now: str) -> dict:
+        """What the player of `side` has to do next in a series (the "my tournaments" view): {kind, text, match, time?}."""
+        other = mapproc.other(side)
+        opp = self._names([s.get("account_" + other)]).get(s.get("account_" + other), "your opponent")
+        if s["status"] == "pending":
+            return {"kind": "wait", "text": "Waiting for your opponent: the series before is still being played."}
+        ms = [(self.docs.get("match", mid) or ({}, 0))[0] for mid in s["match_ids"]]
+        cur = next((m for m in ms if m.get("status") in ("starting", "started")), None) or next((m for m in ms if m.get("status") == "open"), None)
+        if cur is None:
+            return {"kind": "wait", "text": "Nothing to do."}
+        if cur["status"] in ("starting", "started"):
+            return {"kind": "play", "text": "Your game is on: go to your table.", "match": cur["id"], "game_id": cur.get("game_id")}
+        if s.get("mapstate"):
+            step = mapproc.waiting(s["mapstate"], cur["game_no"])
+            if step:
+                if step["kind"] == "admin":
+                    return {"kind": "wait", "text": "Waiting for an admin to set the maps.", "match": cur["id"]}
+                mine = side in (step.get("sides") or [step.get("side")])
+                if mine:
+                    return {"kind": "map", "step": step["kind"], "text": self.MAP_VERB[step["kind"]] + ".", "match": cur["id"]}
+                return {"kind": "wait", "text": f"Waiting for {opp}: {self.MAP_VERB[step['kind']].lower()}.", "match": cur["id"]}
+        t = cur.get("match_time")
+        if not t:
+            return {"kind": "time", "text": "Propose a time.", "match": cur["id"]}
+        if not cur["time_confirmed"].get(side):
+            return {"kind": "confirm", "text": "Confirm the time {time}.", "time": t, "match": cur["id"]}
+        if not all(cur["time_confirmed"].values()):
+            return {"kind": "wait", "text": f"Waiting for {opp} to confirm {{time}}.", "time": t, "match": cur["id"]}
+        if t[:16] > now[:16]:
+            return {"kind": "soon", "text": "Your game starts {time}.", "time": t, "match": cur["id"]}
+        return {"kind": "ready", "text": "It is time: press Ready.", "match": cur["id"]}
+
+    def my_tournaments(self, acc) -> dict:
+        """The series of a player that are not over, with the next thing to do, and the tournaments they are an entrant of."""
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        with self.docs.reading():
+            return self._my_tournaments(acc)
+
+    def _my_tournaments(self, acc) -> dict:
+        now = self._now_iso()
+        rows = []
+        tours = {}
+        for t in self.tournaments():
+            for d, _ in self.docs.list("series", tournament_id=t["id"]):
+                side = "a" if d.get("account_a") == acc.id else "b" if d.get("account_b") == acc.id else None
+                if side is None or d["status"] not in ("pending", "open"):
+                    continue
+                other = d.get("account_" + mapproc.other(side))
+                rows.append({"tournament": {"id": t["id"], "name": t["name"]}, "series": d["id"], "label": d["label"], "format": d["format"], "score": d["score"], "side": side,
+                             "opponent": self._names([other]).get(other) if other else None, "deadline": self._deadline_of(d), "action": self._next_action(d, side, now)})
+            e = next((x for x, _ in self.docs.list("entrant", tournament_id=t["id"], account=acc.id)), None)
+            if e is not None:
+                tours[t["id"]] = {"id": t["id"], "name": t["name"], "status": e["status"]}
+        order = {"play": 0, "ready": 1, "map": 2, "confirm": 3, "time": 4, "soon": 5, "wait": 6}
+        rows.sort(key=lambda r: (order.get(r["action"]["kind"], 9), r["deadline"] or "9999"))
+        return {"series": rows, "tournaments": list(tours.values())}
+
+    def chat_access(self, series_id, acc) -> dict:
+        """Who writes in a series' chat (`live/chat.py` ChatService.series_access): its two players and the admins, nobody else (it is their private room)."""
+        s, _ = self._get("series", series_id)
+        for seat, side in enumerate(("a", "b")):
+            if acc.id == s.get("account_" + side):
+                return {"name": acc.username, "kind": "player", "seat": seat}
+        if self.roles.has(acc, "admin"):
+            return {"name": acc.username, "kind": "admin"}
+        raise TournamentError(403, "forbidden", "Only the two players and the admins see this chat.")
+
     def mine(self, acc) -> list[dict]:
         """The open and coming matches of a player (the profile and the match list)."""
         if acc is None:
@@ -985,7 +1131,16 @@ class MatchService:
 
     def of_tournament(self, tournament_id, acc=None) -> dict:
         """The public view of a tournament: its stages (a tournament of the first system shows one manual stage, `virtual`), entrants, series and single matches."""
-        t, _ = self._get("tournament", tournament_id)
+        with self.docs.reading():
+            t, _ = self._get("tournament", tournament_id)
+            accounts = set()
+            for kind in ("match", "entrant", "stage"):                     # (one list per kind fills the memo: the views below read from it)
+                for d, _ in self.docs.list(kind, tournament_id=t["id"], limit=1000):
+                    accounts |= {d.get("account_a"), d.get("account_b")}
+            self._names(accounts)
+            return self._of_tournament(t, acc)
+
+    def _of_tournament(self, t, acc) -> dict:
         series = [self.series_view(d["id"]) for d, _ in self.docs.list("series", tournament_id=t["id"])]
         stages = [self._get("stage", sid)[0] for sid in t.get("stage_ids") or []]
         out_stages = [{**self._stage_public(st), "series_ids": [x["id"] for x in series if x.get("stage_id") == st["id"] and x["status"] != "cancelled"],
@@ -1791,6 +1946,78 @@ class MatchService:
                 row["username"] = names.get(row["account"], row["account"])
             out.append({"group": g or None, **tbl, "tiebreak_needed": [[names.get(p, p) for p in b] for b in tbl["tiebreak_needed"]], "_needed": tbl["tiebreak_needed"]})
         return out
+
+    def preview_stages(self, acc, raw_stages, players) -> dict:
+        """What a chain of stages would make for `players` entrants, before anything is created (the admin's setup form): per stage its players, rounds, series,
+        byes and the most games one player can play. Nothing is stored. A later stage names an earlier one by its place in the list (`from: 0`, `sources: [{stage: 0, ...}]`)."""
+        self._admin(acc)
+        if not isinstance(raw_stages, list) or not 1 <= len(raw_stages) <= 12:
+            raise TournamentError(422, "bad_stages", "Give 1 to 12 stages.")
+        if not isinstance(players, int) or isinstance(players, bool) or not 2 <= players <= brackets.MAX_ENTRANTS:
+            raise TournamentError(422, "bad_players", f"players is 2 to {brackets.MAX_ENTRANTS}.")
+        out = []
+
+        def ref(x, i):
+            if not isinstance(x, int) or isinstance(x, bool) or not 0 <= x < i:
+                raise TournamentError(422, "bad_config", f"Stage {i + 1} names a stage before it by its place in the list (0 = the first).")
+            return out[x]
+
+        for i, raw in enumerate(raw_stages):
+            kind, cfg = (raw or {}).get("type"), dict((raw or {}).get("config") or {})
+            if kind not in brackets.TYPES or kind == "manual":
+                raise TournamentError(422, "bad_type", f"Stage {i + 1}: the type is one of {', '.join(t for t in brackets.TYPES if t != 'manual')}.")
+            src = cfg.get("from") if kind in brackets.FROM_TYPES else None
+            srcs = cfg.get("sources") if kind not in brackets.FROM_TYPES else None
+            if kind in brackets.FROM_TYPES:
+                cfg["from"] = "TG0"
+            if srcs is not None:
+                cfg["sources"] = [{**x, "stage": "TG0"} if isinstance(x, dict) else x for x in srcs] if isinstance(srcs, list) else srcs
+            try:
+                cfg = brackets.check_config(kind, cfg, model.series_spec)
+            except (brackets.DrawError, model.ModelError) as e:
+                raise TournamentError(422, e.code, f"Stage {i + 1}: {e.message}")
+            if kind in brackets.FROM_TYPES:
+                before = ref(src, i)
+                tables = before["tables"]
+                n = min(cfg["top"], before["smallest"]) * tables if kind == "playoff" else 2 * tables if kind == "determination" else 0
+            elif srcs is not None:
+                n = 0
+                for x in srcs:
+                    before = ref((x or {}).get("stage"), i)
+                    n += before["winners"] if (x or {}).get("take") == "winners" else len([r for r in x.get("ranks", []) if r <= before["smallest"]]) * before["tables"]
+            else:
+                n = players if i == 0 else out[-1]["players"]
+            row = {"type": kind, "name": (raw or {}).get("name") or STAGE_NAMES.get(kind, kind), "players": n}
+            if kind == "tiebreak":
+                row.update(rounds=[], series=0, byes=0, games_most=0, per_player_games=0, tables=1, smallest=n, winners=0, note="played only when a tie needs it")
+                out.append(row)
+                continue
+            if n < 2:
+                raise TournamentError(422, "too_few", f"Stage {i + 1} would have {n} players.")
+            ents = [{"entrant": k, "group": None} for k in range(n)]
+            try:
+                p = brackets.plan(kind, cfg, ents, random.Random(0))
+            except brackets.DrawError as e:
+                raise TournamentError(422, e.code, f"Stage {i + 1}: {e.message}")
+            fmts = cfg["formats"]
+            def games(role):
+                return model.games_to_play(model.series_spec(fmts.get(role) or fmts["default"]))
+            real = [it for it in p["items"] if not (it["a"].get("bye") or it["b"].get("bye"))]
+            rounds = [{"name": name, "series": sum(1 for it in real if it["round"] == r + 1), "byes": sum(1 for it in p["items"] if it["round"] == r + 1) - sum(1 for it in real if it["round"] == r + 1)}
+                      for r, name in enumerate(p["rounds"])]
+            if kind in standings.TABLE_TYPES:
+                per = max(sum(1 for it in real if k in (it["a"].get("entrant"), it["b"].get("entrant"))) for k in range(n))
+                most = per * games("default")
+                groups = p.get("groups") or {"": list(range(n))}
+                tables, smallest, winners = len(groups), min(len(v) for v in groups.values()), len(groups)
+            else:
+                path = [it for it in real if it["role"] != "third_place"]
+                most = sum(max(games(it["role"]) for it in path if it["round"] == r) for r in sorted({it["round"] for it in path}))
+                tables, smallest, winners = 1, n, 1 if kind != "determination" else len(real)
+            row.update(rounds=rounds, series=len(real), byes=sum(r["byes"] for r in rounds), games_most=sum(games(it["role"]) for it in real), per_player_games=most,
+                       tables=tables, smallest=smallest, winners=winners)
+            out.append(row)
+        return {"players": players, "stages": [{k: v for k, v in r.items() if k not in ("tables", "smallest", "winners")} for r in out]}
 
     def standings(self, stage_id) -> dict:
         """The public standings of a round robin / league stage."""

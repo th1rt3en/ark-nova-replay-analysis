@@ -1,5 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { runInDurableObject } from "cloudflare:test";
 import { sign } from "../src/auth";
 
 // the same rules as tests/test_chat.py (the Python twin MemoryChat): a room keeps the last messages, checks the text and slows a sender down
@@ -31,6 +32,16 @@ describe("the chat rooms", () => {
         expect(all.messages.map((m: any) => [m.seq, m.name, m.kind, m.seat])).toEqual([[1, "a", "player", 0], [2, "Carol", "spectator", null]]);
         expect(all.last).toBe(2);
         expect((await call(room, "list", { since: 1 })).body.result.messages.map((m: any) => m.seq)).toEqual([2]);
+    });
+
+    it("has the private rooms of the tournament series, with admins and a longer keep", async () => {
+        const room = "TS7";
+        expect((await post(room, "acct1", "when do we play?")).status).toBe(200);
+        const r = await post(room, "acct9", "Sat 20:00 works", { kind: "admin", seat: null, name: "Carol", keep_days: 30 });
+        expect(r.body.result.message).toMatchObject({ kind: "admin", name: "Carol" });
+        const alarm = await runInDurableObject(env.CHAT.get(env.CHAT.idFromName(room)), async (_o: any, state: DurableObjectState) => state.storage.getAlarm());
+        expect((alarm as number) - Date.now()).toBeGreaterThan(29 * 24 * 3600 * 1000);
+        expect((await post(room, "acct2", "x", { kind: "owner" })).status).toBe(422);
     });
 
     it("checks the text and slows a sender down", async () => {

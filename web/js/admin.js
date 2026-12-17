@@ -423,11 +423,13 @@ async function drawAudit() {
   } catch (e) { $('taudit').replaceChildren(el('p', { className: 'empty' }, e.message)); }
 }
 
+let lastTour = null;
 async function loadTournament() {
   $('tdetail').hidden = !picked;
   if (!picked) { $('tlist').replaceChildren(); return; }
   try {
     const d = await api('GET', '/tournaments/' + encodeURIComponent(picked));
+    lastTour = d;
     drawRegistration(d); drawStages(d); drawEntrants(d); drawAudit(); drawOverdue();
     if (!seedInfo) loadSeedSources();
     const t = el('table');
@@ -527,8 +529,7 @@ $('regoff').onclick = async () => {
   if (!confirm('Turn the sign-up off? The players who signed up stay entrants.')) return;
   try { await api('POST', `/tournaments/${encodeURIComponent(picked)}`, { registration: false, reason: $('rreason').value.trim() || null }); loadTournament(); } catch (err) { tsay(err.message); }
 };
-$('newstage').onsubmit = async (e) => {
-  e.preventDefault(); tsay('');
+function stageFromForm() {
   const n = Math.max(0, Math.min(64, Number($('srounds').value) || 0)), type = $('stype').value;
   const stage = { name: $('sname').value.trim(), type };
   if (type === 'manual') stage.rounds = Array.from({ length: n }, (_, i) => ({ name: n === 1 ? $('sname').value.trim() : `Round ${i + 1}` }));
@@ -559,6 +560,33 @@ $('newstage').onsubmit = async (e) => {
     if ($('smaps').checked && procedureOf()) config.maps = procedureOf();
     stage.config = config;
   }
+  return stage;
+}
+// the preview: the drawn stages of the tournament + the one in the form, for N players (default: the entrants); nothing is stored
+$('spreview').onclick = async () => {
+  tsay('');
+  const stage = stageFromForm();
+  if (stage.type === 'manual') { $('stagepreview').replaceChildren(el('p', { className: 'muted small' }, 'A manual stage gets its series by hand: nothing to preview.')); return; }
+  const have = ((lastTour && lastTour.stages) || []).filter((st) => !st.virtual && st.type !== 'manual');
+  const at = Object.fromEntries(have.map((st, i) => [st.id, i]));
+  const fix = (c) => {
+    const o = { ...c };
+    if (o.from) o.from = at[o.from];
+    if (o.sources) o.sources = o.sources.map((x) => ({ ...x, stage: at[x.stage] }));
+    return o;
+  };
+  const stages = [...have.map((st) => ({ type: st.type, name: st.name, config: fix(st.config || {}) })), { ...stage, config: fix(stage.config) }];
+  const players = Number($('spreviewn').value) || ((lastTour && lastTour.entrants) || []).filter((x) => x.status === 'confirmed' || x.status === 'active').length || 8;
+  try {
+    const p = await api('POST', '/tournaments/preview', { stages, players });
+    $('stagepreview').replaceChildren(el('table', { className: 'grid' }, el('tr', {}, ...['Stage', 'Players', 'Rounds', 'Series', 'Byes', 'Games (at most)', 'Most games for one player'].map((h) => el('th', {}, h))),
+      ...p.stages.map((x, i) => el('tr', { className: i === p.stages.length - 1 ? 'new' : '' }, el('td', {}, x.name + (i === p.stages.length - 1 ? ' (new)' : '')), el('td', {}, String(x.players)),
+        el('td', {}, x.note || x.rounds.map((r) => `${r.name}: ${r.series}`).join(', ')), el('td', {}, String(x.series)), el('td', {}, String(x.byes)), el('td', {}, String(x.games_most)), el('td', {}, String(x.per_player_games))))));
+  } catch (err) { tsay(err.message); }
+};
+$('newstage').onsubmit = async (e) => {
+  e.preventDefault(); tsay('');
+  const stage = stageFromForm();
   try {
     await api('POST', `/tournaments/${encodeURIComponent(picked)}/stages`, { stage });
     $('sname').value = ''; loadTournament();

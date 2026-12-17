@@ -418,6 +418,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         from ark_nova.tournaments.service import MatchService
         from ark_nova.tournaments.casters import CasterService
         app.state.matches = MatchService(_tournament_docs(st, accounts), accounts.store, app.state.roles, live=live, notify=app.state.lobbies.tell)
+        app.state.matches.changed = app.state.lobbies.notify
         if st.bq_table and isinstance(app.state.index, _bq_index_class()):                       # (the seeds by BGA Elo read the games view: only where the replay index is BigQuery)
             from ark_nova.tournaments.seeding import BigQueryEloHistory
             app.state.matches.bga_history = BigQueryEloHistory(st.bq_table)
@@ -429,6 +430,8 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         from ark_nova.api.chat import add_routes as add_chat_routes
         from ark_nova.live.chat import ChatService, HttpChat, MemoryChat
         app.state.chat = ChatService(live, getattr(app.state, "lobbies", None), HttpChat(st.live_keeper_url, st.internal_secret) if st.live_keeper_url and st.internal_secret else MemoryChat())
+        if getattr(app.state, "matches", None) is not None:
+            app.state.chat.series_access = app.state.matches.chat_access          # (the private chat of a tournament series)
         add_chat_routes(app, app.state.chat, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()])
     if minigames is None:
         minigames = _default_minigames(app)

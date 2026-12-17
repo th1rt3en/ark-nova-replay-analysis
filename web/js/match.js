@@ -5,11 +5,13 @@
 // The map procedure of the series (`m.maps`, tournaments/mapproc.py): the bans, the maps of this game, the step it waits for (ban / blind pick / offer / take) with a map
 // chooser for the player whose step it is, POST .../map_step {kind, maps, side}; an admin can make the step for a player (side) or set the maps, POST .../maps {a, b, reason}.
 import { fromLocalInput, localTime, toLocalInput } from './localtime.js';
+import { mountChat } from './chat.js';
+import { onPush, pushReady } from './push.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const id = new URLSearchParams(location.search).get('id') || '';
-const RENEW_MS = 30000, POLL_MS = 5000;
+const RENEW_MS = 30000, POLL_MS = 5000, SAFETY_MS = 60000;      // (every 5 s without the push socket; with it the hub says when the match or its series changed)
 let m = null, wantReady = false, renewTimer = null;
 
 async function call(method, path, body) {
@@ -66,6 +68,9 @@ function render() {
       : [el('li', { className: 'muted' }, 'Nobody yet.')]));
   }
   $('allgames').hidden = !m.series;
+  const chatOk = m.series && (you.side || you.admin);                       // (the series chat: its two players and the admins)
+  $('chatbox').hidden = !chatOk;
+  if (chatOk && chatFor !== m.series.id) { chatFor = m.series.id; mountChat($('serieschat'), { kind: 'series', id: m.series.id }); }
   const r = m.result;
   $('result').replaceChildren();
   if (r) {
@@ -83,6 +88,7 @@ const HOW = { fixed: 'fixed', random: 'drawn at random', mirror: 'both picked it
   offer: 'offered and taken', pick: 'picked', admin: 'set by the admin', override: 'set by an admin' };
 const VERB = { ban: 'ban a map', pick: 'pick a map (blind: hidden until both have picked)', offer: 'offer two maps', take: 'take one of the two maps on offer' };
 let mapKey = '';
+let chatFor = '';
 
 function renderMaps(a, b, you) {
   const mp = m.maps;
@@ -182,4 +188,16 @@ window.addEventListener('pagehide', () => {                      // (leaving the
 });
 
 if (!id) say('No match id in the address.');
-else { load(); setInterval(() => { if (!document.hidden) load(); }, POLL_MS); }
+else {
+  load();
+  onPush('match:' + id, () => { if (!document.hidden) load(); });
+  let pushedSeries = '';
+  let last = Date.now();
+  const listen = () => { if (m && m.series && m.series.id !== pushedSeries) { pushedSeries = m.series.id; onPush('series:' + pushedSeries, () => { if (!document.hidden) load(); }); } };
+  setInterval(() => {
+    listen();
+    if (document.hidden || Date.now() - last < (pushReady() ? SAFETY_MS : POLL_MS) - 100) return;
+    last = Date.now(); load();
+  }, POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = Date.now(); load(); } });
+}

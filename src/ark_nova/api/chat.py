@@ -85,6 +85,25 @@ def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> N
             raise ChatError("Log in to use the lobbies.", 401, "login_needed")
         return account
 
+    @app.get("/api/chat/series/{series_id}")
+    async def read_series(series_id: str, request: Request):
+        if not re.match(r"^TS\d{1,9}$", series_id):
+            return _error(404, "no_series", "No such series.")
+        since = since_of(request)
+        account = await account_of(request)
+        return await run(lambda: chat.read_series(series_id, account, since))
+
+    @app.post("/api/chat/series/{series_id}")
+    async def post_series(series_id: str, request: Request):
+        if not re.match(r"^TS\d{1,9}$", series_id):
+            return _error(404, "no_series", "No such series.")
+        try:
+            text, _ = await text_of(request)
+        except ChatError as e:
+            return _error(e.status, e.code, str(e))
+        account = await account_of(request)
+        return await run(lambda: chat.post_series(series_id, account, text))
+
     @app.get("/api/chat/lobbies/{lobby}")
     async def read_lobby(lobby: str, request: Request):
         if not lobby_id.match(lobby):

@@ -225,6 +225,17 @@ describe("the push", () => {
         expect((await call("notify", { topic: "x" })).status).toBe(200);                      // (a topic that is not a room is ignored)
         s1.ws.close(); s2.ws.close();
     });
+
+    it("a tournament series' chat and a match page get their changes too", async () => {
+        const page = await openSocket(null, ["chat:TS7", "match:TM12", "series:TS7"]), other = await openSocket(null, ["match:TM13"]);
+        await ok("notify", { topic: "chat:TS7" });
+        await ok("notify", { topic: "match:TM12" });
+        await ok("notify", { topic: "series:TS7" });
+        await settle();
+        expect(page.got.map((m) => m.topic)).toEqual(["chat:TS7", "match:TM12", "series:TS7"]);
+        expect(other.got).toEqual([]);
+        page.ws.close(); other.ws.close();
+    });
 });
 
 describe("peaceful mode", () => {
