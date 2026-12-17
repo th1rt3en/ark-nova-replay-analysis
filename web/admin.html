@@ -92,6 +92,8 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
     <input id="tname" placeholder="Tournament name" maxlength="80" required>
     <select id="tfirst" title="Who goes first in a match (and in game 1 of a series)"><option value="random">First player: by chance</option><option value="player_a">First player: the player listed first</option></select>
     <label><input type="checkbox" id="tmw"> Marine Worlds</label>
+    <label title="No clocks in the games (no overtime claim)"><input type="checkbox" id="tuntimed"> Untimed</label>
+    <label title="The games change no rating"><input type="checkbox" id="tfriendly"> Friendly (not rated)</label>
     <button type="submit" class="go">Create</button>
   </form>
   <p>
@@ -114,7 +116,17 @@ body.poster .admintabs button[aria-selected="true"], .admintabs button[aria-sele
   <h3>Stages</h3>
   <form id="newstage" class="row">
     <input id="sname" placeholder="Stage name, e.g. Final Four" maxlength="80" required>
-    <input id="srounds" type="number" min="0" max="64" value="1" title="Number of rounds" aria-label="Number of rounds">
+    <select id="stype" title="A manual stage gets its series by hand; the others are drawn from the confirmed entrants"><option value="manual">Manual</option><option value="league">League</option>
+      <option value="round_robin">Round robin (groups)</option><option value="single_elim">Single elimination</option><option value="double_elim">Double elimination</option></select>
+    <input id="srounds" type="number" min="0" max="64" value="1" title="Number of rounds (manual stage; a drawn stage makes its own)" aria-label="Number of rounds">
+    <input id="sformat" placeholder="Format, e.g. Bo3" size="8" maxlength="8" title="The series format of a drawn stage">
+    <input id="sopp" type="number" min="1" max="64" placeholder="Opponents (4)" title="League: opponents per entrant" style="width:8em">
+    <input id="sgroups" type="number" min="1" max="64" placeholder="Groups" title="Round robin: number of groups" style="width:6em">
+    <label title="Round robin: everyone plays everyone twice"><input type="checkbox" id="slegs"> Two legs</label>
+    <label title="Single elimination: a match for third place"><input type="checkbox" id="sthird"> Third place</label>
+    <input id="sgf" placeholder="Grand Final, e.g. Bo7" size="10" maxlength="8" title="Double elimination: the Grand Final format">
+    <label title="Double elimination: the upper bracket's winner starts the Grand Final 1-0"><input type="checkbox" id="sgfhead"> 1-0 head start</label>
+    <label title="Every series of the stage uses the map procedure set in the series form below"><input type="checkbox" id="smaps"> Maps as in the series row</label>
     <button type="submit" class="go">Add stage</button>
   </form>
   <div id="tstages"></div>

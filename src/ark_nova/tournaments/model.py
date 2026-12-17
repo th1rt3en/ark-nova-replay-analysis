@@ -10,10 +10,12 @@
 from datetime import datetime, timezone
 from typing import Optional
 
+from ark_nova.tournaments import brackets
+
 OLD_FORMATS = {"Bo1": (1, 1), "Bo2": (2, None), "Bo3": (3, 2), "Bo5": (5, 3), "Bo7": (7, 4)}          # the names of the first system: (games, wins needed)
 MAX_GAMES = 9
 STAGE_TYPES = ("manual", "round_robin", "league", "single_elim", "double_elim", "playoff", "determination", "tiebreak")
-BUILT_STAGE_TYPES = ("manual",)
+BUILT_STAGE_TYPES = ("manual", "round_robin", "league", "single_elim", "double_elim")     # (playoff, determination and tiebreak need the standings: T4)
 FINAL_STAGE_TYPES = ("manual", "single_elim", "double_elim", "playoff", "determination", "tiebreak")      # (a head start is refused in a group or league stage)
 MAX_ROUNDS = 64
 MAX_NAME = 80
@@ -138,6 +140,11 @@ def check_stage(raw, check_settings) -> dict:
     config = raw.get("config") or {}
     if not isinstance(config, dict):
         raise ModelError("bad_stage", "config is an object.")
+    if kind in brackets.TYPES:
+        try:
+            config = brackets.check_config(kind, config, series_spec)
+        except brackets.DrawError as e:
+            raise ModelError(e.code, e.message) from None
     return {"type": kind, "name": _text(raw.get("name"), "stage name", True), "config": config, "settings": check_settings(raw.get("settings")),
             "rounds": check_rounds(raw.get("rounds"), check_settings)}
 

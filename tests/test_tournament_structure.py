@@ -71,7 +71,7 @@ def test_an_old_tournament_is_read_as_one_manual_stage_and_a_new_one_has_stages_
     assert [s["virtual"] for s in old["stages"]] == [True] and old["entrants"] == []
     st = w.stage(rounds=[{"name": "Semifinals", "deadline": "2026-12-20T23:59:00+01:00"}, {"name": "Final"}])
     assert st["id"].startswith("TG") and st["type"] == "manual" and st["rounds"][0] == {"no": 1, "name": "Semifinals", "opens_at": None, "deadline": "2026-12-20T22:59+00:00", "settings": {}}
-    assert w.admin.post(f"/api/tournaments/{w.tid}/stages", json={"stage": {"name": "Groups", "type": "round_robin"}}).json()["status"] == "not_built"
+    assert w.admin.post(f"/api/tournaments/{w.tid}/stages", json={"stage": {"name": "Top 4", "type": "playoff"}}).json()["status"] == "not_built"
     assert w.alice.post(f"/api/tournaments/{w.tid}/stages", json={"stage": {"name": "Mine"}}).status_code == 403
     e = _ok(w.admin.post(f"/api/tournaments/{w.tid}/entrants", json={"player": "Alice", "seed": 1}))
     assert e["id"].startswith("TE") and e["username"] == "Alice" and e["status"] == "confirmed"

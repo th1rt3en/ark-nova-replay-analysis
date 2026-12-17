@@ -258,7 +258,17 @@ function drawStages(d) {
   const t = el('table');
   t.append(el('tr', {}, ...['Stage', 'Round', 'Opens', 'Deadline', 'Series', 'Extend the deadline'].map((h) => el('th', {}, h))));
   for (const st of real) {
-    if (!st.rounds.length) t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${st.series_ids.length} series`)));
+    const kind = { league: 'league', round_robin: 'round robin', single_elim: 'single elimination', double_elim: 'double elimination' }[st.type];
+    if (kind) {
+      const draw = el('button', { type: 'button', className: 'linkbtn' }, 'Draw it');
+      draw.onclick = async () => {
+        if (!confirm(`Draw ${st.name} from the confirmed entrants (by seed)? It is done once.`)) return;
+        tsay('');
+        try { const r = await api('POST', `/stages/${st.id}/draw`, {}); tsay(`${st.name}: ${r.series_count} series drawn.`); loadTournament(); } catch (e) { tsay(e.message); }
+      };
+      t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${kind}, ${typeof (st.config.formats || {}).default === 'string' ? st.config.formats.default : 'own format'}${st.draw ? ` · drawn ${new Date(st.draw.at).toLocaleString()}, seed ${st.draw.seed}` : ' · not drawn yet '}`, st.draw ? '' : draw)));
+    }
+    if (!st.rounds.length && !kind) t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${st.series_ids.length} series`)));
     for (const r of st.rounds) {
       const when = el('input', { type: 'datetime-local', value: toLocalInput(r.deadline) });
       const why = el('input', { placeholder: 'Reason', maxLength: 80 });
@@ -348,7 +358,8 @@ $('tpick').onchange = () => { picked = $('tpick').value; loadTournament(); };
 $('newtour').onsubmit = async (e) => {
   e.preventDefault(); tsay('');
   try {
-    const t = await api('POST', '/tournaments', { name: $('tname').value.trim(), settings: { first_player: $('tfirst').value, marine_worlds: $('tmw').checked } });
+    const t = await api('POST', '/tournaments', { name: $('tname').value.trim(), settings: { first_player: $('tfirst').value, marine_worlds: $('tmw').checked,
+      ...($('tuntimed').checked ? { time_control: 'none' } : {}), ...($('tfriendly').checked ? { rated: false } : {}) } });
     picked = t.id; $('tname').value = ''; loadTournaments();
   } catch (err) { tsay(err.message); }
 };
@@ -395,9 +406,24 @@ $('regoff').onclick = async () => {
 };
 $('newstage').onsubmit = async (e) => {
   e.preventDefault(); tsay('');
-  const n = Math.max(0, Math.min(64, Number($('srounds').value) || 0));
+  const n = Math.max(0, Math.min(64, Number($('srounds').value) || 0)), type = $('stype').value;
+  const stage = { name: $('sname').value.trim(), type };
+  if (type === 'manual') stage.rounds = Array.from({ length: n }, (_, i) => ({ name: n === 1 ? $('sname').value.trim() : `Round ${i + 1}` }));
+  else {
+    const fmtOf = (v) => { const g = Number((/^bo(\d+)$/i.exec(v) || [])[1]); return g ? g : null; };
+    const config = { format: $('sformat').value.trim() || 'Bo1' };
+    if (type === 'league' && $('sopp').value) config.opponents = Number($('sopp').value);
+    if (type === 'round_robin') { if ($('sgroups').value) config.groups = Number($('sgroups').value); if ($('slegs').checked) config.legs = 2; }
+    if (type === 'single_elim') config.third_place = $('sthird').checked;
+    if (type === 'double_elim' && $('sgf').value.trim()) {
+      const g = fmtOf($('sgf').value.trim());
+      config.formats = { grand_final: $('sgfhead').checked && g ? { games: g, head_start: { slot: 'a', wins: 1 } } : $('sgf').value.trim() };
+    }
+    if ($('smaps').checked && procedureOf()) config.maps = procedureOf();
+    stage.config = config;
+  }
   try {
-    await api('POST', `/tournaments/${encodeURIComponent(picked)}/stages`, { stage: { name: $('sname').value.trim(), rounds: Array.from({ length: n }, (_, i) => ({ name: n === 1 ? $('sname').value.trim() : `Round ${i + 1}` })) } });
+    await api('POST', `/tournaments/${encodeURIComponent(picked)}/stages`, { stage });
     $('sname').value = ''; loadTournament();
   } catch (err) { tsay(err.message); }
 };

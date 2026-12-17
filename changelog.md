@@ -1,3 +1,15 @@
+## Tournaments: drawn stages on the admin page — 17 December 2026
+
+docs/tournament_revamp_plan.md T3: a stage can be a league, a round robin or a single / double elimination, drawn by the server from the confirmed entrants.
+- `web/admin.html` `#newstage`: the type (`#stype`), and for a drawn stage the format (`#sformat`), league opponents (`#sopp`), round robin groups / two legs (`#sgroups`, `#slegs`), third place (`#sthird`), the Grand Final format with a 1-0 head start (`#sgf`, `#sgfhead`) and "Maps as in the series row" (`#smaps`: the map procedure of the series form). A manual stage keeps its number of rounds.
+- `web/js/admin.js` `drawStages`: a drawn stage has a line with its type and format and, until it is drawn, a "Draw it" button (`POST /api/stages/<id>/draw`, after a confirm); then the time and the seed of the draw. The rounds the draw made are listed as before, with their deadlines.
+
+## Tournaments: untimed and friendly games — 17 December 2026
+
+docs/tournament_revamp_plan.md T1 (the rest): a tournament / stage / round / series / game can be untimed (`time_control: "none"`: the table has no clock, `clockBadge` already draws nothing then) and friendly (`rated: false`).
+- `web/admin.html` / `admin.js`: the new-tournament form has the checkboxes Untimed (`#tuntimed`) and Friendly (not rated) (`#tfriendly`).
+- `web/js/match.js`: the settings line says "No clock", "Friendly (not rated)" and "White goes first in game 1" (`first_player: "white"`, T2).
+
 ## Tournaments: the map procedure of a series on the match page and the admin page — 17 December 2026
 
 docs/tournament_revamp_plan.md section 6, work package T2: the maps of each game of a series are chosen before its table (off the clock).

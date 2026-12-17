@@ -26,13 +26,13 @@ from typing import Callable, Optional
 
 from ark_nova.engine import custom_map, gamestats, map_select
 from ark_nova.live import clock as tc
-from ark_nova.tournaments import mapproc, model
+from ark_nova.tournaments import brackets, mapproc, model
 from ark_nova.tournaments.store import DocStore
 
 READY_SECONDS = 120                     # a Ready the page has not renewed for this long has lapsed (the page renews it every 30 s)
 STARTING_SECONDS = 60                   # a start that did not finish (a crash between the steps) is given up after this long
 FORMATS = model.OLD_FORMATS                 # format -> (games, wins needed; None: every game is played); a format can also be a spec (model.series_spec)
-SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "first_player")
+SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "first_player", "rated")
 OLD_SETTING_KEYS = ("bdw_maps",)            # taken and folded into map_options.bdw (the BDW maps became a map pack)
 FIRST_PLAYER = ("random", "player_a", "white")      # white: the series' White (the map procedure's `white` rule) goes first in game 1
 MAX_TEXT = 80
@@ -70,7 +70,9 @@ def check_settings(raw, allow_coin: bool = False) -> dict:
         if raw["game_mode"] not in map_select.MODES or raw["game_mode"] == custom_map.MODE:
             raise TournamentError(422, "bad_settings", "That game mode cannot be played in a tournament.")
         out["game_mode"] = raw["game_mode"]
-    if "time_control" in raw and raw["time_control"] is not None:
+    if raw.get("time_control") == tc.NONE:
+        out["time_control"] = tc.NONE                                    # (an untimed game: no clocks)
+    elif "time_control" in raw and raw["time_control"] is not None:
         try:
             tc.create(raw["time_control"])
         except tc.ClockError as e:
@@ -82,6 +84,10 @@ def check_settings(raw, allow_coin: bool = False) -> dict:
         if not isinstance(raw["marine_worlds"], bool):
             raise TournamentError(422, "bad_settings", "marine_worlds is true or false" + (' or "coin"' if allow_coin else " (a coin flip is set for one game of a series)") + ".")
         out["marine_worlds"] = raw["marine_worlds"]
+    if raw.get("rated") is not None:
+        if not isinstance(raw["rated"], bool):
+            raise TournamentError(422, "bad_settings", "rated is true or false (false: a friendly game, no rating change).")
+        out["rated"] = raw["rated"]
     if raw.get("peaceful") is not None:
         if not isinstance(raw["peaceful"], bool):
             raise TournamentError(422, "bad_settings", "peaceful is true or false.")
@@ -293,8 +299,8 @@ class MatchService:
             raise TournamentError(422, "same_player", "The two players must be two different accounts.")
         if acc.id in {p.id for p in accounts.values()}:
             raise TournamentError(403, "own_match", "An admin cannot create a series they play in: ask another admin.")
-        if all(x.get("bye") for x in slots.values()):
-            raise TournamentError(422, "bad_slot", "A series needs at least one player.")
+        if all(isinstance(x, dict) and x.get("bye") is True for x in (a, b)):
+            raise TournamentError(422, "bad_slot", "A series needs at least one player.")       # (two byes that came from other series are fine: a bye further on)
         per_game = self._games_settings(games, spec)
         series_settings = check_settings(settings)
         base = {**(t.get("settings") or {}), **((stage or {}).get("settings") or {}), **(next((r for r in (stage or {}).get("rounds") or [] if r["no"] == round_no), {}).get("settings") or {}), **series_settings}
@@ -615,7 +621,7 @@ class MatchService:
         t = (self.docs.get("tournament", m["tournament_id"]) or ({}, 0))[0]
         try:
             made = self.live.create(marine_worlds=bool(settings.get("marine_worlds")), game_mode=settings.get("game_mode"), time_control=settings.get("time_control"),
-                                    rated=True, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"), maps=maps,
+                                    rated=settings.get("rated", True) is not False, keep_time_control=settings.get("time_control") is not None, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"), maps=maps,
                                     tournament={"match_id": m["id"], "tournament_id": m["tournament_id"], "tournament_name": t.get("name", ""), "series_id": m.get("series_id"),
                                                 "game_no": m.get("game_no"), "tie_to_second": True})
             for seat, a in enumerate(accs):
@@ -1052,6 +1058,65 @@ class MatchService:
         self._update("tournament", t["id"], lambda x: {**x, "stage_ids": [*(x.get("stage_ids") or []), doc["id"]]})
         self._audit(acc, t["id"], "stage_created", doc["id"], {"type": doc["type"], "name": doc["name"], "rounds": len(doc["rounds"])})
         return doc
+
+    def draw_stage(self, acc, stage_id, players=None) -> dict:
+        """The draw of a generated stage (round robin, league, single / double elimination; `tournaments/brackets.py`): its rounds and every series, the later ones waiting
+        for the earlier ones (slots), byes resolved at once. The entrants are the tournament's confirmed ones by seed, or `players` (usernames in seed order, e.g. the ones who
+        went on from the stage before, until the standings do it: T4). Once per stage; the seed of the draw is kept."""
+        self._admin(acc)
+        st, _ = self._get("stage", stage_id)
+        if st["type"] not in brackets.TYPES:
+            raise TournamentError(409, "not_generated", "Only a round robin, league or elimination stage is drawn; a manual stage gets its series by hand.")
+        if st.get("draw"):
+            raise TournamentError(409, "drawn", "This stage has been drawn already.")
+        t, _ = self._get("tournament", st["tournament_id"])
+        seed = secrets.randbits(32)
+        rand = random.Random(seed)
+        if players is not None:
+            if not isinstance(players, list) or not players:
+                raise TournamentError(422, "bad_players", "players is a list of usernames, in seed order.")
+            accs = [self._account(x) for x in players]
+            if len({x.id for x in accs}) != len(accs):
+                raise TournamentError(422, "bad_players", "A player is listed twice.")
+            entrants = [{"account": x.id, "username": x.username, "seed": i + 1} for i, x in enumerate(accs)]
+        else:
+            rows = [e for e in self.entrants(t["id"]) if e["status"] == "confirmed"]
+            entrants = brackets.order([{"account": e["account_a"], "username": e["username"], "seed": e.get("seed"), "group": e.get("group")} for e in rows], rand)
+        if acc.id in {e["account"] for e in entrants}:
+            raise TournamentError(403, "own_match", "An admin cannot draw a stage they play in: ask another admin.")
+        cfg = st["config"]
+        try:
+            made = brackets.plan(st["type"], cfg, entrants, rand)
+        except brackets.DrawError as e:
+            raise TournamentError(422, e.code, e.message) from None
+        base = {**(t.get("settings") or {}), **(st.get("settings") or {})}
+        for role, fmt in cfg["formats"].items():                            # (checked before anything is made: a draw is all or nothing)
+            spec = _model(model.series_spec, fmt)
+            if cfg.get("maps"):
+                _proc(mapproc.check, cfg["maps"], base, model.games_to_play(spec), {base.get("game_mode") or map_select.DEFAULT_MODE}, {base.get("marine_worlds", False)})
+        at = self._now_iso()
+
+        def set_rounds(x):
+            old = x.get("rounds") or []
+            x["rounds"] = [old[i] if i < len(old) else {"no": i + 1, "name": name, "opens_at": None, "deadline": None, "settings": {}} for i, name in enumerate(made["rounds"])] + old[len(made["rounds"]):]
+            x["draw"] = {"seed": seed, "at": at, "by": acc.id, "entrants": [e["account"] for e in entrants], "series": {}, **({"groups": {g: [entrants[i]["account"] for i in v] for g, v in made["groups"].items()}} if made.get("groups") else {})}
+            return x
+        self._update("stage", st["id"], set_rounds)
+        ids = {}
+
+        def side(x):
+            if "entrant" in x:
+                return entrants[x["entrant"]]["account"]
+            if x.get("bye"):
+                return {"bye": True}
+            return {"from": ids[x["from"]], "take": x["take"]}
+        for item in made["items"]:
+            fmt = cfg["formats"].get(item["role"], cfg["formats"]["default"])
+            sv = self.create_series(acc, t["id"], side(item["a"]), side(item["b"]), fmt, item["label"], None, st["id"], item["round"], None, cfg.get("maps"))
+            ids[item["key"]] = sv["id"]
+        self._update("stage", st["id"], lambda x: {**x, "draw": {**x["draw"], "series": ids}})
+        self._audit(acc, t["id"], "stage_drawn", st["id"], {"type": st["type"], "seed": seed, "entrants": len(entrants), "series": len(ids)})
+        return {**self._get("stage", st["id"])[0], "series_count": len(ids)}
 
     def edit_stage(self, acc, stage_id, name=None, settings=None, rounds=None, reason=None) -> dict:
         """The name, the settings or the rounds (their names, openings and deadlines: an extended deadline is in the audit log with its reason)."""

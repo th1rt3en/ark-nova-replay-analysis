@@ -93,6 +93,11 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     async def edit_stage(request: Request, stage_id: str):
         return await act(request, matches.edit_stage, stage_id, body_keys=("name", "settings", "rounds", "reason"))
 
+    @app.post("/api/stages/{stage_id}/draw")
+    async def draw_stage(request: Request, stage_id: str):
+        """The draw of a generated stage {players: optional usernames in seed order}."""
+        return await act(request, matches.draw_stage, stage_id, body_keys=("players",))
+
     @app.post("/api/stages/{stage_id}/deadline")
     async def extend_deadline(request: Request, stage_id: str):
         return await act(request, matches.extend_deadline, stage_id, body_keys=("round", "deadline", "reason"))
