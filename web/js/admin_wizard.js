@@ -34,7 +34,7 @@ const PROCS = { '': 'Each game draws its maps', fixed: 'A fixed map', random_mir
 const WHITE = { random: 'By chance', a: 'Player A', b: 'Player B', balanced: 'Balanced', higher_seed: 'Higher seed', lower_seed: 'Lower seed' };
 const TIEBREAKERS = { series_wins: 'Series won', game_diff: 'Game record', game_wins: 'Games won', h2h: 'Head-to-head', sb_series: 'Sonneborn-Berger', sb_game: 'S-B per game',
   buchholz: 'Buchholz', tiebreak_match: 'Tiebreak match', coin: 'Coin flip' };
-const MODES = { 'random-mirrored': 'Same random map for both', original: 'Each player its own map', 'free-select': 'Each player picks', ark960: 'Ark960' };
+const MODES = { 'random-mirrored': 'Same random map', original: 'A map for each', 'free-select': 'Players pick', ark960: 'Ark960' };
 const CLOCKS = { normal: 'Normal', slow: 'Slow', fast: 'Fast', none: 'Untimed' };
 
 let W = null, step = 0, reached = 0, templates = [], msg = { text: '', ok: false };
@@ -96,11 +96,14 @@ function card(i, title, sub, body, actions) {
     el('span', { className: 'wzcardtitle' }, el('b', {}, title), sub ? el('small', {}, sub) : null), actions ? el('span', { className: 'wzcardacts' }, ...actions) : null), body);
 }
 const grid = (...kids) => el('div', { className: 'wzgrid' }, ...kids);
+// a group of the step: a small label over its content (the groups are spaced by the step, css .wzstep gap)
+const group = (label, ...kids) => el('div', { className: 'wzgroup' }, label ? el('div', { className: 'wzsub' }, label) : null, ...kids);
+const line = (label, ctl, extra) => el('div', { className: 'wzfmtrow' }, el('span', { className: 'wzlabel' }, label), ctl, extra);
 const smallBtn = (label, onclick, props = {}) => { const b = el('button', { type: 'button', className: 'wzsmall', ...props }, label); b.onclick = onclick; return b; };
 
 // ---- the steps ---------------------------------------------------------------------------------------------------------------------------
 function stepStart() {
-  const opts = { '': ['Blank', 'one knockout stage to start from'], ...Object.fromEntries(templates.map((t) => [t.key, [t.name, t.stages.map((s) => s.name).join(' → ')]])) };
+  const opts = { '': ['Blank', 'one knockout stage to start from'], ...Object.fromEntries(templates.map((t) => [t.key, [t.name, t.stages.map((s) => s.name).join(' → ') + (t.based_on && t.based_on.length ? ` · like ${t.based_on.join(', ')}` : '')]])) };
   const list = el('div', { className: 'wztemplates' }, pills(opts, () => W._template || '', async (v) => {
     if (!v) { W = { ...fresh(), name: W.name, players: W.players }; draw(); return; }
     try {
@@ -111,7 +114,7 @@ function stepStart() {
   }));
   return [grid(field('Tournament name', text(() => W.name, (v) => { W.name = v; }, { maxLength: 80, placeholder: 'Spring Cup 2027' }), null, true),
     field('Players expected', num(() => W.players, (v) => { W.players = v; }, { min: 2, max: 1024 }), 'for the checks and the review')),
-  el('div', { className: 'wzsub' }, 'Start from'), list];
+  group('Start from', list)];
 }
 
 function stepStages() {
@@ -134,7 +137,7 @@ function stepStages() {
     const acts = [smallBtn('↑', () => { [W.stages[i - 1], W.stages[i]] = [W.stages[i], W.stages[i - 1]]; draw(); }, { disabled: !i, title: 'Move up', ariaLabel: 'Move up' }),
       smallBtn('↓', () => { [W.stages[i + 1], W.stages[i]] = [W.stages[i], W.stages[i + 1]]; draw(); }, { disabled: i === W.stages.length - 1, title: 'Move down', ariaLabel: 'Move down' }),
       smallBtn('Remove', () => { W.stages.splice(i, 1); draw(); }, { disabled: W.stages.length < 2, className: 'wzsmall danger' })];
-    return card(i, stageName(st, i), (TYPES[st.type] || [])[1], el('div', {}, grid(...fields), toggles.length ? el('div', { className: 'wztiles' }, ...toggles) : null), acts);
+    return card(i, stageName(st, i), (TYPES[st.type] || [])[1], el('div', { className: 'wzcardbody' }, grid(...fields), toggles.length ? el('div', { className: 'wztiles' }, ...toggles) : null), acts);
   });
   const add = el('button', { type: 'button', className: 'wzadd' }, '+ Add a stage');
   add.onclick = () => { W.stages.push({ type: 'playoff', name: 'Playoff', config: { from: W.stages.length - 1, top: 4, formats: { default: 'Bo3' } } }); draw(); };
@@ -162,8 +165,7 @@ function tiebreakChips(c) {
 }
 function stepFormats() {
   return W.stages.map((st, i) => {
-    const c = cfgOf(st), rows = [];
-    const row = (label, ctl, extra) => el('div', { className: 'wzfmtrow' }, el('span', { className: 'wzlabel' }, label), ctl, extra);
+    const c = cfgOf(st), rows = [], row = line;
     rows.push(row(st.type === 'tiebreak' ? 'Tiebreak match' : st.type === 'double_elim' ? 'Every series' : 'Series', fmtPills(st, 'default'), st.type === 'determination' ? headStart(st, 'default') : null));
     if (st.type === 'double_elim') rows.push(row('Upper bracket', fmtPills(st, 'upper')), row('Lower bracket', fmtPills(st, 'lower')), row('Grand Final', fmtPills(st, 'grand_final'), headStart(st, 'grand_final')));
     if (['single_elim', 'playoff'].includes(st.type)) rows.push(row('Final', fmtPills(st, 'final')));
@@ -173,7 +175,7 @@ function stepFormats() {
       rows.push(row('Points', pills({ auto: 'By the format', series: 'Per series won', games: 'Per game won' }, () => c.standings.points, (v) => { c.standings.points = v; }, null, true)),
         row('Ties decided by', tiebreakChips(c)));
     }
-    return card(i, stageName(st, i), (TYPES[st.type] || [])[1], el('div', {}, ...rows));
+    return card(i, stageName(st, i), (TYPES[st.type] || [])[1], el('div', { className: 'wzcardbody' }, ...rows));
   });
 }
 
@@ -186,7 +188,7 @@ function stepMaps() {
     const fields = [field('Maps', pick(PROCS, () => p.type || '', (v) => { if (v) c.maps = { ...(c.maps || {}), type: v }; else delete c.maps; }, draw), null, true)];
     const parts = [grid(...fields)];
     if (p.type) {
-      parts.push(el('div', { className: 'wzfmtrow' }, el('span', { className: 'wzlabel' }, 'White'), pills(WHITE, () => p.white || 'random', (v) => set('white', v), draw, true)));
+      parts.push(line('White', pills(WHITE, () => p.white || 'random', (v) => set('white', v), draw, true)));
       if (p.white === 'balanced' && !TABLE_TYPES.includes(st.type)) parts.push(el('div', { className: 'wzwarn' }, 'Balanced only means something in a league or a round robin: here it is player A.'));
       const more = [];
       if (p.type === 'fixed') more.push(field('Map', text(() => p.map, (v) => set('map', v), { placeholder: '4a' })));
@@ -197,7 +199,7 @@ function stepMaps() {
         field('Bans first', pick({ white: 'White', black: 'Black' }, () => p.first_banner || 'white', (v) => set('first_banner', v))));
       if (more.length) parts.push(grid(...more));
     }
-    return card(i, stageName(st, i), (TYPES[st.type] || [])[0], el('div', {}, ...parts));
+    return card(i, stageName(st, i), (TYPES[st.type] || [])[0], el('div', { className: 'wzcardbody' }, ...parts));
   });
 }
 
@@ -205,26 +207,28 @@ function stepRules() {
   const s = W.settings, mo = () => (s.map_options = s.map_options || {}), pol = () => (s.policies = s.policies || {}), rules = () => (s.rules = s.rules || {});
   const cards = (v) => v.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
   const tcNow = s.time_control === 'none' ? 'none' : (s.time_control && s.time_control.speed) || 'normal';
+  if (W._house === undefined) W._house = !!(s.rules && (s.rules.upgrade_order || s.rules.no_upgrade));      // (open when the template has some)
+  const house = [el('div', { className: 'wztiles' }, tile('House rules', 'optional: limits on upgrading the action cards', () => W._house, (v) => { W._house = v; if (!v) delete s.rules; }, draw))];
+  if (W._house) house.push(grid(field('Upgrade first', text(() => ((s.rules || {}).upgrade_order || []).join(' '), (v) => { if (cards(v).length) rules().upgrade_order = cards(v); else delete rules().upgrade_order; }, { placeholder: 'build' }), 'action cards, in order'),
+    field('Never upgraded', text(() => ((s.rules || {}).no_upgrade || []).join(' '), (v) => { if (cards(v).length) rules().no_upgrade = cards(v); else delete rules().no_upgrade; }, { placeholder: 'sponsors' }), 'animals, build, cards, sponsors, association')));
   return [
-    el('div', { className: 'wzsub' }, 'Games'),
-    grid(field('Maps of a game', pick(MODES, () => s.game_mode || 'random-mirrored', (v) => { if (v === 'random-mirrored') delete s.game_mode; else s.game_mode = v; })),
-      field('First player of game 1', pick({ random: 'By chance', player_a: 'The player listed first', white: 'White' }, () => s.first_player || 'random', (v) => { s.first_player = v; }))),
-    el('div', { className: 'wzfmtrow' }, el('span', { className: 'wzlabel' }, 'Clock'), pills(CLOCKS, () => tcNow, (v) => { if (v === 'normal') delete s.time_control; else s.time_control = v === 'none' ? 'none' : { speed: v }; }, null, true)),
-    el('div', { className: 'wztiles' }, tile('Marine Worlds', 'the expansion\'s cards, maps and projects', () => s.marine_worlds, (v) => { s.marine_worlds = v; }),
-      tile('Peaceful mode', 'hostile animals use their peaceful effects', () => s.peaceful, (v) => { if (v) s.peaceful = true; else delete s.peaceful; })),
-    el('div', { className: 'wzsub' }, 'Map pool'),
-    el('div', { className: 'wztiles' }, tile('Map Pack 1', 'maps 9 and 10', () => (s.map_options || {}).pack1, (v) => { mo().pack1 = v; }),
-      tile('Map Pack 2', 'maps 11-14 and T1', () => (s.map_options || {}).pack2, (v) => { mo().pack2 = v; }),
-      tile('Board Design Workshop', 'BDW1-BDW4', () => (s.map_options || {}).bdw, (v) => { mo().bdw = v; })),
-    el('div', { className: 'wzfmtrow' }, el('span', { className: 'wzlabel' }, 'Alternative maps'), pills({ '': 'Not used', include: 'Added', replace: 'Instead of 1-8' }, () => (s.map_options || {}).alt || '', (v) => { if (v) mo().alt = v; else delete mo().alt; }, null, true)),
-    el('div', { className: 'wzsub' }, 'House rules'),
-    grid(field('Upgrade first', text(() => ((s.rules || {}).upgrade_order || []).join(' '), (v) => { if (cards(v).length) rules().upgrade_order = cards(v); else delete rules().upgrade_order; }, { placeholder: 'build' }), 'action cards, in order'),
-      field('Never upgraded', text(() => ((s.rules || {}).no_upgrade || []).join(' '), (v) => { if (cards(v).length) rules().no_upgrade = cards(v); else delete rules().no_upgrade; }, { placeholder: 'sponsors' }), 'animals, build, cards, sponsors, association')),
-    el('div', { className: 'wzsub' }, 'Policies'),
-    el('div', { className: 'wzfmtrow' }, el('span', { className: 'wzlabel' }, 'A true tie'), pills({ second: ['Second player wins', 'the player who went second'], draw: ['A draw', 'half a point each'] },
-      () => (s.policies || {}).true_tie || 'second', (v) => { if (v === 'second') delete pol().true_tie; else pol().true_tie = v; })),
-    el('div', { className: 'wzfmtrow' }, el('span', { className: 'wzlabel' }, 'A clock runs out'), pills({ claim: ['Claim the win', 'the other player ends the game'], claim_or_replay: ['Claim or replay', 'or the game is played again'] },
-      () => (s.policies || {}).time_out || 'claim', (v) => { if (v === 'claim') delete pol().time_out; else pol().time_out = v; })),
+    group('Games',
+      grid(field('Maps of a game', pick(MODES, () => s.game_mode || 'random-mirrored', (v) => { if (v === 'random-mirrored') delete s.game_mode; else s.game_mode = v; })),
+        field('First player of game 1', pick({ random: 'By chance', player_a: 'The player listed first', white: 'White' }, () => s.first_player || 'random', (v) => { s.first_player = v; }))),
+      line('Clock', pills(CLOCKS, () => tcNow, (v) => { if (v === 'normal') delete s.time_control; else s.time_control = v === 'none' ? 'none' : { speed: v }; }, null, true)),
+      el('div', { className: 'wztiles' }, tile('Marine Worlds', 'the expansion\'s cards, maps and projects', () => s.marine_worlds, (v) => { s.marine_worlds = v; }),
+        tile('Peaceful mode', 'hostile animals use their peaceful effects', () => s.peaceful, (v) => { if (v) s.peaceful = true; else delete s.peaceful; }))),
+    group('Map pool',
+      el('div', { className: 'wztiles' }, tile('Map Pack 1', 'maps 9 and 10', () => (s.map_options || {}).pack1, (v) => { mo().pack1 = v; }),
+        tile('Map Pack 2', 'maps 11-14 and T1', () => (s.map_options || {}).pack2, (v) => { mo().pack2 = v; }),
+        tile('Board Design Workshop', 'BDW1-BDW4', () => (s.map_options || {}).bdw, (v) => { mo().bdw = v; })),
+      line('Alternative maps', pills({ '': 'Not used', include: 'Added', replace: 'Instead of 1-8' }, () => (s.map_options || {}).alt || '', (v) => { if (v) mo().alt = v; else delete mo().alt; }, null, true))),
+    group('Policies',
+      line('A true tie', pills({ second: ['Second player wins', 'the player who went second'], draw: ['A draw', 'half a point each'] },
+        () => (s.policies || {}).true_tie || 'second', (v) => { if (v === 'second') delete pol().true_tie; else pol().true_tie = v; })),
+      line('A clock runs out', pills({ claim: ['Claim the win', 'the other player ends the game'], claim_or_replay: ['Claim or replay', 'or the game is played again'] },
+        () => (s.policies || {}).time_out || 'claim', (v) => { if (v === 'claim') delete pol().time_out; else pol().time_out = v; }))),
+    group(null, ...house),
   ];
 }
 
@@ -235,10 +239,9 @@ function stepSignup() {
   if (!r) return [on];
   r._ci = r._ci || { opens_at: null, closes_at: null };
   const when = (obj, k) => { const i = el('input', { type: 'datetime-local', value: obj[k] ? toLocalInput(obj[k]) : '' }); i.onchange = () => { obj[k] = i.value ? fromLocalInput(i.value) : null; }; return i; };
-  return [on, grid(field('Opens', when(r, 'opens_at'), 'empty: now'), field('Closes', when(r, 'closes_at'), 'empty: when an admin closes it'),
-    field('Most players', num(() => r.cap, (v) => { r.cap = v ?? null; }, { min: 2, max: 1024, placeholder: 'no limit' }), 'then a waiting list')),
-  el('div', { className: 'wzsub' }, 'Check-in (optional)'),
-  grid(field('From', when(r._ci, 'opens_at')), field('Until', when(r._ci, 'closes_at'), 'only checked-in players play')),
+  return [on, group('Sign-up', grid(field('Opens', when(r, 'opens_at'), 'empty: now'), field('Closes', when(r, 'closes_at'), 'empty: when an admin closes it'),
+    field('Most players', num(() => r.cap, (v) => { r.cap = v ?? null; }, { min: 2, max: 1024, placeholder: 'no limit' }), 'then a waiting list'))),
+  group('Check-in (optional)', grid(field('From', when(r._ci, 'opens_at')), field('Until', when(r._ci, 'closes_at'), 'only checked-in players play'))),
   el('p', { className: 'wznote' }, 'Times are your local time.')];
 }
 
@@ -252,7 +255,7 @@ function rulesSummary() {
   const s = W.settings, mo = s.map_options || {}, pol = s.policies || {}, ru = s.rules || {};
   const packs = ['base maps', mo.pack1 && 'Map Pack 1', mo.pack2 && 'Map Pack 2', mo.bdw && 'BDW', mo.alt === 'include' && 'alternative maps', mo.alt === 'replace' && 'alternative maps instead of 1-8'].filter(Boolean);
   return [
-    ['Games', [MODES[s.game_mode || 'random-mirrored'], s.marine_worlds ? 'Marine Worlds' : 'no Marine Worlds', s.peaceful && 'peaceful', `${CLOCKS[s.time_control === 'none' ? 'none' : (s.time_control && s.time_control.speed) || 'normal']} clock`, 'every game rated'].filter(Boolean).join(' · ')],
+    ['Games', [{ 'random-mirrored': 'the same random map for both', original: 'a random map for each player', 'free-select': 'the players pick their maps', ark960: 'Ark960' }[s.game_mode || 'random-mirrored'], s.marine_worlds ? 'Marine Worlds' : 'no Marine Worlds', s.peaceful && 'peaceful', `${CLOCKS[s.time_control === 'none' ? 'none' : (s.time_control && s.time_control.speed) || 'normal']} clock`, 'every game rated'].filter(Boolean).join(' · ')],
     ['Map pool', packs.join(', ')],
     ['House rules', [ru.upgrade_order && `upgrade ${ru.upgrade_order.join(', then ')} first`, ru.no_upgrade && `never upgrade ${ru.no_upgrade.join(', ')}`].filter(Boolean).join(' · ') || 'none'],
     ['True tie', pol.true_tie === 'draw' ? 'a draw' : 'the second player wins'],
@@ -274,7 +277,8 @@ function stepReview() {
       for (const s of d.stages) t.append(el('tr', {}, el('td', {}, s.name), el('td', {}, String(s.players)), el('td', {}, s.note || (s.rounds || []).map((r) => `${r.name} (${r.series})`).join(', ')),
         el('td', {}, String(s.series)), el('td', {}, String(s.byes)), el('td', {}, String(s.per_player_games))));
       const dl = el('dl', { className: 'wzsummary' }, ...rulesSummary().flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
-      box.replaceChildren(el('div', { className: 'wzbig' }, W.name || '(no name)'), facts, t, el('div', { className: 'wzsub' }, 'Rules'), dl);
+      box.replaceChildren(el('div', { className: 'wzbig' }, W.name || '(no name)'), facts, group('Stages', t), group('Rules', dl));
+      box.className = 'wzreview';
     })
     .catch((e) => box.replaceChildren(el('div', { className: 'wzmsg' }, e.message)));
   return [box];
@@ -322,12 +326,17 @@ function draw() {
     }
     try { await check(step); step += 1; reached = Math.max(reached, step); say(''); draw(); } catch (e) { next.disabled = false; say(e.message); }
   };
-  const close = el('button', { type: 'button', className: 'wzclose', title: 'Close (what you filled in is kept)', ariaLabel: 'Close' }, '×');
+  const close = el('button', { type: 'button', className: 'wzclose', title: 'Close (what you filled in is kept)', ariaLabel: 'Close' });
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');               // (a drawn cross: the × glyph sits off centre in the Park fonts)
+  svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M3.5 3.5l9 9M12.5 3.5l-9 9');
+  svg.append(path); close.append(svg);
   close.onclick = () => { box.hidden = true; $('wzopen').hidden = false; };
   const m = el('div', { id: 'wzmsg', className: 'wzmsg' + (msg.ok ? ' ok' : ''), role: 'status' }, msg.text);
   m.hidden = !msg.text;
   box.replaceChildren(el('div', { className: 'wzhead' }, el('h3', {}, 'New tournament'), close), tracker(),
-    el('div', { className: 'wzstep' }, el('h4', {}, `${step + 1}. ${title}`), el('p', { className: 'wzhint' }, hint), ...DRAW[step]()),
+    el('div', { className: 'wzstep' }, el('h4', {}, title), el('p', { className: 'wzhint' }, hint), ...DRAW[step]()),
     m, el('div', { className: 'wzfoot' }, back, el('span', { className: 'wzcount' }, `Step ${step + 1} of ${STEPS.length}`), next));
 }
 

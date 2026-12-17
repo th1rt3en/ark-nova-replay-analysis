@@ -75,7 +75,7 @@ def test_a_replay_on_time_out_needs_the_policy_and_the_opponent_out_of_time(monk
 
 def test_balanced_white_is_slot_a_and_the_league_templates_use_it():
     assert "balanced" in mapproc.WHITE_RULES
-    for key in ("ostrich_jul_26", "ostrich_aug_26"):
+    for key in ("league_bo3_top4",):
         st = templates.get(key)["stages"]
         assert st[0]["type"] == "league" and st[0]["config"]["maps"]["white"] == "balanced"
         assert st[1]["config"]["maps"].get("white", "random") == "random"                   # (the final four keeps its own rule)

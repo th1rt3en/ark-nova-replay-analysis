@@ -1,124 +1,134 @@
-/* The admin's tournament wizard (js/admin_wizard.js) in the Park Poster look (css/poster-page.css tokens): a field-coloured panel with an ink outline inside the paper
-   card of the Tournaments tab, a step tracker of round badges, labelled fields in a grid, switch tiles, pill choices, one card per stage, a sticky footer. */
-.wizard { margin: 1rem 0 1.4rem; padding: 1rem 1.3rem 0; background: var(--field); border: 4px solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 var(--ink); color: var(--ink); }
+/* The admin's tournament wizard (js/admin_wizard.js) in the Park Poster look (css/poster-page.css tokens). One spacing scale: --s1 inside a control group, --s2 between
+   fields, --s3 between the groups of a step, --s4 around the panel. Controls are one size smaller than the lobby form's: the wizard shows many of them at once. */
+.wizard { --s1: .35rem; --s2: .65rem; --s3: 1.1rem; --s4: 1.4rem; --ctl: 2.35rem;
+  margin: var(--s3) 0 var(--s4); padding: var(--s3) var(--s4) 0; background: var(--field); border: 4px solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 var(--ink); color: var(--ink); font-size: 15px; }
 .wizard[hidden] { display: none; }
-.wzhead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.wzhead h3 { margin: 0; font: 400 1.5rem/1.1 'Park Head', 'Bowlby One', system-ui, sans-serif; }
-body.poster .lobbies .wizard button.wzclose { width: 2.3rem; height: 2.3rem; padding: 0; font-size: 1.4rem; line-height: 1; }
+.wizard * { box-sizing: border-box; }
+.wzhead { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.wzhead h3 { margin: 0; font: 400 1.35rem/1.1 'Park Head', 'Bowlby One', system-ui, sans-serif; }
+body.poster .lobbies .wizard button.wzclose { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; padding: 0; border-radius: 50%; }
+.wzclose svg { width: .85rem; height: .85rem; display: block; }
+.wzclose path { stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; fill: none; }
 
-/* the tracker: a badge per step on a line; done steps and steps seen before can be clicked */
-.wzsteps { display: flex; gap: 0; margin: 1rem 0 .4rem; padding: 0; list-style: none; counter-reset: none; }
-.wzsteps li { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: .3rem; min-width: 0; text-align: center; }
-.wzsteps li::before { content: ''; position: absolute; top: 1.05rem; left: -50%; right: 50%; height: 4px; background: rgba(23, 38, 43, .2); z-index: 0; }
+/* the tracker */
+.wzsteps { display: flex; margin: var(--s3) 0 0; padding: 0; list-style: none; }
+.wzsteps li { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: var(--s1); min-width: 0; }
+.wzsteps li::before { content: ''; position: absolute; top: .85rem; left: -50%; right: 50%; height: 3px; margin-top: -1.5px; background: rgba(23, 38, 43, .2); }
 .wzsteps li:first-child::before { display: none; }
 .wzsteps li.done::before, .wzsteps li.on::before { background: var(--ink); }
-.wzdot { position: relative; z-index: 1; display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border: 3px solid var(--ink); border-radius: 50%; background: var(--paper);
-  font: 700 .95rem 'Park Label', system-ui, sans-serif; box-sizing: border-box; }
+.wzdot { position: relative; z-index: 1; display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border: 3px solid var(--ink); border-radius: 50%; background: var(--paper); font: 700 .8rem/1 'Park Label', system-ui, sans-serif; }
 .wzsteps li.done .wzdot { background: var(--gold); }
-.wzsteps li.on .wzdot { background: var(--sun); color: #fff; text-shadow: 0 1px 0 rgba(23, 38, 43, .45); box-shadow: 0 3px 0 var(--ink); }
-.wzsteps li:not(.on):not(.done):not(.seen) .wzdot { border-color: rgba(23, 38, 43, .35); color: rgba(23, 38, 43, .5); }
-.wzstepname { font: 700 .78rem 'Park Label', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #52666B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.wzsteps li.on .wzdot { background: var(--sun); color: #fff; }
+.wzsteps li:not(.on):not(.done):not(.seen) .wzdot { border-color: rgba(23, 38, 43, .3); color: rgba(23, 38, 43, .45); }
+.wzstepname { font: 700 .7rem 'Park Label', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #52666B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .wzsteps li.on .wzstepname { color: var(--ink); }
 .wzsteps li[tabindex] { cursor: var(--cur-hand, pointer); }
-.wzsteps li[tabindex]:hover .wzdot { transform: translateY(-1px); }
-.wzsteps li[tabindex]:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; border-radius: 10px; }
+.wzsteps li[tabindex]:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; border-radius: 8px; }
+@media (max-width: 620px) { .wzstepname { display: none; } }
 
-/* one step */
-.wzstep { padding: .8rem 0 .4rem; }
-.wzstep h4 { margin: .3rem 0 .25rem; font: 400 1.3rem/1.15 'Park Head', 'Bowlby One', system-ui, sans-serif; }
-.wzhint { margin: 0 0 1rem; padding: .55rem .9rem; background: rgba(23, 38, 43, .06); border-left: 5px solid var(--sun); border-radius: 0 12px 12px 0; color: #2c3f45; font-size: .95rem; }
-.wzsub { margin: 1.1rem 0 .5rem; font: 700 .8rem 'Park Label', system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #52666B; }
-.wznote { margin: .5rem 0 0; color: #52666B; font-size: .92rem; }
-.wzwarn { align-self: end; padding: .5rem .8rem; border: 3px solid var(--rust); border-radius: 14px; background: #FBE3D9; color: var(--rust); font-weight: 700; font-size: .92rem; }
+/* a step: a column of groups */
+.wzstep { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3) 0; }
+.wzstep > * { margin: 0; }
+.wzstep h4 { font: 400 1.15rem/1.15 'Park Head', 'Bowlby One', system-ui, sans-serif; margin-bottom: calc(var(--s1) - var(--s3)); }
+.wzhint { padding: .45rem .8rem; background: rgba(23, 38, 43, .06); border-left: 4px solid var(--sun); border-radius: 0 10px 10px 0; color: #2c3f45; font-size: .9rem; }
+.wzgroup { display: flex; flex-direction: column; gap: var(--s2); }
+.wzgroup:empty { display: none; }
+.wzsub { font: 700 .72rem 'Park Label', system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #52666B; padding-bottom: var(--s1); border-bottom: 2px solid rgba(23, 38, 43, .12); }
+.wznote { margin: 0; color: #52666B; font-size: .88rem; }
+.wzwarn { padding: .45rem .75rem; border: 3px solid var(--rust); border-radius: 12px; background: #FBE3D9; color: var(--rust); font-weight: 700; font-size: .88rem; }
 
-/* fields: the label above, a hint under */
-.wzgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: .8rem 1rem; align-items: start; }
-.wzfield { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+/* fields */
+.wzgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--s2) var(--s3); align-items: start; }
+.wzfield { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .wzfield.wide { grid-column: span 2; }
-.wzlabel { font: 700 .8rem 'Park Label', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #52666B; }
-.wzfield small { color: #52666B; font-size: .85rem; line-height: 1.25; }
+.wzlabel { font: 700 .72rem 'Park Label', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #52666B; }
+.wzfield small { color: #52666B; font-size: .8rem; line-height: 1.25; }
 body.poster .lobbies .wizard input[type=text], body.poster .lobbies .wizard input[type=number], body.poster .lobbies .wizard input[type=datetime-local], body.poster .lobbies .wizard select {
-  flex: 0 0 auto; width: 100%; box-sizing: border-box; height: 2.75rem;     /* (style.css gives text inputs flex: 1 1 14rem: in a column that is their height) */ padding: .4rem .75rem; background-color: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 14px; font: 600 16px 'Park Label', system-ui, sans-serif; }
-body.poster .lobbies .wizard select { padding-right: 2.2rem; }
+  flex: 0 0 auto; width: 100%; height: var(--ctl); padding: 0 .7rem; background-color: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 12px; font: 600 15px 'Park Label', system-ui, sans-serif; }
+/* (style.css gives text inputs flex: 1 1 14rem, which in a column is their height: hence flex 0 0 auto and a fixed height) */
+body.poster .lobbies .wizard select { padding-right: 2rem; background-position: right .65rem center; }
 body.poster .lobbies .wizard input::placeholder { color: #8a9a9e; font-weight: 500; }
 body.poster .lobbies .wizard input:focus-visible, body.poster .lobbies .wizard select:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 
-/* a row of a label and its choices (formats, policies) */
-.wzfmtrow { display: grid; grid-template-columns: 10.5rem 1fr; gap: .5rem 1rem; align-items: center; margin: .7rem 0; }
+/* a label beside its choices */
+.wzfmtrow { display: grid; grid-template-columns: 9rem 1fr; gap: var(--s1) var(--s3); align-items: center; }
 .wzfmtrow > :nth-child(3) { grid-column: 2; }
 @media (max-width: 720px) { .wzfmtrow { grid-template-columns: 1fr; } .wzfmtrow > :nth-child(3) { grid-column: 1; } .wzfield.wide { grid-column: auto; } }
 
 /* pill choices */
-.wzpills { display: flex; flex-wrap: wrap; gap: .5rem; }
-.wzpills label { display: flex; align-items: center; gap: .45rem; padding: .45rem .95rem; background: #fff; border: 3px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
-  font: 700 1rem 'Park Label', system-ui, sans-serif; cursor: var(--cur-hand, pointer); transition: transform .08s; }
-.wzpills label:hover { transform: translateY(-1px); }
+.wzpills { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.wzpills label { display: flex; align-items: center; min-height: 2rem; padding: .2rem .8rem; background: #fff; border: 3px solid var(--ink); border-radius: 999px; box-shadow: 0 2px 0 var(--ink);
+  font: 700 .9rem 'Park Label', system-ui, sans-serif; cursor: var(--cur-hand, pointer); }
+.wzpills label:hover { background: #FFF3C4; }
 .wzpills label:has(input:checked) { background: var(--gold); }
-.wzpills label:has(input:focus-visible) { outline: 3px solid var(--gold); outline-offset: 3px; }
+.wzpills label:has(input:focus-visible) { outline: 3px solid var(--gold); outline-offset: 2px; }
 .wzpills input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-.wzpills.small label { padding: .3rem .85rem; font-size: .95rem; }
-.wzpills label > span { display: flex; flex-direction: column; line-height: 1.15; }
-.wzpills label small { font: 600 .8rem 'Barlow', system-ui, sans-serif; color: #52666B; }
-.wzpills label:has(small) { border-radius: 16px; padding: .5rem 1rem; }
-.wztemplates .wzpills { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
-.wztemplates .wzpills label { border-radius: 16px; align-items: flex-start; }
+.wzpills label > span { display: flex; flex-direction: column; line-height: 1.2; }
+.wzpills label small { font: 600 .76rem 'Barlow', system-ui, sans-serif; color: #52666B; }
+.wzpills label:has(small) { border-radius: 12px; padding: .3rem .75rem; }
+.wztemplates .wzpills { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--s1); }
+.wztemplates .wzpills label { align-items: flex-start; min-height: 0; }
 
-/* switch tiles (the lobby form's) */
-.wztiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .7rem; margin: .7rem 0; }
-.wztile { display: flex; align-items: center; gap: .9rem; padding: .65rem .95rem; background: #fff; border: 3px solid var(--ink); border-radius: 16px; box-shadow: 0 3px 0 var(--ink); cursor: var(--cur-hand, pointer); }
+/* switch tiles */
+.wztiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: var(--s2); }
+.wztile { display: flex; align-items: center; gap: var(--s2); padding: .45rem .7rem; background: #fff; border: 3px solid var(--ink); border-radius: 12px; box-shadow: 0 2px 0 var(--ink); cursor: var(--cur-hand, pointer); }
 .wztile:hover { background: #FFF3C4; }
 .wztile:has(input:checked) { background: #FFEFB8; }
-.wztile > span { flex: 1 1 auto; display: flex; flex-direction: column; }
-.wztile b { font: 400 1.02rem 'Park Head', system-ui, sans-serif; }
-.wztile small { margin-top: .1rem; color: #52666B; font-size: .85rem; line-height: 1.25; }
-.wztile input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 3.1rem; height: 1.75rem; margin: 0; position: relative; cursor: inherit;
+.wztile > span { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+.wztile b { font: 700 .95rem/1.2 'Park Label', system-ui, sans-serif; }
+.wztile small { color: #52666B; font-size: .78rem; line-height: 1.25; }
+.wztile input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 2.5rem; height: 1.45rem; margin: 0; position: relative; cursor: inherit;
   background: #CDBE90; border: 3px solid var(--ink); border-radius: 999px; transition: background .15s; }
-.wztile input[type=checkbox]::after { content: ''; position: absolute; top: 50%; left: 2px; width: 1.15rem; height: 1.15rem; margin-top: -.575rem; border-radius: 50%; background: var(--paper);
-  border: 3px solid var(--ink); box-sizing: border-box; transition: transform .15s; }
+.wztile input[type=checkbox] { width: 40px; height: 24px; }
+.wztile input[type=checkbox]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--paper);
+  box-shadow: 0 0 0 2px var(--ink); transition: transform .15s; }
 .wztile input[type=checkbox]:checked { background: var(--sun); }
-.wztile input[type=checkbox]:checked::after { transform: translateX(1.3rem); }
+.wztile input[type=checkbox]:checked::after { transform: translateX(16px); }
 .wztile input:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 
 /* a card per stage */
-.wzcard { margin: 0 0 1rem; padding: .8rem 1rem 1rem; background: var(--paper); border: 3px solid var(--ink); border-radius: 18px; box-shadow: 0 4px 0 var(--ink); }
-.wzcardhead { display: flex; align-items: center; gap: .75rem; margin-bottom: .7rem; }
-.wznum { display: grid; place-items: center; flex: 0 0 auto; width: 2rem; height: 2rem; border: 3px solid var(--ink); border-radius: 50%; background: var(--sun); color: #fff;
-  font: 700 .95rem 'Park Label', system-ui, sans-serif; text-shadow: 0 1px 0 rgba(23, 38, 43, .45); box-sizing: border-box; }
+.wzcard { padding: var(--s2) var(--s3) var(--s3); background: var(--paper); border: 3px solid var(--ink); border-radius: 16px; box-shadow: 0 3px 0 var(--ink); }
+.wzstep > .wzcard + .wzcard { margin-top: calc(var(--s2) - var(--s3)); }
+.wzcardhead { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
+.wznum { display: grid; place-items: center; flex: 0 0 auto; width: 1.7rem; height: 1.7rem; border: 3px solid var(--ink); border-radius: 50%; background: var(--sun); color: #fff; font: 700 .8rem/1 'Park Label', system-ui, sans-serif; }
 .wzcardtitle { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
-.wzcardtitle b { font: 400 1.15rem/1.15 'Park Head', system-ui, sans-serif; }
-.wzcardtitle small { color: #52666B; font-size: .88rem; }
-.wzcardacts { display: flex; gap: .35rem; flex: 0 0 auto; }
-body.poster .lobbies .wizard button.wzsmall { padding: .2rem .7rem .25rem; font-size: .9rem; box-shadow: 0 2px 0 var(--ink); }
+.wzcardtitle b { font: 700 1rem/1.2 'Park Label', system-ui, sans-serif; }
+.wzcardtitle small { color: #52666B; font-size: .8rem; }
+.wzcardacts { display: flex; gap: var(--s1); flex: 0 0 auto; }
+.wzcardbody { display: flex; flex-direction: column; gap: var(--s2); }
+body.poster .lobbies .wizard button.wzsmall { display: inline-grid; place-items: center; min-width: 2rem; height: 2rem; padding: 0 .65rem; font-size: .85rem; line-height: 1; box-shadow: 0 2px 0 var(--ink); }
 body.poster .lobbies .wizard button.wzsmall.danger { color: var(--rust); border-color: var(--rust); box-shadow: 0 2px 0 var(--rust); }
-body.poster .lobbies .wizard button.wzadd { display: block; width: 100%; padding: .7rem; background: transparent; border: 3px dashed var(--ink); border-radius: 18px; box-shadow: none; font-size: 1.05rem; }
+body.poster .lobbies .wizard button.wzadd { display: block; width: 100%; padding: .5rem; background: transparent; border: 3px dashed rgba(23, 38, 43, .55); border-radius: 16px; box-shadow: none; font-size: .95rem; }
 body.poster .lobbies .wizard button.wzadd:hover { background: #FFF3C4; transform: none; box-shadow: none; }
+.wzstep > .wzcard + .wzadd { margin-top: calc(var(--s2) - var(--s3)); }
 
-/* tiebreaker chips: clicked in order, each shows its place */
-.wzchips { display: flex; flex-wrap: wrap; gap: .4rem; }
-body.poster .lobbies .wizard button.wzchip { display: inline-flex; align-items: center; gap: .35rem; padding: .25rem .8rem; background: #fff; font-size: .9rem; box-shadow: 0 2px 0 var(--ink); }
+/* tiebreaker chips */
+.wzchips { display: flex; flex-wrap: wrap; gap: var(--s1); }
+body.poster .lobbies .wizard button.wzchip { display: inline-flex; align-items: center; gap: .3rem; height: 2rem; padding: 0 .7rem; background: #fff; font-size: .85rem; box-shadow: 0 2px 0 var(--ink); }
 body.poster .lobbies .wizard button.wzchip.on { background: var(--gold); }
-.wzchipn { display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--ink); color: var(--paper); font-size: .75rem; }
+.wzchipn { display: grid; place-items: center; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--ink); color: var(--paper); font-size: .68rem; line-height: 1; }
 
 /* review */
-.wzbig { margin: .2rem 0 .8rem; font: 400 1.6rem/1.1 'Park Head', 'Bowlby One', system-ui, sans-serif; }
-.wzfacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .7rem; margin-bottom: 1rem; }
-.wzfacts > div { display: flex; flex-direction: column; padding: .6rem .9rem; background: var(--paper); border: 3px solid var(--ink); border-radius: 16px; box-shadow: 0 3px 0 var(--ink); }
-.wzfacts b { font: 400 1.7rem/1 'Park Head', 'Bowlby One', system-ui, sans-serif; }
-.wzfacts span { color: #52666B; font-size: .88rem; font-weight: 600; }
-.wztable { width: 100%; }
-.wztable th, .wztable td { padding: .45rem .6rem; text-align: left; }
-.wzsummary { display: grid; grid-template-columns: 9.5rem 1fr; gap: .35rem 1rem; margin: 0; }
-.wzsummary dt { font: 700 .8rem 'Park Label', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #52666B; padding-top: .15rem; }
+.wzreview { display: flex; flex-direction: column; gap: var(--s3); }
+.wzbig { font: 400 1.3rem/1.1 'Park Head', 'Bowlby One', system-ui, sans-serif; }
+.wzfacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--s2); }
+.wzfacts > div { display: flex; flex-direction: column; gap: .1rem; padding: .45rem .75rem; background: var(--paper); border: 3px solid var(--ink); border-radius: 12px; }
+.wzfacts b { font: 400 1.3rem/1 'Park Head', 'Bowlby One', system-ui, sans-serif; }
+.wzfacts span { color: #52666B; font-size: .8rem; font-weight: 600; }
+.wztable { width: 100%; font-size: .92rem; }
+.wztable th, .wztable td { padding: .35rem .5rem; text-align: left; }
+.wzsummary { display: grid; grid-template-columns: 9rem 1fr; gap: var(--s1) var(--s3); margin: 0; font-size: .92rem; }
+.wzsummary dt { font: 700 .72rem 'Park Label', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #52666B; padding-top: .15rem; }
 .wzsummary dd { margin: 0; font-weight: 600; }
 
-/* the message and the footer */
-.wzmsg { margin: .6rem 0 0; padding: .6rem 1rem; border: 3px solid var(--rust); border-radius: 14px; background: #FBE3D9; color: var(--rust); font-weight: 700; }
+/* message and footer */
+.wzmsg { padding: .5rem .85rem; border: 3px solid var(--rust); border-radius: 12px; background: #FBE3D9; color: var(--rust); font-weight: 700; font-size: .9rem; }
 .wzmsg.ok { border-color: #1f7a45; background: #DDF1E2; color: #145a31; }
 .wzmsg[hidden] { display: none; }
-.wzfoot { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .8rem -1.3rem 0; padding: .8rem 1.3rem 1rem;
-  background: var(--field); border-top: 3px solid rgba(23, 38, 43, .15); border-radius: 0 0 18px 18px; }
-.wzcount { color: #52666B; font: 700 .85rem 'Park Label', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.wzfoot { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin: var(--s2) calc(-1 * var(--s4)) 0; padding: var(--s2) var(--s4) var(--s3);
+  background: var(--field); border-top: 2px solid rgba(23, 38, 43, .12); border-radius: 0 0 18px 18px; }
+.wzcount { color: #52666B; font: 700 .75rem 'Park Label', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
 
 /* the way in */
-.wzopenbox { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin: .6rem 0 1rem; }
+.wzopenbox { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2, .65rem) 1rem; margin: .6rem 0 1rem; }
 .wzopenbox[hidden] { display: none; }
