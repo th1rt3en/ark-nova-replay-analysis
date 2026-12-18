@@ -32,6 +32,8 @@ import './bpreview.js';
 import { frameKind, frameState, frameText, shortDraw, syncTurnRing } from './frames.js';
 import { resultsAvailable, syncResults } from './results.js';
 import { initFullscreen } from './fullscreen.js';
+import { setWinterEnclosures, winterBoot } from './winter.js';
+import { maybeWinterNotice } from './winternotice.js';
 import { endWarning } from './endwarn.js';
 
 
@@ -59,6 +61,7 @@ function zooBoards(st) {
 export function zooStep(d) { const o = seatOrder(), at = Math.max(0, o.indexOf(S.zooTab)); S.zooTab = o[(at + d + o.length) % o.length]; S.lastBoard = null; render(); }
 document.addEventListener('zoolayout', () => { S.lastBoard = null; render(); });
 document.addEventListener('encborders', () => { S.lastBoard = null; render(); });
+document.addEventListener('wintertheme', () => { S.lastBoard = null; render(); });          // (the Winter theme: the strips are drawn again in their winter look; winter.js swaps the pictures in place)
 document.addEventListener('actionstrip', () => { S.lastBoard = null; render(); });
 document.addEventListener('eglive', () => { S.lastBoard = null; render(); });                  // (the live count of the endgame points is switched on or off)
 document.addEventListener('playedmode', () => { S.lastBoard = null; render(); });          // (where the played cards are shown: the boards and the dock are drawn again)
@@ -335,12 +338,16 @@ function boot() {
       fetch('/enclosures/sprites.json').then((r) => r.json()).catch(() => ({ sprites: {} })),
       fetch('/icons/icons.json').then((r) => r.json()).catch(() => ({})),
       fetch('/icons/names.json').then((r) => r.json()).catch(() => ({})),
-    ]).then(([sp, ic, names]) => {
+      S.winterTheme ? fetch('/enclosures/winter/sprites.json').then((r) => r.json()).catch(() => null) : null,      // (winter.js: only with the Winter theme on)
+    ]).then(([sp, ic, names, winterSp]) => {
       applyIconNames(names);
       S.iconNames = names;
       S.sprites = sp.sprites;
+      if (winterSp) setWinterEnclosures(winterSp);
       for (const [id, v] of Object.entries(ic)) S.iconSizes[id] = v.size;
       init();
+      if (!winterSp) winterBoot();                                          // (the Winter theme: init() reads the settings, so only now is it known whether the winter sprites are needed)
+      maybeWinterNotice();                                                  // (the one-time Winter theme pop-up: winternotice.js)
       warmLabelIcons();                                                     // (the pictures of the step texts are decoded before a step needs them: no icon arrives after its text)
       startPresence();                                                      // (an anonymous heartbeat while the tab is on show: how many people are on the site)
       if (!FORK && !MINIGAME) recordView(table, (S.replay.players || []).map((p) => p && p.name));       // (a replay watched: the table and its players, for the statistics page web/site-stats.html)

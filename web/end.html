@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="/css/poster-content.css">
 </head>
 <body class="poster narrow m-custom">
-<p class="small"><a href="/">&larr; Park Nova</a></p>
+<p class="small"><a href="/adventure-playground">&larr; Adventure Playground</a></p>
 <div id="msg" class="loading" role="status">Loading the result…</div>
 <main id="end" class="pp" hidden>
   <div id="endstats" class="endstats" style="display:block"></div>
@@ -83,7 +83,7 @@
   const link = (text, href, primary) => { const a = document.createElement('a'); a.href = href; a.textContent = text; a.className = 'btnlink' + (primary ? '' : ' plain'); $('actions').append(a); };
   if (data.replayable) link('Watch the replay', '/observation-tower?table=' + game, true);
   link('New game', '/play.html', !data.replayable);
-  link('Start page', '/');
+  link('Adventure Playground', '/adventure-playground');
 })();
 </script>
 <script type="module" src="/js/notify.js"></script>

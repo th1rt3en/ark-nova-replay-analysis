@@ -44,10 +44,13 @@ export const HD_ICON = {
   unstore: 'unstore.webp', discard: 'discard.svg', r11c14: 'wave.webp', r4c13: 'search-sponsor.webp', r4c2: 'digging.webp', r7c11: 'pouch.webp', r7c10: 'perception.webp', r5c14: 'pentagon.webp',
   r6c1: 'tile-bonus-ignore-conditions.webp', r6c2: 'tile-bonus-increased-hand.webp', r6c5: 'tile-bonus-sponsor-gray.webp', r5c15: 'tile-bonus-extra-shift.webp',
   r5c16: 'tile-bonus-icon.webp', r6c3: 'tile-bonus-kiosk-pavilion.webp', r6c4: 'tile-bonus-scoring-cards.webp',
+  r11c5: 'r11c5.svg', r11c6: 'r11c6.svg',          // the conservation project cards (the gold one: projects in play, the green one: base projects, also the Assertion / project bonus): vector, 2026-12-18
 };
-export const HD_VERSION = 'hd20261212a';          // (money.webp cut to the square on 2026-12-08: a new version so browsers load it)
+export const HD_VERSION = 'hd20261218a';          // (money.webp cut to the square on 2026-12-08: a new version so browsers load it)
 // The page loads the 256 px copies (web/icons_256, scripts/build_icons_256.py; owner 2026-12-12), not the full-size files of web/icons_hd; the vector (.svg) pictures stay in icons_hd.
-export const hdUrl = (file) => (file.endsWith('.svg') ? '/icons_hd/' : '/icons_256/') + file + '?v=' + HD_VERSION;
+const WINTER_SVG = new Set(['r11c5.svg', 'r11c6.svg']);          // (the two conservation project cards in the Winter theme: turquoise shield, icy gold; icons_hd/winter/)
+const WINTER_WEBP = (file) => file === 'conservation.webp' || file === 'pentagon.webp' || file === 'pentagon-slim.webp' || file.startsWith('tile-bonus-');          // (icons_256/winter/: the shield in turquoise, the yellow of the bonus pentagons frosted, changelog 214 / 218)
+export const hdUrl = (file) => { const w = S.winterTheme && (WINTER_SVG.has(file) || WINTER_WEBP(file)); return (file.endsWith('.svg') ? (w ? '/icons_hd/winter/' : '/icons_hd/') : (w ? '/icons_256/winter/' : '/icons_256/')) + file + '?v=' + HD_VERSION + (w ? 'w' : ''); };
 export const iconUrl = (id) => HD_ICON[id] ? hdUrl(HD_ICON[id]) : '/icons/' + id + '.webp?v=art20261210';
 export function moneyTile(root, cx, cy, size) {
   const id = 'mt' + (S.clipCount += 1), r = size * 0.24;
@@ -69,10 +72,13 @@ function nearestPlayerColor(hex) {
   return WORKER_COLORS.reduce((best, h) => (dist(h) < dist(best) ? h : best));
 }
 export function workerUrl(seat) {
-  return '/workers/' + nearestPlayerColor(seatRawColor(seat)) + '.webp';          // (the colour as BGA has it: a white player keeps BGA's white meeple)
+  return (S.winterTheme ? '/workers/winter/' : '/workers/') + nearestPlayerColor(seatRawColor(seat)) + '.webp' + (S.winterTheme ? WINTER_PIECE_V : '');          // (the Winter theme: BGA's snowmen, scripts/build_winter_pieces.py)          // (the colour as BGA has it: a white player keeps BGA's white meeple)
 }
 // the player pieces of the fan site (scripts/build_cubes.py): `kind` 'cubes' (projects, donations, marks, map 9 markers) or 'cylinders' (the reputation and conservation tracks), one picture per BGA colour
-export const pieceUrl = (kind, hex) => '/' + kind + '/' + nearestPlayerColor(hex) + '.webp';
+export const pieceUrl = (kind, hex) => (kind === 'cubes' && S.winterTheme ? '/cubes/winter/' + nearestPlayerColor(hex) + '.webp' + WINTER_PIECE_V : '/' + kind + '/' + nearestPlayerColor(hex) + '.webp');      // (the Winter theme: our cubes with a snowflake; the cylinders stay)
+export const WINTER_PIECE_V = '?v=winter20261218c';
+export const workerScale = () => (S.winterTheme ? 1.25 * 277 / 233 : 1);          // (the Winter theme: the snowmen are drawn 25 % bigger than the workers, owner 2026-12-18; their picture keeps 22 px round them for the baked-in icy glow, so the frame is drawn 277 / 233 bigger still; the side panel's icon: parkposter.css)
+export const workerFile = (raw) => (S.winterTheme ? '/workers/winter/' + raw + '.webp' + WINTER_PIECE_V : '/workers/' + raw + '.webp');
 // the same as an <image> in an svg whose viewBox is centred on the piece (cubes 48 px cells, cylinders 72): `size` is the side in the units of that svg
 export function pieceImage(kind, hex, size) {
   return svg('image', { href: pieceUrl(kind, hex), x: -size / 2, y: -size / 2, width: size, height: size });

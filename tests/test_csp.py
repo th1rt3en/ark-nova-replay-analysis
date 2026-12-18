@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = ("play", "casting", "match", "admin")
+PAGES = ("play", "casting", "match", "admin", "match-history", "account-settings")          # (the account pages of the account menu, owner 2026-12-18)
 
 
 def _rules() -> dict:

@@ -168,7 +168,7 @@ def test_the_usual_lobby_settings_apply_to_ark960(rated, mw, monkeypatch):
         assert p.move(v["version"], next(a for a in v["decision"]["actions"] if a["kind"] == "study_ready")).status_code == 200
     assert players[0].state()["view"]["prompt"]["kind"] == ("draft" if mw else "initial_discard")                # (the draft is the Marine Worlds game's)
     assert players[1].c.post(f"/api/games/{gid}/concede", headers=players[1].h, json={}).json()["status"] == "conceded"
-    assert (w.ratings("Alice", "Bob") != [0.0, 0.0]) is rated                                                      # (two new accounts: the winner gains 20)
+    assert (w.ratings("Alice", "Bob") != [100.0, 100.0]) is rated                                                      # (two new accounts: the winner gains 20)
 
 
 def test_a_player_can_take_ready_back_until_both_are_ready():

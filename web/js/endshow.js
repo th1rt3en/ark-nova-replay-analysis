@@ -15,6 +15,7 @@
 // The Skip button at the top centre, or → twice within a second, skips to that end at once (one → alone does nothing, nobody skips by accident); ← stops the show and stays on the
 // step before the end. Speed follows the animation speed of the settings.
 import { S } from './state.js';
+import { winterCardUrl } from './winter.js';
 import { cardName, info } from './cards.js';
 import { seatColor } from './util.js';
 import { ICON_IDS, iconUrl } from './icons.js';
@@ -34,6 +35,10 @@ const hasEndgame = (k) => EG_SPONSORS.has(baseKey(k));
 const isEndgameKey = (k) => /^F/.test(String(k || ''));
 const firstSeat = (R) => { const a = R.steps[0] && R.steps[0].state && R.steps[0].state.active_player; return a === 1 ? 1 : 0; };
 // the score of a track position (engine/tracks.py `score`)
+// capped points (owner 2026-12-17): what a card really adds when the track ends (113 appeal, 41 conservation); `it.got` = the points that count, `it.n` = what the card gives.
+// `t` = the player's running {a, c} before the card (changed in place)
+const CAP = { appeal: 113, conservation: 41 };
+const capItem = (it, t) => { const k = it.kind === 'appeal' ? 'a' : 'c', cap = CAP[it.kind] || Infinity, was = Math.min(cap, t[k]); t[k] += it.n; it.got = Math.max(0, Math.min(cap, t[k]) - was); };
 const trackScore = (a, c) => { a = Math.max(0, Math.min(113, a)); c = Math.max(0, Math.min(41, c)); return a + (c <= 10 ? 2 * c - 14 : 3 * c - 24); };
 
 // ---- the block of a replay's final scoring: { start, end, items, from, to, first } or null (cached per replay and length) ----
@@ -60,6 +65,8 @@ export function finalBlock() {
       }
       if (items.length) {
         const pre = st[start - 1].state;
+        const tr = [0, 1].map((s) => ({ a: pre.players[s].appeal || 0, c: pre.players[s].conservation || 0 }));
+        for (const it of items) capItem(it, tr[it.seat]);                  // (the log's order is the order of the scoring)
         addZeros(items, pre, pre);
         out = { start, end: last, items, from: pre.players.map((p) => p.score), to: st[last].state.players.map((p) => p.score), first: firstSeat(R) };
       }
@@ -115,7 +122,7 @@ export function engineBlock(i) {
   const b = { start: i, end: i, items, from: last.players.map((p) => p.score), to: end.players.map((p) => p.score), first: firstSeat(R) };
   // the score points of each card, in the order of the show (a conservation point is worth 2 below 10 and 3 above)
   const tr = [0, 1].map((s) => ({ a: pre.players[s].appeal || 0, c: pre.players[s].conservation || 0 }));
-  for (const it of order(b)) { const t = tr[it.seat], before = trackScore(t.a, t.c); if (it.kind === 'appeal') t.a += it.n; else t.c += it.n; it.pts = trackScore(t.a, t.c) - before; }
+  for (const it of order(b)) { const t = tr[it.seat], before = trackScore(t.a, t.c); capItem(it, t); it.pts = trackScore(t.a, t.c) - before; }
   return b;
 }
 // the end block that the step `i` starts (a replay's last BGA move, or the engine's end step), or null
@@ -244,7 +251,7 @@ export function playFinalShow(land, stay, block) {
   const cardEl = (it, w, x, y, faceDown) => {
     const c = el('egcard', { width: px(w), height: px(w * 503 / 360), left: px(x - w / 2), top: px(y - w * 503 / 720) }), fl = el('egfl');
     if (it.key || it.eg) {
-      const f = document.createElement('img'); f.src = it.key ? info(it.key).large || info(it.key).image : BACK_EG; f.alt = '';
+      const f = document.createElement('img'); f.src = it.key ? winterCardUrl(info(it.key).large || info(it.key).image) : BACK_EG; f.alt = '';
       const k = document.createElement('img'); k.src = it.eg ? BACK_EG : BACK; k.className = 'bk'; k.alt = '';
       fl.append(f, k);
     } else fl.append(el('egplain', null, '<span>' + esc(it.name) + '</span>'));
@@ -252,7 +259,8 @@ export function playFinalShow(land, stay, block) {
   };
   const chipEl = (it) => {
     const src = it.kind === 'appeal' ? (ICON_IDS.appeal ? iconUrl(ICON_IDS.appeal) : '') : iconUrl('r3c15');
-    return el('egchip' + (it.n ? '' : ' zero'), { left: px(960), top: px(CY - 20) }, (src ? '<img src="' + src + '" alt="">' : '') + '+' + it.n);
+    const got = Number.isFinite(it.got) ? it.got : it.n, capped = got < it.n;          // (capped: what is lost over the end of the track is not shown on the chip; a partly capped chip has its own look, a fully capped one is the dark +0)
+    return el('egchip' + (got ? (capped ? ' part' : '') : ' zero'), { left: px(960), top: px(CY - 20) }, (src ? '<img src="' + src + '" alt="">' : '') + '+' + got);
   };
   const count = async (s, from, to, ms) => { const n = Math.max(1, Math.abs(to - from)); for (let i = 1; i <= n; i++) { num[s].textContent = String(from + (to > from ? i : -i)); await sleep(ms / n); } };
   const bump = (e, cls = 'egbump') => { e.classList.remove('egbump', 'egnudge'); void e.offsetWidth; e.classList.add(cls); };
@@ -269,14 +277,21 @@ export function playFinalShow(land, stay, block) {
         else await anim(c, [{ opacity: 0, scale: .5, rotate: '-6deg' }, { opacity: 1, scale: 1, rotate: '0deg' }], 380);
         const ch = chipEl(it); stage.append(ch);
         await anim(ch, [{ transform: 'translate(-50%,-50%) scale(2.2)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 }], 300, { easing: 'cubic-bezier(.3,1.6,.5,1)' });
-        scoreSound(!!it.n);          // (as the chip lands on the card: a ding when it scores, a wooden pluck for +0, step-sound.js)
+        const lost = Number.isFinite(it.got) ? it.n - it.got : 0;
+        let stamp = null;
+        if (lost > 0) {                                                  // (capped: the red CAPPED stamp slams onto the card, with what is lost; owner 2026-12-17, mock option A)
+          stamp = el('egcapped', { left: px(960), top: px(CY + 135) }, 'CAPPED<small>+' + lost + ' lost</small>'); stage.append(stamp);
+          anim(stamp, [{ transform: 'translate(-50%,-50%) rotate(-11deg) scale(2.4)', opacity: 0 }, { transform: 'translate(-50%,-50%) rotate(-11deg) scale(.94)', opacity: 1, offset: .6 }, { transform: 'translate(-50%,-50%) rotate(-11deg) scale(1)', opacity: 1 }], 450, { delay: 250 / speed, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+        }
+        scoreSound(!!(Number.isFinite(it.got) ? it.got : it.n));          // (as the chip lands on the card: a ding when it scores, a wooden pluck for +0, step-sound.js)
         if (it.pts) {                // (the score and the rope move with the chip, not when the card goes to the fan; a card worth nothing leaves the score alone)
           const sd = it.seat, was = sc[sd], k0 = kx(); sc[sd] += it.pts; const k1 = kx();
           bump(num[sd]); showLead();
           anim(knot, [{ left: px(k0 - 26) }, { left: px(k1 - 26) }], 600, { easing: 'cubic-bezier(.3,1.3,.5,1)' }); anim(lead, [{ left: px(k0 - 70) }, { left: px(k1 - 70) }], 600, { easing: 'cubic-bezier(.3,1.3,.5,1)' });
           count(sd, was, sc[sd], 420).catch(() => {});
         }
-        await sleep(650);
+        await sleep(stamp ? 1150 : 650);                                 // (a stamp needs a moment to be read)
+        if (stamp) { const sm = stamp; anim(sm, [{ opacity: 1 }, { opacity: 0 }], 200).then(() => sm.remove()); }
         const s = it.seat, px0 = SX[s] + 180, mid = (Math.max(total[s], 2) - 1) / 2, d = pile[s] - mid;          // (the fan of the scored cards: every card of the player has its own place, the up / down zigzag counted from the last card, which always lies low (counted from the first, an odd number of cards left the endgame card sticking out above the fan), spread over at most 190 px, the tilt at most 12 degrees; the pile never wraps back onto its first card)
         const tx = px0 + d * Math.min(26, 190 / (2 * mid)), ty = PY + ((total[s] - 1 - pile[s]) % 2 === 0 ? 14 : 0), rot = d * Math.min(5, 12 / mid); pile[s]++;
         anim(ch, [{ left: '960px', top: px(CY - 20) }, { left: px(px0), top: '346px', opacity: 0 }], 450);

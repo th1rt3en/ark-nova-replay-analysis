@@ -9,7 +9,7 @@ export const CT_W = 2000;                                              // the dr
 export const CT_X = (n) => 88 + 182.4 * n;
 export const CT_BONUS_DX = 110;                                        // the two random bonus tiles of 5 and 8 lie this far left / right of their shield
 
-const SHARED = { hexFill: '#F2E23D', ink: '#17262B' };
+const SHARED = { get hexFill() { return S.winterTheme ? '#F2E381' : '#F2E23D'; }, ink: '#17262B' };          // (the Winter theme: frosted gold, changelog 218)
 export const CT_H = 188;                                                     // the height of the drawing (the original picture was 207 high at this width)
 const ST = {};                                                    // the height of the drawing (the original picture was 207 high at this width)
 
@@ -52,10 +52,10 @@ const numText = (root, x, y, size, txt, fill, stroke, sw = 0.09, squeeze = 1) =>
   t.textContent = txt; root.append(t); return t;
 };
 
-const INK = '#17262B', FELT = '#52935D';
+export const INK = '#17262B', FELT = '#52935D';
 
 // the shield of the conservation track: the original picture (the one of the player box) with a soft ink outline, our numerals on it
-function shield(root, cx, cy, n) {
+export function shield(root, cx, cy, n) {
   const h = 80, w = h * 111 / 118, g = svg('g', { class: 'ctshield' });
   g.append(svg('image', { href: iconUrl(ICON_IDS.conservation), x: cx - w / 2, y: cy - h / 2, width: w, height: h, filter: 'url(#ctink)' }));
   numText(g, cx + 1, cy + 11, 37, String(n), '#0E1A1E', '#E6F0DF', .05, n >= 10 ? 1 : 1);          // (10 is as high as the others, only narrower, to fit the shield)
@@ -63,7 +63,7 @@ function shield(root, cx, cy, n) {
 }
 
 // a white arrow with a big head (BGA's), slightly rough-edged and off-white, with a thin soft outline
-function arrow(root, S0, C, tip, w = 9) {
+export function arrow(root, S0, C, tip, w = 9) {
   const ang = Math.atan2(tip[1] - C[1], tip[0] - C[0]), L = 26, W = 17;
   const bx = tip[0] - Math.cos(ang) * L, by = tip[1] - Math.sin(ang) * L, nx = -Math.sin(ang) * W, ny = Math.cos(ang) * W;
   const d = 'M' + S0[0] + ' ' + S0[1] + ' Q' + C[0] + ' ' + C[1] + ' ' + bx.toFixed(1) + ' ' + by.toFixed(1);
@@ -77,7 +77,7 @@ function arrow(root, S0, C, tip, w = 9) {
 
 // the fixed 5 money under the shields 5 and 8: BGA's dark pentagon with a yellow rim and a white 5, in our numerals; smaller than the random bonuses
 const FIVE_DX = -0.3, FIVE_DY = 3.4;                                          // (nudges of the numeral: its ink is centred on the pentagon's centre of mass, which lies lower than the middle of its bounding box)
-function smallFive(root, cx, cy) {
+export function smallFive(root, cx, cy) {
   const H = 64, g = svg('g', { class: 'ctfive' });
   pentagonShape(g, cx, cy, H, { fill: '#3A464C', line: INK, edge: 1.8, shadow: 1.7 });
   g.append(svg('path', { d: pentagon(cx, cy, H - 12, 5), fill: 'none', stroke: '#E9DB45', 'stroke-width': 2.6, 'stroke-linejoin': 'round' }));
@@ -86,7 +86,7 @@ function smallFive(root, cx, cy) {
 }
 
 // 10 conservation: BGA's sign "discard an end of game card" (two cards with an hourglass, the first crossed out), same pictures, redrawn sharp: no plate, the two cards bigger with a dark rim and a small drop shadow (the filter #ctegink, see conservationTrackSvg)
-function endSign(root, cx, cy0) {
+export function endSign(root, cx, cy0) {
   const cy = cy0 + 2, cw = 30, ch = 42, g = svg('g', { class: 'ctend', filter: 'url(#ctegink)' }), inner = svg('g', { transform: 'translate(' + cx + ' ' + cy + ') scale(1.35) translate(' + (-cx) + ' ' + (-cy) + ')' });   // (endgame cards are portrait, about 5:7)
   for (const [dx, cross] of [[-22, true], [22, false]]) {
     const x = cx + dx - cw / 2, y = cy - ch / 2, mx = cx + dx, my = cy;

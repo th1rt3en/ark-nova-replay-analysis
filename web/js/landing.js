@@ -843,7 +843,7 @@ function alertRow(t) { let p = document.getElementById('pmsg'); if (!p) { p = do
 
 /* ================= the account widget (account.js) goes into the top right corner ================= */
 const acctSlot = document.querySelector('.account');
-const labelBar = (b) => { const btn = b.querySelector('button:not(.linkbtn)'); if (btn && !btn.title) { btn.title = btn.textContent; btn.setAttribute('aria-label', btn.textContent); } };   // (the ticket shows no text)
+const labelBar = () => {};          // (the ticket's label is set by account.js: an aria-label, no tooltip; owner 2026-12-18)
 const grabBar = () => { const b = document.getElementById('acctbar'); if (!b) return false; if (b.parentNode !== acctSlot) { acctSlot.append(b); new MutationObserver(() => labelBar(b)).observe(b, { childList: true }); } labelBar(b); return true; };
 if (!grabBar()) { const mo = new MutationObserver(() => { if (grabBar()) mo.disconnect(); }); mo.observe(document.body, { childList: true }); }
 

@@ -25,6 +25,9 @@ const css = el('style', {}, `
 #arknotify .toast .x:hover:not(:disabled) { transform: none; box-shadow: none; color: #A8321E; }
 #arknotify .toast .err { color: #A8321E; margin-top: 6px; font-weight: 700; }
 @keyframes toastin { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+#arknotify .toast.nudge { animation: toastnudge .5s ease-in-out 2; }
+@keyframes toastnudge { 0%, 100% { transform: none; } 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } }
+@media (prefers-reduced-motion: reduce) { #arknotify .toast.nudge { animation: none; outline: 4px solid #EE6C2B; } }
 `);
 const box = el('div', { id: 'arknotify', 'aria-live': 'polite' });
 let timer = 0, running = false;
@@ -34,7 +37,7 @@ function attach() { if (!box.isConnected) { document.head.append(css); document.
 
 function say(text, bad = false) {
   attach();
-  const t = el('div', { className: 'toast' + (bad ? ' bad' : '') }, el('button', { className: 'x', type: 'button', title: 'Close', onclick: () => t.remove() }, '×'), text);
+  const t = el('div', { className: 'toast' + (bad ? ' bad' : '') }, el('button', { className: 'x', type: 'button', ariaLabel: 'Close', onclick: () => t.remove() }, '×'), text);
   box.append(t);
   setTimeout(() => t.remove(), 14000);
 }
@@ -74,6 +77,7 @@ async function poll() {
     const now = new Set(body.invites.map((i) => i.id));
     for (const i of body.invites) if (!invites.has(i.id) && !(/\/lobby(\.html)?$/.test(location.pathname) && new URLSearchParams(location.search).get('id') === i.lobby)) inviteToast(i);
     for (const [id, t] of invites) if (!now.has(id)) { t.remove(); invites.delete(id); }           // (answered elsewhere, withdrawn or expired)
+    document.dispatchEvent(new CustomEvent('lobby-invites', { detail: body.invites }));      // (the account menu shows how many wait, account.js)
     for (const n of body.notices) {
       say(String(n.message || '').replace('{time}', localTime(n.time)), BAD_NOTICES.has(n.type));           // ({time}: a tournament match time, written in the reader's own time zone)
       document.dispatchEvent(new CustomEvent('lobby-notice', { detail: n }));
@@ -84,7 +88,9 @@ async function poll() {
 let offInbox = null;                                              // (the socket is opened only for a logged-in player: a visitor of another page has none)
 
 function start() { if (running) return; running = true; if (!offInbox) offInbox = onPush('inbox', () => { if (running) poll(); }); poll(); }
-function stop() { running = false; clearTimeout(timer); if (offInbox) { offInbox(); offInbox = null; } for (const t of invites.values()) t.remove(); invites.clear(); }
+function stop() { running = false; clearTimeout(timer); if (offInbox) { offInbox(); offInbox = null; } for (const t of invites.values()) t.remove(); invites.clear(); document.dispatchEvent(new CustomEvent('lobby-invites', { detail: [] })); }
+// the account menu's "Invitations" (account.js): the invitation toasts are already on screen, they shake once so the eye finds them
+document.addEventListener('show-invites', () => { for (const t of invites.values()) { t.classList.remove('nudge'); void t.offsetWidth; t.classList.add('nudge'); } });
 
 document.addEventListener('account-changed', (e) => { if (e.detail) start(); else stop(); });
 document.addEventListener('visibilitychange', () => { if (running && !document.hidden) { clearTimeout(timer); poll(); } });

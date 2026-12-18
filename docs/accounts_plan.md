@@ -85,12 +85,12 @@ The registry events and the game record gain: `rated` (bool), `account_ids` (per
 1. Username: 3 to 24 characters, letters, digits, space, `_` `-` `.`; Unicode normalized (NFKC); unique ignoring case; a reserved list (admin, system, bot names) is refused.
 2. Password: at least 10 characters, checked against a common-passwords list, hashed with argon2id.
 3. Check step, before the account exists: `POST /api/auth/check` with the username returns what the form must show.
-   - **No BGA match, a completely new name:** nothing to choose. The account will get the next `P{n}` id and start at rating 0.
+   - **No BGA match, a completely new name:** nothing to choose. The account will get the next `P{n}` id and start at rating 100 (0 before 2026-12-18).
    - **One BGA id matches:** the form shows that id with its last game date, game count and Elo.
    - **Several BGA ids share the name:** the form lists all of them, each with last game date, game count and Elo, and the user must pick theirs. An id that already has an account is shown as unavailable. The list also offers "None of these, I am a new player" (`P{n}` id, rating 0).Whenever there is a match, the form warns before the user can continue: *"The BGA player id you choose will be used to set your starting Elo. This is done once and cannot be changed afterwards."*
 4. Register: `POST /api/auth/register` with the username, password and, when there was a match, the chosen `bga_player_id`. The server checks the id is one of the ids of that name and is not held by another account; it does not trust the form.
    - **BGA id chosen:** the account id is that BGA player id (as text), `id_source = bga`, and `rating = bga_elo_seed = post_match_elo` of that id's latest game.
-   - **None of these, or no match:** the next `P{n}` id (the counter row is incremented in the same batch as the insert), `id_source = new`, rating 0.
+   - **None of these, or no match:** the next `P{n}` id (the counter row is incremented in the same batch as the insert), `id_source = new`, rating 100 (0 before 2026-12-18).
    - **The id was taken between the check and the register call:** the call fails and the form asks again.
 5. The response shows the recovery code once. Only its hash is stored.
 6. The profile marks a seeded rating as "seeded from BGA, not verified".
@@ -114,7 +114,7 @@ score: win 1, draw 0.5, loss 0
 a loss never takes a rating below 100; a player already below 100 loses nothing
 ```
 
-- **K per player.** Each player has their own K, from the number of rated games they have already played. A new account starts at 0, so its first wins move it by up to 40.
+- **K per player.** Each player has their own K, from the number of rated games they have already played. A new account without a BGA Elo starts at 100 (0 before 2026-12-18), so its first wins move it by up to 40.
 - **The floor.** A rating that would drop below 100 stays at 100, and a player who is below 100 does not lose anything in a lost game. The winner gains exactly as if the loser had lost points.
 - **Updated once,** when the game ends, in the same step that archives the record. The unique key on `rating_history` protects against a repeat, and the K of each change is stored with it.
 - **A concession or running out of time counts as a loss.** A concession is rated however early it comes (owner 2026-12-18; there was a 4-turn minimum before). Ties follow the game's own tie-break; a game with no winner after the tie-break scores 0.5 each.
@@ -317,7 +317,7 @@ Pages: a login and signup dialog and a user menu in the site header (every page 
 | --- | --- |
 | Minimum number of turns for a game to be rated | Pick one with the first real games; start without a minimum except for concessions in the first two turns. |
 | Who may see the leaderboard, and how many rated games before listing | Everyone, after 5 rated games. |
-| A user who picks "None of these" while a matching BGA id exists: allowed, or require a pick | Allowed (they may be a different person with the same name); they start at 0. |
+| A user who picks "None of these" while a matching BGA id exists: allowed, or require a pick | Allowed (they may be a different person with the same name); they start at 100 (0 before 2026-12-18). |
 | Rating shown as an integer or with decimals | Stored as a real number, shown as an integer. |
 | Who's ahead: at which moment of the table is the state taken | A random turn between the second break and the end-of-game trigger, stored with the puzzle. |
 | Who's ahead: how the leaderboard turns Brier scores into a rank | Mean Brier (lower is better), at least 3 plays for the month and 10 for all time. |

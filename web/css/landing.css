@@ -129,16 +129,9 @@ body.portrait .brandchip,body.portrait .compass{display:none}
 body.portrait .plist{display:flex;flex-direction:column;gap:6px;padding:20px 16px 40px}
 .plist .brand h1{font-size:28px}
 .plist .tk-form{margin:8px 0 6px}
-/* the account widget of account.js, moved into the top right corner: logged out it is one Uluru red admission ticket with a person sign (no text; aria-label from landing.js), logged in the name on a red ticket tag and a Log out link */
+/* the account widget of account.js, moved into the top right corner (the ticket and its menu are drawn by account.js, owner 2026-12-18) */
 .account #acctbar{position:static;display:flex;gap:14px;align-items:center;background:none;border:0;box-shadow:none;padding:0;font:700 18px 'Land Text',system-ui,sans-serif}
 .account #acctbar:empty{display:none}
-.account #acctbar > button:not(.linkbtn){all:unset;box-sizing:border-box;cursor: var(--cur-hand);width:108px;height:58px;font-size:0;color:transparent;background:url("data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20108%2058%22%3E%3Cpath%20d%3D%22M9%202H70A8%208%200%200%200%2086%202H99A7%207%200%200%201%20106%209V49A7%207%200%200%201%2099%2056H86A8%208%200%200%200%2070%2056H9A7%207%200%200%201%202%2049V9A7%207%200%200%201%209%202Z%22%20fill%3D%22%23D2553A%22%20stroke%3D%22%2317262B%22%20stroke-width%3D%223%22%20stroke-linejoin%3D%22round%22/%3E%3Cpath%20d%3D%22M78%2014V44%22%20stroke%3D%22%238E2E19%22%20stroke-width%3D%222.2%22%20stroke-dasharray%3D%223%203.4%22/%3E%3Cpath%20d%3D%22M12%2010H64%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222%22%20opacity%3D%22.35%22%20stroke-linecap%3D%22round%22/%3E%3Cg%20transform%3D%22translate%2822%2013%29%20scale%281.35%29%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%228%22%20r%3D%224.6%22%20fill%3D%22%23FFF7E6%22%20stroke%3D%22%2317262B%22%20stroke-width%3D%221.8%22/%3E%3Cpath%20d%3D%22M3.5%2021.5c1-5%204.5-7%208.5-7s7.5%202%208.5%207z%22%20fill%3D%22%23FFF7E6%22%20stroke%3D%22%2317262B%22%20stroke-width%3D%221.8%22%20stroke-linejoin%3D%22round%22/%3E%3C/g%3E%3Cpath%20d%3D%22M92%2024.5l1.3%202.7%203%20.4-2.2%202.1.5%203-2.6-1.4-2.7%201.4.5-3-2.1-2.1%203-.4z%22%20fill%3D%22%23FFF7E6%22%20stroke%3D%22%2317262B%22%20stroke-width%3D%221.2%22%20stroke-linejoin%3D%22round%22/%3E%3C/svg%3E") no-repeat center/100% 100%;filter:drop-shadow(0 4px 0 #17262B);transition:transform .12s,filter .12s}
-.account #acctbar > button:not(.linkbtn):hover{transform:translateY(-2px);filter:drop-shadow(0 6px 0 #17262B)}
-.account #acctbar > button:not(.linkbtn):active{transform:translateY(3px);filter:drop-shadow(0 1px 0 #17262B)}
-.account #acctbar button:focus-visible{outline:3px solid #fff;outline-offset:3px;border-radius:10px}
-.account #acctbar .acctname{color:#FFF7E6;font:800 18px 'Land Head',system-ui,sans-serif;text-decoration:none;background:#D2553A;border:3px solid var(--ink);border-radius:10px;padding:12px 18px;box-shadow:0 4px 0 var(--ink);outline:2px dashed #8E2E19;outline-offset:-8px;max-width:16ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.account #acctbar .acctrating{display:none}
-.account #acctbar button.linkbtn{all:unset;cursor: var(--cur-hand);color:var(--ink);font:700 16px 'Land Text',system-ui,sans-serif;text-decoration:underline;text-shadow:0 0 3px #FFF3DA,0 0 3px #FFF3DA}
 body.portrait .account{right:12px;top:12px;transform:scale(.6)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.lab{opacity:1}}
 #here{pointer-events:none}

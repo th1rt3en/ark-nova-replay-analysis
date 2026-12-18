@@ -64,7 +64,7 @@ export async function restoreFork(move, seedNo, first) {
     const steps = [];
     for (let i = 0; i < n; i++) { const t = ss.getItem(key + ':' + i); if (!t) break; steps.push(await unpack(t)); }
     if (!steps.length || JSON.stringify(steps[0].engine_state) !== JSON.stringify(first.engine_state)) { clearFork(move, seedNo); return null; }
-    steps.forEach((st, i) => { written[i] = st; });
+    steps.forEach((st, i) => { written[i] = st; writtenGroup[i] = st.allGroup; });
     savedCount = steps.length;
     return steps;
   } catch (e) { return null; }
@@ -74,10 +74,11 @@ export function clearFork(move = S.forkInfo && S.forkInfo.move, seedNo = S.forkI
   const ss = store(); if (!ss) return;
   const key = keyOf(move, seedNo);
   try { const n = parseInt(ss.getItem(key), 10) || 0; for (let i = 0; i < Math.max(n, savedCount); i++) ss.removeItem(key + ':' + i); ss.removeItem(key); } catch (e) { /* nothing kept */ }
-  written = []; savedCount = 0;
+  written = []; writtenGroup = []; savedCount = 0;
 }
 
-let written = [], savedCount = 0, chain = Promise.resolve(), warned = false;
+let written = [], writtenGroup = [], savedCount = 0, chain = Promise.resolve(), warned = false;
+// (writtenGroup: the Undo run mark a step had when it was written; a mark added later to a step already written, action-bar.js `markAutoRun`, writes it again: owner 2026-12-17, F5)
 // after every move: the steps that changed are written again, the ones a move after going back replaced are removed
 export function saveFork() {
   if (!on() || !S.forkInfo) return;
@@ -87,13 +88,14 @@ export function saveFork() {
     const key = keyOf(S.forkInfo.move, S.forkInfo.seed - 1);
     let kept = 0;
     for (let i = 0; i < steps.length; i++) {
-      if (written[i] !== steps[i]) {
-        try { ss.setItem(key + ':' + i, await pack(steps[i])); written[i] = steps[i]; } catch (e) { full(i); break; }
+      if (written[i] !== steps[i] || writtenGroup[i] !== steps[i].allGroup) {
+        const g = steps[i].allGroup;
+        try { ss.setItem(key + ':' + i, await pack(steps[i])); written[i] = steps[i]; writtenGroup[i] = g; } catch (e) { full(i); break; }
       }
       kept = i + 1;
     }
     for (let i = kept; i < savedCount; i++) { try { ss.removeItem(key + ':' + i); } catch (e) { /* gone anyway */ } }
-    written.length = kept; savedCount = kept;
+    written.length = kept; writtenGroup.length = kept; savedCount = kept;
     try { ss.setItem(key, String(kept)); } catch (e) { /* the count is small: a full storage still took the steps before */ }
   }).catch(() => {});
 }

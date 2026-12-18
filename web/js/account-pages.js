@@ -26,7 +26,7 @@ async function confirmPage() {
   try {
     const r = await call('email/confirm', { token });
     setAccount(r.account);
-    say(p('Your email address is confirmed and you are logged in as ', el('b', {}, r.account.username), '.'), go('/', 'Go to the park'));
+    say(p('Your email address is confirmed and you are logged in as ', el('b', {}, r.account.username), '.'), go('/adventure-playground', 'Go to the Adventure Playground'));
   } catch (e) {
     say(err(e.message), p('You can log in and ask for a new link there.'), loginButton());
   }
@@ -49,7 +49,7 @@ function resetPage() {
     try {
       const r = await call('reset', { token, password: p1.input.value });
       setAccount(r.account);
-      say(p('Your password is changed and you are logged in as ', el('b', {}, r.account.username), '.'), go('/', 'Go to the park'));
+      say(p('Your password is changed and you are logged in as ', el('b', {}, r.account.username), '.'), go('/adventure-playground', 'Go to the Adventure Playground'));
     } catch (e2) {
       show(e2.message);
       btn.disabled = false;
@@ -104,7 +104,7 @@ async function welcomePage() {
           if (problem) throw new Error(problem);
           const r = await call('google/finish', { username: c.username, bga_player_id: choice.pick ?? null });
           setAccount(r.account);
-          location.replace(r.next || '/');
+          location.replace(r.next || '/adventure-playground');
         } catch (e3) { show2(e3.message); make.disabled = false; }
       };
     } catch (e1) { show(e1.message); btn.disabled = false; }

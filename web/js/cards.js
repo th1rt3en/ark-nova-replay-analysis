@@ -58,12 +58,13 @@ export function showPreview(src, centered, extra) {
   if (document.body.classList.contains('card-dragging')) return;             // (a card is being dragged: no enlarged view of the cards it passes)
   if (heldSrc === src) return;                                               // (still on the clicked card: no enlarged card, not even after the delay)
   heldSrc = null;                                                            // (another card: the usual rule again)
-  const dbx = $('draftbox'); if (dbx && !dbx.hidden) return;                      // (the action card draft lightbox is open: no enlarged cards, neither in the lightbox nor in the dimmed background)
+  if (S.hoverEnlarge === false) return;                                      // (setting "Show enlarged card upon hover" off; a long press on a touch screen calls showNow directly)
+  const dbx = $('draftbox'); if (dbx && !dbx.hidden && !dbx.classList.contains('revealbox')) return;                      // (the action card draft lightbox is open: no enlarged cards, neither in the lightbox nor in the dimmed background; the lightboxes of an effect (reveal, Adapt, the endgame discard...) do enlarge their cards, owner 2026-12-17)
   if (lastTouch) return;                                                     // (the mouse events that a tap makes up: on a touch screen only a long press opens it, see bindPreview)
   previewTimer = setTimeout(() => showNow(src, centered, extra), PREVIEW_DELAY);
 }
 function showNow(src, centered, extra) {
-  const dbx = $('draftbox'); if (dbx && !dbx.hidden) return;
+  const dbx = $('draftbox'); if (dbx && !dbx.hidden && !dbx.classList.contains('revealbox')) return;
   const p = $('preview'); p.classList.toggle('center', !!centered); withPrice(src, (u) => { p.src = u; }); p.hidden = false;
   showStats(src, p, extra);
   showRoll(src, p);

@@ -25,7 +25,7 @@ from ark_nova.engine import bonuses, cards_action, gamestats, project_effects, r
 from ark_nova.engine.actions import Action
 from ark_nova.engine.icons import icon_counts
 from ark_nova.engine.rng import Rng
-from ark_nova.engine.state import Token
+from ark_nova.engine.state import Token, played
 
 TASK_VALUE = {"reputation": 2, "partner": 3, "university": 4, "conservation": 5}
 MAX_PARTNERS = 4
@@ -368,7 +368,10 @@ def task_actions(state, p, a) -> list:
                     acts.append(Action(p.seat, "association_task", {"task": "hire"}))
     if variant == 4 and level == 1 and not a["done"] and a["strength"] >= 5:
         acts.append(Action(p.seat, "self_clever", {}))
-    if a["done"] and level >= 2 and not a["donated"]:
+    page = played(state.config)
+    if page and level >= 2 and (a.get("closing") or a["donated"]):          # (a game played in the page: the donation ends the action, no task after it or after the Pass that opened it)
+        acts = [x for x in acts if x.kind != "association_task"]
+    if a["done"] and level >= 2 and not a["donated"] and not (page and any(x.kind == "association_task" for x in acts)):          # (page: the donation only at the END of the action, once no task is left or the player passed; owner 2026-12-16, as on BGA. Replays keep the log's order)
         if donation_cost(state, p, variant == 3) <= p.money:
             acts.append(Action(p.seat, "donate", {}))
         if variant == 4:                                        # a card from the deck or the display instead of the donation
@@ -791,6 +794,12 @@ def finish(state, action: Action) -> None:
         raise _fx().IllegalEffect("finish the project first")             # (ending the action here would lose the project's slot, conservation and bonus)
     if not state.prompt.args["done"] and any(a.kind == "association_task" for a in task_actions(state, state.players[action.player], state.prompt.args)):
         raise _fx().IllegalEffect("perform a task first")                  # (with no task that can be done the action may be ended)
+    a, p = state.prompt.args, state.players[action.player]
+    if played(state.config) and a["level"] >= 2 and a["done"] and not a["donated"] and not a.get("closing") and any(x.kind == "association_task" for x in task_actions(state, p, a)):
+        g = _g()
+        if a.get("variant") == 4 or donation_cost(state, p, a.get("variant") == 3) <= p.money + (3 if g.harbor_ready(state, p.seat) else 0):
+            a["closing"] = True                                            # (page: the Pass that ends the tasks opens the donation (or the card instead of it), whose own Pass ends the action; owner 2026-12-16)
+            return
     _g()._end_turn(state)
 
 

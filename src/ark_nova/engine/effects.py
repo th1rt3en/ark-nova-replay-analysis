@@ -130,7 +130,11 @@ def on_play(state, seat: int, card_key: str) -> list:
         else:
             bonuses.hire_worker(state, seat)
     if card_key in prog.DONATION:
-        pending.append({"kind": "donation", "source": card_key, "optional": True})
+        ca = state.current_action
+        if played(state.config) and ca is not None and ca.get("type") not in ("break", "window"):          # (a game played in the page: Publications' donation at the END of the action, like the Association's; owner 2026-12-16)
+            ca.setdefault("after", []).append({"kind": "donation", "source": card_key, "optional": True, "player": seat})
+        else:
+            pending.append({"kind": "donation", "source": card_key, "optional": True})
     if card_key in prog.SEARCH_DISCARD_PET and (any(_is_pet(k) for k in state.main_discard) or state.config.confirm_turns):         # (a live game tells the player when there was no animal to take)
         pending.append({"kind": "search_discard", "source": card_key, "optional": False})
     pending += fire_icons(state, seat, card_key)
@@ -146,6 +150,9 @@ def _is_pet(key: str) -> bool:
 def fire_icons(state, seat: int, card_key: str) -> list:
     """Triggers of the cards in play for every icon of the card that was just played into `seat`'s zoo."""
     return fire_icon_counter(state, seat, card_icons(card_key, state.config.marine_worlds), card_key)
+
+
+MERGED_GAINS = {"appeal", "reputation", "conservation", "xtoken"}      # the gains a trigger pays ONCE per card, multiplied by its icons, in the gameplay modes (fork, sandbox, live play); every other trigger (Hunter, build, reveal, sell, Pouch, Mark, expedition ...) stays one per icon, and replays keep one per icon like BGA's log
 
 
 EXPLORER_BUG = {"S250": {"SeaAnimal"}}       # BGA bug (user-confirmed, 656606572 turn 27): the Sea Turtle Tank's Sea Animal icon does not count as a new icon for Explorer
@@ -167,7 +174,11 @@ def fire_icon_counter(state, seat: int, own: Counter, card_key: str = None) -> l
                 if eff[0] == "explorer":
                     explorer = owner == seat
                     continue
-                for _ in range(own[icon]):
+                count = own[icon]
+                if count > 1 and eff[0] == "gain" and set(eff[1]) <= MERGED_GAINS and played(state.config):          # several icons of one card for a gain trigger: ONE gain of the sum (owner 2026-12-16: Aquarium + 2 water icons = one "4 appeal" button)
+                    eff = ("gain", {res_: n_ * count for res_, n_ in eff[1].items()})
+                    count = 1
+                for _ in range(count):
                     if eff[0] == "gain" and eff[1].get("reputation") and len(eff[1]) == 1:        # a reputation gain of a trigger is an effect of its own (an upgrade of the Cards action may lift the cap of 9 first: 726284828 turn 59)
                         pending.append({"kind": "gain", "source": s, "res": "reputation", "n": eff[1]["reputation"], "optional": False, "player": owner})
                     elif eff[0] == "gain" and not prog.trigger_is_automatic(s, owner, seat) and not (s == "S248" and played(state.config)):          # (Rhesus Monkey Park's X token: silent in the page, owner 2026-12-10)          # an effect of its own: the owner resolves it when they like (before or after a Pilfering, a Constriction ...)

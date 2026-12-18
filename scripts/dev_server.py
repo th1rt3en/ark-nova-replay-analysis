@@ -1,8 +1,9 @@
 """Run the website with the local `log_examples/` first (every table with a file there counts as indexed and logged); other tables go to
 BigQuery / GCS when they are available.
 
-Usage: python scripts/dev_server.py [--port 8000] [--live]
---live: live games on in-memory twins of the keeper, the registry and the archive (open /play.html; no socket server, the page asks every 2 seconds; games are lost on restart).
+Usage: python scripts/dev_server.py [--port 8000] [--no-live]
+Live games are always on (owner 2026-12-17): in-memory twins of the keeper, the registry and the archive (the Adventure Playground, /play.html; no socket server,
+the page asks every 2 seconds; games are lost on restart). --no-live switches them off; --live is still accepted and changes nothing.
 Maps and the Marine Worlds flag are inferred from the log, as the replay config does in tests.
 """
 import argparse
@@ -146,7 +147,7 @@ def build_app():
     index, logs = _remote_index(settings)
     accounts = _accounts()
     live = None
-    if os.environ.get("DEV_LIVE") == "1":
+    if os.environ.get("DEV_LIVE", "1") != "0":                               # (on unless --no-live: `--reload` builds the app in a child process, which reads this)
         from ark_nova.live import archive as arch, registry as reg
         from ark_nova.live.fake import FakeKeeper
         from ark_nova.live.service import LiveService
@@ -171,10 +172,10 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 makes the server reachable from other devices on the network (it can then also save the planning sheets for them)")
     ap.add_argument("--reload", action="store_true", help="restart the server when a Python file under src/ changes (the web/ files are always read from disk)")
-    ap.add_argument("--live", action="store_true", help="play live games (play.html) on in-memory twins of the keeper, registry and archive")
+    ap.add_argument("--live", action="store_true", help="(the default: live games are always on; kept so older commands still work)")
+    ap.add_argument("--no-live", action="store_true", help="switch the live games off (the Adventure Playground and play.html then say they are not available)")
     args = ap.parse_args()
-    if args.live:
-        os.environ["DEV_LIVE"] = "1"
+    os.environ["DEV_LIVE"] = "0" if args.no_live else "1"
     if args.reload:
         uvicorn.run("dev_server:build_app", factory=True, app_dir=str(Path(__file__).resolve().parent), host=args.host, port=args.port,
                     reload=True, reload_dirs=[str(Path(__file__).resolve().parents[1] / "src")], reload_includes=["*.py", "*.json"])

@@ -1,10 +1,12 @@
-// [module] Background ambience: one looping soundscape per page (web/sounds/ambience/*.mp3, 60 min each, the end crossfaded into the start so the loop has no seam, all levelled to -34 LUFS like the library's hall sound).
+// [module] Background ambience: one looping soundscape per page (web/sounds/ambience/*.mp3, 60 min each (Snowfall 30 min, 112 kbps: its hiss needs the full band), the end crossfaded into the start so the loop has no seam, all levelled to -34 LUFS like the library's hall sound).
 // Used by the setting "Ambience" (settings.js, Sound tab: Volume x Ambience volume) and by the front page (landing.js, Park Nova, always on for now).
 // Browsers do not let a page start sound by itself: when play() is refused, it starts at the first click or key press. It keeps playing while the tab or window is in the background, and each page starts at a random point of the hour.
 
-export const AMBIENCE = [['park-nova', 'Park Nova'], ['jungle', 'Jungle'], ['ocean', 'Ocean'], ['rainy-night', 'Rainy Night'], ['farm', 'Farm']];
+export const AMBIENCE = [['park-nova', 'Park Nova'], ['jungle', 'Jungle'], ['ocean', 'Ocean'], ['rainy-night', 'Rainy Night'], ['farm', 'Farm'], ['snowfall', 'Snowfall']];
 const PAGE_ONLY = ['arcade'];                                               // soundscapes of one park page, not offered by the viewer's settings (arcade: 15 min, the Arcade page)
 const GAIN = { 'rainy-night': 0.65, arcade: 2 };                          // per soundscape, on top of the volume: the rain is louder than the others (about -3.7 dB); arcade: twice as loud as the levelled soundscapes, so its 50 % is the former 100 % (29 November 2026)
+const OPUS = ['snowfall'];                                                // soundscapes that also exist as Opus (.webm, full band, fuller sound): used where the browser plays it, else the .mp3
+const OPUS_OK = (() => { try { return new Audio().canPlayType('audio/webm; codecs="opus"') !== ''; } catch { return false; } })();
 const MASTER = 0.5;                                                         // all soundscapes half as loud as first set (17 November 2026: they were too loud under the sounds)
 const FADE_MS = 1500;                                                       // fade in at the start (and after a change of the soundscape)
 
@@ -39,7 +41,7 @@ export function setAmbience(name, volume) {
   current = want;
   if (audio) { clearInterval(fade); audio.pause(); audio.removeAttribute('src'); audio.load(); audio = null; }
   if (!want) return;
-  const a = new Audio('/sounds/ambience/' + want + '.mp3');
+  const a = new Audio('/sounds/ambience/' + want + (OPUS.includes(want) && OPUS_OK ? '.webm' : '.mp3'));
   a.loop = true; a.preload = 'metadata'; a.volume = 0;                     // only the header until it may play (most visits never click)
   a.addEventListener('loadedmetadata', () => { if (a.currentTime < 1 && isFinite(a.duration)) try { a.currentTime = Math.random() * a.duration * 0.9; } catch { /* the server does not allow seeking: from the start */ } }, { once: true });
   audio = a;

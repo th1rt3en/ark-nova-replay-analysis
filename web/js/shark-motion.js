@@ -4,6 +4,7 @@
 // as the fin passes its middle. No water surface: the table is the water. Sizes are taken from the card on screen (`u` = card width / 130.25, the size the mock was drawn at).
 // `tools` comes from card-motion.js: { animate(e, frames, ms, delay, easing, fill), element(cls, css, parent), finish(animation, fn), soundAt(animation, name, ms, gain, lead) }; times are ms at speed 1 from the start of the step.
 
+import { winterCardUrl } from './winter.js';
 const MOCK_W = 130.25;
 // When a sinking card has gone under completely (ms into its sinking): the progress at which it has moved down by its own height (the slot hides it below its lower edge), then the time of the timing curve at that progress.
 // The bite's card (`tilt`) sinks 0 -> h + 20u in 620 ms (ease-in); the fin's card first lifts 6u (at 15 %), then sinks to h + 20u in 560 ms (cubic-bezier(.5, 0, .8, .3)).
@@ -121,7 +122,7 @@ function shake(tools, e, u, at) { tools.animate(e, [0, -4, 4, -3, 3, 0].map((x) 
 function slot(tools, g) {
   const box = tools.element('cm-shark-slot', { position: 'absolute', left: g.x - g.w / 2 + 'px', top: g.y - g.h / 2 + 'px', width: g.w + 'px', height: g.h + 'px', overflow: 'hidden', borderRadius: 7 * g.w / MOCK_W + 'px', zIndex: '3' });
   const card = tools.element('cm-shark-card', { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%' }, box);
-  const im = document.createElement('img'); im.src = g.image || ''; im.alt = ''; Object.assign(im.style, { display: 'block', width: '100%', height: '100%' }); card.append(im);
+  const im = document.createElement('img'); im.src = winterCardUrl(g.image) || ''; im.alt = ''; Object.assign(im.style, { display: 'block', width: '100%', height: '100%' }); card.append(im);
   return { box, card, im };
 }
 

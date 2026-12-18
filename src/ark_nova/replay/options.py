@@ -191,6 +191,16 @@ def _revealed_cards(state: GameState, e: dict) -> dict:
             except Exception:
                 pass
         return {"pts": pts}
+    if e.get("kind") == "endgame_discard":                               # the endgame card to discard (10 conservation / the end): what each card of the hand scores now, on its strip like Adapt's (owner 2026-12-17)
+        from ark_nova.engine import endgame
+        seat = e.get("player", state.prompt.player if state.prompt else 0)
+        pts = {}
+        for k in state.players[seat].endgame_hand:
+            try:
+                pts[k] = {"conservation": endgame.card_points(state, seat, k), "appeal": 0}
+            except Exception:
+                pass
+        return {"pts": pts}
     return {}
 
 
@@ -222,6 +232,9 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
         out["pieces"] = sorted(pieces, key=lambda q: not q.get("extra"))
         if pr.kind == "build_place":
             out["build"] = {"variant": pr.args.get("variant", 0), "level": pr.args.get("level", 1), "remaining": pr.args.get("remaining")}
+    if any(a.kind == "donate" or (a.kind == "choose_effect" and a.args.get("donate")) for a in acts):          # the price of the donation that can be made now (Publications and X Association discounts, never below 0): the step text shows it
+        from ark_nova.engine import association
+        out["donation_cost"] = association.donation_cost(state, state.players[who], pr.kind == "association_tasks" and pr.args.get("variant") == 3)
     if pr.kind == "sponsors_play":                                      # the Sponsors action: the sponsors that can be played (the other cards of the hand are greyed out)
         sa = pr.args
         out["sponsors"] = {"hand": [a.args["card"] for a in acts if a.kind == "play_sponsor" and not a.args.get("from_display")],
@@ -239,10 +252,13 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
         for a in acts:
             if a.kind == "association_task":
                 tasks[a.args["task"]] = tasks.get(a.args["task"], 0) + 1
-        out["association"] = {"tasks": tasks, "strength": pr.args.get("strength"), "left": pr.args.get("left")}
+        out["association"] = {"tasks": tasks, "strength": pr.args.get("strength"), "left": pr.args.get("left"), "done": len(pr.args.get("done") or [])}          # (done: the tasks already performed in this action; the bar says "must" before the first, "may" after it)
         proj = pr.args.get("project")
         if proj and proj.get("step") == "slot":
             out["association"]["project"] = proj["key"]                 # the project whose slot is chosen ("Which slot of <project>?", its strip on the board can be clicked)
+            from ark_nova.engine import association as _assoc, project_effects
+            card = _assoc.map_quirks.project_for_table(_assoc.project(proj["key"], state.config.marine_worlds), state.config.table_id)
+            out["association"]["slots"] = {str(a.args["slot"]): project_effects.slot_gain_icons(state, who, card, a.args["slot"]) for a in acts if a.kind == "choose_slot"}          # (what each slot gives: the icons of its button, web/js/fork.js)
     if pr.kind == "cards_discard":                                      # discarding: the bar only says how many (the player picks the cards in the hand)
         out["discard"] = {"count": pr.args.get("count", 1), "what": "card"}
     elif pr.kind == "effects":

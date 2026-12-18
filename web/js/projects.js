@@ -4,6 +4,7 @@ import { S } from './state.js';
 import { bindPreview, info, largeOf, zoneNew } from './cards.js';
 import { iconUrl, pieceImage } from './icons.js';
 import { unusedColor } from './association.js';
+import { winterStripUrl } from './winter.js';
 
 
 // support tokens of both players on a conservation project card: [{seat, slot}]
@@ -20,7 +21,7 @@ function projectTokens(st, key) {
 // a cube (colour nobody plays) over one of the three slots of a base project card; in a 2 player game card k has its slot k covered: left, middle, right
 const SLOT_X = [0.375, 0.625, 0.875];       // (a cube on a card of the track areas / when a strip has no entry in cubes.json: the middle of the three slots of a strip)
 const STRIP_CUBES = await fetch('/project_strips/cubes.json').then((r) => r.json()).catch(() => ({}));       // {key: [[x, y, width], ...]}: where the cube of each slot of a project strip goes (fractions of the strip; made by scripts/build_cards.py, the slots are centred and enlarged)
-const stripOf = (c) => (c.image && c.image.startsWith('/cards/') ? c.image.replace('/cards/', '/project_strips/') : '');
+const stripOf = (c) => (c.image && c.image.startsWith('/cards/') ? winterStripUrl(c.image.replace('/cards/', '/project_strips/')) : '');       // (the Winter theme's turquoise copy, winter.js)
 export function blockedCube(i, colour, spot, kind = 'cubes') {            // colour: a cube of a player who supports the project at slot i; spot: [x, y, width] on a project strip; kind 'cylinders' for the tracks
   const c = colour || unusedColor();
   const g = svg('svg', { class: 'blockcube', viewBox: '-24 -24 48 48' });

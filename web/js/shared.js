@@ -9,6 +9,7 @@ import { blockedCube, markCube, markOwner, projectPanel } from './projects.js';
 import { actionBar, afterMark, cardPickAct, forkActs, forkCardChoosable, forkSingleSelect, incomeBarOn, pickCardOf, sharkActs, snapPickOpen, sponsorGated, takeAllowed } from './action-bar.js';
 import { CT_BONUS_DX, CT_H, conservationTrackSvg, pentagonShape } from './ctrack.js';
 import { REP16_X, REP_W, reputationTrackSvg } from './reptrack.js';
+import { WCT_BONUS_DX, WCT_CUBE_Y, WCT_H, winterConservationSvg, winterReputationSvg } from './wintertracks.js';
 import { fitDisplay } from './layout.js';
 import { sbButton, sbEdit, sbMeta, sbPickProjects, sbSlotButtons } from './sandbox.js';
 import { drawHdBonus, hdBonus, marketingTile, shieldNumberTransform, GROW, SHIELD_DY } from './bonusart.js';
@@ -22,7 +23,8 @@ const FOLDER_PLACES = ['San Diego, USA', 'Frankfurt, GER', 'Johannesburg, SA', '
 // The conservation track for the first 10 points, above the display (BGA's picture); a cube per player. It goes away when both players are past 10.
 // At 5 and 8 the two random bonuses of the game still on offer lie to the left and right of the arrows, like the upgrade / worker at 2.
 const CT_X = (n) => (88 + 182.4 * n) / 2000;                        // (as a fraction of the width)                       // centre of the space n on the picture (2000 px wide version)
-const CT_BONUS_X = { 5: [1000 - CT_BONUS_DX, 1000 + CT_BONUS_DX], 8: [88 + 182.4 * 8 - CT_BONUS_DX, 88 + 182.4 * 8 + CT_BONUS_DX] };            // where the two random bonus tiles lie under the arrows
+const ctBonusX = (dx) => ({ 5: [1000 - dx, 1000 + dx], 8: [88 + 182.4 * 8 - dx, 88 + 182.4 * 8 + dx] });
+const CT_BONUS_X = ctBonusX(CT_BONUS_DX), WCT_BONUS_X = ctBonusX(WCT_BONUS_DX);       // where the two random bonus tiles lie under the arrows (the Winter theme: BGA's winter picture has its side arrows closer to the shield)
 // a bonus tile of the conservation track: the bonus tokens (bonus-...) are whole tiles of the icon sheet; the others (university, partner zoo, money, X tokens...)
 // are drawn like the placement bonuses of the zoo map: the yellow pentagon with the icon, and the amount for money and X tokens
 export function bonusTile(name, value, po) {
@@ -69,16 +71,18 @@ export function bonusTile(name, value, po) {
 }
 function conservationTrack(st) {
   const wrap = el('div', 'ctrackwrap');                                // (always drawn, also when both players are past 10: then without cubes)
-  wrap.append(conservationTrackSvg());
+  const winter = !!S.winterTheme, BX = winter ? WCT_BONUS_X : CT_BONUS_X, TH = winter ? WCT_H : CT_H;     // (the Winter theme: BGA's winter picture behind our shields and pentagons, wintertracks.js)
+  wrap.append(winter ? winterConservationSvg() : conservationTrackSvg());
+  if (winter) wrap.classList.add('winter');
   if (st.endgame_discard_done && st.players.every((q) => (q.endgame_hand || []).length <= 1)) { const sign = wrap.querySelector('.ctend'); if (sign) sign.remove(); }       // (the sign "discard an endgame card" at 10 goes once every player has discarded: the engine sets the flag when the discard is due, the log when it is done, so both are checked with the hands)
-  wrap.style.setProperty('--ct-h', CT_H); 
+  wrap.style.setProperty('--ct-h', TH); 
   const first = SANDBOX ? sbMeta().initial : S.replay.steps[0].state.conservation_options || {};     // the options of the game as dealt: a taken one leaves its place empty
   for (const th of ['5', '8']) {   // (known from the start of the game, also during the action card draft)
     const left = (st.conservation_options || {})[th] || [];
     (first[th] || []).forEach((opt, i) => {
       if (SANDBOX && !S.replay.setup && sbMeta().unset['b' + th][i]) {                            // not set yet: randomize / choose
         const b = sbSlotButtons(th, i);
-        b.style.left = (CT_BONUS_X[th][i] / 2000 * 100) + '%';
+        b.style.left = (BX[th][i] / 2000 * 100) + '%';
         wrap.append(b);
         return;
       }
@@ -87,7 +91,7 @@ function conservationTrack(st) {
       const t = bonusTile(name, opt[name]);
       if (!t) return;
       t.dataset.ctopt = th; t.dataset.ctname = name;          // (assoc-motion.js: a bonus token taken from here glides from this tile to the info box)
-      t.style.left = (CT_BONUS_X[th][i] / 2000 * 100) + '%';
+      t.style.left = (BX[th][i] / 2000 * 100) + '%';
       wrap.append(t);
     });
   }
@@ -97,7 +101,7 @@ function conservationTrack(st) {
     const cube = blockedCube(0, seatRawColor(seat), undefined, 'cylinders');
     cube.setAttribute('class', 'trackcube'); cube.dataset.track = 'cons'; cube.dataset.seat = String(seat);          // (assoc-motion.js glides it when the score changes)
     cube.style.left = ((CT_X(p.conservation) + (same.length > 1 ? (seat - 0.5) * 0.03 : 0)) * 100) + '%';
-    cube.style.top = 'calc(' + (57 / CT_H * 100) + '% - 18px)';          // 18 px above the centre of the shield, so the cube stands on the shield and the number stays readable
+    cube.style.top = 'calc(' + ((winter ? WCT_CUBE_Y(p.conservation) : 57) / TH * 100) + '% - 18px)';          // 18 px above the centre of the shield, so the cube stands on the shield and the number stays readable
     wrap.append(cube);
   });
   return wrap;
@@ -151,7 +155,7 @@ export function renderShared(st) {
   box.append(row);
   // the reputation track under the folders: its 6 equal stretches (hat | 2-3 | 4-6 | 7-9 | 10-12 | 13-15) lie under folders 1-6, i.e. the cards a player can reach
   // at 1 | 2-3 | 4-6 | 7-9 | 10-12 | 13-15 reputation (engine cards_action.reputation_range)
-  const track = reputationTrackSvg();
+  const track = S.winterTheme ? winterReputationSvg() : reputationTrackSvg();          // (the Winter theme: BGA's winter spaces behind our numerals and cap)
   const repWrap = el('div', 'reptrackwrap');
   repWrap.append(track);
   // a cube per player on the stretch of the track they can draw from (the cell with their reputation lies under the last folder in reach)

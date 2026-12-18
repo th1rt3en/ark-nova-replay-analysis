@@ -6,7 +6,7 @@ import { $, el } from './util.js';
 import { S, params } from './state.js';
 import { render } from './main.js';
 import { buildMoveList, go, goFree } from './playback.js';
-import { assocViewOf, draftMarks, markAutoRun, refreshBar, reopenAfterUndo, undoLast } from './action-bar.js';
+import { assocViewOf, draftMarks, markAutoRun, refreshBar, reopenAfterUndo, restartHeld, undoLast, undoMoves } from './action-bar.js';
 import { confirmTokens, keepSel, playFork, renderForkMoves, warnIrreversible } from './fork.js';
 import { cardMarks } from './cards.js';
 import { sameDecision } from './live-choice.js';
@@ -488,11 +488,13 @@ export async function playLive(action) {
                                                ...(check ? { check: true, check_irreversible: !S.irrRun } : {}) });          // (S.irrRun: the rest of a "Draw all from deck" run of a bonus's cards, asked once for the first card; action-bar.js `drawAllBonusCards`)
   const send = async (check) => { P.sendingOwn = true; try { return await post(check); } finally { P.sendingOwn = false; } };          // (only while the request runs: a push then is this move)
   const refused = (r) => new Error(r.status === 409 ? 'Another move got in first: look at the new position.' : r.body.message || 'that move cannot be played');
+  let irr = !!S.irrRun;                                                    // (the move cannot be taken back: the server's warning below, or the rest of a draw run)
   try {
     let done = await send(true);                                             // one request: the move is played at once unless the player must be asked first (changelog 173; it was /preview, then /actions)
     if (!done.ok) throw refused(done);
     if (done.body.needs_confirm) {                                           // (nothing was played: ask, then send it again without the check)
       if (!(await confirmTokens(done.body))) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played)
+      if (done.body.irreversible) irr = true;
       if (done.body.irreversible && !S.irrRun) {
         S.forkBusy = false;
         const ok = await warnIrreversible(done.body.reason);
@@ -504,6 +506,7 @@ export async function playLive(action) {
     }
     S.forkBusy = false;
     pushLive({ ...done.body, own: true });
+    if (irr) for (const st of S.replay.steps) if (st.version === done.body.version) st.irreversible = true;          // (Undo never goes back past it: action-bar.js `undoTarget`, owner 2026-12-17)
   } catch (err) {
     S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.assocPending = null;                 // (the move failed: as a declined warning)
     renderForkMoves(err.message);
@@ -661,8 +664,8 @@ export function playTurnButtons(bar, acts) {
     const a = find(kind);
     if (!a && cls === 'confirm') continue;
     const b = el('button', 'turnbtn ' + cls, label);
-    b.type = 'button'; b.disabled = !a || S.forkBusy;
-    if (a) b.onclick = async () => { if (cls !== 'undo') { playFork(a); return; } const re = reopenAfterUndo(); await undoLast(a); if (re) re(); };          // (a run of the break's "All" income is taken back as a whole)
+    b.type = 'button'; b.disabled = !a || S.forkBusy || (cls === 'undo' && !undoMoves());          // (Undo: nothing of the player's own to take back, only moves the page made after a move that cannot be taken back: off)
+    if (a) b.onclick = async () => { if (cls === 'confirm') { playFork(a); return; } if (cls === 'restart') { restartHeld(a); return; } const re = reopenAfterUndo(); await undoLast(a); if (re) re(); };          // (a run of the break's "All" income is taken back as a whole)
     bar.append(b);
   }
 }

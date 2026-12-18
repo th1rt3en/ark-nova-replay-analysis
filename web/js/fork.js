@@ -4,13 +4,14 @@ import { stageBreaks } from './break-stages.js';
 import { $, el, seatColor, seatName, seatText, svg } from './util.js';
 import { FORK, PLAY, S, SANDBOX, params } from './state.js';
 import { placementCells, spriteOf, zooBoard } from './board.js';
+import { encUrl } from './winter.js';
 import { showForkBeta } from './forkbeta.js';
 import { associationStrip, bonusPanel, slotGlyph } from './association.js';
 import { curState, orientParam, povParam } from './pov.js';
 import { cardMarks, cardName, orderedKeys } from './cards.js';
 import { ACTION_ICON, ICON_IDS, iconUrl, pic } from './icons.js';
 import { autoEffectAct, sharkActs, snapPickOpen, sponsorChoice, sponsorGated } from './action-bar.js';
-import { allRunTarget, markAutoRun, snapPrompt, snapWho, snapViewActive, cardSnapOpen, deadEffect, blockedBuild, optionalOnly, passAllOptional, forkActs, projectCancel, stepCancel, CARD_PICKS, GATED_PICKS, MAP_PICKS, promptSentence, incomeBarOn, takeAllowed, animalsChoicePending, bpickInfo, cardPickAct, pastStep, pickCardOf, refreshBar, turnButtons, speciesChoiceOpen, assocViewOf } from './action-bar.js';
+import { heldDeadSkip, undoTarget, markAutoRun, snapPrompt, snapWho, snapViewActive, cardSnapOpen, deadEffect, blockedBuild, optionalOnly, passAllOptional, forkActs, projectCancel, stepCancel, CARD_PICKS, GATED_PICKS, MAP_PICKS, promptSentence, incomeBarOn, takeAllowed, animalsChoicePending, bpickInfo, cardPickAct, pastStep, pickCardOf, refreshBar, turnButtons, speciesChoiceOpen, assocViewOf } from './action-bar.js';
 const FINISH_KINDS = new Set(['finish_animals', 'finish_build', 'finish_sponsors', 'finish_association']);          // (the end of a level II action: a Pass)
 import { parkChoice } from './park.js';
 import { placementBonusName } from './bonus-names.js';
@@ -202,7 +203,7 @@ function renderPlacementControls(box, placeActs) {
     b.type = 'button'; b.disabled = S.forkBusy;
     b.style.setProperty('--pc', seatColor(seat));
     const sp = spriteOf({ type: p.type });
-    if (sp) { const img = el('img'); img.src = '/enclosures/' + sp.image + '?v=art20261112'; img.alt = ''; const k = Math.min(0.12, 28 / sp.size[1]); img.style.width = (sp.size[0] * k) + 'px'; img.style.height = (sp.size[1] * k) + 'px'; b.append(img); }
+    if (sp) { const img = el('img'); img.src = encUrl(sp); img.alt = ''; const k = Math.min(0.12, 28 / sp.size[1]); img.style.width = (sp.size[0] * k) + 'px'; img.style.height = (sp.size[1] * k) + 'px'; b.append(img); }
     if (reefBuild && ICON_IDS.reef) b.append(coralIcon(), el('b', '', ':'));
     if (spBuild) b.append(el('b', '', cardName(spBuild.source)));
     else b.append(el('span', '', (p.move ? 'Reposition the ' : 'Place ' + (/^[aeiou]/.test(name) ? 'an ' : 'a ')) + name + (p.extra ? ' (additional)' : '') + (p.move ? ' (crane)' : '')));
@@ -226,7 +227,7 @@ function renderPlacementControls(box, placeActs) {
       b.type = 'button'; b.disabled = S.forkBusy;
       b.setAttribute('aria-label', (extra ? 'additional ' : '') + pieceName(t));
       const sp = spriteOf({ type: t });
-      if (sp) { const img = el('img'); img.src = '/enclosures/' + sp.image + '?v=art20261112'; img.alt = ''; b.append(img); }
+      if (sp) { const img = el('img'); img.src = encUrl(sp); img.alt = ''; b.append(img); }
       if (extra) { const v = el('img', 'variant'); v.src = '/action_icons/build_' + bd.variant + '_' + (bd.level === 2 ? 2 : 1) + '.webp'; v.alt = ''; b.append(v); }
       b.onclick = () => { S.placement = { seat, type: p.type, extra: p.extra, move: false, x: null, y: null, rot: 0 }; render(); };
       row.append(b);
@@ -331,9 +332,10 @@ export function warnIrreversible() {
 // Undo / Restart of the fork: the steps after `target` are dropped (they were the open turn: nothing can step into them again, owner 2026-12-02), the page shows `target`
 export function takeBack(target, undo = false) {                          // (`undo`: the Undo button, which reopens a Commercial Harbor sale it takes back; Restart never does)
   if (target === null || target < S.forkAt) return;
-  if (undo) { const run = allRunTarget(S.step); if (run !== null && run >= S.forkAt && run < target) target = run; }          // (the end of a run of the break's "All" money income: Undo takes the whole run back, action-bar.js `allRunStart`)
+  if (undo) { const u = undoTarget(S.step); if (u !== null && u >= S.forkAt && u < target) target = u; }          // (back to the player's own decision past a run of automatic moves, never past a move that cannot be taken back, action-bar.js `undoTarget`)          // (the end of a run of the break's "All" money income: Undo takes the whole run back, action-bar.js `allRunStart`)
   const next = S.replay.steps.slice(target + 1).find((x) => !x.sub), sold = undo && next && next.action && next.action.kind === 'harbor_sell' ? next.action : null;          // (the move taken back first, if it was a Commercial Harbor sale)
   S.replay.steps.length = target + 1;
+  S.autoOpened = null;                                                     // (no view the page opened is open on the step taken back to, action-bar.js `tickSole`)
   S.autoHold = target;                                                     // (taken back: placement bonuses that resolve by themselves wait, their buttons are shown, action-bar.js `isAutoBonus`)
   stageBreaks(S.replay);
   buildMoveList();
@@ -445,7 +447,47 @@ export const keepSel = new Map();                                              /
 // The fork is played from the bar at the top: the controls the bar already has (action cards, break, tasks, effects, deck) play their legal action, the pieces
 // of a Build are placed with the controls that follow them, a card clicked in the hand / display shows the moves of that card (a confirm button when there is
 // one), and the legal moves that no control stands for are listed at the end of the bar.
-export function forkBar() {
+// The icons of a slot button of "Which slot of <project>?" (owner 2026-12-17): the conservation shield with its number, then what else the slot gives: reputation (a breeding program, a management plan: 1
+// per 2 research icons, what the zoo has now), Hunter with its X, Posturing, Sunbathing, Digging, Clever, the Reef, a search of the plan's species. `g` = the server's `options.association.slots[slot]`.
+const SLOT_ABILITY_ICON = { hunter: 'r7c7', sunbathing: 'r7c12', digging: 'r4c2', clever: 'r6c6' };
+const SLOT_SEARCH_ICON = { bird: 'r2c3', herbivore: 'r2c4', predator: 'r2c5', primate: 'r2c6', reptile: 'r2c7', seaanimal: 'r2c8', marine: 'r2c8' };
+function slotGainNodes(g) {
+  if (!g) return [];
+  const out = [];
+  const cons = amountIcon('conservation', g.cons);
+  if (cons) out.push(cons);
+  for (const x of g.also || []) {
+    if (x.k === 'rep') { const r = amountIcon('reputation', x.n); if (r) out.push(r); continue; }
+    const img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'sync';
+    let num = null;
+    if (SLOT_ABILITY_ICON[x.k]) { img.src = iconUrl(SLOT_ABILITY_ICON[x.k]); if (x.k !== 'clever') num = x.n; }
+    else if (x.k === 'posturing') img.src = '/icons_256/kiosk-pavilion-pair.webp';          // (no number: the Posturing 1 of the plan is just "a kiosk or pavilion")
+    else if (x.k === 'reef') img.src = '/icons/reef-square.webp';          // (the coral of the Reef Dweller icon, square: the sheet's own picture is a wide banner)
+    else if (x.k === 'search') img.src = iconUrl(SLOT_SEARCH_ICON[String(x.tag).toLowerCase()] || 'r2c3');
+    else continue;
+    const box = el('span', 'slotabil');
+    box.append(img);
+    if (num !== null) box.append(el('b', '', String(num)));
+    out.push(box);
+  }
+  return out;
+}
+
+export function forkBar() { forkBarDraw(); dropAutoCancel(); }
+// A view the page opened by itself (the lone-button rule, `tickSole`, or a bonus the page clicked, `autoOpenBonus`) has no Cancel back to the effects: the button behind it was never
+// shown (owner 2026-12-17, F4; as the Multiplier and the notepad token views). With a card or enclosure selected its Cancel only unselects. Cancels that go back to a real decision
+// (`stepback`: the decision before, taken back like Undo) stay.
+function dropAutoCancel() {
+  const ao = S.autoOpened, pill = ($('actionbar') || {}).parentElement;
+  if (!ao || ao.step !== S.step || !pill || cardPicked()) return;
+  for (const c of pill.querySelectorAll('.skipcancel:not(.stepback)')) {
+    if (S.bpick && (S.bpick.sel || []).length) { c.onclick = () => { S.bpick.sel = []; render(); }; continue; }          // (an enclosure is selected: Cancel takes the selection back)
+    c.remove();
+  }
+}
+function forkBarDraw() {
   if (pastStep()) return;
   startAutoPlace();                                                          // (a bar redrawn without the boards: the bonus's placement starts here too)                                                  // (a finished step: action-bar.js `doneBar` has drawn its text)
   const bar = $('actionbar'), cur = S.replay.steps[S.step], acts = cur.actions || [];
@@ -534,10 +576,28 @@ export function forkBar() {
     bar.append(whoR, el('b', '', ' must choose an animal to release'));
     const byAnimal = new Map();
     for (const a of releaseActs) { if (!byAnimal.has(a.args.release)) byAnimal.set(a.args.release, []); byAnimal.get(a.args.release).push(a); }
+    const rp = S.releasePick && S.releasePick.step === S.step && byAnimal.has(S.releasePick.key) ? S.releasePick : null;
+    if (!rp) S.releasePick = null;
+    if (rp) {                                                                        // the animal leaves one of several enclosures: chosen on the map like an animal's enclosure (black border, the clicked one blue, board.js), then Confirm (owner 2026-12-17; were "Release X (Empty the Enclosure at x, y)" buttons)
+      const list = byAnimal.get(rp.key);
+      bar.replaceChildren(whoR, el('b', '', ' must choose the enclosure to empty for ' + cardName(rp.key)));
+      const hit = rp.enc ? list.find((a) => Array.isArray(a.args.building) && a.args.building.join(',') === rp.enc) : null;
+      const ok = el('button', 'forkmove forkconfirm', 'Confirm');
+      ok.type = 'button'; ok.disabled = S.forkBusy || !hit;
+      ok.onclick = () => { if (hit && !S.forkBusy) playFork(hit); };          // (the view stays while the move is sent: it belongs to this step, the next step drops it; clearing it here flashed the animal choice)
+      const back = el('button', 'forkmove passbtn skipcancel', 'Cancel');
+      back.type = 'button'; back.disabled = S.forkBusy;
+      back.onclick = () => { S.releasePick = null; render(); };
+      bar.append(ok, back);
+      S.forkSolo = true;
+      if (PLAY || SANDBOX) playTurnButtons(bar, acts);
+      else forkTurnButtons(bar, st, acts);
+      return;
+    }
     for (const [key, list] of byAnimal) {
-      const b = el('button', 'forkmove', 'Release ' + cardName(key));
+      const b = el('button', 'forkmove', cardName(key));
       b.type = 'button'; b.disabled = S.forkBusy;
-      b.onclick = () => { if (S.forkBusy) return; if (list.length === 1) playFork(list[0]); else { S.bpick = { kind: 'release', project: true, sel: [key], stage: 'enc', enc: null, opt: 0 }; render(); } };          // (several enclosures: they light up on the zoo map, one is clicked, then Release; `bpickBar`, board.js; no buttons with coordinates, owner 2026-12-18)
+      b.onclick = () => { if (S.forkBusy) return; if (list.length === 1) playFork(list[0]); else { S.releasePick = { step: S.step, key, enc: null }; render(); } };
       bar.append(b);
     }
   }
@@ -555,7 +615,7 @@ export function forkBar() {
       b.onclick = () => { if (!S.forkBusy) playFork(a); };
       bar.append(b);
     }
-    const cancel = el('button', 'forkmove passbtn skipcancel', 'Cancel');
+    const cancel = el('button', 'forkmove passbtn skipcancel stepback', 'Cancel');
     cancel.type = 'button'; cancel.disabled = S.forkBusy;
     cancel.onclick = () => stepCancel();
     bar.append(cancel);
@@ -700,7 +760,7 @@ export function forkBar() {
       b.type = 'button'; b.disabled = true;
       const piece = /^size-\d+$/.test(e.type) ? 'size-' + e.type.slice(5) + ' enclosure' : String(e.type).replace(/-/g, ' ');
       const sp = spriteOf({ type: e.type });
-      if (sp) { const img = el('img'); img.src = '/enclosures/' + sp.image + '?v=art20261112'; img.alt = ''; const k = Math.min(0.12, 28 / sp.size[1]); img.style.width = (sp.size[0] * k) + 'px'; img.style.height = (sp.size[1] * k) + 'px'; b.append(img); }
+      if (sp) { const img = el('img'); img.src = encUrl(sp); img.alt = ''; const k = Math.min(0.12, 28 / sp.size[1]); img.style.width = (sp.size[0] * k) + 'px'; img.style.height = (sp.size[1] * k) + 'px'; b.append(img); }
       b.append(el('b', '', cardName(e.source)));
       wrap.append(b); bar.append(wrap);
     }
@@ -896,13 +956,15 @@ export function forkBar() {
     const tokensOf = (x) => (x.args.icon ? 1 : 0) + (Array.isArray(x.args.token) ? x.args.token.length : x.args.token ? 1 : 0);
     const best = (list) => [...list].sort((x, y) => tokensOf(x) - tokensOf(y) || (x.args.icon ? 1 : 0) - (y.args.icon ? 1 : 0))[0];
     const pick = (slot) => { const list = bySlot.get(slot); if (S.forkBusy || !list) return; playFork(best(list)); };
+    const slotGains = ((cur.options || {}).association || {}).slots || {};
     for (const slot of [...bySlot.keys()].sort((x, y) => x - y)) {
-      const b = el('button', 'forkmove forkchoice slotbtn', SLOT_NAMES[slot]);
+      const b = el('button', 'forkmove forkchoice slotbtn');
+      b.append(...slotGainNodes(slotGains[slot]), document.createTextNode((slotGains[slot] ? ' ' : '') + SLOT_NAMES[slot]));          // (what the slot gives first, then its name; owner 2026-12-17)
       b.type = 'button'; b.disabled = S.forkBusy; b.style.setProperty('--pc', seatColor(pSl));
       b.onclick = () => pick(slot);
       bar.append(b);
     }
-    const cancel = el('button', 'forkmove passbtn skipcancel', 'Cancel');
+    const cancel = el('button', 'forkmove passbtn skipcancel stepback', 'Cancel');
     cancel.type = 'button'; cancel.disabled = S.forkBusy;
     cancel.onclick = () => projectCancel();
     bar.append(cancel);
@@ -1175,7 +1237,8 @@ export function forkBar() {
   let committed = false;
   if (S.forkMenu) {                                                                   // the choices of a button with several moves: they own the bar ("must choose ..."), Cancel goes back
     const lbl = S.forkMenu.label || '';
-    ownBar(S.forkMenu.acts[0].player, /^[a-z]/.test(lbl) ? 'must choose ' + lbl : 'must choose' + (lbl ? ': ' + lbl : ''));
+    const speciesMenu = S.forkMenu.acts.every((a) => a.kind === 'choose_effect' && a.args.category);          // a free "any science" university (notepad / conservation / reputation 16 / map placement bonus): the species, as in the Association action (owner 2026-12-17; was six "Take Tile" buttons)
+    ownBar(S.forkMenu.acts[0].player, speciesMenu ? 'must choose a university' : /^[a-z]/.test(lbl) ? 'must choose ' + lbl : 'must choose' + (lbl ? ': ' + lbl : ''));
     const row = el('span', 'forkmenu');
     const tradeOf = S.forkMenu.acts.filter((a) => a.kind === 'choose_effect' && a.args.trade);
     if (tradeOf.length) {                                                             // a Trade ability: the two trades with their icons, the one that cannot be afforded greyed out
@@ -1190,13 +1253,23 @@ export function forkBar() {
         if (a) b.onclick = () => playFork(a);
         row.append(b);
       }
+    } else if (speciesMenu) {
+      row.style.display = 'contents';                                                 // (the species buttons sit in the bar like the Association's, action-bar.js `associationBar`)
+      for (const a of S.forkMenu.acts) {
+        const b = el('span', 'abtn deckbtn tilebtn specbtn');
+        const i = el('img', 'icon'); i.decoding = 'sync'; i.src = iconUrl(ICON_IDS['fac-science-' + a.args.category] || ICON_IDS['bonus:Fac']); i.alt = a.args.category; i.height = 44;
+        b.append(i);
+        b.classList.add('choosable');
+        b.onclick = () => { if (!S.forkBusy) playFork(a); };
+        row.append(b);
+      }
     } else for (const a of S.forkMenu.acts) row.append(btn(a, a.text, false));
     bar.append(row);
     const back = el('button', 'forkmove passbtn skipcancel', 'Cancel');
     back.type = 'button';
     back.onclick = () => { S.forkMenu = null; render(); };
     if (S.forkMenu.acts.every((a) => a.kind === 'choose_effect')) {                   // the player committed to this effect: its choices and its Skip, nothing else
-      bar.querySelectorAll('.abtn').forEach((n) => n.remove());
+      bar.querySelectorAll('.abtn:not(.specbtn)').forEach((n) => n.remove());          // (not the species buttons of a free university, drawn above)
       for (const a of acts.filter((x) => x.kind === 'skip_effect' && x.args.index === S.forkMenu.acts[0].args.index)) { S.forkClaimed.add(a); bar.append(btn(a, 'Pass', false)); }
       committed = true;
     }
@@ -1223,10 +1296,12 @@ export function forkBar() {
     const holder = rest.length > 10 ? el('details', 'forkmore') : el('span', 'forkmore');
     if (rest.length > 10) holder.append(el('summary', '', 'More moves (' + rest.length + ')'));
     const reefTake = !!(cur.options && cur.options.take && cur.options.take.reef) && !!ICON_IDS.reef;          // (the card to take comes from a Reef Dweller effect: its deck button carries the coral icon)
-    for (const a of rest) holder.append(((b) => { if (reefTake && a.kind === 'take_cards' && a.args.mode === 'deck') { const ri = el('img', 'icon'); ri.src = iconUrl(ICON_IDS.reef); ri.alt = 'Reef'; ri.height = 26; b.prepend(ri, ': '); } if (a.kind === 'go_extra') { const di = el('img', 'icon'); di.decoding = 'sync'; di.src = iconUrl(ICON_IDS['bonus:Determination']); di.alt = ''; di.height = 28; b.replaceChildren(di, el('b', '', 'Determination')); } return b; })(btn(a, (new Set(rest.map((x) => x.player)).size > 1 ? S.replay.players[a.player].name + ': ' : '') + (a.kind === 'skip_effect' && effKinds.get(a.args.index) === 'mark' ? 'Pass: no animal can be marked' : a.kind === 'skip_extra' ? 'Pass' : a.text), false)));          // (Hypnosis: the button that gives the extra action up)
+    for (const a of rest) holder.append(((b) => { if (reefTake && a.kind === 'take_cards' && a.args.mode === 'deck') { const ri = el('img', 'icon'); ri.src = iconUrl(ICON_IDS.reef); ri.alt = 'Reef'; ri.height = 26; b.prepend(ri, ': '); } if (a.kind === 'go_extra') { const di = el('img', 'icon'); di.decoding = 'sync'; di.src = iconUrl(ICON_IDS['bonus:Determination']); di.alt = ''; di.height = 28; b.replaceChildren(di, el('b', '', 'Determination')); } if (a.kind === 'donate') { const dn = el('img', 'icon donateicon'); dn.decoding = 'sync'; dn.src = '/icons/donation.webp'; dn.alt = ''; dn.height = 30; b.replaceChildren(dn, el('b', '', 'Donation')); } return b; })(btn(a, (new Set(rest.map((x) => x.player)).size > 1 ? S.replay.players[a.player].name + ': ' : '') + (a.kind === 'skip_effect' && effKinds.get(a.args.index) === 'mark' ? 'Pass: no animal can be marked' : a.kind === 'skip_extra' ? 'Pass' : a.text), false)));          // (Hypnosis: the button that gives the extra action up)
     bar.append(holder);
   }
   for (const a of passes) bar.append(btn(a, 'Pass', false));
+  const heldDead = !S.placement && !committed && !S.forkSolo ? heldDeadSkip(cur.options) : null;          // (taken back onto effects that can do nothing: their Pass, never an empty bar, action-bar.js `heldDeadSkip`)
+  if (heldDead && !passAll) bar.append(btn(heldDead, 'Pass', false));
   if (passAll) { const pa = el('button', 'forkmove passbtn', 'Pass'); pa.type = 'button'; pa.disabled = S.forkBusy; pa.onclick = () => { if (!S.forkBusy) passAllOptional(); }; bar.append(pa); }
   for (const a of extraSkips) bar.append(btn(a, 'Pass', false));
   for (const a of finishes) bar.append(btn(a, 'Pass', false));

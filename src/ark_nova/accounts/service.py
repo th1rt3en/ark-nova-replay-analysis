@@ -13,6 +13,8 @@ from ark_nova.accounts import mailer as mails
 from ark_nova.accounts import rating as elo
 from ark_nova.accounts.mailer import MailError, Mailer, MemoryMailer
 from ark_nova.accounts.seeds import BgaPlayer, BgaSeedIndex, NoSeeds
+
+NEW_PLAYER_RATING = 100.0          # a new account without a BGA Elo starts here (owner 2026-12-18; it was 0): the rating floor, accounts/rating.py FLOOR
 from ark_nova.accounts.store import Account, AccountStore, EmailTaken, IdTaken, Session, UsernameTaken
 
 SESSION_DAYS = 30
@@ -251,8 +253,9 @@ class AccountService:
         return chosen
 
     def _create(self, name: str, lower: str, password_hash: str, email: str, confirmed_at: str, chosen: Optional[BgaPlayer]) -> Account:
+        # (the starting rating: the chosen BGA player's Elo, else NEW_PLAYER_RATING)
         now = self._now()
-        draft = Account("", "new", name, lower, password_hash, "", now, "", bga_elo_seed=chosen.elo if chosen else None, rating=chosen.elo if chosen else 0.0,
+        draft = Account("", "new", name, lower, password_hash, "", now, "", bga_elo_seed=chosen.elo if chosen else None, rating=chosen.elo if chosen else NEW_PLAYER_RATING,
                         email=email, email_lower=email.lower(), email_confirmed_at=confirmed_at)
         try:
             return self.store.create_account(draft, chosen.bga_player_id if chosen else None)

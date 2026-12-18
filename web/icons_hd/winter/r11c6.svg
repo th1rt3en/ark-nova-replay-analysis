@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="616" viewBox="0 0 55 77">
+<defs>
+<linearGradient id="forest"><stop stop-color="#3F8E93"/><stop offset=".48" stop-color="#22666E"/><stop offset=".75" stop-color="#1F5A62"/><stop offset="1" stop-color="#357E85"/></linearGradient>
+<linearGradient id="gold"><stop stop-color="#7FC2D8"/><stop offset=".34" stop-color="#D3F0F8"/><stop offset=".68" stop-color="#A5DAEA"/><stop offset="1" stop-color="#7DBBD1"/></linearGradient>
+<linearGradient id="blue"><stop stop-color="#30669a"/><stop offset=".52" stop-color="#1b4c78"/><stop offset="1" stop-color="#5176aa"/></linearGradient>
+<linearGradient id="leaf" x2="0.5" y2="1"><stop stop-color="#A6D3D6"/><stop offset="1" stop-color="#8BC4C9"/></linearGradient>
+<pattern id="print" width="2.4" height="2.4" patternUnits="userSpaceOnUse"><path d="M0 0L2.4 2.4M0 2.4L2.4 0" stroke="#fff" opacity=".065" stroke-width=".28"/><circle cx="1.2" cy="1.2" r=".36" fill="#102c17" opacity=".23"/></pattern>
+<clipPath id="card"><rect x="2.7" y="2.65" width="49.6" height="71.7" rx="5.95"/></clipPath>
+</defs>
+<rect x=".28" y=".26" width="54.44" height="76.48" rx="8.3" fill="#211e1b"/>
+<g clip-path="url(#card)"><path fill="url(#forest)" d="M0 0H55V77H0Z"/><path fill="url(#print)" d="M0 0H55V77H0Z"/>
+
+<rect x="2.7" y="2.65" width="49.6" height="71.7" rx="5.95" stroke="#102119" stroke-opacity=".22" stroke-width="1.05" fill="none"/></g>
+<path d="M27.5 16L44.6 20.45L43 27.1L47.85 31Q45.4 54.45 27.5 61.2Q9.6 54.45 7.15 31L12 27.1L10.4 20.45Z" fill="#1D6A70" stroke="#fdfcf3" stroke-width="1.24" stroke-linejoin="round"/>
+<path d="M27.5 18.6L42.15 22.35L40.7 28.5L45.15 32.05Q42.6 52.15 27.5 57.65Q12.4 52.15 9.85 32.05L14.3 28.5L12.85 22.35Z" fill="#fdfdfc"/>
+<path d="M27.5 20.05L14.5 23.45L15.75 29.35L9.85 32.05Q12.4 52.15 27.5 57.65Z" fill="url(#leaf)"/>
+</svg>

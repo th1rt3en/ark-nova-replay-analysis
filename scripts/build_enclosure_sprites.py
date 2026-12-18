@@ -9,6 +9,11 @@ engine's footprints (engine.build_action.SHAPES, data/unique_shapes.json) apply 
 Output: web/enclosures/<id>.webp (the union of the hexes, hex-masked, transparent outside) + web/enclosures/sprites.json with, for every sprite, the
 pixel of its anchor cell in the image (the building's (x, y) on the board is the anchor cell). Needs Pillow and numpy:
     python scripts/build_enclosure_sprites.py [--contact-sheet out.png]
+
+Winter theme (settings "Winter theme", changelog 181): --theme winter cuts the same sprites from BGA's winter sheet
+bga_ui_screenshots/winter/img/winter-enclosures.jpg (same size and lattice as the regular sheet, no alpha) into web/enclosures/winter/.
+Which cells form a building is decided on the regular sheet, so every winter sprite has the regular one's cells, anchor and size; only the
+pixels come from the winter sheet. The pavilion is the winter sheet's cut (the regular one uses pavilion_hd.webp). Without --theme nothing changes.
 """
 import argparse
 import json
@@ -25,6 +30,13 @@ from ark_nova.engine.build_action import SHAPES, UNIQUE_SHAPES  # noqa: E402
 
 SHEET = ROOT / "bga_ui_screenshots" / "enclosures.png"
 OUT = ROOT / "web" / "enclosures"
+WINTER_SHEET = ROOT / "bga_ui_screenshots" / "winter" / "img" / "winter-enclosures.jpg"
+WINTER_OUT = OUT / "winter"
+# winter only: the kiosk / pavilion tiles of the winter sheet are not centred on their lattice cell (the cut showed a sliver of the light blue
+# background at one edge, owner 2026-12-17). Measured on the sheet (least squares on the tile's edges): centre offset (dx, dy) in px and the
+# apothem of the tile's own hex. The cut is resampled from that hex (1.5 px inside its edge, so the soft JPEG border stays out); size and anchor
+# are unchanged.
+WINTER_FIT = {"kiosk": (-3.32, -1.30, 117.30), "pavilion": (-1.24, -2.63, 117.63)}
 R, DX, H = 136, 204, 117.8              # lattice: circumradius, column spacing, half row height
 X0 = 137
 HEX_W, HEX_H = 2 * R, round(2 * R * math.sqrt(3) / 2)
@@ -108,23 +120,40 @@ def sprite(sheet: Image.Image, cells: list, anchor) -> tuple[Image.Image, list]:
     return out, [round(ax - x0), round(ay - y0)]
 
 
+def refit_tile(art: Image.Image, cell, fit) -> tuple[Image.Image, list]:
+    """A single-hex tile cut around its own centre and size (WINTER_FIT), drawn on the lattice hex: same size / anchor as `sprite`."""
+    cx, cy = centre(cell)
+    x0, y0 = round(cx - R), round(cy - HEX_H / 2)
+    tcx, tcy = cx - x0, cy - y0                                     # the cell centre in the sprite
+    ox, oy, apothem = fit
+    s = (apothem - 1.5) / (R * math.sqrt(3) / 2)                    # sheet pixels per sprite pixel
+    tile = art.transform((HEX_W, HEX_H), Image.AFFINE, (s, 0, cx + ox - s * tcx, 0, s, cy + oy - s * tcy), resample=Image.BICUBIC)
+    tile.putalpha(hex_mask())
+    return tile, [round(tcx), round(tcy)]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--contact-sheet")
+    ap.add_argument("--theme", choices=["winter"], help="cut the winter sprites into web/enclosures/winter/ (the regular ones are not touched)")
     args = ap.parse_args()
-    sheet = Image.open(SHEET).convert("RGBA")
-    OUT.mkdir(parents=True, exist_ok=True)
+    sheet = Image.open(SHEET).convert("RGBA")                     # (the cells of every building are always found on the regular sheet)
+    art = Image.open(WINTER_SHEET).convert("RGBA") if args.theme == "winter" else sheet          # (the pixels of the sprites)
+    out_dir = WINTER_OUT if args.theme == "winter" else OUT
+    if art.size != sheet.size:
+        raise SystemExit(f"{WINTER_SHEET.name} is {art.size}, the regular sheet {sheet.size}: the lattice would not match")
+    out_dir.mkdir(parents=True, exist_ok=True)
     meta, shown = {}, []
 
     def save(name, img, anchor_px, cells):
-        img.save(OUT / f"{name}.webp", quality=90)
+        img.save(out_dir / f"{name}.webp", quality=90)
         meta[name] = {"image": f"{name}.webp", "anchor": anchor_px, "size": list(img.size), "cells": len(cells)}
         shown.append((name, img))
 
     for name, (shape_id, anchor) in STANDARD.items():
         cells = [offset_cell(anchor, o) for o in SHAPES[shape_id]]
         assert all(is_filled(sheet, c) for c in cells), f"{name}: a cell is outside the sheet or empty"
-        save(name, *sprite(sheet, cells, anchor), cells)
+        save(name, *sprite(art, cells, anchor), cells)
 
     other_icons = set(ICONS.values())
     claimed = {offset_cell(a, o) for sid, a in STANDARD.values() for o in SHAPES[sid]} | {c for cells in FIXED.values() for c in cells}
@@ -152,15 +181,27 @@ def main() -> None:
         if len(sols) > 1:
             print(f"{key}: {len(sols)} placements, texture spreads {spreads}: using {sols[0][1]}")
         anchor, cells = sols[0]
-        save(key, *sprite(sheet, cells, anchor), cells)
+        save(key, *sprite(art, cells, anchor), cells)
     for key, cells in FIXED.items():
         anchor = (cells[0][0], cells[0][1])
-        save(key, *sprite(sheet, cells, anchor), cells)
+        save(key, *sprite(art, cells, anchor), cells)
 
-    if (OUT / "pavilion_hd.webp").exists():                       # the approved pavilion (scripts/compress_hd_icons.py) replaces the cut of the sheet; same logical size
+    if args.theme == "winter":
+        for key, fit in WINTER_FIT.items():
+            cells = [offset_cell(STANDARD[key][1], o) for o in SHAPES[STANDARD[key][0]]]
+            assert len(cells) == 1
+            img, anchor_px = refit_tile(art, cells[0], fit)
+            assert list(img.size) == meta[key]["size"] and anchor_px == meta[key]["anchor"], key
+            shown[:] = [(n, i) for n, i in shown if n != key]
+            save(key, img, anchor_px, cells)
+    if args.theme != "winter" and (OUT / "pavilion_hd.webp").exists():                       # the approved pavilion (scripts/compress_hd_icons.py) replaces the cut of the sheet; same logical size
         meta["pavilion"]["image"] = "pavilion_hd.webp"
-    (OUT / "sprites.json").write_text(json.dumps({"hex_radius": R, "sprites": meta}, indent=4))
-    print(f"saved {len(meta)} sprites to {OUT}")
+    if args.theme == "winter" and (WINTER_OUT / "pavilion_hd_outlined.svg").exists():         # the other agent's vector pavilion (pavilion_hd.svg) + the black outline of every sprite; same logical size as the cut of the sheet
+        meta["pavilion"]["image"] = "pavilion_hd_outlined.svg"
+    elif args.theme == "winter" and (WINTER_OUT / "pavilion_hd.webp").exists():                # our earlier recreation in BGA's salmon (scripts/build_winter_pavilion.py)
+        meta["pavilion"]["image"] = "pavilion_hd.webp"
+    (out_dir / "sprites.json").write_text(json.dumps({"hex_radius": R, "sprites": meta}, indent=4))
+    print(f"saved {len(meta)} sprites to {out_dir}")
     if args.contact_sheet:
         cols, cw, ch = 8, 300, 300
         S = Image.new("RGBA", (cols * cw, ((len(shown) + cols - 1) // cols) * ch), (255, 0, 255, 255))

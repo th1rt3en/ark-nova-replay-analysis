@@ -3,12 +3,13 @@
 // of `bonusTile` (shared.js; 80 high centred on (40, 40), viewBox -4 -4 88 94). BGA's own tiles lose their ground and ring: the picture alone lies on the vector
 // pentagon (yellow, or beige for the Marine Worlds ones; their Marine Worlds mark is left out). The Multiplier uses the restored blue disc.
 import { el, svg } from './util.js';
+import { S } from './state.js';
 import { pentagon } from './handshake.js';
 import { BONUS_HD } from './bonus_hd_data.js';
 import { FIT_DY, FIT_H, HD_VERSION, ICON_IDS, iconShadow, iconUrl } from './icons.js';
 
 const INK = '#17262B';
-const hd = (name) => '/icons_256/' + name + '.webp?v=' + HD_VERSION;
+const hd = (name) => (S.winterTheme && name === 'conservation' ? '/icons_256/winter/' : '/icons_256/') + name + '.webp?v=' + HD_VERSION + (S.winterTheme && name === 'conservation' ? 'w' : '');          // (the shield in the Winter theme: turquoise)
 let uid = 0;
 const add = (root, tag, attrs, text) => { const e = svg(tag, attrs); if (text !== undefined) e.textContent = text; root.append(e); return e; };
 const image = (root, name, [x, y, w, h]) => add(root, 'image', { href: hd(name), x, y, width: w, height: h, preserveAspectRatio: 'none', ...(iconShadow(name, h) ? { style: iconShadow(name, h) } : {}) });

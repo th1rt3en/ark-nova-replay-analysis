@@ -100,6 +100,39 @@ def slot_effects(state, seat: int, key: str, card: dict, slot: int, bonus) -> li
     return out
 
 
+def slot_gain_icons(state, seat: int, card: dict, slot: int) -> dict:
+    """What a slot of the project gives, for the buttons of "Which slot of <project>?" (owner 2026-12-17): {"cons": n, "also": [...]}. Each of `also` is one
+    of {"k": "rep", "n"}, {"k": "hunter", "n"}, {"k": "posturing" | "sunbathing" | "digging", "n"}, {"k": "clever"}, {"k": "reef"}, {"k": "search", "tag"}; the
+    reputation per icons and Hunter's X are what the zoo gives now (the effects count them again when they are resolved)."""
+    s = card["slots"][slot]
+    icons = icon_counts(state, seat)
+    cons = sum(x["bonusValue"] for x in s["bonuses"] if x["bonusType"] == "Conservation Point")
+    if card["type"] == "Release" and "S224" in state.players[seat].sponsors:
+        cons += 1                                                              # (Migration Recording)
+    also = []
+    for b in s["bonuses"]:
+        t = b["bonusType"]
+        if t == "Reputation":
+            per = b.get("per")
+            n = b["bonusValue"] * (icons[tag_icon(per["tag"])] // per["every"] if per else 1)
+            if n:
+                also.append({"k": "rep", "n": n})
+        elif t == "Tutor":
+            also.append({"k": "search", "tag": b["tag"]})
+        elif t == "Activate Reef":
+            also.append({"k": "reef"})
+        elif t == "Keyword":
+            name, per = b["keyword"], b.get("per")
+            if name == "hunter":
+                n = icons[tag_icon(per["tag"])] // per["every"] if per else b.get("bonusValue", 1)
+                also.append({"k": "hunter", "n": n})
+            elif name in ("posturing", "sunbathing", "digging"):
+                also.append({"k": name, "n": b.get("bonusValue", 1)})
+            elif name == "clever":
+                also.append({"k": "clever"})
+    return {"cons": cons, "also": also}
+
+
 def legal(state, e: dict, i: int, seat: int) -> list:
     k = e["kind"]
     if k == "project_bonus":

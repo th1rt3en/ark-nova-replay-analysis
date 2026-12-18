@@ -68,6 +68,7 @@ function setAccount(a) {
 async function boot() {
   options = await fetch('/api/live/options').then((r) => (r.ok ? r.json() : Promise.reject(r))).catch(() => ({ game_modes: [] }));          // (live games off: 404, read as no options)
   const ark = options.game_modes.filter((m) => ['original', 'random-mirrored', 'free-select', 'ark960'].includes(m.id));             // (the modes that can be played from a lobby: Normal first)
+  $('creating').hidden = !ark.length;                                             // (a server without live games has no mode to offer: no form, the list says the playground is not available)
   const mode = $('mode');
   for (const m of ark) mode.append(el('option', { value: m.id, title: m.description }, m.label));
   const hint = () => { const m = ark.find((x) => x.id === mode.value); setHelp($('modehelp'), m ? m.description : ''); };

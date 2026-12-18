@@ -9,40 +9,17 @@
 <link rel="stylesheet" href="/css/park-fonts.css">
 <link rel="stylesheet" href="/css/poster-page.css">
 <link rel="stylesheet" href="/css/poster-content.css">
-<link rel="stylesheet" href="/css/timeslots.css">
 </head>
 <body class="poster narrow">
-<p class="small"><a href="/">&larr; Park Nova</a> &middot; <a href="/ratings.html">Ratings</a></p>
+<p class="small"><a href="/adventure-playground">&larr; Adventure Playground</a> &middot; <a href="/ratings.html">Ratings</a></p>
 <div id="msg" class="muted">Loading…</div>
 <main id="player" class="pp" hidden>
   <h1 id="name"></h1>
   <p class="muted" id="sub"></p>
   <div class="stats" id="stats"></div>
-  <section id="matchesbox" hidden>
-    <h2>Your tournament matches</h2>
-    <div id="matches"></div>
-  </section>
-  <section id="timesbox" hidden>
-    <h2>When you can play</h2>
-    <div id="times"></div>
-  </section>
-  <section id="tablesbox" hidden>
-    <h2>Your tables</h2>
-    <div id="tables"></div>
-  </section>
   <section>
     <h2>Last rated games</h2>
     <div id="histbox"></div>
-  </section>
-  <section id="acctbox" hidden>
-    <h2>Account</h2>
-    <div id="acctsettings"></div>
-  </section>
-  <section class="danger" id="danger" hidden>
-    <h2>Delete this account</h2>
-    <p class="muted small">Your name, email, password, Google link and sessions are removed and the account becomes "Deleted player". Your rated games and their rating changes stay. This cannot be undone.</p>
-    <form id="delform"><input type="password" id="delpw" placeholder="Your password" autocomplete="current-password" required aria-label="Your password"><button class="danger">Delete my account</button></form>
-    <p id="delmsg" class="muted small" role="alert"></p>
   </section>
 </main>
 <script type="module">
@@ -74,53 +51,6 @@ async function main() {
       tr.append(g, o, r, d); t.append(tr);
     }
     $('histbox').append(t);
-  }
-  if (me && me.account && me.account.id === p.id) {                               // your own profile: every table you have a seat at (the way back without the link), then the way to delete the account
-    import('/js/timeslots.js').then(async (m) => { if (await m.mountTimesEditor($('times'))) $('timesbox').hidden = false; });          // (your default play times: the tournament scheduler)
-    const tr = await fetch('/api/me/games', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (tr) {
-      $('tablesbox').hidden = false;
-      if (!tr.games.length) $('tables').append(mk('p', 'muted', 'No tables yet. Games you start from a lobby or play as a rated game are listed here.'));
-      else {
-        const t = mk('table', 'hist'); t.innerHTML = '<tr><th>Table</th><th>Against</th><th>Kind</th><th>Status</th><th></th></tr>';
-        for (const g of tr.games) {
-          const row = mk('tr');
-          const id = mk('td', null, g.game_id);
-          const o = mk('td'); if (g.opponent_id) { const oa = mk('a', null, g.opponent); oa.href = '/profile.html?id=' + encodeURIComponent(g.opponent_id); o.append(oa); } else o.textContent = g.opponent;
-          const status = g.status === 'live' ? 'In progress' : g.status === 'finished' || g.status === 'conceded' ? (g.result === 'win' ? 'Won' : g.result === 'loss' ? 'Lost' : g.result === 'draw' ? 'Draw' : 'Ended') : 'Abandoned';
-          const links = mk('td');
-          for (const [href, text] of [[g.play_url, 'Back to the table'], [g.end_url, 'Result'], [g.replay_url, 'Replay']]) if (href) { const a = mk('a', null, text); a.href = href; links.append(a, document.createTextNode(' ')); }
-          row.append(id, o, mk('td', null, g.rated ? 'Rated' : 'Friendly'), mk('td', null, status), links); t.append(row);
-        }
-        $('tables').append(t);
-      }
-    }
-    const tm = await fetch('/api/matches/mine', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (tm && tm.matches.length) {                                                 // the open tournament matches (docs/casting_plan.md 4): the way to their page, with the time in your own zone
-      const { localTime } = await import('/js/localtime.js');
-      $('matchesbox').hidden = false;
-      const t = mk('table', 'hist'); t.innerHTML = '<tr><th>Match</th><th>Tournament</th><th>Against</th><th>Time</th><th>Status</th></tr>';
-      for (const m of tm.matches) {
-        const row = mk('tr');
-        const idc = mk('td'); const a = mk('a', null, m.id); a.href = '/match?id=' + encodeURIComponent(m.id); idc.append(a);
-        const other = m.you.side === 'a' ? m.players.b : m.players.a;
-        row.append(idc, mk('td', null, m.tournament.name || ''), mk('td', null, other.username), mk('td', null, m.time.at ? localTime(m.time.at) + (m.time.agreed ? '' : ' (proposed)') : 'No time set'), mk('td', null, m.status));
-        t.append(row);
-      }
-      $('matches').append(t);
-    }
-    const { mountSettings } = await import('/js/account-settings.js');               // email, password, Google (docs/email_sso_plan.md 3.4)
-    const s = await mountSettings($('acctsettings'));
-    if (s) $('acctbox').hidden = false;
-    const noPassword = s && !s.has_password;                                         // an account made with Google confirms the deletion with its username
-    if (noPassword) { $('delpw').type = 'text'; $('delpw').placeholder = 'Type your username'; $('delpw').autocomplete = 'off'; $('delpw').ariaLabel = 'Your username'; }
-    $('danger').hidden = false;
-    $('delform').onsubmit = async (e) => {
-      e.preventDefault();
-      const r = await fetch('/api/auth/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(noPassword ? { confirm: $('delpw').value } : { password: $('delpw').value }) });
-      if (r.ok) { location.href = '/'; return; }
-      $('delmsg').textContent = (await r.json().catch(() => ({}))).message || 'The account could not be deleted.';
-    };
   }
 }
 main();

@@ -7,6 +7,7 @@ import { hdPentagonSvg } from './ctrack.js';
 import { pentagon } from './handshake.js';
 import { FIT_DY, FIT_H, HD_VERSION, ICON_IDS, SHOW_VALUE, iconUrl, moneyOne, moneyTile, moneyTwo, pieceUrl } from './icons.js';
 import { seatRawColor, svg } from './util.js';
+import { encUrl, mapImageUrl } from './winter.js';
 import { render, renderZoos } from './main.js';
 import { playFork } from './fork.js';
 import { animalSelection, bpickInfo } from './action-bar.js';
@@ -56,7 +57,7 @@ const SPECIAL_ENCLOSURE = /aquarium|aviary|reptile-house|petting-zoo|tunnel/;   
 const FULLMAP_Y = 881, FULLMAP_TICKET = 45, FULLMAP_FONT = 31;          // (the full-map plate: top of the plate, height of the ticket picture, size of the number)
 export function zooBoard(map, player, seat) {
   const s = svg('svg', { class: 'board', viewBox: '0 0 1122 976', role: 'img', 'aria-label': 'Zoo map ' + map.name });
-  if (map.image) s.append(svg('image', { href: map.image, x: 0, y: 0, width: 1122, height: 976 }));
+  if (map.image) s.append(svg('image', { href: mapImageUrl(map.image), 'data-map': map.image, x: 0, y: 0, width: 1122, height: 976 }));          // (winter.js: the winter picture with the Winter theme on, where there is one)
   for (const h of map.custom_terrain || []) {        // a map made in the map editor: the blank board with its rock / water hexes drawn on it, as the editor does (156 x 135 pieces on the cell)
     const [hx, hy] = cellCentre(h.x, h.y);
     s.append(svg('image', { href: '/map_editor/hex_' + h.terrain + '.png', x: hx - 78, y: hy - 67.5, width: 156, height: 135 }));
@@ -242,7 +243,7 @@ export function zooBoard(map, player, seat) {
     } else {
       const [cx, cy] = cellCentre(b.x, b.y);
       const img = svg('image', {
-        href: '/enclosures/' + sp.image + '?v=art20261112', x: cx - sp.anchor[0] * SPRITE_SCALE, y: cy - sp.anchor[1] * SPRITE_SCALE,
+        href: encUrl(sp), x: cx - sp.anchor[0] * SPRITE_SCALE, y: cy - sp.anchor[1] * SPRITE_SCALE,
         width: sp.size[0] * SPRITE_SCALE, height: sp.size[1] * SPRITE_SCALE,
         transform: 'rotate(' + (b.rotation * 60) + ' ' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ')',
       });
@@ -293,6 +294,18 @@ export function zooBoard(map, player, seat) {
     }
     if (params.has('debug')) {                  // ?debug: outline the cells the engine says the building covers
       for (const [x, y] of b.cells) s.append(svg('polygon', { points: hexPoints(x, y), fill: 'none', stroke: '#f0f', 'stroke-width': 3 }));
+    }
+  }
+  const rp = FORK && S.releasePick && S.releasePick.step === S.step ? S.releasePick : null;
+  if (rp) {                                                                     // a Release project's animal leaves one of several enclosures (fork.js `releasePick`): those enclosures like an animal's (black border, the clicked one blue), then Confirm
+    const rel = (S.replay.steps[S.step].actions || []).filter((a) => a.kind === 'choose_release' && a.args.release === rp.key && Array.isArray(a.args.building) && a.player === seat);
+    for (const b of player.buildings) {
+      if (!rel.some((a) => a.args.building[0] === b.x && a.args.building[1] === b.y)) continue;
+      const on = rp.enc === b.x + ',' + b.y;
+      const pick = svg('path', { d: fillPath(b.cells), class: 'encpick animalpick' + (on ? ' on' : ''), style: 'stroke: none' });
+      encPicks.push(svg('path', { d: outlinePath(b.cells), class: 'encpick animalpick' + (on ? ' on' : ''), style: 'fill: none; pointer-events: none' }));
+      pick.addEventListener('click', () => { S.releasePick.enc = b.x + ',' + b.y; render(); });
+      encPicks.push(pick);
     }
   }
   s.append(...encPicks);

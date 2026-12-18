@@ -6,7 +6,7 @@ import { bindPreview, cardMarks, cardName, orderedKeys } from './cards.js';
 import { ACTION_ICON, ICON_IDS, iconUrl, pic } from './icons.js';
 import { placementBonusName } from './bonus-names.js';
 import { amountIcon, labelNode } from './log-labels.js';
-import { HD_VERSION } from './icons.js';
+import { HD_VERSION, hdUrl } from './icons.js';
 import { renderDock } from './dock.js';
 import { bonusTile } from './shared.js';
 import { CARD_TOKEN_ICON, CARD_TOKEN_TEXT } from './side-panel.js';
@@ -157,6 +157,25 @@ export const markLimit = () => {
 export function afterMark() {                                             // a card was (de)selected: an animal's selection also changes the enclosures of the zoo
   if (forkActs((a) => a.kind === 'play_animal' && 'x' in a.args).length) render(); else refreshBar();
 }
+// A step text with a shorter form (`data-short`): the short one is used only when the long one makes the move bar wrap to a second line and the short one keeps it on one;
+// otherwise the long text stays (owner 2026-12-17: "Support a project" with many projects). Checked after layout and again when the window is resized.
+function barWraps(bar) {
+  for (const box of [bar, bar.parentElement]) {
+    if (!box) continue;
+    const r = [...box.children].filter((n) => n.offsetParent !== null && n.getBoundingClientRect().height > 0).map((n) => n.getBoundingClientRect());
+    if (r.length > 1 && Math.max(...r.map((x) => x.top)) >= Math.min(...r.map((x) => x.bottom)) - 1) return true;          // (one line: every item overlaps every other vertically)
+  }
+  return false;
+}
+export function fitShortText(bar = $('actionbar')) {
+  const n = bar && bar.querySelector('[data-short]'); if (!n) return;
+  if (!n.dataset.long) n.dataset.long = n.textContent;
+  n.textContent = n.dataset.long;
+  if (!barWraps(bar)) return;
+  n.textContent = n.dataset.short;
+  if (barWraps(bar)) n.textContent = n.dataset.long;                    // (two lines either way: the normal text)
+}
+addEventListener('resize', () => fitShortText());
 export function refreshBar() { actionBar(curState()); if (FORK) forkBar(); }
 // The bar of a step of a fork's history (the steps of the game before the fork point): what happened in that step, marked as the game's history, and the way to the fork's
 // first step. Nothing can be played there. One line, so the page keeps its height when stepping from the history into the fork.
@@ -187,7 +206,9 @@ function turnTargets(turn, active) {
     if (sk.options && sk.options.prompt === 'choose_action_card' && !sk.options.only) j = k;
     if (irrev(k)) { j = k; break; }
   }
-  return { undo: prev(at), restart: j };
+  while (j < at && autoStep(j)) j = nextMain(j);          // (a Restart onto a step the page acted on by itself (after a draw: a lone button, an effect that can do nothing) goes on to where the player decided)
+  const u = undoTarget(at);          // (Undo: back to the player's own decision, never past a move that cannot be taken back: owner 2026-12-17, F3 / F6)
+  return { undo: u !== null && same(u) ? u : null, restart: j < at ? j : null };
 }
 // the first choice of an action card in a turn (not one of an extra action of the same turn, Determination...): nothing of the turn can be taken back yet
 function turnStart(turn, active) {
@@ -678,7 +699,10 @@ function associationBar(bar, o) {
     return;
   }
   if (chosen && chosen.length && S.assocMode === 'conservation') {          // Support a conservation project, first step: the projects, a button each with the project's name (the slot is chosen next)
-    bar.append(el('b', '', ' must choose a project to support'));
+    const txt = el('b', '', ' must choose a project to support');
+    txt.dataset.short = ' must choose a project';                         // (shortened only when that keeps the bar on one line, `fitShortText`; owner 2026-12-17)
+    bar.append(txt);
+    requestAnimationFrame(() => fitShortText(bar));                     // (after the whole bar is built: Undo / Restart are added by fork.js in the same task)
     const byProject = new Map();
     for (const a of chosen) { if (!byProject.has(a.args.project)) byProject.set(a.args.project, []); byProject.get(a.args.project).push(a); }
     for (const [project, list] of byProject) {
@@ -717,8 +741,8 @@ function associationBar(bar, o) {
     return;
   }
   const ak = o.kinds || {}, tasks = Object.keys(o.association.tasks).length;          // (what is offered: a task, a donation, ending the action)
-  bar.append(el('b', '', tasks ? (ak.finish_association ? ' may choose an association task to perform' : ' must choose an association task to perform')
-    : ak.donate ? ' may donate' : ' must end the Association action'));
+  bar.append(!tasks && ak.donate ? donateWords(o) : el('b', '', tasks ? ((o.association.done !== undefined ? o.association.done > 0 : ak.finish_association) ? ' may choose an association task to perform' : ' must choose an association task to perform')
+    : ' must end the Association action'));
   const taskBtns = [], taskWrap = FORK ? el('span', 'assoctasks') : bar;          // (fork: the four icon task buttons sit in one grid whose columns are equal, so they are as wide as the widest by CSS alone; a text task like Hire a Worker stays outside it; owner 2026-12-09)
   const ICON_TASKS = ['reputation', 'partner', 'university', 'conservation'];
   if (FORK) bar.append(taskWrap);
@@ -746,6 +770,14 @@ function associationBar(bar, o) {
     bar.append(b);
   }
 }
+// The donation (the Association's at the end of the action, Publications'): " may spend <money icon> to donate once", the icon with the price the engine counts (Publications and
+// X Association discounts, never below 0: `donation_cost` of the options), owner 2026-12-16.
+function donateWords(o) {
+  const b = el('b', '', ' may spend ');
+  const cost = o && typeof o.donation_cost === 'number' ? o.donation_cost : null;
+  b.append(cost === null ? '' : (amountIcon('money', cost) || cost + ' money'), ' to donate once');
+  return b;
+}
 // the Sponsors action (owner 2026-12-11, every mode): first the choice "must break or play sponsors" with two buttons, Play a sponsor (always shown; the not-doable
 // style `.off` without a sponsor that can be played) and Break for <money> (the mug of the break counter, as a vector: the picture is 96 x 108 px). Play a sponsor opens
 // the pick (`S.sponsorPick` = the step); the sponsors of the hand / display are clickable in the choice too (a click = Play a sponsor + that card), with Cancel back to the choice. A card
@@ -770,13 +802,14 @@ function sponsorsBar(bar, o) {
   const k = o.kinds || {}, canPlay = !!((sp.hand || []).length || (sp.display || []).length), where = canPlay ? (sp.level >= 2 ? 'hand or display' : 'hand') : '';          // (where by the card's side, as for animals: I the hand, II the hand or the display; owner 2026-12-10)
   const side = { 1: 'Trade', 3: 'Sunbathing', 4: 'Marketing' }[sp.variant] || 'Sponsors';
   if (S.sponsorPick !== null && S.sponsorPick !== S.step) S.sponsorPick = null;          // (the pick belongs to the step it was opened on)
-  if (sponsorChoice(o)) {
+  const again = FORK && !!sp.played && canPlay && !!k.play_sponsor;            // (upgraded Sponsors after a sponsor: another one can be played (strength, requirements, money of the display): the Play a sponsor button again, never the break (owner 2026-12-16))
+  if (sponsorChoice(o) || again) {
     if (FORK && canPlay && S.sponsorPick === S.step) {                          // the pick is open: the sponsors are clicked in the hand / display; Undo goes back to the choice
       bar.append(el('b', '', ' must play a sponsor from ' + where));
       for (const a of forkActs((x) => ['sponsor_break', 'sponsor_side', 'finish_sponsors'].includes(x.kind))) S.forkClaimed.add(a);          // (only the pick: the break and the side action wait behind Cancel)
       return;                                                                  // (no Cancel: Undo closes the pick, `turnButtons`; owner 2026-12-11)
     }
-    bar.append(el('b', '', ' must break or play sponsors'));
+    bar.append(el('b', '', again ? ' may play another sponsor card' : ' must break or play sponsors'));
     const play = el('span', 'abtn deckbtn spbtn keepcase');
     const ic = el('img', 'spic'); ic.src = '/icons/r7c6.webp'; ic.alt = ''; ic.draggable = false;
     play.append(ic, el('b', '', 'Play a sponsor'));
@@ -787,6 +820,10 @@ function sponsorsBar(bar, o) {
       play.onclick = () => { if (S.forkBusy) return; S.sponsorPick = S.step; S.forkDockStep = -1; render(); };
     }
     bar.append(play);
+    if (again) {                                                               // (no break after a sponsor; ending the action is the Pass of finish_sponsors, fork.js)
+      for (const kind of Object.keys(o.kinds)) if (kind !== 'play_sponsor' && kind !== 'sponsor_break') { const b = el('span', 'abtn gen'); b.append(el('b', '', KIND_LABEL[kind] || kind.replace(/_/g, ' '))); bar.append(b); }
+      return;
+    }
     const brk = el('span', 'abtn deckbtn spbtn');
     brk.append(breakMug(), el('b', '', 'Break for'), amountIcon('money', sp.gain) || el('b', '', String(sp.gain)));
     bindActs(brk, forkActs((a) => a.kind === 'sponsor_break'));
@@ -822,9 +859,12 @@ export function snapViewActive(o) {
   if (ao && ao.type === 'Snapping' && !S.forkBusy && S.step > ao.from && S.step === S.replay.steps.length - 1) {
     S.autoOpen = null;
     if (S.replay.steps.slice(ao.from + 1, S.step).every((x) => x.sub || x.log_only)) {
-      const group = Math.random();          // (the click's own steps are one Undo; the snap is a step of its own: no `group` in autoBack, so markAutoRun does not join it to the click and Undo after the snap returns to this view)
+      const prior = S.replay.steps[ao.from].allGroup, byPage = !!prior && S.replay.steps[ao.from + 1].allGroup === prior;          // (the page clicked the bonus: its run goes on, as in `autoOpenBonus`)
+      const group = byPage ? prior : Math.random();          // (the click's own steps are one Undo; the snap is a step of its own: no `group` in autoBack, so markAutoRun does not join it to the click and Undo after the snap returns to this view)
       for (let k = ao.from + 1; k <= S.step; k++) S.replay.steps[k].allGroup = group;
-      S.autoBack = { step: S.step, from: ao.from, snap: true };
+      S.autoBack = { step: S.step, from: byPage ? (undoTarget(S.step) ?? ao.from) : ao.from, snap: true };
+      if (byPage) S.autoOpened = { step: S.step };
+      saveFork();
     }
   }
   return !!(S.autoBack && S.autoBack.snap && S.autoBack.step === S.step);
@@ -945,7 +985,7 @@ function takeBar(bar, o, seat) {
 // the buttons of the pending effects. Reputation, appeal and conservation gains, project rewards, placement bonuses and animal abilities are choices of the
 // player; money and X token gains happen by themselves (no button).
 const EFFECT_TEXT = {
-  build: 'Build', take: 'Take a card', reveal: 'Reveal cards', sell: 'Sell cards', mark: 'Mark', marketing: 'Marketing', donation: 'Donate', digging: 'Digging',
+  build: 'Build', take: 'Take a card', reveal: 'Reveal cards', sell: 'Sell cards', mark: 'Mark', marketing: 'Marketing', donation: 'Donation', digging: 'Digging',
   scavenge: 'Scavenge', glide: 'Glide', glide_gain: 'Glide', shark: 'Shark Attack', symbiosis: 'Symbiosis', cut_down: 'Cut down', trade: 'Trade', extra_shift: 'Extra Shift',
   assertion: 'Assertion', dominance: 'Dominance', pilfer: 'Pilfer', venom: 'Venom', constrict: 'Constriction', hypnosis: 'Hypnosis', pay_appeal: 'Pay appeal', slot1: 'Card to slot 1', boost: 'Boost',
   waza: 'WAZA', reposition: 'Reposition', pouch: 'Pouch a card', search_discard: 'Search the discard pile', upgrade: 'Upgrade', threshold2: 'Upgrade or worker',
@@ -1030,7 +1070,7 @@ function sponsorIcon(e) {
   if (e.kind === 'reveal') id = (ANIMAL_REVEAL_ICON.find(([re]) => re.test(String(e.name || ''))) || [])[1];
   if (e.kind === 'expedition') id = e.option === 'send' ? 'r4c14' : 'r4c3';
   if (e.kind === 'archaeologist') {          // the empty yellow pentagon, the generic placement bonus symbol (owner 2026-12-12; the border a little slimmer than icons_hd/pentagon.webp)
-    const p = el('img', 'icon'); p.decoding = 'sync'; p.src = '/icons_256/pentagon-slim.webp?v=' + HD_VERSION; p.alt = ''; p.height = 28;
+    const p = el('img', 'icon'); p.decoding = 'sync'; p.src = hdUrl('pentagon-slim.webp'); p.alt = ''; p.height = 28;
     return p;
   }
   if (!id) return null;
@@ -1095,7 +1135,7 @@ async function drawAllBonusCards() {
       S.irrRun = true;                                                             // (the warning "Impossible to undo" is asked once, for the first card: fork.js / play.js)
       if ((t.nth || 1) >= t.of) break;
     }
-  } finally { S.incomeAllRun = false; S.irrRun = false; holdAuto = false; autoplayOff(); render(); }
+  } finally { S.incomeAllRun = false; S.irrRun = false; holdAuto = false; autoplayOff(); saveFork(); render(); }
 }
 export async function passAllOptional() {
   if (S.incomeAllRun || S.forkBusy) return;
@@ -1114,9 +1154,18 @@ export async function passAllOptional() {
       if (S.replay.steps.length <= n) break;
       mark(n);
     }
-  } finally { S.incomeAllRun = false; holdAuto = false; autoplayOff(); render(); }
+  } finally { S.incomeAllRun = false; holdAuto = false; autoplayOff(); saveFork(); render(); }
 }
 const IDLE_KINDS = new Set(['confirm_turn', 'undo_last', 'restart_turn', 'use_token', 'harbor_sell', 'unstore', 't1_discard', 'pay_venom']);          // (the turn's own buttons and the free actions: no decision of the prompt)
+// Undo / Restart back onto a step whose only moves pass effects that can do nothing (a reload in live play loses the runs): nothing is passed by itself there (the step is held), so
+// its Pass is shown instead (fork.js), never an empty bar (owner 2026-12-17, F2)
+export function heldDeadSkip(o) {
+  if (!FORK || !o || o.prompt !== 'effects' || S.autoHold !== S.step) return null;
+  const dead = new Set((o.effects || []).filter(deadEffect).map((e) => e.index));
+  if (!dead.size) return null;
+  const acts = forkActs((a) => !IDLE_KINDS.has(a.kind));
+  return acts.length && acts.every((a) => a.kind === 'skip_effect' && dead.has(a.args.index)) ? acts[0] : null;
+}
 function deadSkip(o) {
   if (!FORK || !o || o.prompt !== 'effects' || S.autoOne === S.step || S.autoHold === S.step) return null;
   const dead = new Set((o.effects || []).filter(deadEffect).map((e) => e.index));
@@ -1128,7 +1177,7 @@ let autoTimer = 0;
 function scheduleAuto() { queued = S.step; clearTimeout(autoTimer); autoTimer = setTimeout(tickAuto, 150); }          // (`queued`: `release` of the single-button rule must not show the bar meanwhile; owner 2026-12-11, the X tokens of Excavation Site flashed the bar between them)
 async function tickAuto() {
   queued = -1;                                                                 // (set again by `scheduleAuto` while the move still waits)
-  if (!FORK || S.step !== S.replay.steps.length - 1) { release(); return; }
+  if (!FORK || rewinding || S.step !== S.replay.steps.length - 1) { release(); return; }
   const o = S.replay.steps[S.step].options;
   if (!o || o.prompt !== 'effects') { S.autoChain = false; release(); return; }
   const e = (o.effects || []).find((x) => isAutoBonus(x, o));
@@ -1227,21 +1276,52 @@ function allRunStart(k) {
 }
 export const allRunTarget = (k) => { const j = allRunStart(k); return j === null ? null : prevMain(j); };          // (fork.js `takeBack`: Undo of the end of a run goes to the step before it)
 const allRunSize = (k) => { const j = allRunStart(k); return j === null ? 1 : S.replay.steps.slice(j, k + 1).filter((x) => !x.sub && !x.log_only).length; };          // (live play: the log's lines are steps too, not moves)
-// Undo with the engine's `undo_last` (live play, sandbox): one move each, so the moves of a run of "All" are taken back one after the other (the bar stays busy meanwhile)
+// Undo's target (owner 2026-12-17, "Automatic moves and Undo - verified findings.md" F2 / F3 / F6): the newest step before step `k` where the PLAYER decided: the move before, or
+// the step before a run of moves the page played or opened by itself (`allRunTarget`). null when the way back would cross a move that cannot be taken back (`irreversible`: a draw,
+// a reveal; live play marks it from the move's preview, play.js `playLive`) or the fork point: then there is nothing of the player's own to take back and Undo is off.
+export function undoTarget(k) {
+  if (k < 0 || k >= S.replay.steps.length) return null;
+  const run = allRunTarget(k), p = prevMain(k), t = run !== null && run < p ? run : p;
+  if (t < floorStep()) return null;
+  for (let j = t + 1; j <= k; j++) if (S.replay.steps[j].irreversible) return null;
+  return t;
+}
+// the engine moves an Undo of the newest step takes back (live play, sandbox: one `undo_last` each); 0 = no Undo
+export const undoMoves = (k = S.replay.steps.length - 1) => { const t = undoTarget(k); return t === null ? 0 : S.replay.steps.slice(t + 1, k + 1).filter((x) => !x.sub && !x.log_only).length; };
+// a step the page acted on by itself: inside a run of automatic moves, not its last step (there the player decides). A Restart never stops on one (fork.js `turnTargets` here).
+const nextMain = (k) => { k++; while (k < S.replay.steps.length && S.replay.steps[k].sub) k++; return k; };
+export const autoStep = (k) => { const g = S.replay.steps[k] && S.replay.steps[k].allGroup, n = nextMain(k); return !!g && n < S.replay.steps.length && S.replay.steps[n].allGroup === g; };
+// Undo / Restart with the engine (live play, sandbox: `undo_last` / `restart_turn`). The position they lead back to is HELD (`S.autoHold`): nothing on it is played by itself,
+// so an Undo of a move the page played for the player is not played again at once (owner 2026-12-17, "Automatic moves and Undo - verified findings.md" F1). The position
+// arrives inside `playFork` (fork.js `commitSteps`, play.js `pushLive`), whose `markAutoRun` used to clear the hold before it was set: `rewinding` keeps it while the rewind runs,
+// and the automatic ticks (`soleTarget`, `tickAuto`) wait. (The fork's own Undo / Restart, fork.js `takeBack`, sets the hold before it draws: not concerned.)
+let rewinding = false;
+async function heldRewind(a) {                                                // one undo_last / restart_turn; true when its position has arrived (live play: the view may come a moment later)
+  const n = S.replay.steps.length;
+  await playFork(a);
+  if (S.replay.steps.length <= n) await waitFor(() => S.replay.steps.length > n && !S.forkBusy, PLAY ? 8000 : 0);
+  return S.replay.steps.length > n;
+}
+// Undo: one engine move each, so the moves of a run (a click on "All", a move played by itself with the move before it) are taken back one after the other; the bar stays busy meanwhile
 export async function undoLast(a0) {
-  const count = allRunSize(S.step);
-  if (count < 2) { await playFork(a0); S.autoHold = S.step; return; }
-  if (S.incomeAllRun) return;
-  S.incomeAllRun = true;
+  if (S.incomeAllRun || rewinding) return;
+  const count = undoMoves(S.replay.steps.length - 1);          // (back to the player's own decision, never past a move that cannot be taken back: 0 = nothing of the player's own, the button is off)
+  if (!count) return;
+  S.incomeAllRun = true; rewinding = true;
   try {
     for (let i = 0; i < count; i++) {
-      const a = i ? engineRewind('undo_last') : a0, n = S.replay.steps.length;
-      if (!a) break;
-      await playFork(a);
-      await waitFor(() => S.replay.steps.length > n && !S.forkBusy, 20000);
-      if (S.replay.steps.length <= n) break;
+      const a = i ? engineRewind('undo_last') : a0;
+      if (!a || !(await heldRewind(a))) break;
     }
-  } finally { S.incomeAllRun = false; S.autoHold = S.step; render(); }
+  } finally { rewinding = false; S.incomeAllRun = false; S.autoHold = S.replay.steps.length - 1; render(); }          // (the newest step, not the one on show: a takeback with several lines could still be passing)
+}
+// Restart (live play, sandbox): the engine goes back to the start of the turn, or to just after the last move that cannot be taken back. While it arrives nothing is played by
+// itself (`rewinding`); then the page acts on it as it did going forward (a lone button, an automatic bonus, an effect that can do nothing): the steps it played by itself were
+// never the player's, and holding them showed buttons the player never saw (owner 2026-12-17). The fork's Restart (`turnTargets`) goes to a step where the player decided.
+export async function restartHeld(a) {
+  if (!a || S.incomeAllRun || rewinding || S.forkBusy) return;
+  S.incomeAllRun = true; rewinding = true;
+  try { await heldRewind(a); } finally { rewinding = false; S.incomeAllRun = false; S.autoHold = -1; S.autoOne = -1; render(); }
 }
 function incomeStart(seat, from) {
   let j = from;
@@ -1266,7 +1346,7 @@ function incomeTurnButtons(bar, seat, undo, from) {
   } else {
     const a = engineRewind('restart_turn');
     r.disabled = !a || S.forkBusy;
-    r.onclick = () => { if (!a || S.forkBusy) return; playFork(a); };          // (the open take closes with the step that arrives, playback.js: closing it here showed the income list while the restart was pending)
+    r.onclick = () => { if (!a || S.forkBusy) return; restartHeld(a); };          // (the open take closes with the step that arrives, playback.js: closing it here showed the income list while the restart was pending)
   }
   bar.append(u, r);
   return u;
@@ -1571,6 +1651,9 @@ function effectButton(e) {
     const ri = el('img', 'icon'); ri.decoding = 'sync'; ri.src = iconUrl(ICON_IDS.reef); ri.alt = 'Reef'; ri.height = 28;
     const bonus = e.kind === 'gain' ? amountIcon(e.res, e.n || 1) : null;
     b.append(ri, el('b', '', ':'), bonus || el('b', '', e.name || EFFECT_TEXT[e.kind] || e.kind.replace(/_/g, ' ')));
+  } else if (e.kind === 'donation') {                                          // Publications' donation: the owner's donation icon and "Donation", as the Association's button (fork.js)
+    const dn = el('img', 'icon donateicon'); dn.decoding = 'sync'; dn.src = '/icons/donation.webp'; dn.alt = ''; dn.height = 30;
+    b.append(dn, el('b', '', 'Donation'));
   } else if (e.kind === 'gain') {                                              // a gain the player takes: the income buttons' look (owner 2026-12-09): the counter's icon with the amount, then the name of its source, no "Gain", no brackets
     const ai = amountIcon(e.res, e.n || 1);
     const second = e.also ? Object.entries(e.also).map(([r, n]) => amountIcon(r === 'x_tokens' ? 'xtoken' : r, n)).filter(Boolean) : [];
@@ -1716,9 +1799,12 @@ function autoOpenBonus(o, btnOf) {
   if (!e) return;
   const b = btnOf.get(e);
   if (!b.onclick || b.classList.contains('off')) return;
-  const group = Math.random();                                                 // (the click and the choice in the view are ONE decision for Undo: the `allGroup` run of the break's "All", `markAutoRun`)
+  const prior = S.replay.steps[ao.from].allGroup, byPage = !!prior && S.replay.steps[ao.from + 1].allGroup === prior;          // (the bonus was the last one left and the page clicked it, `tickSole`: its run goes on, so Undo goes back to the player's own decision, not to the lone bonus; owner 2026-12-17)
+  const group = byPage ? prior : Math.random();                               // (the click and the choice in the view are ONE decision for Undo: the `allGroup` run of the break's "All", `markAutoRun`)
   for (let k = ao.from + 1; k <= S.step; k++) S.replay.steps[k].allGroup = group;
-  S.autoBack = { step: S.step, from: ao.from, group };
+  S.autoBack = { step: S.step, from: byPage ? (undoTarget(S.step) ?? ao.from) : ao.from, group };
+  if (byPage) S.autoOpened = { step: S.step };                                // (the view is the page's: no Cancel, fork.js `dropAutoCancel`)
+  saveFork();
   queueMicrotask(() => { if (S.step === S.autoBack.step && !S.forkBusy) b.onclick(new MouseEvent('click')); });          // (before the page is painted: the bar of this step, with the lone button, is never shown; owner 2026-12-12. Not hidden with `autoplay`: that shows the last log line in its place, which flashed the line of an earlier step)
 }
 // One decision left (owner 2026-12-06): when the effects bar of the player's newest step has exactly ONE button to click (Undo / Restart and the free actions beside the bar,
@@ -1761,7 +1847,7 @@ onPassEnd(() => { if (FORK && soleBtns && [...soleBtns.values()].some((b) => b.i
 // or an automatic move hides it (body classes `barpass` / `autoplay`) its buttons would count as hidden.
 function soleTarget(btnOf) {
   const step = S.step, bar = $('actionbar');
-  if (!FORK || !bar || step !== S.replay.steps.length - 1 || S.autoOne === step) return null;
+  if (!FORK || rewinding || !bar || step !== S.replay.steps.length - 1 || S.autoOne === step) return null;
   const held = S.autoHold === step;                                            // (after Undo / a declined warning: nothing is PLAYED by itself, but a button that only opens its view still opens it, see below)
   const o = (S.replay.steps[step] || {}).options;
   if (!o || o.prompt !== 'effects' || o.in_break) return null;
@@ -1784,8 +1870,10 @@ function tickSole(btnOf) {
   if (S.forkBusy || passBusy() || S.placement) { scheduleSole(btnOf); return; }
   S.autoOne = step; firing = step;
   const len = S.replay.steps.length, group = S.replay.steps[step].allGroup || Math.random();
+  S.autoOpened = { step };                                                    // (set before the click, whose view is drawn at once: no Cancel back to the lone button nobody saw, fork.js `dropAutoCancel`, owner 2026-12-17 F4)
   d.onclick(new MouseEvent('click'));
   if (!S.forkBusy) { autoplayOff(); return; }                                 // (the click opened a choice: it is shown)
+  S.autoOpened = null;                                                        // (the click played a move: no view of the page's)
   if (step > floorStep()) S.soleRun = { len, group, from: step };          // (a move played for the player is no decision of its own: the step it follows and the move form ONE run, so one Undo takes both back and does not stop on a lone button. Marked by markAutoRun once the move is committed; a move the player declined at the warning, or that failed, marks nothing: playFork / playLive drop `soleRun`)
 }
 // (every Cancel of the move bar, and the Cancel of the Multiplier / Clever views, `.autoback`: caught before their own handler while such a view is open)
@@ -1799,7 +1887,10 @@ document.addEventListener('click', (ev) => {
 }, true);
 // the steps of the move played in such a view (fork.js `commitSteps`, play.js) join the run of the bonus click: one Undo takes back the choice and the click
 export function markAutoRun(first) {
-  S.autoOne = -1; S.autoHold = -1;          // (both are about ONE position, named by its step number: a move leaves it, and after an Undo the same number is another position, so a stale one blocked the lone Gain after a repeated Adapt)
+  S.autoOne = -1; S.autoHold = rewinding ? S.replay.steps.length - 1 : -1;          // (an Undo / Restart under way, `heldRewind`: the position it brings is held, and its steps join no run)
+  S.autoOpened = null;                                                       // (a view the page opened belongs to the position it was opened on, `tickSole`)
+  if (rewinding) { S.soleRun = null; return; }
+  // (both are about ONE position, named by its step number: a move leaves it, and after an Undo the same number is another position, so a stale one blocked the lone Gain after a repeated Adapt)
   const sr = S.soleRun;
   if (sr) {                                                                  // (the move `tickSole` played: the step it was played on, with that step's own lines, and the new steps form one run)
     S.soleRun = null;
@@ -1830,7 +1921,7 @@ export function reopenAfterUndo() {                                             
   const at = S.step;
   return () => { if (S.step === at) return; S.assocMode = ab.mode; S.assocSpecies = null; refreshBar(); };          // (the step did not change: the Undo did not happen)
 }
-const canStepBack = () => { if (!takeBackLocal()) return !!engineRewind('undo_last'); const st = curState(); return turnTargets(st.turn, st.active_player).undo !== null; };
+const canStepBack = () => { if (!takeBackLocal()) return !!engineRewind('undo_last') && undoMoves() > 0; const st = curState(); return turnTargets(st.turn, st.active_player).undo !== null; };
 // Cancel = the decision before this one: the last move is taken back like Undo, then `reopen` (if given) opens the view of that decision again (the choice of a supported project's
 // bonus: back to "Which slot of ...?", the choice of its slot: back to the projects, `projectCancel`)
 export async function stepCancel(reopen = () => {}) {
@@ -1843,7 +1934,7 @@ export async function stepCancel(reopen = () => {}) {
     return;
   }
   const a0 = engineRewind('undo_last');
-  if (!a0) return;
+  if (!a0 || !undoMoves()) return;
   const n = S.replay.steps.length;
   await undoLast(a0);
   await waitFor(() => S.replay.steps.length > n && !S.forkBusy, 20000);          // (live play: the step arrives with the push)
@@ -1856,7 +1947,7 @@ export function autoCancel() {
   S.autoBack = null;
   if (takeBackLocal()) { takeBack(ab.from); return true; }
   const a0 = engineRewind('undo_last');
-  if (a0) { undoLast(a0); return true; }
+  if (a0 && undoMoves()) { undoLast(a0); return true; }
   return false;
 }
 // any other decision of the engine: who must do what, and the kinds of action it offers (with how many options each)
@@ -1998,13 +2089,14 @@ function genericBar(bar, st, o, seat) {
     if (n > 1) b.append(el('i', '', '×' + n));
     bar.append(b);
   }
-  if (!Object.keys(o.kinds).some((x) => !['undo_last', 'restart_turn', 'confirm_turn'].includes(x))) bar.append(o.prompt === 'animals_play' ? el('span', 'abtn gen off keepcase', 'No playable animal') : el('span', 'abtn gen off', 'nothing to choose'));          /* (the Animals action with no animal to play: "No playable animal", written as is, `keepcase` keeps it from the title case; owner 2026-12-16) */          // (only Undo / Restart left, e.g. Animals at strength 5 with no animal to play: the greyed "Nothing to Choose"; since forks start with a checkpoint the engine lists its undo_last / restart_turn, which hid it, owner 2026-12-15)
-  if (effectsOnly && bar.querySelector('.abtn')) who.after(el('b', '', (o.effects || []).length && (o.effects || []).every((x) => /^income_/.test(x.kind)) ? ' must select income bonus'
+  if (!o.kinds.confirm_turn && !Object.keys(o.kinds).some((x) => !['undo_last', 'restart_turn'].includes(x))) bar.append(o.prompt === 'animals_play' ? el('span', 'abtn gen off keepcase', 'No playable animal') : el('span', 'abtn gen off', 'nothing to choose'));          /* (the Animals action with no animal to play: "No playable animal", written as is, `keepcase` keeps it from the title case; owner 2026-12-16) */          // (only Undo / Restart left, e.g. Animals at strength 5 with no animal to play: the greyed "Nothing to Choose"; since forks start with a checkpoint the engine lists its undo_last / restart_turn, which hid it, owner 2026-12-15)
+  if (effectsOnly && bar.querySelector('.abtn') && buttoned.length === 1 && buttoned[0].kind === 'donation') who.after(donateWords(o));          // (Publications' donation alone: the price in the step text)
+  else if (effectsOnly && bar.querySelector('.abtn')) who.after(el('b', '', (o.effects || []).length && (o.effects || []).every((x) => /^income_/.test(x.kind)) ? ' must select income bonus'
     : FORK && buttoned.length === 1 && buttoned[0].kind === 'threshold2' ? ' must choose to gain a worker or an upgrade (2 conservation bonus)'          // (owner 2026-12-12: names the source; 2 conservation: the worker and upgrade pentagons)
     : effectWords(buttoned)));       // (an effect without a prompt of its own, or several waiting)
   const back = effectsOnly ? assocBack() : null;                                   // (the effect of a species university: Cancel = back to the species choice)
   if (back && back.species !== null && back.species !== undefined && canStepBack() && bar.querySelector('.abtn')) {
-    const cb = el('button', 'forkmove passbtn skipcancel', 'Cancel');
+    const cb = el('button', 'forkmove passbtn skipcancel stepback', 'Cancel');          // (`stepback`: back to a decision, kept in a view the page opened, fork.js `dropAutoCancel`)
     cb.type = 'button'; cb.disabled = S.forkBusy;
     cb.onclick = () => stepCancel(() => { S.assocMode = 'university'; S.assocSpecies = back.species; refreshBar(); });
     bar.append(cb);

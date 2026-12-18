@@ -45,6 +45,11 @@
   box-shadow: 0 4px 0 #17262b; font: 400 54px/1 'Park Num', system-ui, sans-serif; transform: translate(-50%, -50%); white-space: nowrap; z-index: 5; }
 .egchip img { width: 70px; height: 70px; object-fit: contain; }
 .egchip.zero { background: #17262b; color: #b9cbc7; border-color: #5b7b80; box-shadow: 0 4px 0 #0b1518; }          /* a card worth nothing: a dark +0 chip */
+.egchip.part { background: linear-gradient(180deg, #f8edcb 0 58%, #c9b98f 58% 100%); box-shadow: 0 4px 0 #17262b, inset 0 0 0 5px #9a8657; }          /* partly capped: the cream chip with its lower part darkened, like a level run full (owner 2026-12-17, option 5) */
+/* capped: the red rubber stamp on the card, with what was lost over the end of the track */
+.egcapped { transform: translate(-50%, -50%) rotate(-11deg); z-index: 6; padding: 10px 26px 12px; border: 7px double #d23a2a; border-radius: 14px; color: #d23a2a; background: rgba(248, 237, 203, .9);
+  font: 400 64px/1 'Park Head', system-ui, sans-serif; letter-spacing: .06em; white-space: nowrap; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .35)); opacity: 0; }
+.egcapped small { display: block; text-align: center; font: 600 22px/1.2 'Park Label', system-ui, sans-serif; letter-spacing: .03em; margin-top: 4px; }
 .egchip.zero img { filter: grayscale(1) brightness(.85); opacity: .75; }
 .egwin { left: 960px; top: 520px; transform: translate(-50%, -50%); padding: 18px 40px; border-radius: 16px; background: #f4b63f; color: #17262b; border: 4px solid #17262b;
   box-shadow: 0 6px 0 #17262b; font: 400 52px/1 'Park Head', system-ui, sans-serif; white-space: nowrap; z-index: 6; }
@@ -59,3 +64,25 @@
 .egkey:first-of-type { margin-left: 0; }
 .egkey { transition: color .18s, background .18s, box-shadow .18s, opacity .18s; }
 .egkey.on { opacity: 1; color: #4fd1d9; }          /* (a → pressed during the show: the arrow and the border of the key turn teal, no glow) */
+
+/* Winter theme: the final scoring show. Ice cyan in place of the gold, frost white chips, a frozen rope with irregular icicles hanging from it (the rope only: no icicles on the panels or the banner), cooler panels and dim (changelog 210) */
+html[data-theme="winter"] .egstage { color: #EAF4FA; }
+html[data-theme="winter"] .egdim { background: radial-gradient(ellipse 70% 62% at 50% 50%, rgba(4, 26, 44, .6), rgba(3, 16, 30, .93)); }
+html[data-theme="winter"] .egpanel { box-shadow: 0 0 0 2px rgba(168, 230, 242, .65), 0 30px 80px rgba(0, 0, 0, .6); border-color: #0b2230; }
+html[data-theme="winter"] .egscore { text-shadow: 0 0 18px rgba(168, 230, 242, .35); }
+html[data-theme="winter"] .egtray { background: rgba(6, 26, 40, .5); box-shadow: inset 0 3px 8px rgba(0, 0, 0, .55), 0 0 0 2px rgba(168, 230, 242, .28); }
+html[data-theme="winter"] .egslot { border-color: rgba(214, 236, 246, .3); }
+html[data-theme="winter"] .egrope { background: linear-gradient(180deg, #F7FCFF 0, #C6E6F4 45%, #8EC4DC 100%); box-shadow: 0 5px 0 rgba(0, 0, 0, .35), inset 0 2px 0 rgba(255, 255, 255, .9); }
+html[data-theme="winter"] .egrope::after { content: ''; position: absolute; left: 10px; right: 10px; top: 100%; height: 56px; margin-top: 1px; background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 56' width='720' height='56'><defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23F7FCFF'/><stop offset='.7' stop-color='%23C9E8F5'/><stop offset='1' stop-color='%238CC6DF'/></linearGradient></defs><path d='M6.0 0 Q9.6 16.2 16.5 27.0 Q20.4 16.2 24.0 0Z M44.0 0 Q45.4 9.6 48.2 16.0 Q49.6 9.6 51.0 0Z M53.0 0 Q54.6 8.8 55.7 13.8 Q57.9 17.3 60.1 13.8 Q62.4 8.8 64.0 0Z M68.0 0 Q69.4 20.4 70.4 34.0 Q73.6 20.4 75.0 0Z M87.0 0 Q88.8 5.4 89.7 9.0 Q94.2 5.4 96.0 0Z M100.0 0 Q101.3 2.8 100.8 2.8 Q103.0 6.3 105.2 2.8 Q107.7 2.8 109.0 0Z M113.0 0 Q114.8 9.6 117.7 16.0 Q120.2 9.6 122.0 0Z M126.0 0 Q127.8 9.6 132.8 16.0 Q133.2 9.6 135.0 0Z M142.0 0 Q143.1 6.6 145.9 10.2 Q147.7 13.1 149.4 10.2 Q147.9 6.6 149.0 0Z M156.0 0 Q158.2 4.2 162.0 7.0 Q164.8 4.2 167.0 0Z M169.0 0 Q170.7 11.6 172.2 18.8 Q174.4 22.3 176.6 18.8 Q178.3 11.6 180.0 0Z M192.0 0 Q194.8 4.2 197.8 7.0 Q203.2 4.2 206.0 0Z M213.0 0 Q215.8 3.6 219.3 6.0 Q224.2 3.6 227.0 0Z M229.0 0 Q231.8 3.0 236.6 5.0 Q240.2 3.0 243.0 0Z M245.0 0 Q246.3 24.2 246.5 41.8 Q248.7 45.3 250.9 41.8 Q252.7 24.2 254.0 0Z M274.0 0 Q276.2 5.4 279.9 9.0 Q282.8 5.4 285.0 0Z M292.0 0 Q294.2 3.0 296.0 5.0 Q300.8 3.0 303.0 0Z M310.0 0 Q311.4 5.0 311.4 6.8 Q313.6 10.3 315.8 6.8 Q317.6 5.0 319.0 0Z M323.0 0 Q324.1 11.6 327.2 19.2 Q329.0 22.1 330.7 19.2 Q328.9 11.6 330.0 0Z M332.0 0 Q333.4 20.4 333.2 34.0 Q337.6 20.4 339.0 0Z M346.0 0 Q348.2 20.4 349.7 34.0 Q354.8 20.4 357.0 0Z M359.0 0 Q361.8 9.6 364.2 16.0 Q370.2 9.6 373.0 0Z M377.0 0 Q379.1 3.3 381.2 3.8 Q383.4 7.3 385.6 3.8 Q388.9 3.3 391.0 0Z M403.0 0 Q405.2 4.8 410.3 8.0 Q411.8 4.8 414.0 0Z M426.0 0 Q428.1 14.9 430.7 24.8 Q432.9 28.3 435.1 24.8 Q437.9 14.9 440.0 0Z M452.0 0 Q453.8 4.8 458.8 8.0 Q459.2 4.8 461.0 0Z M473.0 0 Q475.2 3.6 477.4 6.0 Q481.8 3.6 484.0 0Z M504.0 0 Q506.2 3.6 510.5 6.0 Q512.8 3.6 515.0 0Z M522.0 0 Q523.6 11.6 527.0 18.8 Q529.2 22.3 531.4 18.8 Q531.4 11.6 533.0 0Z M540.0 0 Q542.2 4.2 545.4 7.0 Q548.8 4.2 551.0 0Z M558.0 0 Q560.2 16.2 562.7 27.0 Q566.8 16.2 569.0 0Z M581.0 0 Q583.2 7.2 588.3 12.0 Q589.8 7.2 592.0 0Z M599.0 0 Q600.6 6.6 600.8 9.8 Q603.0 13.3 605.2 9.8 Q608.4 6.6 610.0 0Z M622.0 0 Q624.2 20.4 625.9 34.0 Q630.8 20.4 633.0 0Z M653.0 0 Q656.6 20.4 661.0 34.0 Q667.4 20.4 671.0 0Z M678.0 0 Q679.4 4.8 681.2 8.0 Q683.6 4.8 685.0 0Z M689.0 0 Q690.8 4.2 695.9 7.0 Q696.2 4.2 698.0 0Z' fill='url(%23g)' stroke='%235B8AA3' stroke-width='1.1' stroke-linejoin='round'/></svg>") repeat-x 0 0 / 720px 56px; pointer-events: none; }
+html[data-theme="winter"] .egtie { background: rgba(214, 236, 246, .85); }
+html[data-theme="winter"] .egknot { background: radial-gradient(circle at 34% 30%, #FFFFFF, #E3F2FA 45%, #9CC6DE); box-shadow: 0 5px 0 #17262b, 0 0 16px rgba(190, 235, 255, .7); }
+html[data-theme="winter"] .egknot::before, html[data-theme="winter"] .egknot::after { border-color: rgba(120, 170, 200, .55); }
+html[data-theme="winter"] .egchip { background: #E6F2FA; }
+html[data-theme="winter"] .egchip.part { background: linear-gradient(180deg, #E6F2FA 0 58%, #A9BFCD 58% 100%); box-shadow: 0 4px 0 #17262b, inset 0 0 0 5px #7C97A9; }
+html[data-theme="winter"] .egbanner { background: #0D2A38; }
+html[data-theme="winter"] .egwin { background: #A8E6F2; }
+html[data-theme="winter"] .egstage .egskip { border-color: #A8E6F2; background: #10303e; }
+html[data-theme="winter"] .egstage .egskip:hover { background: #1b4252; }
+html[data-theme="winter"] .egstage .egskip:focus-visible { outline-color: #A8E6F2; }
+html[data-theme="winter"] .egskip svg { fill: #A8E6F2; }
+html[data-theme="winter"] .egkey.on { color: #A8E6F2; }

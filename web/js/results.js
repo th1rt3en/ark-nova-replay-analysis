@@ -6,7 +6,7 @@ import { FORK, MINIGAME, PLAY, S, SANDBOX, params, table } from './state.js';
 import { framesOf } from './frames.js';
 import { seatOrder } from './pov.js';
 import { render } from './main.js';
-import { HD_VERSION, ICON_IDS, SHOW_VALUE, iconUrl, moneyTile } from './icons.js';
+import { HD_VERSION, ICON_IDS, SHOW_VALUE, iconUrl, moneyTile, workerFile, workerScale } from './icons.js';
 import { adaptIcon, binderSvg } from './bonusart.js';
 import { placementBonusName } from './bonus-names.js';
 
@@ -469,7 +469,8 @@ function keDraw(g, e, x, cy, sz, GS, wr) {
     const ii = sv('text', { x: x + q * .36, y: cy + q * .43, class: 'keii', 'text-anchor': 'middle', style: `font-size:${q * .3}px` }); ii.textContent = 'II'; g.append(ii);
   } else if (e.kind === 'worker') {
     const raw = String(seatRawColor(e.seat) || '').replace('#', '').toLowerCase();
-    g.append(sv('image', { href: '/workers/' + raw + '.webp', x: x - sz / 2, y: cy - sz / 2, width: sz, height: sz, class: GS[e.seat].black ? 'kerep' : '' }));
+    const wz = sz * workerScale();                                                    // (a snowman in winter: 25 % bigger, centred on the same point)
+    g.append(sv('image', { href: workerFile(raw), x: x - wz / 2, y: cy - wz / 2, width: wz, height: wz, class: GS[e.seat].black ? 'kerep' : '' }));
     if (e.cp) shield(g, x + sz * .3, cy + sz * .3, KE_OLD_ICON * .27, 2);                // taken as the 2 conservation points bonus instead of an upgrade: a small shield with 2 at the bottom right
   } else {
     const hire = e.kind === 'hire', id = e.kind === 'project' ? 'r11c6' : e.kind === 'reputation' ? ICON_IDS['bonus:reputation'] : ICON_IDS[e.kind === 'partner' ? e.type.replace('partner-', '') : e.type] || ICON_IDS['bonus:Fac'];

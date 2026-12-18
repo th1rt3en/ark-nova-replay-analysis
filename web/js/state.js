@@ -29,6 +29,7 @@ export const S = {
   placement: null,
   preview: null,              // the building preview (right click on a sponsor building card of a hand): see bpreview.js; always null in a replay step that is not the one it was started on
   encBorders: false,          // the setting "Show enclosure borders" (Board tab, settings.js)
+  winterTheme: false,         // the setting "Winter theme" (Board tab, settings.js): BGA's winter skin; sets <html data-theme="winter">, the art follows step by step
   previewBuilding: true,      // the setting "Building preview" (Cards tab, settings.js)
   replay: null,
   step: 0,
@@ -70,6 +71,7 @@ export const S = {
   choiceAuto: null,         // fork.js: the step made by a notepad token: its Marketing / map choice opens by itself, no Cancel back to the effects, Undo / Restart instead
   autoOne: -1,        // fork / live game: the step whose sole decision button was clicked by itself (action-bar.js `tickSole`): once per step
   autoHold: -1,       // fork / live game: the step where placement bonuses without a choice do NOT resolve by themselves (taken back / the player declined the warning)
+  autoOpened: null,   // gameplay modes: {step} of a view the page opened by itself (lone-button rule, a bonus it clicked): no Cancel there (fork.js `dropAutoCancel`)
   autoChain: false,   // fork / live game: a placement bonus was just resolved by itself (the worker that follows it is resolved too)
   autoOpen: null,     // fork / live game: {from, type, map}: one of several placement bonuses was clicked, its effect's view opens by itself (action-bar.js `autoOpenBonus`)
   autoBack: null,     // fork / live game: {step, from}: that view's Cancel goes back to the bonus list (`autoCancel`)

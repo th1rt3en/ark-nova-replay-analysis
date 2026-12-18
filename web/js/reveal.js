@@ -83,6 +83,7 @@ function face(key, hidden, points) {
   if (hidden) { c.append(el('span', 'backmark', '?')); return c; }
   const img = el('img'); img.src = largeOf(info(key)); img.alt = key; img.loading = 'lazy';
   c.append(img);
+  bindPreview(c, largeOf(info(key)), true);                                    // (the enlarged card on hover, in the middle of the screen; owner 2026-12-17)
   const pb = pointsBadge(points);
   if (pb) c.append(pb);
   return c;
@@ -266,7 +267,7 @@ function horseBody(r, group, cardOf) {
   const tray = el('div', 'hwtray'), tile = el('div', 'hwtile'), scroll = el('div', 'hwscroll'), grid = el('div', 'hwrest');
   tile.innerHTML = BIN;
   tile.append(el('span', 'bincount', String(rest.length)));
-  for (const k of rest) { const c = face(k, false); c.classList.add('hwold'); bindPreview(c, largeOf(info(k))); grid.append(c); }
+  for (const k of rest) { const c = face(k, false); c.classList.add('hwold'); grid.append(c); }
   scroll.append(grid);
   tray.append(tile, scroll);
   group.append(tray);

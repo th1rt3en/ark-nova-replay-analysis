@@ -1560,6 +1560,10 @@ def _complete(state: GameState, seat: int, owner, card_type: str, after: list, e
     state.current_action = None
     recorder.mark(state, "card_back")                          # (fork / sandbox: a board per log line, recorder.py)
     venom.end_of_action(state, seat)                 # (BGA takes the Venom money at the end of an action that an extra action of another card follows: 51 of 69 logs; a Multiplier repetition is the same action and pays at its end)
+    if after and any(x.get("kind") == "donation" for x in after):          # (Publications' donation at the end of the action, page only: not offered when it cannot be paid, a Commercial Harbor sale included)
+        from ark_nova.engine import association
+        pl = state.players[seat]
+        after = [x for x in after if x.get("kind") != "donation" or association.donation_cost(state, pl) <= pl.money + (3 if harbor_ready(state, seat) else 0)]
     if after:                                        # effects that wait for the end of the action (Expert on Africa, marks)
         effects.open_prompt(state, seat, after, {"kind": "end", "seat": seat, "extra": extra})
         return

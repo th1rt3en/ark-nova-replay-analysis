@@ -65,7 +65,7 @@ def test_new_names_get_the_next_p_id(svc):
     a = reg(svc, "Alice", GOOD)
     b = reg(svc, "Bob", GOOD)
     assert (a.account.id, b.account.id) == ("P1", "P2")
-    assert a.account.id_source == "new" and a.account.rating == 0 and a.account.bga_elo_seed is None
+    assert a.account.id_source == "new" and a.account.rating == 100 and a.account.bga_elo_seed is None
     with pytest.raises(AccountError) as e:
         reg(svc, "alice", GOOD)                                                       # the same name, any case
     assert e.value.code == "username_taken"
@@ -114,7 +114,7 @@ def test_an_id_that_already_has_an_account_is_not_available_again():
         reg(svc, "New Name", GOOD, "500")
     assert e.value.code == "bga_id_taken"
     assert reg(svc, "New Name", GOOD).account.id == "P1"                               # a new player instead: no seed
-    assert store.by_username("new name").rating == 0
+    assert store.by_username("new name").rating == 100                                   # (a new player starts at 100, owner 2026-12-18)
 
 
 def test_passwords_must_be_long_and_not_trivial(svc):
@@ -166,7 +166,7 @@ def test_too_many_failed_logins_lock_the_name_for_a_while(svc):
 
 def test_public_view_has_no_hash(svc):
     pub = svc.public(reg(svc, "Alice", GOOD).account)
-    assert "hash" not in str(pub) and pub["id"] == "P1" and pub["rating"] == 0
+    assert "hash" not in str(pub) and pub["id"] == "P1" and pub["rating"] == 100
 
 
 def test_the_real_argon2_hasher_round_trips_and_rejects():

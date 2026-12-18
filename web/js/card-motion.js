@@ -9,6 +9,7 @@ import { curState, hides } from './pov.js';
 import { tabbedLayout, playedMode, fullDrawerCardWidth } from './zoo.js';
 import { render } from './main.js';
 import { snakeSafe } from './nosnake.js';
+import { winterCardUrl } from './winter.js';
 import { createWave } from './wave.js';
 import { runShark } from './shark-motion.js';
 import { motionOff, motionQuery } from './motion.js';
@@ -197,7 +198,7 @@ function deckPoint() {
 }
 function ghost(g) {
   const e = element('cm-card', { left: g.x - g.w / 2 + 'px', top: g.y - g.h / 2 + 'px', width: g.w + 'px', height: g.h + 'px' });
-  if (g.image) { const im = document.createElement('img'); im.src = g.image; im.alt = ''; if (g.dim) { im.style.filter = 'grayscale(1) brightness(.86)'; e.style.boxShadow = 'none'; } e.append(im); }
+  if (g.image) { const im = document.createElement('img'); im.src = winterCardUrl(g.image); im.alt = ''; if (g.dim) { im.style.filter = 'grayscale(1) brightness(.86)'; e.style.boxShadow = 'none'; } e.append(im); }
   if (g.strip) { const st = g.strip.cloneNode(true); st.style.zoom = String(scale()); e.append(st); }          // (the overlay is not zoomed with the page: the strip's pixel sizes are)
   return e;
 }

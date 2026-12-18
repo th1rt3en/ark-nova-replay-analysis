@@ -308,7 +308,11 @@ def final_scoring(state) -> list:
         if n:
             p = state.players[seat]
             before = tracks.score(p.appeal, p.conservation)
-            setattr(p, res, getattr(p, res) + n)
+            old = getattr(p, res)
+            setattr(p, res, tracks.clamp_conservation(old + n) if res == "conservation" else tracks.clamp_appeal(old + n) if res == "appeal" else old + n)          # (the tracks end at 41 conservation / 113 appeal here too: what lies beyond is lost, owner 2026-12-16)
+            n = getattr(p, res) - old
+            if not n:
+                return
             log.append((seat, source, res, n))
             gamestats.book(state, seat, "sponsors" if str(source).startswith("S") else "others", tracks.score(p.appeal, p.conservation) - before)
 

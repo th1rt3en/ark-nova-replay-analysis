@@ -6,11 +6,12 @@ import { bindUniCard, UNI_CATS } from './unicard.js';
 import { BONUS_HD } from './bonus_hd_data.js';
 import { adaptIcon, binderSvg, fitImageAttrs, marketingAttrs, shieldNumberTransform, upgradeAttrs, GROW, SHIELD_DY } from './bonusart.js';
 import { hdPentagonSvg } from './ctrack.js';
-import { FIT_DY, FIT_H, ICON_IDS, SLOT_ICON, SLOT_NUMBER, iconUrl, moneyTile, moneyTwo, pieceUrl, workerUrl } from './icons.js';
+import { FIT_DY, FIT_H, ICON_IDS, SLOT_ICON, SLOT_NUMBER, iconUrl, moneyTile, moneyTwo, pieceUrl, workerScale, workerUrl } from './icons.js';
 import { bindActs, forkActs } from './action-bar.js';
 import { outlinedNumber } from './numoutline.js';
 import { playFork } from './fork.js';
 import { HANDSHAKE, UNIVERSITY, pentagon } from './handshake.js';
+import { WINTER_STRIP, WINTER_STRIP_URL, assocBoardUrl, winterStripFrost, winterStripPaper, winterStripSnow } from './winter.js';
 
 const ASSOC = {
   donation: [[215, 145], [75, 245], [225, 245], [75, 343], [225, 343], [75, 441], [225, 441], [185, 540]],   // association_0_k
@@ -33,7 +34,7 @@ export function unusedColor() {
 export function associationBoard(st) {
   const mw = S.replay.marine_worlds;
   const s = svg('svg', { class: 'assoc', viewBox: '0 0 2000 591', role: 'img', 'aria-label': 'Association board' });
-  s.append(svg('image', { href: '/assets/association_board_' + (mw ? 'mw' : 'base') + '.webp', x: 0, y: 0, width: 2000, height: 591 }));
+  s.append(svg('image', { href: assocBoardUrl(mw), x: 0, y: 0, width: 2000, height: 591 }));          // (winter.js: the regular address unless the Winter theme is on)
   const put = (tag, attrs, text, title) => {
     const e = svg(tag, attrs);
     if (text !== undefined) e.textContent = text;
@@ -69,7 +70,7 @@ export function associationBoard(st) {
     }
   }
   const workerAt = (cx, cy, seat, tip, extra = {}) => {          // BGA's worker meeple of the player's colour (282x277), standing on the slot
-    const w = 92, h = w * 277 / 282;
+    const w = 92 * workerScale(), h = w * 277 / 282;          // (centred on the slot, also when the Winter theme draws it bigger)
     put('image', { href: workerUrl(seat), x: cx - w / 2, y: cy - h / 2, width: w, height: h, ...extra }, undefined, tip);
   };
   // a cube of the fan site's picture (web/cubes, as on the base projects), centred on (x, y)
@@ -122,7 +123,7 @@ const PENT_H = 71;
 export function slotGlyph(root, sl, y) {
   const bn = sl.bonus || {};
   const add = (tag, attrs, text) => { const e = svg(tag, attrs); if (text !== undefined) e.textContent = text; root.append(e); return e; };
-  if (sl.kind === 'instant_income') add('rect', { x: 78, y: y - 31, width: 62, height: 62, rx: 12, fill: '#9a4ba7', stroke: '#5e2a6b', 'stroke-width': 3 });
+  if (sl.kind === 'instant_income') add('rect', { x: 78, y: y - 31, width: 62, height: 62, rx: 12, fill: S.winterTheme ? '#6B69B8' : '#9a4ba7', stroke: S.winterTheme ? '#3E3E75' : '#5e2a6b', 'stroke-width': 3 });          // (the Winter theme: frost indigo, changelog 218)
   else if (bn.type === 'bonus-kiosk-pavilion') { /* BGA's own pentagon with the 3x icon is drawn below: no second pentagon behind it */ }
   else if (bn.type === 'border-capacity') add('rect', { x: 78, y: y - 31, width: 62, height: 62, rx: 12, fill: '#6cc6ee', stroke: '#2a7fa8', 'stroke-width': 3 });          // BDW4: the blue passive space
   else add('image', { href: iconUrl(ICON_IDS.pentagon), x: 74, y: y - 36, width: 72, height: 71 });
@@ -291,7 +292,7 @@ export function bonusPanel(map, p, seat) {
   const height1 = groups[0].length * rowH + 20, top2 = 118 + height1 + 13, height2 = groups[1].length * rowH + 20;
   const s = svg('svg', { class: 'bonuspanel', viewBox: '0 0 192 ' + H, role: 'img', 'aria-label': 'Bonus spaces of ' + S.replay.players[seat].name });
   const add = (tag, attrs, text) => { const e = svg(tag, attrs); if (text !== undefined) e.textContent = text; s.append(e); return e; };
-  add('rect', { x: 0, y: 0, width: 192, height: H, rx: 0, fill: '#efe6cf' });
+  add('rect', { x: 0, y: 0, width: 192, height: H, rx: 0, fill: S.winterTheme ? '#DDEAF5' : '#efe6cf' });          // (the Winter theme: ice-blue white instead of the cream, a touch darker than the zoo panel's #E5F1FA like the regular pair)
 
   // locked workers
   add('rect', { x: 14, y: 14, width: 148, height: 92, rx: 14, fill: '#f4a3a3', stroke: '#222', 'stroke-width': 3 });
@@ -339,7 +340,7 @@ export function bonusPanel(map, p, seat) {
       g.append(t);
     }
     if (!locked.has(k)) return;
-    const w = 38, h = w * 277 / 282;                     // BGA's worker meeple of the player's colour
+    const w = 38 * workerScale(), h = w * 277 / 282;                     // BGA's worker meeple of the player's colour (a snowman in winter, bigger)
     const img = lbAdd('image', { href: workerUrl(seat), x: cx - w / 2, y: 61 - h / 2, width: w, height: h, class: 'lift' });
   });
   lockbox.append(svg('rect', { x: 14, y: 14, width: 148, height: 92, rx: 14, fill: 'transparent' }));      // hover area: the whole box
@@ -403,24 +404,30 @@ export function associationStrip(p, map, seat) {
   if (wide) s.style.cssText = 'overflow:visible;position:relative;z-index:3';        // the bonus pentagons on the set lines may reach past the left edge of the strip, above the board next to it
   const put = (tag, attrs) => { const e = svg(tag, attrs); s.append(e); return e; };
   const BGA = '/assets/association_player_board.webp';
+  const W = S.winterTheme;                                                  // the Winter theme (winter.js, changelog 182): paper, colours, frost and snow of BGA's winter board; with it off every element below is the regular one
+  if (W) put('image', { href: WINTER_STRIP_URL, x: -78, y: 0, width: 507, height: STRIP_H, preserveAspectRatio: 'none' });          // the Winter theme: BGA's winter player board, upscaled (changelog 194); it holds the paper, the boxes, the frames and the snowy slot silhouettes, no numbers; the same picture for the narrow strip (its view box shows x 0..351 of it)
+  else {
   const grid = put('defs', {}), gridId = 'stripgrid' + (++stripCount);
-  const pat = svg('pattern', { id: gridId, x: 24, y: 24, width: 48, height: 48, patternUnits: 'userSpaceOnUse' });
-  pat.append(svg('path', { d: 'M0 0H48M0 0V48', fill: 'none', stroke: ST.grid, 'stroke-width': 2 }));
+  const pat = W ? winterStripPaper(gridId) : svg('pattern', { id: gridId, x: 24, y: 24, width: 48, height: 48, patternUnits: 'userSpaceOnUse' });
+  if (!W) pat.append(svg('path', { d: 'M0 0H48M0 0V48', fill: 'none', stroke: ST.grid, 'stroke-width': 2 }));
   grid.append(pat);
-  put('rect', { x: wide ? -78 : 0, y: 0, width: wide ? 507 : 351, height: STRIP_H, fill: ST.paper });
+  put('rect', { x: wide ? -78 : 0, y: 0, width: wide ? 507 : 351, height: STRIP_H, fill: W ? WINTER_STRIP.paper : ST.paper });
   put('rect', { x: wide ? -78 : 0, y: 0, width: wide ? 507 : 351, height: STRIP_H, fill: 'url(#' + gridId + ')' });
-  put('rect', { x: 28, y: 24, width: 295, height: 2 * STRIP_PITCH, fill: ST.pink });            // partner zoos 3 and 4 (pink), 1 and 2 (blue), the universities (blue)
-  put('rect', { x: 28, y: 24 + 2 * STRIP_PITCH, width: 295, height: 2 * STRIP_PITCH, fill: ST.blue });
-  put('rect', { x: 28, y: STRIP_BOX2, width: 295, height: 3 * STRIP_PITCH, fill: ST.blue2 });
+  put('rect', { x: 28, y: 24, width: 295, height: 2 * STRIP_PITCH, fill: W ? WINTER_STRIP.pink : ST.pink });            // partner zoos 3 and 4 (pink), 1 and 2 (blue), the universities (blue)
+  put('rect', { x: 28, y: 24 + 2 * STRIP_PITCH, width: 295, height: 2 * STRIP_PITCH, fill: W ? WINTER_STRIP.blue : ST.blue });
+  put('rect', { x: 28, y: STRIP_BOX2, width: 295, height: 3 * STRIP_PITCH, fill: W ? WINTER_STRIP.blue2 : ST.blue2 });
+  if (W) winterStripFrost(s, gridId);
   const hs = svg('g', { id: 'strip-hs' + seat });                           // the handshake (vector) of a partner zoo slot: a plaque and the darker hands
-  hs.append(svg('path', { d: HANDSHAKE.plaque, fill: ST.plaque[0], 'fill-opacity': ST.plaque[1], 'fill-rule': 'evenodd' }), svg('path', { d: HANDSHAKE.dark, fill: ST.dark[0], 'fill-opacity': ST.dark[1], 'fill-rule': 'evenodd' }));
+  hs.append(svg('path', { d: HANDSHAKE.plaque, fill: ST.plaque[0], 'fill-opacity': W ? WINTER_STRIP.plaque : ST.plaque[1], 'fill-rule': 'evenodd' }), svg('path', { d: HANDSHAKE.dark, fill: ST.dark[0], 'fill-opacity': ST.dark[1], 'fill-rule': 'evenodd' }));
   grid.append(hs);
   for (let n = 1; n <= 4; n++) put('use', { href: '#strip-hs' + seat, transform: 'translate(' + (175 - HANDSHAKE.cx) + ' ' + (STRIP.partner[n] - HANDSHAKE.cy) + ')' });
   const uk = SLOT_SIZE.university[0] / 119;                               // the university slots: the silhouette of the token (vector)
   for (let n = 1; n <= 3; n++) put('path', { d: UNIVERSITY, transform: 'translate(' + (175 - (1 + 119 / 2) * uk) + ' ' + (STRIP.university[n] - (1 + 84 / 2) * uk) + ') scale(' + uk + ')', fill: ST.uni[0], 'fill-opacity': ST.uni[1] });
+  if (W) winterStripSnow(s, gridId, [1, 2, 3, 4].map((n) => 'translate(' + (175 - HANDSHAKE.cx) + ' ' + (STRIP.partner[n] - HANDSHAKE.cy) + ')'), [1, 2, 3].map((n) => 'translate(' + (175 - (1 + 119 / 2) * uk) + ' ' + (STRIP.university[n] - (1 + 84 / 2) * uk) + ') scale(' + uk + ')'));
   if (ST.shadow) for (const [y, h] of [[24, 4 * STRIP_PITCH], [STRIP_BOX2, 3 * STRIP_PITCH]]) put('rect', { x: 28, y: y + ST.shadow, width: 295, height: h, rx: 26, fill: 'none', stroke: ST.frame, 'stroke-width': ST.frameW });
   put('rect', { x: 28, y: 24, width: 295, height: 4 * STRIP_PITCH, rx: 26, fill: 'none', stroke: ST.frame, 'stroke-width': ST.frameW });
   put('rect', { x: 28, y: STRIP_BOX2, width: 295, height: 3 * STRIP_PITCH, rx: 26, fill: 'none', stroke: ST.frame, 'stroke-width': ST.frameW });
+  }
   // the badge on the border between the pink and the blue slots (a person card of level II), drawn as a vector at x 45 on the line between the two boxes
   const by = 24 + 2 * STRIP_PITCH, bg = svg('g', { class: 'stripbadge' });
   bg.append(svg('circle', { cx: 45, cy: by, r: 41, fill: '#fff' }), svg('circle', { cx: 45, cy: by, r: 36, fill: '#C466AC' }),
