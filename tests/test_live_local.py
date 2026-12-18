@@ -43,7 +43,7 @@ def test_the_seat_state_shows_no_card_the_seat_cannot_see_and_nothing_of_the_dec
         seen = local._keys(projection.project(st, str(s)), set()) | local._keys(projection.decision(st, s), set())
         assert local._keys(sd, set()) <= seen                                                          # (no card key the view and the decision do not show)
         for d in [sd] + ([sd["checkpoint"]["state"]] if isinstance(sd.get("checkpoint"), dict) and sd["checkpoint"].get("state") else []):
-            assert _all_hidden(d["main_deck"]) and _all_hidden(d["endgame_deck"]) and _all_hidden(d["main_discard"])          # the decks: sizes only
+            assert all(_all_hidden(d[k] or []) for k in ("main_deck", "endgame_deck", "main_discard", "endgame_discard", "base_projects_unused"))          # the decks and the discard piles: sizes only (owner 2026-12-18)
             assert d["rng"] == local.RNG and d["seed"] == {"tail_seed": 0, "main_order": [], "endgame_order": []}
             assert _all_hidden(d["players"][1 - s]["hand"]) and _all_hidden(d["players"][1 - s]["endgame_hand"])
         checked += 1
