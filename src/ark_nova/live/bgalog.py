@@ -235,7 +235,7 @@ def _display_refill(old: GameState, new: GameState, L: Lines, start=None) -> Non
         used += missing
         cards += fresh
         lines.append(f"The display is replenished with {names_of(fresh)}")
-        waves = [c for c in fresh if is_wave(c)]
+        waves = [c for c in fresh if c in data.cards_by_key() and is_wave(c)]          # (a `?` of the page's copy of the deck is no card: live/local.py; the replay then does not match the display and the plain line follows)
         if not waves:
             break
         lines += [f"{card(c)} has a Wave icon and triggers another wave" for c in waves]

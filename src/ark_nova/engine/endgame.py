@@ -382,7 +382,10 @@ def live_scoring(state) -> list:
                 r = sponsor_points(state, s, k)
                 out[s]["conservation"] += r["conservation"]
                 out[s]["appeal"] += r["appeal"]
-            out[s]["cards"] = sum(card_points(state, s, c) for c in kept_endgame_cards(state, s))
+            try:
+                out[s]["cards"] = sum(card_points(state, s, c) for c in kept_endgame_cards(state, s))
+            except Exception:                                  # (a hand the reader does not know: the page's copy of a live game has `?` for the other player's endgame cards, live/local.py; private anyway)
+                out[s]["cards"] = None
         final = {s: appeal[s] + out[s]["appeal"] for s in seats}
         for s in seats:                                        # Mascot Statue: scored last, against the appeal after every other endgame gain
             if "S274" in state.players[s].sponsors:
