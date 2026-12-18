@@ -126,7 +126,7 @@ body.poster .lobbies .bbox a { display: block; text-decoration: none; color: inh
 .games { display: flex; flex-direction: column; gap: 2px; margin: var(--s1) 0 0 var(--s2); font-size: .88rem; }
 
 /* ---- circuits (js/circuits.js): Emu Cup, Ostrich Owlympics, Snark Nova ---------------------------------------------------------------- */
-.tcirchead { margin: var(--s4) 0 var(--s2); }
+body.poster :is(.lobbies, .pp) h2.tcirchead, .tcirchead { margin: 2.4rem 0 var(--s3); color: #FFF6DC; font: 400 2rem 'Park Head', 'Bowlby One', system-ui, sans-serif; text-shadow: 0 2px 0 rgba(0, 0, 0, .35); }
 .tcirc h2 a { color: inherit; }
 .tcircyear + .tcircyear { margin-top: var(--s2); }
 .tcircyear h3 { display: flex; align-items: baseline; gap: var(--s2); margin: var(--s2) 0 var(--s1); font: 400 1.05rem 'Park Head', 'Bowlby One', system-ui, sans-serif; }

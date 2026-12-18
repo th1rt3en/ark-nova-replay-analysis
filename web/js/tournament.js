@@ -130,7 +130,8 @@ function stageText(st) {
   const c = st.config || {}, parts = [STAGE[st.type] || st.type];
   if (c.formats) parts.push(fmtText(c.formats.default) + (c.formats.grand_final ? `; Grand Final ${fmtText(c.formats.grand_final)}` : '') + (c.formats.third_place ? `; third place ${fmtText(c.formats.third_place)}` : ''));
   if (st.type === 'league') parts.push(`each player meets ${c.opponents} different opponents`);
-  if (st.type === 'round_robin') parts.push(`${c.groups ? c.groups + ' group(s)' : 'groups of ' + c.group_size}${c.legs === 2 ? ', everyone twice' : ''}`);
+  const drawn = ((st.draw || {}).groups || []).length;                 // (an archived stage names its groups in the draw, not in the config)
+  if (st.type === 'round_robin') parts.push(`${c.groups ? c.groups + ' group(s)' : c.group_size ? 'groups of ' + c.group_size : drawn ? drawn + ' group(s)' : 'groups'}${c.legs === 2 ? ', everyone twice' : ''}`);
   if (c.third_place) parts.push('a match for third place');
   if (st.type === 'double_elim') parts.push(`a loss in ${c.names.upper} drops you to ${c.names.lower}, a loss there ends your run`);
   if (st.type === 'playoff') parts.push(`the top ${c.top} of every table of the stage before`);
@@ -323,11 +324,11 @@ function drawTournament(d) {
     $('sub').textContent = 'The games are played on Board Game Arena: play each game there, then report its table on the match page.';
   }
   $('fmt').replaceWith(Object.assign(formatLine(d.brief || []), { id: 'fmt' }));
-  $('chips').replaceChildren(...chips(t.settings, r)); $('chips').hidden = false;
+  $('chips').replaceChildren(...(t.archived ? [] : chips(t.settings, r))); $('chips').hidden = !!t.archived;   // (an archived tournament was played on BGA: the site's settings never applied)
   $('statusbox').hidden = !!t.archived;
   if (!t.archived) statusPanel(d);
   const real = d.stages.filter((st) => !st.virtual);
-  $('rules').replaceChildren(el('ul', { className: 'trules' }, ...rulesList(t.settings).map((x) => el('li', {}, cap1(x)))),
+  $('rules').replaceChildren(t.archived ? '' : el('ul', { className: 'trules' }, ...rulesList(t.settings).map((x) => el('li', {}, cap1(x)))),
     ...(real.length ? [el('ol', { className: 'tstagelist' }, ...real.map((st) => el('li', {}, el('span', {}, el('b', {}, st.name), ': ', stageText(st)))))] : []));
   drawEntrants(d);
   drawStages(d);
