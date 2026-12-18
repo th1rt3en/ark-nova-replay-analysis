@@ -1,7 +1,7 @@
 // The pages of the account emails and of Google sign-in (docs/email_sso_plan.md): account-confirm.html (the link of a signup or of a new address), account-reset.html
 // (a new password) and account-welcome.html (a new Google player chooses a username; a failed Google sign-in says why). Which page it is: <body data-account-page>.
 // The token of an email link is in the fragment (#token=...), so it never reaches a server log or a Referer; it is taken out of the address bar at once.
-import { call, el, field, bgaChoice, openAccountDialog, setAccount } from './account.js';
+import { call, el, field, bgaField, openAccountDialog, setAccount } from './account.js';
 
 const main = document.querySelector('main.pp');
 const box = el('div', { className: 'acctpage' });
@@ -82,7 +82,7 @@ async function welcomePage() {
   const msg = err(''); msg.hidden = true;
   const show = (t) => { msg.textContent = t; msg.hidden = !t; };
   const form = el('form', { className: 'acctform' }, u.row, btn, msg);
-  say(p('Welcome! You are signing up with Google as ', el('b', {}, pending.email), '. Choose the name other players will see. If you play on Board Game Arena under the same username, your starting Elo can be copied from there.'), form,
+  say(p('Welcome! You are signing up with Google as ', el('b', {}, pending.email), '. Choose the name other players will see. If you play Ark Nova on Board Game Arena, the next step can copy your starting Elo from there with your BGA player id.'), form,
     el('p', { className: 'muted small' }, 'By creating an account you accept the ', el('a', { href: '/terms.html', target: '_blank', rel: 'noopener' }, 'terms and privacy notes'), '.'));
   u.input.focus();
   form.onsubmit = async (e) => {
@@ -90,7 +90,7 @@ async function welcomePage() {
     try {
       const c = await call('check', { username: u.input.value });
       if (!c.available) throw new Error('That username is taken.');
-      const choice = bgaChoice(c);
+      const choice = bgaField();
       const make = el('button', { type: 'submit' }, 'Create the account');
       const msg2 = err(''); msg2.hidden = true;
       const form2 = el('form', { className: 'acctform' }, choice.box, make, msg2);
@@ -98,9 +98,10 @@ async function welcomePage() {
       form2.onsubmit = async (e2) => {
         e2.preventDefault();
         const show2 = (t) => { msg2.textContent = t; msg2.hidden = !t; };
-        if (choice.missing()) return show2('Choose which BGA player you are, or "None of these".');
         make.disabled = true; show2('');
         try {
+          const problem = await choice.problem();
+          if (problem) throw new Error(problem);
           const r = await call('google/finish', { username: c.username, bga_player_id: choice.pick ?? null });
           setAccount(r.account);
           location.replace(r.next || '/');

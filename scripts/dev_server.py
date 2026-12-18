@@ -125,8 +125,8 @@ def _minigames(index, logs):
 
 
 def _accounts():
-    """Accounts on a local SQLite file (build/accounts_dev.sqlite). BGA names to try the signup with: Xiao93 (one BGA player), Eagles Gaming (three), and every
-    player name of the logs in log_examples is not looked up: the real BGA data is only read in production."""
+    """Accounts on a local SQLite file (build/accounts_dev.sqlite). BGA player ids to try the signup with: 89107474 (Xiao93), 111 / 222 / 333 (three players named
+    Eagles Gaming); the real BGA data is only read in production."""
     from ark_nova.accounts.seeds import BgaPlayer, ListSeedIndex
     from ark_nova.accounts.service import AccountService
     from ark_nova.accounts.store import SqliteStore

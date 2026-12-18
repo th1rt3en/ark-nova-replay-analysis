@@ -166,6 +166,15 @@ def mail_failed() -> AccountError:
     return AccountError(502, "email_failed", "The email could not be sent. Try again in a few minutes.")
 
 
+
+def parse_bga_id(raw) -> str:
+    """A BGA player id from what a player typed: the number, or the address of their BGA profile (boardgamearena.com/player?id=89107474)."""
+    text = str(raw).strip() if isinstance(raw, (str, int)) and not isinstance(raw, bool) else ""
+    m = re.search(r"[?&]id=(\d{1,12})\b", text) or re.fullmatch(r"(\d{1,12})", text)
+    if not m:
+        raise AccountError(422, "bad_bga_id", "A BGA player id is a number: the one at the end of the address of your BGA profile (boardgamearena.com/player?id=12345678).")
+    return str(int(m.group(1)))
+
 class AccountService:
     def __init__(self, store: AccountStore, seeds: Optional[BgaSeedIndex] = None, hasher: Optional[Hasher] = None, clock: Optional[Callable[[], datetime]] = None,
                  mailer: Optional[Mailer] = None, public_url: str = ""):
@@ -217,23 +226,28 @@ class AccountService:
 
     # ---- signup
     def check(self, username) -> dict:
-        """What the signup form needs before the account exists: is the name free, and which BGA players have used it."""
+        """What the signup form needs before the account exists: is the name free. (The BGA player is asked by its id, `bga_player`.)"""
         name, lower = normalise_username(username)
         self._purge()
         if self.store.by_username(lower) is not None:
-            return {"username": name, "available": False, "reason": "taken", "matches": []}
-        players = self.seeds.lookup(lower)
-        held = self.store.held_ids([p.bga_player_id for p in players])
-        matches = [{"bga_player_id": p.bga_player_id, "name": p.name, "elo": round(p.elo), "games": p.games, "last_game_at": p.last_game_at, "available": p.bga_player_id not in held}
-                   for p in players]
-        return {"username": name, "available": True, "reason": "", "matches": matches}
+            return {"username": name, "available": False, "reason": "taken"}
+        return {"username": name, "available": True, "reason": ""}
 
-    def _bga(self, lower: str, bga_player_id: Optional[str]) -> Optional[BgaPlayer]:
-        if bga_player_id is None:
+    def bga_player(self, raw) -> dict:
+        """The BGA player of the id a new player typed (or the address of their BGA profile), for the signup form to show before the account is made."""
+        p = self._bga(raw)
+        return {"bga_player_id": p.bga_player_id, "name": p.name, "elo": round(p.elo), "games": p.games, "last_game_at": p.last_game_at,
+                "available": not self.store.held_ids([p.bga_player_id])}
+
+    def _bga(self, raw) -> Optional[BgaPlayer]:
+        """None for no id; else the BGA player of that id in the index (AccountError when the id is not a number or not in the index)."""
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
             return None
-        chosen = next((p for p in self.seeds.lookup(lower) if p.bga_player_id == str(bga_player_id)), None)
+        bga_id = parse_bga_id(raw)
+        chosen = self.seeds.by_id(bga_id)
         if chosen is None:
-            raise AccountError(422, "bga_id_not_listed", "That BGA player does not have this username.")
+            raise AccountError(422, "bga_id_unknown", "No Ark Nova player with that BGA id in our index (it lists the players with a finished game on BGA, and is updated now and then). "
+                               "Check the number, or leave it empty to start as a new player.")
         return chosen
 
     def _create(self, name: str, lower: str, password_hash: str, email: str, confirmed_at: str, chosen: Optional[BgaPlayer]) -> Account:
@@ -254,7 +268,7 @@ class AccountService:
         name, lower = normalise_username(username)
         address, _ = normalise_email(email)
         check_password(password, name)
-        chosen = self._bga(lower, bga_player_id)
+        chosen = self._bga(bga_player_id)
         self._purge()
         acc = self._create(name, lower, self.hasher.hash(password), address, "", chosen)
         return Registered(acc, self._send_confirm(acc, base_url))
@@ -406,7 +420,7 @@ class AccountService:
             raise AccountError(409, "google_in_use", "That Google account already has an account here: log in with Google.")
         name, lower = normalise_username(username)
         email, _ = normalise_email(g.email)
-        chosen = self._bga(lower, bga_player_id)
+        chosen = self._bga(bga_player_id)
         self._purge()
         acc = self._create(name, lower, "", email, self._now(), chosen)
         self.store.add_identity(GOOGLE, g.subject, acc.id, g.email, self._now())

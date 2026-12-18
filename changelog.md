@@ -7790,3 +7790,9 @@ Owner, 2026-12-13: "Optimize this so it doesn't eat all the gcp/cloudflare quota
 - Rules are a bullet list (`rulesList`) plus a numbered list of the stages; entrants are chips (the viewer's own in gold, "not checked in" only when the tournament has a check-in, the waiting list below in order with dashed chips); stages: standings tables and brackets restyled (the viewer's own row / line marked), series as rows with the players, score, format and state, the games below.
 - The page's background, the back link ("← All tournaments" on a tournament's page) and the account widget are unchanged.
 - Admin page, Tournaments tab: the old one-line create form (`#newtour`) and the From a template form (`#fromtpl`, `#tplnote`, `#tplout`) are removed with their handlers in `admin.js`; "New tournament, step by step" (the wizard, which has the templates, rules and policies) is the only way to create one. The tab now starts with the wizard button and the tournament picker.
+
+
+## 163. Signup asks for the BGA player id (no more matching by username)
+
+The account dialog's second signup step (`web/js/account.js` `showChoice`) and the Google welcome page (`web/js/account-pages.js`) no longer list the BGA players who used the username (`bgaChoice` is gone). In its place, `bgaField()`: an optional "BGA player id" field (the number, or the whole profile address `boardgamearena.com/player?id=...`), a hint on where to find it, and on change / blur a lookup (`POST /api/auth/bga` {bga_player_id} -> {bga_player_id, name, elo, games, last_game_at, available}) that shows "This is me: <BGA name> · Elo · games · last game" with a checkbox and the warning that the id sets the starting Elo once. An unknown id, a taken id or an unticked box stops the submit with a message (`st.problem()`). The username can be anything. `/api/auth/check` now only answers whether the username is free (no `matches`). New CSS: `.acctbga` in `style.css`.
+

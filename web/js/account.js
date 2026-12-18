@@ -157,38 +157,58 @@ async function showSignup() {
   const go = el('button', { type: 'submit' }, 'Continue');
   const form = el('form', { className: 'acctform' }, u.row, go);
   const say = frame('Create an account', googleButton(cfg, 'Sign up with Google'),
-    el('p', { className: 'muted small' }, 'Choose the name other players will see. If you play on Board Game Arena under the same username, your starting Elo can be copied from there.'), form, links(['I already have an account', 'login']));
+    el('p', { className: 'muted small' }, 'Choose the name other players will see. If you play Ark Nova on Board Game Arena, the next step can copy your starting Elo from there with your BGA player id.'), form, links(['I already have an account', 'login']));
   form.onsubmit = (e) => { e.preventDefault(); run(go, say, async () => { const c = await call('check', { username: u.input.value }); if (!c.available) throw new Error('That username is taken.'); await showChoice(c); }); };
   u.input.focus();
 }
 
-// The BGA players who used a username: the new player picks one (or none) once. Shared with the Google welcome page (account-pages.js).
-export function bgaChoice(c) {
-  const box = el('div', { className: 'acctchoice' });
-  const st = { pick: undefined };                         // undefined until the player chooses: nothing is pre-selected, the seed is a one-time choice
-  const radio = (value, label, disabled) => {
-    const r = el('input', { type: 'radio', name: 'bga', value, disabled, checked: false });
-    r.onchange = () => { st.pick = value === '' ? null : value; };
-    return el('label', { className: 'acctopt' + (disabled ? ' off' : '') }, r, label);
-  };
-  if (c.matches.length) {
-    box.append(el('p', {}, c.matches.length === 1 ? 'A BGA player uses this username:' : `${c.matches.length} BGA players have used this username. Pick yours:`));
-    for (const m of c.matches) {
-      box.append(radio(m.bga_player_id, `BGA player ${m.bga_player_id} · Elo ${m.elo} · ${m.games} games · last game ${localDate(m.last_game_at) || 'unknown'}${m.available ? '' : ' (already has an account)'}`, !m.available));
+// The BGA player id of a new player (optional, owner 2026-12-18: asked by id, no longer matched by the username): typed or pasted as the profile address,
+// looked up (POST /api/auth/bga) to show whose id it is, and confirmed with "This is me". Shared with the Google welcome page (account-pages.js).
+export function bgaField() {
+  const f = field('BGA player id (optional)', { autocomplete: 'off', maxLength: 200, placeholder: 'e.g. 89107474, or the link to your BGA profile' });
+  const found = el('div', { className: 'acctbga', hidden: true });
+  const st = { pick: null, value: '', player: null, me: null };
+  const box = el('div', { className: 'acctchoice' },
+    el('p', {}, 'Do you play Ark Nova on Board Game Arena? Give your BGA player id and your starting rating is copied from your BGA Elo. Leave it empty to start as a new player (rating 0).'),
+    f.row, el('p', { className: 'muted small' }, 'To find it, open your profile on boardgamearena.com: the id is the number at the end of the address (boardgamearena.com/player?id=89107474). You can paste the whole address.'), found);
+  async function lookUp() {
+    const v = f.input.value.trim();
+    if (v === st.value) return;
+    st.value = v; st.player = null; st.pick = null; st.error = '';
+    if (!v) { found.hidden = true; return; }
+    found.hidden = false; found.replaceChildren(el('p', { className: 'muted small' }, 'Looking it up...'));
+    try {
+      const pl = await call('bga', { bga_player_id: v });
+      if (st.value !== v) return;                                       // (typed on meanwhile)
+      st.player = pl;
+      const facts = `Elo ${pl.elo} · ${pl.games} games · last game ${localDate(pl.last_game_at) || 'unknown'}`;
+      if (!pl.available) { st.error = 'An account already uses that BGA player id.'; found.replaceChildren(el('p', { className: 'acctwarn' }, `BGA player ${pl.name} (${facts}) already has an account here.`)); return; }
+      st.me = el('input', { type: 'checkbox' });
+      st.me.onchange = () => { st.pick = st.me.checked ? pl.bga_player_id : null; };
+      found.replaceChildren(el('label', { className: 'acctopt' }, st.me, el('span', {}, 'This is me: ', el('b', {}, pl.name), ` · ${facts}`)),
+        el('p', { className: 'acctwarn' }, 'This BGA player id sets your starting Elo, once: it cannot be changed afterwards. Give only your own.'));
+    } catch (e) {
+      if (st.value !== v) return;
+      st.error = e.message; found.replaceChildren(el('p', { className: 'acctwarn' }, e.message));
     }
-    box.append(radio('', "None of these, I'm a new player (you start at 0)", false));
-    box.append(el('p', { className: 'acctwarn' }, 'The BGA player id you choose will be used to set your starting Elo. This is done once and cannot be changed afterwards.'));
-  } else {
-    box.append(el('p', { className: 'muted' }, 'No BGA player uses this username, so you start as a new player with a rating of 0.'));
   }
+  f.input.addEventListener('change', lookUp);
+  f.input.addEventListener('blur', lookUp);
   st.box = box;
-  st.missing = () => c.matches.length && st.pick === undefined;
+  // '' when the form can go on; else what to tell the player (an id typed but not found, taken, or not confirmed)
+  st.problem = async () => {
+    await lookUp();
+    if (!st.value) return '';
+    if (st.error) return st.error;
+    if (!st.pick) return `Tick "This is me" to use BGA player ${st.player ? st.player.name : st.value}, or empty the BGA player id.`;
+    return '';
+  };
   return st;
 }
 
 async function showChoice(c) {
   const cfg = await authConfig();
-  const choice = bgaChoice(c);
+  const choice = bgaField();
   const m = field('Email address', { type: 'email', autocomplete: 'email', required: true, maxLength: 254 });
   const p1 = field('Password (at least 10 characters)', { type: 'password', autocomplete: 'new-password', required: true, minLength: 10 });
   const p2 = field('Repeat the password', { type: 'password', autocomplete: 'new-password', required: true });
@@ -201,10 +221,11 @@ async function showChoice(c) {
   const check = turnstileIn(ts, cfg, say);
   form.onsubmit = (e) => {
     e.preventDefault();
-    if (choice.missing()) return say('Choose which BGA player you are, or "None of these".');
     if (p1.input.value !== p2.input.value) return say('The two passwords differ.');
     if (cfg.turnstile_site_key && !check.token) return say('Please complete the check that you are not a robot.');
     run(go, say, async () => {
+      const problem = await choice.problem();
+      if (problem) throw new Error(problem);
       const r = await call('register', { username: c.username, email: m.input.value, password: p1.input.value, bga_player_id: choice.pick ?? null, turnstile_token: check.token });
       showCheckInbox(m.input.value, c.username, r.email_sent);
     });

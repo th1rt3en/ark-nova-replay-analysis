@@ -28,11 +28,11 @@ Still open, by choice: the minimum number of turns for a rated game is 4 (a conc
 | Topic | Decision | Status |
 | --- | --- | --- |
 | Account identity | Username and password only. No email. | Decided |
-| Account id | The BGA player id when the username matches a BGA player. If the name belongs to several BGA ids, the user picks theirs from a list. A username that is completely new gets `P{n}`, where `n` is an incrementing integer (`P1`, `P2`, ...). BGA ids are plain digits, so the two kinds never collide. | Decided |
-| BGA Elo copy | One time, at signup, when the username matches a BGA player in the BigQuery index (case-insensitive). The value is the player's latest `post_match_elo`. No match: the rating starts at 0. | Decided |
-| Name with several BGA ids | Signup lists every BGA id that shares the username (with its last game, game count and Elo) and asks the user to pick their own. A warning says the chosen player id will be used to set their starting Elo. | Decided |
+| Account id | The BGA player id when the player gives one at signup (owner 2026-12-18: by id; before, the username had to match a BGA name). A username that is completely new gets `P{n}`, where `n` is an incrementing integer (`P1`, `P2`, ...). BGA ids are plain digits, so the two kinds never collide. | Decided |
+| BGA Elo copy | One time, at signup, when the player gives a BGA player id that is in the BigQuery index (an unknown id is refused). The value is the player's latest `post_match_elo`. No match: the rating starts at 0. | Decided |
+| BGA player id at signup | Replaces the name matching (owner 2026-12-18): an optional field takes the id or the profile address; the form shows the player of that id (name, Elo, games, last game) and the player ticks "This is me". A warning says the id sets their starting Elo once. | Built |
 | BGA id already taken | If an account already holds a BGA id (BGA renames: 84,416 names share 84,347 ids), it can't be picked again, because the Elo copy happens once per BGA player. A user who has no free id left becomes a new player with a `P{n}` id. | Proposed |
-| Ownership of a BGA name | Not verified. Anyone can register a BGA name first. Seeded ratings are labelled "seeded from BGA". | Decided |
+| Ownership of a BGA id | Not verified. Anyone can give a BGA id first (the form shows whose id it is and asks "This is me"; the username is free). Seeded ratings are labelled "seeded from BGA". | Decided |
 | Rated and friendly | The table creation step offers Rated or Friendly. Anonymous users can only play Friendly. | Decided |
 | Rating formula | Elo on BGA's 400-point scale. K=40 for an account's first 20 rated games, K=20 after (BGA's own K is 20). A rating never drops below 100; a player below 100 loses nothing in a lost game, the winner gains as usual. | Decided and built |
 | Password recovery | No email, so a one-time recovery code is shown at signup. | Decided |

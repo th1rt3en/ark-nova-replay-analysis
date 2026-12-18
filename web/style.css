@@ -68,6 +68,9 @@ dialog.acctdlg::backdrop { background: rgba(0, 0, 0, .55); }
 .acctchoice { display: flex; flex-direction: column; gap: .4rem; }
 .acctopt { display: flex; gap: .5rem; align-items: flex-start; padding: .4rem .5rem; border: 1px solid var(--border); border-radius: 6px; }
 .acctopt.off { opacity: .55; }
+.acctbga { display: flex; flex-direction: column; gap: .4rem; }
+.acctbga[hidden] { display: none; }
+.acctbga p { margin: 0; }
 .acctwarn { margin: .3rem 0 0; padding: .6rem .8rem; border-radius: 6px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: .9rem; }
 .acctcode { font: 700 1.25rem ui-monospace, Consolas, monospace; letter-spacing: .05em; padding: .8rem; text-align: center; border: 1px dashed var(--accent); border-radius: 8px; word-break: break-all; user-select: all; }
 .acctlinks { margin: .9rem 0 0; }

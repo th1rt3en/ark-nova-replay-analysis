@@ -46,12 +46,17 @@ def test_secure_cookie_behind_https():
     assert "Secure" in r.headers["set-cookie"] and r.json()["account"]["id"] == "P1"
 
 
-def test_check_then_register_with_a_choice():
+def test_check_the_name_look_up_the_bga_id_then_register():
     c, _ = client()
     chk = c.post("/api/auth/check", json={"username": "twin"}).json()
-    assert [m["bga_player_id"] for m in chk["matches"]] == ["8", "7"] and chk["available"]
-    assert signup(c, "twin", bga_player_id="7").json()["account"]["rating"] == 100
-    assert c.post("/api/auth/check", json={"username": "TWIN"}).json()["available"] is False
+    assert chk == {"username": "twin", "available": True, "reason": ""}
+    p = c.post("/api/auth/bga", json={"bga_player_id": "https://boardgamearena.com/player?id=7"}).json()
+    assert p["bga_player_id"] == "7" and p["name"] == "Twin" and p["elo"] == 100 and p["available"]
+    assert c.post("/api/auth/bga", json={"bga_player_id": "123"}).json()["status"] == "bga_id_unknown"
+    assert c.post("/api/auth/bga", json={"bga_player_id": "nope"}).status_code == 422
+    assert signup(c, "Someone Else", bga_player_id="7").json()["account"]["rating"] == 100
+    assert c.post("/api/auth/bga", json={"bga_player_id": "7"}).json()["available"] is False
+    assert c.post("/api/auth/check", json={"username": "SOMEONE ELSE"}).json()["available"] is False
 
 
 def test_login_logout_and_errors_are_json():

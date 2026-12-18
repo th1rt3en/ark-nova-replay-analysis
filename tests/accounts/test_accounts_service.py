@@ -72,44 +72,44 @@ def test_new_names_get_the_next_p_id(svc):
     assert reg(svc, "Carol", GOOD).account.id == "P3"                                  # a refused signup did not use a number
 
 
-def test_a_bga_name_offers_its_ids_and_the_chosen_one_seeds_the_elo(svc):
-    c = svc.check("xiao93")
-    assert c["available"] and [m["bga_player_id"] for m in c["matches"]] == ["89107474"] and c["matches"][0]["elo"] == 448
-    r = reg(svc, "Xiao93", GOOD, "89107474")
+def test_the_player_gives_their_bga_id_and_it_seeds_the_elo_whatever_the_username(svc):
+    assert svc.check("xiao93") == {"username": "xiao93", "available": True, "reason": ""}
+    p = svc.bga_player("89107474")
+    assert p == {"bga_player_id": "89107474", "name": "Xiao93", "elo": 448, "games": 410, "last_game_at": "2026-10-08T17:54:00+00:00", "available": True}
+    r = reg(svc, "Little Dragon", GOOD, "89107474")                                     # (the username no longer has to be the BGA name)
     assert r.account.id == "89107474" and r.account.id_source == "bga" and r.account.rating == 447.53 and r.account.bga_elo_seed == 447.53
     assert svc.public(r.account)["seeded_from_bga"] is True
-    again = svc.check("Xiao93")
+    assert svc.bga_player("89107474")["available"] is False
+    again = svc.check("Little dragon")
     assert again["available"] is False and again["reason"] == "taken"
 
 
-def test_a_name_with_several_bga_ids_lists_all_of_them_newest_first(svc):
-    m = svc.check("Eagles Gaming")["matches"]
-    assert [x["bga_player_id"] for x in m] == ["222", "111", "333"]
-    assert all(x["available"] for x in m)
-    r = reg(svc, "Eagles Gaming", GOOD, "111")
-    assert r.account.id == "111" and r.account.rating == 300.2
+def test_a_bga_id_can_be_typed_or_pasted_as_the_profile_address(svc):
+    for raw in ("222", " 222 ", 222, "https://boardgamearena.com/player?id=222", "boardgamearena.com/player?section=prefs&id=222", "0222"):
+        assert svc.bga_player(raw)["name"] == "Eagles Gaming", raw
+    for bad in ("abc", "12a", "https://boardgamearena.com/player", True, [1], "1" * 13):
+        with pytest.raises(AccountError) as e:
+            svc.bga_player(bad)
+        assert e.value.code == "bad_bga_id", bad
 
 
-def test_the_server_checks_the_chosen_bga_id_itself(svc):
+def test_the_server_checks_the_bga_id_itself(svc):
     with pytest.raises(AccountError) as e:
-        reg(svc, "Xiao93", GOOD, "999")                                               # not an id of that name
-    assert e.value.code == "bga_id_not_listed"
-    with pytest.raises(AccountError):
-        reg(svc, "Alice", GOOD, "89107474")                                           # an id of another name
-    reg(svc, "Eagles Gaming", GOOD, "222")
-    svc.store.by_username("eagles gaming")                                                # the name is now taken
+        reg(svc, "Xiao93", GOOD, "999")                                               # not in the index
+    assert e.value.code == "bga_id_unknown"
     with pytest.raises(AccountError) as e:
-        reg(svc, "EAGLES GAMING", GOOD, "111")
-    assert e.value.code == "username_taken"
+        reg(svc, "Xiao93", GOOD, "x99")
+    assert e.value.code == "bad_bga_id"
+    assert reg(svc, "Nobody", GOOD, "").account.id == "P1"                              # empty: a new player
 
 
 def test_an_id_that_already_has_an_account_is_not_available_again():
     store = MemoryStore()
-    seeds = ListSeedIndex([BgaPlayer("500", "Old Name", 200, None, 5, "2020"), BgaPlayer("500", "New Name", 200, None, 5, "2021")])      # one player, renamed
+    seeds = ListSeedIndex([BgaPlayer("500", "New Name", 260, None, 9, "2021"), BgaPlayer("500", "Old Name", 200, None, 5, "2020")])      # one player, renamed
     svc = AccountService(store, seeds, FastHasher(), Clock())
-    reg(svc, "Old Name", GOOD, "500")
-    m = svc.check("New Name")["matches"]
-    assert m[0]["bga_player_id"] == "500" and m[0]["available"] is False
+    assert svc.bga_player("500")["name"] == "New Name" and svc.bga_player("500")["elo"] == 260        # the latest name and Elo
+    reg(svc, "Someone", GOOD, "500")
+    assert svc.bga_player("500")["available"] is False
     with pytest.raises(AccountError) as e:
         reg(svc, "New Name", GOOD, "500")
     assert e.value.code == "bga_id_taken"

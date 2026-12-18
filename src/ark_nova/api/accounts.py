@@ -151,6 +151,12 @@ def add_routes(app: FastAPI, service: AccountService, allowed_origins: list[str]
         body = await body_of(request)
         return await run_in_threadpool(service.check, body.get("username"))
 
+    @app.post("/api/auth/bga")
+    async def bga_player(request: Request):
+        """The BGA player of an id typed at signup {bga_player_id}: name, Elo, games, whether an account already holds it."""
+        body = await body_of(request)
+        return await run_in_threadpool(service.bga_player, body.get("bga_player_id"))
+
     @app.get("/api/auth/config")
     def config():
         return {"turnstile_site_key": turnstile_site_key if verify_turnstile else "", "google": google is not None and signer is not None, "email": email_on}
