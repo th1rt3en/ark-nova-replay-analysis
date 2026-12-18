@@ -239,6 +239,19 @@ describe("tournament documents", () => {
         expect(await res("tdoc.list", { kind: "match", tournament_id: "TR9", limit: 10 })).toEqual([]);
     });
 
+    it("reserves ids in a block and writes many new documents at once (the archive import)", async () => {
+        const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
+        expect(await res("tdoc.next_id", { kind: "series" })).toBe("TS1");
+        expect(await res("tdoc.reserve", { kind: "series", n: 3 })).toBe("TS2");
+        expect(await res("tdoc.next_id", { kind: "series" })).toBe("TS5");
+        expect((await op("tdoc.reserve", { kind: "series", n: 0 })).status).toBe(422);
+        const docs = ["TS2", "TS3", "TS4"].map((id) => ({ kind: "series", id, data: JSON.stringify({ id }), tournament_id: "TR7", account_a: "11", account_b: "12", status: "finished" }));
+        expect(await res("tdoc.put_new_many", { at: "t", docs })).toBe(3);
+        expect(await res("tdoc.put_new_many", { at: "t", docs: [{ ...docs[0], data: '{"changed":1}' }] })).toBe(1);       // (one that exists stays as it is)
+        expect(await res("tdoc.get", { kind: "series", id: "TS2" })).toEqual({ data: '{"id":"TS2"}', version: 1 });
+        expect((await res("tdoc.list", { kind: "series", tournament_id: "TR7", limit: 5000 })).length).toBe(3);
+    });
+
     it("lists the registrations of a match by ref_id and status", async () => {
         const res = async (name: string, a: Record<string, unknown>) => (await op(name, a)).body.result;
         expect(await res("tdoc.next_id", { kind: "registration" })).toBe("CR1");

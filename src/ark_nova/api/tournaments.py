@@ -34,6 +34,16 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     async def list_tournaments(request: Request):
         return JSONResponse({"tournaments": await run_in_threadpool(matches.tournament_list, await who(request))}, headers=NO_STORE)
 
+    @app.get("/api/tournaments/circuits")
+    async def circuits(request: Request):
+        """The circuits (Emu Cup, Ostrich Owlympics, Snark Nova): name, how the editions go (season / month), how many, the years."""
+        return JSONResponse({"circuits": await run_in_threadpool(matches.circuits)}, headers=NO_STORE)
+
+    @app.get("/api/tournaments/circuits/{name}")
+    async def circuit(request: Request, name: str, year: int | None = None):
+        """Every edition of a circuit; `?year=` (a circuit by months): that year's and the yearly summary per player."""
+        return JSONResponse(await run_in_threadpool(matches.circuit_view, name, year), headers=NO_STORE)
+
     @app.post("/api/tournaments")
     async def create_tournament(request: Request):
         return await act(request, matches.create_tournament, body_keys=("name", "settings", "registration"))
@@ -280,6 +290,16 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     @app.post("/api/matches/{match_id}/confirm_time")
     async def confirm_time(request: Request, match_id: str):
         return await act(request, matches.confirm_time, match_id, body_keys=("time",))
+
+    @app.post("/api/matches/{match_id}/bga_report")
+    async def bga_report(request: Request, match_id: str):
+        """A game played on BGA: {table (its link or number), winner: a | b | draw, scores?: {a, b}, reason? (an admin correcting a result)} (bgaplay.py)."""
+        return await act(request, matches.report_bga, match_id, body_keys=("table", "winner", "scores", "reason"))
+
+    @app.post("/api/matches/{match_id}/bga_answer")
+    async def bga_answer(request: Request, match_id: str):
+        """{accept: true | false, reason?}: the other player confirms or disputes a report; the reporter takes it back with accept: false."""
+        return await act(request, matches.answer_bga, match_id, body_keys=("accept", "reason"))
 
     @app.post("/api/matches/{match_id}/ready")
     async def ready(request: Request, match_id: str):

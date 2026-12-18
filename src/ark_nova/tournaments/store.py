@@ -27,6 +27,12 @@ class DocStore(Protocol):
              status: Optional[str] = None) -> list[tuple[dict, int]]:
         """The documents of the kind (of one tournament / with this account as a or b / for this match or series / in this status), oldest first."""
 
+    def reserve(self, kind: str, n: int) -> list[str]:
+        """n new ids of the kind at once (the archive import, `archive.py`)."""
+
+    def put_new_many(self, docs: list[tuple[str, str, dict]], at: str) -> None:
+        """Writes new documents [(kind, id, doc)] at once (version 1); one that exists already is left as it is."""
+
 
 def _cols(doc: dict) -> tuple:
     return (str(doc.get("tournament_id") or ""), str(doc.get("account_a") or ""), str(doc.get("account_b") or ""), str(doc.get("status") or ""),
@@ -55,6 +61,17 @@ class MemoryDocs:
         with self._lock:
             hit = self._docs.get((kind, doc_id))
         return (json.loads(hit[0]), hit[1]) if hit else None
+
+    def reserve(self, kind, n):
+        _check(kind)
+        with self._lock:
+            first = self._counters.get(kind, 0) + 1
+            self._counters[kind] = first + n - 1
+        return [f"{KINDS[kind]}{i}" for i in range(first, first + n)]
+
+    def put_new_many(self, docs, at):
+        for kind, doc_id, doc in docs:
+            self.put(kind, doc_id, doc, 0, at)
 
     def put(self, kind, doc_id, doc, expected, at):
         _check(kind)
@@ -100,6 +117,21 @@ class SqliteDocs:
         with self._lock, self._db:
             self._db.execute("INSERT INTO counters (name, value) VALUES (?, 1) ON CONFLICT(name) DO UPDATE SET value = value + 1", ("tdoc_" + kind,))
             return KINDS[kind] + str(self._db.execute("SELECT value FROM counters WHERE name = ?", ("tdoc_" + kind,)).fetchone()[0])
+
+    def reserve(self, kind, n):
+        _check(kind)
+        with self._lock, self._db:
+            self._db.execute("INSERT INTO counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = value + ?", ("tdoc_" + kind, n, n))
+            last = self._db.execute("SELECT value FROM counters WHERE name = ?", ("tdoc_" + kind,)).fetchone()[0]
+        return [f"{KINDS[kind]}{i}" for i in range(last - n + 1, last + 1)]
+
+    def put_new_many(self, docs, at):
+        with self._lock, self._db:
+            for kind, doc_id, doc in docs:
+                _check(kind)
+                t, a, b, s, r = _cols(doc)
+                self._db.execute("INSERT OR IGNORE INTO tournament_docs (kind, id, tournament_id, account_a, account_b, status, ref_id, version, data, created_at, updated_at) "
+                                 "VALUES (?,?,?,?,?,?,?,1,?,?,?)", (kind, doc_id, t, a, b, s, r, json.dumps(doc), at, at))
 
     def get(self, kind, doc_id):
         with self._lock:

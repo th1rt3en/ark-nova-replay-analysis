@@ -5,10 +5,15 @@
 import { localTime, localShort } from './localtime.js';
 import { openAccountDialog } from './account.js';
 import { openTimesDialog, scheduleBlock } from './timeslots.js';
+import { circuitSections, circuitUrl, drawCircuitPage } from './circuits.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k !== null && k !== undefined && k !== false)); return n; };
-const id = new URLSearchParams(location.search).get('id') || '';
+const params = new URLSearchParams(location.search);
+const id = params.get('id') || '';
+const circuitName = params.get('circuit') || '';                                // (a circuit's page: js/circuits.js)
+const circuitYear = Number(params.get('year')) || null;
+const BIG_STAGE = 60;                                                           // (a stage with more series than this shows its rounds folded: the archived group stages have hundreds)
 const say = (text) => { $('msg').textContent = text || ''; };
 const me = () => window.arkAccount || null;                                     // (undefined until account.js has asked the server; null = logged out)
 
@@ -176,7 +181,9 @@ function gamesOf(s) {
     if (m.result) {
       const r = m.result;
       const side = r.winner_side || (r.players && r.winner !== null && r.winner !== undefined && r.players[r.winner] ? (r.players[r.winner].account_id === m.players.a.id ? 'a' : 'b') : null);
-      bits.push(` · ${side === 'void' ? 'void' : side ? (m.players[side].username || '?') + ' won' : 'a draw'}${r.outcome === 'admin' ? ' (set by an admin)' : ''}`);
+      bits.push(` · ${side === 'void' ? 'void' : side ? (m.players[side].username || '?') + ' won' : 'a draw'}${r.outcome === 'admin' ? ' (set by an admin)' : r.outcome === 'default' ? ' (by default)' : ''}${r.tiebreak ? ' (tiebreak)' : ''}`);
+      if (r.venue === 'bga' && r.players && r.players[0].score !== null && r.players[0].score !== undefined) bits.push(` · ${r.players[0].score}-${r.players[1].score}`);
+      if (r.bga_url) bits.push(' · ', el('a', { href: r.bga_url, target: '_blank', rel: 'noopener' }, 'BGA table'));
       if (r.replay_url) bits.push(' · ', el('a', { href: r.replay_url }, 'Replay'));
     } else if (m.time && m.time.agreed) bits.push(` · ${localTime(m.time.at)}`);
     else if (['open', 'waiting'].includes(m.status)) bits.push(m.status === 'open' ? ' · to play' : ' · later');
@@ -292,8 +299,11 @@ function drawStages(d) {
     const isBracket = ['single_elim', 'double_elim', 'playoff'].includes(st.type) && st.draw;
     return el('div', { className: 'tstage' }, el('h3', {}, st.name), ...(st.standings || []).map(standingsTable), isBracket ? bracket(st, byId, who) : null, ...rounds.map((rd) => {
       const list = st.series_ids.map((x) => byId[x]).filter((s) => s && (rd.no === null || s.round === rd.no));
-      return el('div', {}, rd.name ? el('p', { className: 'tsub' }, rd.name, rd.deadline ? el('span', {}, ` · deadline ${localTime(rd.deadline)}`) : null) : null,
-        list.length ? el('ul', { className: 'tseries' }, ...list.map(seriesItem)) : el('p', { className: 'empty' }, st.draw ? 'No series in this round.' : 'Not drawn yet.'));
+      const body = list.length ? el('ul', { className: 'tseries' }, ...list.map(seriesItem)) : el('p', { className: 'empty' }, st.draw ? 'No series in this round.' : 'Not drawn yet.');
+      if (st.series_ids.length > BIG_STAGE && list.length) {
+        return el('details', { className: 'tfold' }, el('summary', { className: 'tsub' }, rd.name || 'Series', el('span', {}, ` · ${list.length} series`)), body);
+      }
+      return el('div', {}, rd.name ? el('p', { className: 'tsub' }, rd.name, rd.deadline ? el('span', {}, ` · deadline ${localTime(rd.deadline)}`) : null) : null, body);
     }));
   }) : [el('p', { className: 'empty' }, 'Nothing yet.')]));
 }
@@ -301,12 +311,21 @@ function drawStages(d) {
 function drawTournament(d) {
   const t = d.tournament, r = d.registration;
   document.title = `${t.name} - Park Nova`;
-  $('back').textContent = '← All tournaments'; $('back').href = '/tournament';
+  const circ = t.circuit && t.circuit.name;
+  $('back').textContent = circ ? `← ${circ}` : '← All tournaments'; $('back').href = circ ? circuitUrl(circ, t.circuit.year) : '/tournament';
   $('title').textContent = t.name;
-  $('sub').hidden = true;
+  $('sub').hidden = !t.archived;
+  if (t.archived) {
+    $('sub').replaceChildren('Played on Board Game Arena; the results come from the organizers’ sheet', t.archived.source ? el('span', {}, ' (', el('a', { href: t.archived.source, target: '_blank', rel: 'noopener' }, 'open it'), ')') : null,
+      '. Every game links to its BGA table and its replay here.');
+  } else if ((t.settings || {}).venue === 'bga') {
+    $('sub').hidden = false;
+    $('sub').textContent = 'The games are played on Board Game Arena: play each game there, then report its table on the match page.';
+  }
   $('fmt').replaceWith(Object.assign(formatLine(d.brief || []), { id: 'fmt' }));
   $('chips').replaceChildren(...chips(t.settings, r)); $('chips').hidden = false;
-  statusPanel(d);
+  $('statusbox').hidden = !!t.archived;
+  if (!t.archived) statusPanel(d);
   const real = d.stages.filter((st) => !st.virtual);
   $('rules').replaceChildren(el('ul', { className: 'trules' }, ...rulesList(t.settings).map((x) => el('li', {}, cap1(x)))),
     ...(real.length ? [el('ol', { className: 'tstagelist' }, ...real.map((st) => el('li', {}, el('span', {}, el('b', {}, st.name), ': ', stageText(st)))))] : []));
@@ -324,15 +343,17 @@ function card(t) {
     formatLine(t.stages || []), el('ul', { className: 'tchips' }, ...chips(t.settings, t.registration)),
     t.phase === 'upcoming' || t.registration.state === 'open' ? el('p', { className: 'treg' }, signupLine(t.registration)) : null);      // (once it is under way the sign-up is old news)
 }
-function drawList(list) {
+function drawList(all) {
   const box = $('listbox');
-  if (!list.length) { box.replaceChildren(el('section', {}, el('p', { className: 'empty' }, 'No tournaments yet.'))); box.hidden = false; return; }
+  const list = all.filter((t) => !t.archived);
+  if (!all.length) { box.replaceChildren(el('section', {}, el('p', { className: 'empty' }, 'No tournaments yet.'))); box.hidden = false; return; }
   const key = (t) => (t.registration.state === 'open' ? 'open' : t.phase || 'upcoming');
   box.replaceChildren(...GROUPS.map(([k, name]) => {
     const items = list.filter((t) => key(t) === k);
     return items.length ? el('section', { className: 'tgroup' }, el('h2', {}, name, el('span', { className: 'tcount' }, String(items.length))), el('div', { className: 'tcards' }, ...items.map(card))) : null;
   }).filter(Boolean));
   box.hidden = false;
+  circuitSections().then((secs) => { if (secs.length) box.append(el('h2', { className: 'tcirchead' }, 'Circuits'), ...secs); });     // (Emu Cup, Ostrich Owlympics, Snark Nova: js/circuits.js)
 }
 
 // ---- the viewer's own series with the next thing to do (GET /api/tournaments/mine; shown only when there is one)
@@ -353,6 +374,11 @@ async function drawMine() {
 
 async function load() {
   try {
+    if (!id && circuitName) {
+      $('back').textContent = '← All tournaments'; $('back').href = '/tournament';
+      await drawCircuitPage(circuitName, circuitYear, { title: $('title'), sub: $('sub'), box: $('listbox'), say });
+      return;
+    }
     if (!id) {
       drawMine();
       drawList((await call('GET', '')).tournaments);

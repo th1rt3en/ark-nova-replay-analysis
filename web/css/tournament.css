@@ -124,3 +124,24 @@ body.poster .lobbies .bbox a { display: block; text-decoration: none; color: inh
 .tsline .tscore { font: 700 .95rem 'Park Label', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .tsline .tsm { font-size: .85rem; color: #52666B; }
 .games { display: flex; flex-direction: column; gap: 2px; margin: var(--s1) 0 0 var(--s2); font-size: .88rem; }
+
+/* ---- circuits (js/circuits.js): Emu Cup, Ostrich Owlympics, Snark Nova ---------------------------------------------------------------- */
+.tcirchead { margin: var(--s4) 0 var(--s2); }
+.tcirc h2 a { color: inherit; }
+.tcircyear + .tcircyear { margin-top: var(--s2); }
+.tcircyear h3 { display: flex; align-items: baseline; gap: var(--s2); margin: var(--s2) 0 var(--s1); font: 400 1.05rem 'Park Head', 'Bowlby One', system-ui, sans-serif; }
+.tcircsum { font: 700 .85rem 'Park Label', system-ui, sans-serif; }
+.tcirccard .twin { margin: var(--s1) 0 0; font-size: .95rem; }
+.tcirccard .twin span { color: #52666B; }
+.tbadge.tarch { background: #E9E2CF; color: #52666B; }
+.tcircyears { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.tcircwrap { overflow-x: auto; }
+.tcircsumtbl { border-collapse: collapse; font-size: .9rem; min-width: 100%; }
+.tcircsumtbl th, .tcircsumtbl td { padding: .3rem .45rem; border-bottom: 1px solid rgba(23, 38, 43, .15); text-align: left; white-space: nowrap; }
+.tcircsumtbl th { font: 700 .75rem 'Park Label', system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #52666B; }
+.tcircsumtbl .tm { text-align: center; }
+.tcircsumtbl td.tm.win { background: #FBE7A1; }
+.tcircsumtbl td.tm.none { color: #A8B4B6; }
+.tcircsumtbl .tname { font-weight: 700; }
+details.tfold > summary { cursor: pointer; }
+details.tfold[open] > summary { margin-bottom: var(--s1); }

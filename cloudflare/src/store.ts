@@ -223,6 +223,20 @@ const OPS: Record<string, Op> = {
         const row = await db.prepare("INSERT INTO counters (name, value) VALUES (?, 1) ON CONFLICT(name) DO UPDATE SET value = value + 1 RETURNING value").bind("tdoc_" + kind).first<{ value: number }>();
         return prefix + row!.value;
     },
+    "tdoc.reserve": async (db, a) => {                       // n new ids at once (the archive import): returns the first, the rest follow it
+        const kind = str(a.kind), n = num(a.n), prefix = ({ tournament: "TR", series: "TS", match: "TM", registration: "CR", entrant: "TE", stage: "TG", audit: "TA" } as Record<string, string>)[kind];
+        if (!prefix || !(n >= 1 && n <= 100000)) throw new Error("bad reserve");
+        const row = await db.prepare("INSERT INTO counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = value + ? RETURNING value").bind("tdoc_" + kind, n, n).first<{ value: number }>();
+        return prefix + (row!.value - n + 1);
+    },
+    "tdoc.put_new_many": async (db, a) => {                  // new documents at once (version 1); one that exists already stays as it is
+        const docs = Array.isArray(a.docs) ? (a.docs as Record<string, unknown>[]) : [];
+        if (docs.length > 500) throw new Error("too many documents");
+        const at = str(a.at);
+        const stmt = db.prepare("INSERT OR IGNORE INTO tournament_docs (kind, id, tournament_id, account_a, account_b, status, ref_id, version, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)");
+        if (docs.length) await db.batch(docs.map((d) => stmt.bind(str(d.kind), str(d.id), str(d.tournament_id ?? ""), str(d.account_a ?? ""), str(d.account_b ?? ""), str(d.status ?? ""), str(d.ref_id ?? ""), str(d.data), at, at)));
+        return docs.length;
+    },
     "tdoc.get": (db, a) => first(db, "SELECT data, version FROM tournament_docs WHERE kind = ? AND id = ?", str(a.kind), str(a.id)),
     "tdoc.put": async (db, a) => {
         const expected = num(a.expected), at = str(a.at);
@@ -241,7 +255,7 @@ const OPS: Record<string, Op> = {
         if (a.ref_id != null) { sql += " AND ref_id = ?"; args.push(str(a.ref_id)); }
         if (a.status != null) { sql += " AND status = ?"; args.push(str(a.status)); }
         if (a.account != null) { sql += " AND (account_a = ? OR account_b = ?)"; args.push(str(a.account), str(a.account)); }
-        return (await db.prepare(sql + " ORDER BY rowid LIMIT ?").bind(...args, Math.min(1000, num(a.limit ?? 500))).all()).results;
+        return (await db.prepare(sql + " ORDER BY rowid LIMIT ?").bind(...args, Math.min(5000, num(a.limit ?? 500))).all()).results;
     },
     // ---- the caster view's unlocking (migrations/0008_cast.sql)
     "cast.audit_add": async (db, a) => {

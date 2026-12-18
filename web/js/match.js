@@ -52,6 +52,7 @@ function render() {
 
   drawSched(you);
   renderMaps(a, b, you);
+  renderBga(a, b, you);
   $('playbox').hidden = !you.can_ready;
   const other = you.side === 'a' ? 'b' : 'a';
   if (you.can_ready) {
@@ -80,12 +81,57 @@ function render() {
   $('result').replaceChildren();
   if (r) {
     const win = r.winner === null || r.winner === undefined ? 'A draw' : `${r.players[r.winner].username} won`;
-    const how = { points: 'on points', true_tie: 'on a true tie (the player who went second wins)', conceded: 'by concession', overtime: 'on time', admin: 'set by an admin' }[r.outcome] || '';
+    const how = { points: 'on points', true_tie: 'on a true tie (the player who went second wins)', conceded: 'by concession', overtime: 'on time', admin: 'set by an admin',
+      bga: r.reported && r.reported.by === 'archive' ? 'on BGA (from the organizers\u2019 sheet)' : `on BGA${r.reported && r.reported.verified ? ' (checked against BGA)' : r.reported && r.reported.auto ? ' (not answered in 48 hours)' : r.reported && r.reported.by_admin ? ' (reported by an admin)' : ' (confirmed by the other player)'}`,
+      default: 'by default' }[r.outcome] || '';
     const why = r.outcome === 'admin' && r.admin && r.admin.reason ? ` (${r.admin.reason})` : '';
     $('result').append(el('h2', {}, 'Result'), el('p', {}, `${win} ${how}${why}: ${r.players.map((p) => `${p.username} ${p.score ?? '–'}`).join(' · ')}`),
-      r.replay_url ? el('p', {}, el('a', { href: r.replay_url }, 'Replay')) : '');
+      r.replay_url || r.bga_url ? el('p', {}, r.bga_url ? el('a', { href: r.bga_url, target: '_blank', rel: 'noopener' }, `BGA table ${r.game_id}`) : '', r.bga_url && r.replay_url ? ' · ' : '',
+        r.replay_url ? el('a', { href: r.replay_url }, 'Replay') : '') : '');
   }
 }
+
+// a game played on BGA (the venue "bga", docs/tournament_bga_play.md): the report form, the report that waits for the other player, confirm / dispute / take back
+function renderBga(a, b, you) {
+  const on = m.venue === 'bga' && !m.tournament.archived;
+  $('bgabox').hidden = !on || !(you.can_report || m.report);
+  if ($('bgabox').hidden) return;
+  const rep = m.report;
+  const kids = [];
+  if (rep) {
+    const by = m.players[rep.by_side] ? m.players[rep.by_side].username : 'An admin';
+    const won = rep.winner === 'draw' ? 'a draw' : `${m.players[rep.winner].username} won`;
+    const pts = rep.scores ? ` (${rep.scores.a}-${rep.scores.b})` : '';
+    kids.push(el('p', {}, `${by} reported BGA table `, el('a', { href: 'https://boardgamearena.com/table?table=' + rep.table, target: '_blank', rel: 'noopener' }, rep.table), `: ${won}${pts}. `,
+      rep.status === 'disputed' ? el('b', {}, `Disputed${rep.dispute ? ': ' + rep.dispute : ''} — an admin settles it.`) : 'Waiting for the other player.'));
+    const row = el('p', {});
+    if (you.can_answer) {
+      row.append(el('button', { type: 'button', className: 'go', onclick: () => answer(true) }, 'Confirm'), ' ');
+      if (you.side) row.append(el('button', { type: 'button', className: 'danger', onclick: () => { const why = prompt('What is wrong with this report?'); if (why !== null) answer(false, why); } }, 'Dispute'));
+    }
+    if (you.can_withdraw) row.append(el('button', { type: 'button', onclick: () => answer(false) }, 'Take my report back'));
+    if (row.childNodes.length) kids.push(row);
+  }
+  $('bgareport').replaceChildren(...kids);
+  const form = you.can_report && (!rep || you.admin);
+  $('bgaform').hidden = !form;
+  $('bgareason').hidden = !you.admin;
+  $('bgareason').required = !!you.admin && m.status === 'finished';
+  const key = `${a}|${b}`;
+  if ($('bgawinner').dataset.key !== key) {
+    $('bgawinner').dataset.key = key;
+    $('bgawinner').replaceChildren(el('option', { value: '' }, 'BGA knows it'), el('option', { value: 'a' }, a), el('option', { value: 'b' }, b), el('option', { value: 'draw' }, 'a draw'));
+  }
+}
+async function answer(accept, reason) {
+  try { m = await call('POST', '/bga_answer', { accept, reason: reason || null }); render(); say(''); } catch (err) { say(err.message); }
+}
+$('bgaform').onsubmit = async (e) => {
+  e.preventDefault();
+  const sa = $('bgasa').value, sb = $('bgasb').value;
+  const body = { table: $('bgatable').value, winner: $('bgawinner').value || null, scores: sa !== '' && sb !== '' ? { a: Number(sa), b: Number(sb) } : null, reason: $('bgareason').value || null };
+  try { m = await call('POST', '/bga_report', body); $('bgatable').value = ''; render(); say(''); } catch (err) { say(err.message); }
+};
 
 const PROC = { fixed: 'Fixed map', random_mirror: 'Random map, the same for both', random_each: 'A random map for each player', sydney: 'Sydney system (blind picks, reverse rematch)',
   darwin: 'Darwin system (one player offers two maps, the other takes one)', free_pick: 'Each player picks a map', admin: 'The admin sets the maps' };

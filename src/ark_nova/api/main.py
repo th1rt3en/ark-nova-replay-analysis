@@ -419,6 +419,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         from ark_nova.tournaments.casters import CasterService
         app.state.matches = MatchService(_tournament_docs(st, accounts), accounts.store, app.state.roles, live=live, notify=app.state.lobbies.tell)
         app.state.matches.changed = app.state.lobbies.notify
+        if not isinstance(app.state.index, NotConfiguredIndex):                    # (a game played on BGA is checked against the replay index: its players, who won)
+            from ark_nova.tournaments.bgaplay import lookup_from_index
+            app.state.matches.bga_lookup = lookup_from_index(app.state.index)
         if st.bq_table and isinstance(app.state.index, _bq_index_class()):                       # (the seeds by BGA Elo read the games view: only where the replay index is BigQuery)
             from ark_nova.tournaments.seeding import BigQueryEloHistory
             app.state.matches.bga_history = BigQueryEloHistory(st.bq_table)

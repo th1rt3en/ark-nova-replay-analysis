@@ -60,6 +60,18 @@
     <p id="readyline"></p>
     <p><button type="button" class="go" id="ready">I am ready</button></p>
   </section>
+  <section id="bgabox" hidden>
+    <h2>Played on BGA</h2>
+    <p class="muted small" id="bganote">Play this game on Board Game Arena, then report its table here. Your opponent confirms the report (it counts by itself after 48 hours); when BGA's records already show the game it counts at once.</p>
+    <div id="bgareport"></div>
+    <form id="bgaform" class="row" hidden>
+      <input id="bgatable" placeholder="BGA table link or number" size="34" required>
+      <label>Winner <select id="bgawinner"></select></label>
+      <label>Points <input id="bgasa" type="number" min="-100" max="400" size="4" placeholder="–"> : <input id="bgasb" type="number" min="-100" max="400" size="4" placeholder="–"></label>
+      <input id="bgareason" placeholder="Reason (admins)" size="24" hidden>
+      <button type="submit" class="go">Report</button>
+    </form>
+  </section>
   <p id="gameline"></p>
   <div id="result"></div>
 
