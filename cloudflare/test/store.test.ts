@@ -50,6 +50,8 @@ describe("accounts", () => {
         const r = (await op("acct.usernames", { ids: ["P1", "89107474", "nope"] })).body.result;
         expect(r.sort((a: any, b: any) => a.id.localeCompare(b.id))).toEqual([{ id: "89107474", username: "Xiao93" }, { id: "P1", username: "Alice" }]);
         expect((await op("acct.usernames", { ids: [] })).body.result).toEqual([]);
+        const many = [...Array.from({ length: 250 }, (_, i) => `name:${i}`), "P1", "89107474"];   // (more than D1's 100 bound values: an archived circuit's players)
+        expect((await op("acct.usernames", { ids: many })).body.result.length).toBe(2);
     });
 
     it("finds, updates and keeps sessions", async () => {

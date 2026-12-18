@@ -19,6 +19,14 @@ const optNum = (v: unknown): number | null => (v === null || v === undefined ? n
 const strs = (v: unknown): string[] => { if (!Array.isArray(v)) throw new Error("a list was expected"); return v.map(str); };
 
 const first = async (db: D1Database, sql: string, ...args: unknown[]) => (await db.prepare(sql).bind(...args).first()) ?? null;
+// `SELECT <cols> FROM accounts WHERE id IN (...)` for any number of ids: D1 binds at most 100 values per statement, so the ids go in parts of 90 (one batch).
+async function accountsIn<T>(db: D1Database, cols: string, ids: string[]): Promise<T[]> {
+    if (!ids.length) return [];
+    const parts: string[][] = [];
+    for (let i = 0; i < ids.length; i += 90) parts.push(ids.slice(i, i + 90));
+    const res = await db.batch(parts.map((p) => db.prepare(`SELECT ${cols} FROM accounts WHERE id IN (${p.map(() => "?").join(", ")})`).bind(...p)));
+    return res.flatMap((r) => r.results as T[]);
+}
 
 async function createAccount(db: D1Database, a: Args): Promise<unknown> {
     const acc = a.account;
@@ -55,13 +63,12 @@ const OPS: Record<string, Op> = {
     "acct.held_ids": async (db, a) => {
         const ids = strs(a.ids);
         if (!ids.length) return [];
-        const rows = await db.prepare(`SELECT id FROM accounts WHERE id IN (${ids.map(() => "?").join(", ")})`).bind(...ids).all<{ id: string }>();
-        return rows.results.map((r) => r.id);
+        return (await accountsIn<{ id: string }>(db, "id", ids)).map((r) => r.id);
     },
     "acct.usernames": async (db, a) => {
         const ids = strs(a.ids);
         if (!ids.length) return [];
-        return (await db.prepare(`SELECT id, username FROM accounts WHERE id IN (${ids.map(() => "?").join(", ")})`).bind(...ids).all<{ id: string; username: string }>()).results;
+        return accountsIn<{ id: string; username: string }>(db, "id, username", ids);           // (an archived circuit names hundreds of players)
     },
     "acct.set_passwords": async (db, a) => { await db.prepare("UPDATE accounts SET password_hash = ?, recovery_hash = ? WHERE id = ?").bind(str(a.password_hash), str(a.recovery_hash), str(a.id)).run(); return null; },
     "acct.touch_login": async (db, a) => { await db.prepare("UPDATE accounts SET last_login_at = ? WHERE id = ?").bind(str(a.at), str(a.id)).run(); return null; },
@@ -79,7 +86,7 @@ const OPS: Record<string, Op> = {
     "rating.of": async (db, a) => {
         const ids = strs(a.ids);
         if (!ids.length) return [];
-        return (await db.prepare(`SELECT id, rating, rated_games, rated_wins FROM accounts WHERE id IN (${ids.map(() => "?").join(", ")})`).bind(...ids).all()).results;
+        return accountsIn(db, "id, rating, rated_games, rated_wins", ids);
     },
     // The two changes of one game, all or nothing. Every statement is guarded: the first only when the game has no rating yet and both ratings are still the `before` ones, the others only when
     // the one before changed a row (`changes()`), so nothing is written twice and nothing is written half. Answers "applied", "exists" or "changed".
