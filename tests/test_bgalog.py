@@ -197,3 +197,41 @@ def test_every_reward_of_the_reputation_track_has_the_source_reputation_bonus():
         if not (s.prompt.args.get("pending") or []):
             break
     assert len(lines) >= 7 and all(x.endswith("(reputation bonus)") for x in lines), lines
+
+
+def _venom_turn(seed, confirm=True):
+    """A game at the start of a turn whose player has a Venom token on the card at strength 2 (and the money to pay for it). `confirm`: a live game (no "pay Venom"
+    button there: the money goes by itself at the end of the action or of the turn); without it, the button of the fork / sandbox."""
+    rng = random.Random(seed)
+    st = new_game({"game_mode": "random-mirrored", "marine_worlds_flag": False, "confirm_turns": confirm}, ["1", "2"], seed)
+    for _ in range(400):
+        if st.prompt is not None and st.prompt.kind == "choose_action_card" and st.phase == "turn":
+            break
+        acts = legal_actions(st)
+        st = apply(st, rng.choice([x for x in acts if x.kind not in ("undo_last", "restart_turn")] or acts))
+    p = st.players[st.active_player]
+    p.action_cards[1].tokens.append("Venom")
+    p.money = max(p.money, 5)
+    return st
+
+
+def test_paying_for_venom_is_logged_whether_the_button_or_the_end_of_the_turn_pays():
+    st = _venom_turn(5, confirm=False)
+    seat = st.active_player
+    pay = next(a for a in legal_actions(st) if a.kind == "pay_venom")
+    new = apply(st, pay)
+    t = bgalog.texts(st, pay, new, NAMES)
+    assert f"{NAMES[seat]} pays 2 money for Venom" in t["full"] and f"{NAMES[seat]} pays 2 money for Venom" in t[str(1 - seat)] and "You pay 2 money for Venom" in t[str(seat)]
+    # a live game: a card without the token is played, the 2 money go at the end of the action or of the turn, and a line says so
+    st = _venom_turn(5)
+    seat, rng, said = st.active_player, random.Random(2), []
+    for _ in range(60):
+        acts = [a for a in legal_actions(st) if a.kind not in ("undo_last", "restart_turn", "pay_venom", "concede")]
+        if st.active_player != seat or not acts:
+            break
+        first = [a for a in acts if not (a.kind == "choose_action_card" and a.args.get("type") == st.players[seat].action_cards[1].type)]
+        a = rng.choice(first or acts)
+        new = apply(st, a)
+        said += [line for line in bgalog.texts(st, a, new, NAMES)["full"].split("\n") if "Venom" in line]
+        st = new
+    assert said == [f"{NAMES[seat]} pays 2 money for Venom"], said

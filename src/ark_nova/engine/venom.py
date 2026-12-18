@@ -21,6 +21,13 @@ def _g():
     return game
 
 
+def _paid(state, seat: int, n: int) -> None:
+    """Counts what was paid for Venom (`stats[seat]["venom_paid"]`; a refund counts back): the live log (live/bgalog.py) writes a line when it moves."""
+    if n:
+        from ark_nova.engine import gamestats
+        gamestats.count(state, seat, "venom_paid", n)
+
+
 def count(p, kind: str) -> int:
     return sum(c.tokens.count(kind) for c in p.action_cards)
 
@@ -43,6 +50,7 @@ def pay_now(state, seat: int) -> None:
         raise _g().IllegalAction("there is no Venom to pay now")
     p.flags.pop("venom_owed", None)
     _g()._gain(state, seat, money=-VENOM_COST)
+    _paid(state, seat, VENOM_COST)
     p.flags["venom_paid"] = 1                                  # (a chosen payment is final: the token removed later takes nothing back)
     p.flags.pop("venom_early", None)
 
@@ -67,6 +75,7 @@ def remove_tokens(p, card, owner_paid: bool = True, state=None) -> None:
     if "Venom" in card.tokens and owner_paid:
         if p.flags.pop("venom_early", None) and state is not None:
             _g()._gain(state, p.seat, money=VENOM_COST)           # the payment of the first action was early: the turn removed a token after all, nothing is owed
+            _paid(state, p.seat, -VENOM_COST)
             p.flags.pop("venom_paid", None)
         p.flags["venom_removed"] = 1
     card.tokens = [t for t in card.tokens if t not in ("Venom", "Constriction")]
@@ -84,6 +93,7 @@ def end_of_action(state, seat: int) -> None:
         p.flags.pop("venom_owed", None)
         p.flags["venom_early"] = 1                               # (an extra action of this turn that removes a Venom token takes the payment back: 844027463 turn 34)
         _g()._gain(state, seat, money=-VENOM_COST)
+        _paid(state, seat, VENOM_COST)
         p.flags["venom_paid"] = 1
 
 
@@ -95,7 +105,9 @@ def finish_turn(state, seat: int) -> None:
         if p.money < VENOM_COST and p.map_id in ("4", "4a") and p.hand:
             p.flags["venom_late"] = 1
         else:
-            _g()._gain(state, seat, money=-min(VENOM_COST, p.money))
+            n = min(VENOM_COST, p.money)
+            _g()._gain(state, seat, money=-n)
+            _paid(state, seat, n)
     p.flags.pop("venom_removed", None)
     p.flags.pop("venom_paid", None)
     p.flags.pop("venom_early", None)
@@ -104,7 +116,9 @@ def finish_turn(state, seat: int) -> None:
 def pay_late(state, seat: int) -> None:
     p = state.players[seat]
     if p.flags.pop("venom_late", None):
-        _g()._gain(state, seat, money=-min(VENOM_COST, p.money))
+        n = min(VENOM_COST, p.money)
+        _g()._gain(state, seat, money=-n)
+        _paid(state, seat, n)
 
 
 def give_venom(state, seat: int, n: int) -> None:

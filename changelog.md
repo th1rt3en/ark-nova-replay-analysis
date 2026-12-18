@@ -7817,3 +7817,8 @@ The account dialog's second signup step (`web/js/account.js` `showChoice`) and t
 
 - `web/js/play.js` `playWaitingBar` / `doingLine` (+ `DOING`): while the other player decides, the bar reads "Bruno is playing animals…" (their open prompt's kind in words: choosing an action card, building, taking / discarding cards, playing sponsors / animals, an association task, resolving an effect, finishing their turn, the starting hand, the draft, the break...), then their latest log line of the step after a dashed divider ("Bruno chooses action card Build with strength 5"), only when that line is theirs. Two players at once: "Alma and Bruno are discarding cards…". A spectator gets the same text (was "Watching: X to play"). Was "Waiting for X…" only, so the log had to be opened to follow the game.
 - `web/css/parkposter.css` (last lines): `.movepill .actionbar .waitlast` (quieter ink, max 55% of the bar, an ellipsis when longer).
+
+## 168. The live log: paying for Venom has a line
+
+- `engine/venom.py` `_paid`: every payment for Venom (the "pay Venom" button of the fork / sandbox, the end of the action, the end of the turn, a late payment after a Harbor sale) counts in `stats[seat]["venom_paid"]`, and the payment given back when a Venom token is removed later in the same turn counts back. The rules are unchanged.
+- `live/bgalog.py` `_venom_lines`: a step in which that count moves gets the line "X pays 2 money for Venom" ("You pay 2 money for Venom" for the player), or "X gets 2 money back for Venom (a Venom token was removed this turn)". Before, the 2 money went without any line. Test `tests/test_bgalog.py` (the button, and a live turn without it).

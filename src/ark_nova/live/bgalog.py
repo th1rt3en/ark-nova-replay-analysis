@@ -351,6 +351,7 @@ def _build(old: GameState, act: Action, new: GameState, names: list):
             gone = list((Counter(gone) - taken).elements())
             if gone or came:
                 L.add(f"The display is replenished" + (f": {names_of(gone)} discarded" if gone else "") + (f"{',' if gone else ':'} {names_of(came)} revealed" if came else ""))
+    _venom_lines(old, new, L, names)
     moved = new.break_position - old.break_position
     if moved > 0 and not any("advances the break" in item[2] for item in L.items):          # any effect that moves the break token says so (an action card, a sponsor, a sponsor's effect)
         L.add(f"{who} advances the break by {moved}, now ({new.break_position}/9)")
@@ -361,6 +362,24 @@ def _build(old: GameState, act: Action, new: GameState, names: list):
 
 
 END_OF_GAME = "End of game"
+
+
+def _venom_lines(old: GameState, new: GameState, L: "Lines", names: list) -> None:
+    """The money paid for Venom in this step (the "pay Venom" button, the end of the action or of the turn: engine/venom.py counts it in the stats), and the
+    payment given back when a Venom token was removed later in the same turn. The money changes without a move of its own, so it gets its own line."""
+    def paid(st, seat):
+        return (st.stats[seat].get("venom_paid", 0) if len(st.stats) > seat else 0)
+    for seat in range(len(new.players)):
+        d = paid(new, seat) - paid(old, seat)
+        if not d:
+            continue
+        name = names[seat] if 0 <= seat < len(names) else f"Player {seat + 1}"
+        text, you = (f"{name} pays {d} money for Venom", f"You pay {d} money for Venom") if d > 0 else \
+            (f"{name} gets {-d} money back for Venom (a Venom token was removed this turn)", f"You get {-d} money back for Venom (a Venom token was removed this turn)")
+        if seat == L.seat:
+            L.add(text, None, you)
+        else:
+            L.add(text, None, None, other=you)
 
 
 def _nothing_changed(old: GameState, new: GameState) -> bool:
