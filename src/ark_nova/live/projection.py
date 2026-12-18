@@ -143,13 +143,18 @@ def views(state: GameState, labels: dict | None = None) -> dict:
             if d is not None:
                 item["decision"] = d
         out[role] = item
+    from ark_nova.live import local                                         # (live/local.py imports this module)
+    for s in (0, 1):                                                         # the seat's own copy of the engine state: the page plays the moves that need nothing hidden itself (docs/live_local_moves_plan.md)
+        sd = local.seat_state(state, s, out[str(s)]["view"], out[str(s)].get("decision"))
+        if sd is not None:
+            out[str(s)]["seat_state"] = sd
     to_act = [s for s in (0, 1) if "decision" in out[str(s)]]                # who has something to decide (both at once in the setup and in the discards of a break; one when only one has to discard)
     for item in out.values():
         item["view"]["to_act"] = to_act
     return out
 
 
-PLAYER_ONLY = ("decision",)                                                 # (the options of a seat: what only the player uses, never pushed to a caster)
+PLAYER_ONLY = ("decision", "seat_state")                                                 # (the options of a seat: what only the player uses, never pushed to a caster)
 
 
 def caster_view(all_views: dict, label: str | None = None) -> dict:
