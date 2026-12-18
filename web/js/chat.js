@@ -36,8 +36,9 @@ export function mountChat(root, { kind, id, token = null, onUnread = () => {} })
       else if (res.ok) {
         const d = await res.json();
         const stick = list.scrollTop + list.clientHeight >= list.scrollHeight - 30;
-        for (const m of d.messages) { add(m); if (!first && !visible()) unread++; }
-        if (d.messages.length) { last = d.messages[d.messages.length - 1].seq; if (stick || first) list.scrollTop = list.scrollHeight; }
+        const fresh = d.messages.filter((m) => m.seq > last);                // (two polls can be in flight at once, e.g. the one after sending and the push of the same message: show each message once)
+        for (const m of fresh) { add(m); if (!first && !visible()) unread++; }
+        if (fresh.length) { last = fresh[fresh.length - 1].seq; if (stick || first) list.scrollTop = list.scrollHeight; }
         first = false;
         if (unread && visible()) unread = 0;
         onUnread(unread);

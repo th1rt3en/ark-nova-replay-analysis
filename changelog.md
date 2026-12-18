@@ -7796,3 +7796,8 @@ Owner, 2026-12-13: "Optimize this so it doesn't eat all the gcp/cloudflare quota
 
 The account dialog's second signup step (`web/js/account.js` `showChoice`) and the Google welcome page (`web/js/account-pages.js`) no longer list the BGA players who used the username (`bgaChoice` is gone). In its place, `bgaField()`: an optional "BGA player id" field (the number, or the whole profile address `boardgamearena.com/player?id=...`), a hint on where to find it, and on change / blur a lookup (`POST /api/auth/bga` {bga_player_id} -> {bga_player_id, name, elo, games, last_game_at, available}) that shows "This is me: <BGA name> · Elo · games · last game" with a checkbox and the warning that the id sets the starting Elo once. An unknown id, a taken id or an unticked box stops the submit with a message (`st.problem()`). The username can be anything. `/api/auth/check` now only answers whether the username is free (no `matches`). New CSS: `.acctbga` in `style.css`.
 
+
+## 164. Chat: a sent message showed twice to its writer; the text being written was invisible in the play page's sidebar
+
+- `web/js/chat.js` `poll`: only messages with a `seq` above the last one shown are added. The poll started after a send and the poll started by the push of the same message could both be in flight with the same `since`, and both added the message (only the writer has the first poll, so only the writer saw it twice).
+- `web/css/chat.css`: the chat input has its own background (`#fff9e4`) and text colour (`#17262b`), and a placeholder colour, under `.chatform .chatinput`. `style.css`'s `input[type=text]` (transparent, `color: inherit`) beat the old `.chatinput` rule, which left dark text on the dark sidebar.

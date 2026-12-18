@@ -9,7 +9,8 @@
 .chatmsg.spectator .chatname { color: #5d4a1f; font-weight: 600; }
 .chattag { opacity: .6; font-size: .8rem; }
 .chatform { display: flex; gap: .4rem; }
-.chatinput { flex: 1 1 auto; min-width: 0; font: inherit; padding: .35rem .5rem; border: 1px solid #2b1d12; border-radius: 6px; }
+.chatform .chatinput { flex: 1 1 auto; min-width: 0; font: inherit; padding: .35rem .5rem; border: 1px solid #2b1d12; border-radius: 6px; background: #fff9e4; color: #17262b; }      /* (its own colours: style.css's input[type=text] is transparent with the parent's colour, dark ink on the dark sidebar) */
+.chatform .chatinput::placeholder { color: #6b6255; }
 .chatsend { font: inherit; cursor: var(--cur-hand); border-radius: 6px; border: 1px solid #2e7d32; background: #2e7d32; color: #fff; padding: .35rem .8rem; }
 .chatsend:disabled { opacity: .5; cursor: var(--cur-arrow); }
 .chatnote { margin: 0; color: #b3261e; font-size: .85rem; }
