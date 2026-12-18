@@ -224,6 +224,7 @@ export function loadStats() {
     return;
   }
   if (S.postStats || FORK || PLAY || MINIGAME) return;
+  if (S.replay.post_stats) { S.postStats = S.replay.post_stats; return; }          // (the replay of a live game: the engine counted them, `replay/from_record.py`; there is no BGA log to read)
   S.postStats = { loading: true };
   readLog().then((raw) => { S.postStats = countStats(raw); }).catch(() => { S.postStats = { error: true }; }).then(() => { if (S.step === lastStep()) render(); });
 }

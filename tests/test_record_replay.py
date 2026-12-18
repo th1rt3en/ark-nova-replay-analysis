@@ -155,3 +155,13 @@ def test_a_game_with_chosen_maps_records_and_replays_with_them():
     body = from_record.replay_from_record(record)
     assert len(body["maps"]) == 2 and body["steps"][0]["state"]["players"][0]["map_id"] == "" and body["steps"][-1]["state"]["players"][0]["map_id"]
     assert registry.latest(g["game_id"])["maps"] == record["maps"]
+
+
+def test_the_replay_of_a_finished_live_game_carries_the_engines_statistics():
+    record, final, _ = _recorded_game(moves=60, seed=4)
+    assert isinstance(record.get("stats"), dict)                                                 # ({schema, players}: the wrap-up counted them, live/service.py `stats_of`)
+    body = from_record.replay_from_record(record)
+    ps = body.get("post_stats")
+    assert ps and len(ps["players"]) == 2 and ps["players"][0]["turns"] == final.stats[0]["turns"]          # (no BGA log for an E table: the results table reads these, results.js `loadStats`)
+    assert ps["ender"] == final.end_triggered_by and "income" in ps["available"]
+    assert body["map_stats"] is None or len(body["map_stats"]) == 2

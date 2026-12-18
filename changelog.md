@@ -7842,3 +7842,8 @@ The account dialog's second signup step (`web/js/account.js` `showChoice`) and t
 
 - `web/js/endwarn.js` (new) `endWarning(st)`, called by `main.js` `renderBoards` for every step: once the step's state has `end_triggered_by` (and the phase is not `over`), a strip hangs just under the move pill (`#endwarn`, created inside `.movepill`, so it stays with the sticky bar; `pointer-events: none`, so the board under it stays clickable): "X has triggered the end of the game: Y has one last turn" ("You have one last turn" for the player on the play page; "everyone gets one last turn, Y first" when it was triggered in a break; ": final scoring" in the `scoring` phase). It reads `final_turns`, the seats that still have their last turn (the engine takes a seat off when its last turn ends). Every viewer shows it: live play (players and spectators), replay, fork, sandbox; not the mini games.
 - `web/css/parkposter.css`: `.movepill .endwarn` (amber strip, dark rust border and shadow like the pill, a round red "!" badge, one line, cut with an ellipsis).
+
+## 172. The replay of a live game shows its statistics
+
+- `replay/from_record.py`: the replay of a finished live game (`/api/tables/E…/replay`) now carries `post_stats` and `map_stats`, made from the statistics the wrap-up stored in the record (`record.stats = {schema, players}`, live/service.py `stats_of`; the ender from the last step's `end_triggered_by`). Before, only an exported fork had them, and the results screen of a live game's replay tried to read a BGA log that does not exist: "The statistics could not be counted".
+- `web/js/results.js` `loadStats`: a replay whose body has `post_stats` uses them instead of reading the log. Test `tests/test_record_replay.py` (last test).

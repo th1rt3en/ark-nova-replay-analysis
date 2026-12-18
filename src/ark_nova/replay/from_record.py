@@ -8,6 +8,7 @@ a move that was taken back by an undo or a restart is not in it, and the numbers
 import re
 
 from ark_nova.live import jsonpatch
+from ark_nova.replay import mapstats
 
 SUPPORTED_VIEWER_SCHEMAS = (1,)
 
@@ -80,6 +81,11 @@ def replay_from_record(record: dict, table_id: str | None = None) -> dict:
         out["post_stats"] = post_stats(record)
         for st in steps[start_at:]:                                                         # a fork of an exported fork can begin at any step of its own moves where a decision waits (the steps before keep what the original replay said)
             st["fork"] = st["state"].get("phase") not in ("setup", "over", "scoring", None) and bool(st["options"])
+    elif record.get("stats") and steps and steps[-1]["state"].get("phase") == "over":          # a live game: the statistics the wrap-up counted ({schema, players}, live/service.py `stats_of`)
+        stats = record["stats"].get("players") if isinstance(record["stats"], dict) else record["stats"]
+        last = steps[-1]["state"]
+        out["post_stats"] = post_stats({**record, "stats": stats, "end": record.get("end") or {"end_triggered_by": last.get("end_triggered_by")}})
+        out["map_stats"] = mapstats.from_engine(stats or [], [str(p.get("map_id")) for p in last.get("players") or []])
     return out
 
 
