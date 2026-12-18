@@ -1544,9 +1544,10 @@ function bpickBar(bar, bp, cur, acts) {
       extra.push(b);
     }
   } else if (bp.kind === 'pilfer') {                                               // what the victim sees: pay 5 money or give a card of the hand
-    prompt = ' must give 5 money or a card';
-    const pay = bp.acts.find((a) => a.args.pay), give = bp.acts.filter((a) => typeof a.args.give === 'string'), nothing = bp.acts.find((a) => a.args.nothing);
+    prompt = bp.acts.some((a) => a.args.give_random) ? ' must give 5 money or a random card' : ' must give 5 money or a card';
+    const pay = bp.acts.find((a) => a.args.pay), give = bp.acts.filter((a) => typeof a.args.give === 'string'), nothing = bp.acts.find((a) => a.args.nothing), random = bp.acts.find((a) => a.args.give_random);
     if (pay) { const b = choice('Give', () => playFork(pay)); b.append(amountIcon('money', 5) || '5 money'); extra.push(b); }
+    if (random) extra.push(choice('Give a random card', () => playFork(random)));          // (a game played in the page: the card is drawn at random from the hand, owner 2026-12-18)
     if (give.length) extra.push(choice('Give a card', () => { S.pickOpen = bp.index; S.bpick = null; S.forkDockStep = -1; render(); }));
     if (nothing) extra.push(choice('Nothing happens', () => playFork(nothing)));
   } else if (bp.kind === 'continent') {                                            // map 9: the continent marker to remove (a badge each), then the bonus it pays

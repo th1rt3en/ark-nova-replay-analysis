@@ -713,8 +713,15 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
             what = f"{paid} money"
         thief = e.get("to")
         tname = L.names[thief] if isinstance(thief, int) and 0 <= thief < len(L.names) else "the other player"
-        if a.get("give"):                                                   # the victim names the card, so does the player who gets it; the spectators read a count
-            c = card(a["give"])
+        given = a.get("give")
+        if a.get("give_random"):                                            # (a random card of the hand: the one that left it)
+            left = list(old.players[seat].hand)
+            for x in new.players[seat].hand:
+                if x in left:
+                    left.remove(x)
+            given = left[0] if left else None
+        if given:                                                           # the victim names the card, so does the player who gets it; the spectators read a count
+            c = card(given)
             L.add(f"{who} gave {c} for the Pilfering effect", f"{who} gave {what} for the Pilfering effect", f"You gave {c} for the Pilfering effect",
                   other=f"You get {c} from {who} for the Pilfer effect")
         else:

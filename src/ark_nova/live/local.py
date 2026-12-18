@@ -33,6 +33,8 @@ def warnings(state: GameState, act: Action, new: GameState) -> dict:
     """What the page asks the player before the move: it cannot be taken back, it spends the Ignore token, it spends the icon token."""
     reason = turns.irreversible(state, act, new) if state.phase in turns.PLAYING and act.kind not in ("confirm_turn", "undo_last", "restart_turn") \
         and act.player == (state.checkpoint or {}).get("seat", state.active_player) else ""          # (only the player who can take moves back is warned: the turn's player, in a break the one whose income it is)
+    if not reason and _pending_kind(state, act) == "pilfer" and act.player != (state.checkpoint or {}).get("seat", state.active_player):
+        reason = "the other player goes on with their turn"                         # (the victim's answer to a Pilfering: the turn's player has the game again, owner 2026-12-18)
     return {"irreversible": bool(reason), "reason": reason, "ignore_token": fork.ignore_token_info(state, act, new), "icon_token": fork.icon_token_info(state, act, new)}
 
 

@@ -913,3 +913,29 @@ def test_partner_zoo_and_university_space_bonuses_are_buttons_in_a_game_played_i
             assert len(bonuses.worker_tokens(p, "supply_")) == workers and p.conservation == cons
         else:
             assert labels == [] and len(bonuses.worker_tokens(p, "supply_")) == workers - 1 and p.conservation > cons
+
+
+def test_pilfering_in_a_game_played_in_the_page_gives_a_random_card_and_asks_the_victim_first():
+    """Owner 2026-12-18: the victim gives a random card of the hand (or 5 money), never a card of their choice; their answer gives the turn back and
+    cannot be taken back, so the page asks first (live/local.py `warnings`). A BGA log still names the card it gave (the test above)."""
+    import dataclasses
+    from ark_nova.live import bgalog, local
+    s = _zoo("A456")
+    s.config = dataclasses.replace(s.config, confirm_turns=True)
+    s.players[1].appeal, s.players[1].money, s.players[1].hand = 50, 9, ["A402", "A403", "A404"]
+    s = _play(_start(s), "A456")
+    i = next(j for j, e in enumerate(s.prompt.args["pending"]) if e["kind"] == "pilfer")
+    acts = [a for a in legal_actions(s) if a.kind == "choose_effect" and a.player == 1]
+    assert sorted(tuple(sorted(a.args)) for a in acts) == [("give_random", "index"), ("index", "pay")]
+    rnd = next(a for a in acts if a.args.get("give_random"))
+    new = apply(s, rnd)
+    gone = [c for c in s.players[1].hand if c not in new.players[1].hand]
+    assert len(gone) == 1 and gone[0] in new.players[0].hand and len(new.players[1].hand) == 2 and new.rng != s.rng
+    w = local.warnings(s, rnd, new)
+    assert w["irreversible"] and w["reason"]
+    lines = bgalog.texts(s, rnd, new, ["Ann", "Bob"])
+    name = CARDS[gone[0]]["name"].lower()
+    assert name in lines["1"].lower() and name in lines["0"].lower() and name not in lines["spectator"].lower()          # (the victim and the player who gets it read the card, spectators a count)
+    import pytest
+    with pytest.raises(Exception):
+        apply(s, Action(1, "choose_effect", {"index": i, "give": "A402"}))           # (choosing the card is not a move of a game played in the page)

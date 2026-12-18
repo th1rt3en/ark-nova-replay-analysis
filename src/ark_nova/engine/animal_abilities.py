@@ -320,7 +320,9 @@ def legal(state, e: dict, i: int, seat: int) -> list:
         out = []
         if not pilfer_hits(state, e):                              # the victim is not behind (any more): nothing happens
             return [Action(seat, "choose_effect", {"index": i, "nothing": True})]
-        if p.money < 5 or p.hand:                                 # with 5 money and cards the victim chooses; short of money they must give a card
+        if p.hand and played(state.config):                       # a game played in the page: the card is a random one of the hand (the rules; owner 2026-12-18), drawn when it is given
+            out.append(Action(seat, "choose_effect", {"index": i, "give_random": True}))
+        elif p.money < 5 or p.hand:                               # with 5 money and cards the victim chooses; short of money they must give a card (a BGA log names the card it gave)
             out += [Action(seat, "choose_effect", {"index": i, "give": c}) for c in sorted(set(p.hand))]
         if p.money >= 5 or (not p.hand and p.money > 0):          # without cards they pay 5, or what they have left
             out.append(Action(seat, "choose_effect", {"index": i, "pay": True}))
@@ -579,7 +581,13 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         t.location = "reserve"
     elif k == "pilfer":
         to = state.players[e["to"]]
-        if "give" in a and a["give"] in p.hand:
+        if a.get("give_random") and p.hand:
+            rng = Rng(state.rng)
+            c = p.hand[rng.randbelow(len(p.hand))]
+            state.rng = rng.state
+            p.hand.remove(c)
+            to.hand.append(c)
+        elif "give" in a and a["give"] in p.hand and not played(state.config):
             p.hand.remove(a["give"])
             to.hand.append(a["give"])
         elif a.get("pay") and p.money >= 5 or a.get("pay") and not p.hand and p.money > 0:
