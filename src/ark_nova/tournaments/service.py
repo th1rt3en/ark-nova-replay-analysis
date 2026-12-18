@@ -363,11 +363,10 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             return [self._archived_row(t) if t.get("archived") else self._list_row(t, acc) for t in reversed(self.tournaments())]
 
     def _archived_row(self, t: dict) -> dict:
-        """An archived tournament never changes (bgaplay.py): its card is made once per process."""
-        cache = self.__dict__.setdefault("_archived_rows", {})
-        if t["id"] not in cache:
-            cache[t["id"]] = self._list_row(t, None)
-        return cache[t["id"]]
+        """An archived tournament never changes: its card comes from its stored digest (`edition_digest`, bgaplay.py)."""
+        dg = self.edition_digest(t)
+        return {"id": t["id"], "name": t["name"], "circuit": t.get("circuit"), "archived": True, "registration": dg["registration"], "phase": dg["phase"],
+                "settings": {k: v for k, v in (t.get("settings") or {}).items() if k in self.LIST_SETTINGS}, "stages": dg["stages"]}
 
     def _list_row(self, t: dict, acc) -> dict:
         stages = [d for d in ((self.docs.get("stage", sid) or (None, 0))[0] for sid in t.get("stage_ids") or []) if d]
@@ -970,6 +969,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         s0, _ = self._get("series", sid)
         if s0["status"] not in ("open", "finished") or not s0["match_ids"]:
             return s0
+        self._forget_archived(s0.get("tournament_id"))
         ms = [self._get("match", mid)[0] for mid in s0["match_ids"]]
         spec = model.spec_of(s0)
         done = [m for m in ms if m["status"] == "finished"]
@@ -1226,12 +1226,46 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         """The public view of a tournament: its stages (a tournament of the first system shows one manual stage, `virtual`), entrants, series and single matches."""
         with self.docs.reading():
             t, _ = self._get("tournament", tournament_id)
+            if t.get("archived"):
+                return self._archived_page(t, acc)
             accounts = set()
             for kind in ("match", "entrant", "stage"):                     # (one list per kind fills the memo: the views below read from it)
                 for d, _ in self.docs.list(kind, tournament_id=t["id"], limit=10000):
                     accounts |= {d.get("account_a"), d.get("account_b")}
             self._names(accounts)
             return self._of_tournament(t, acc)
+
+    ARCHIVED_PAGES = 8                                  # (archived pages kept in memory, the last ones read; Emu Cup Season 2 is 1.6 MB)
+
+    def _archived_page(self, t, acc) -> dict:
+        """An archived tournament never changes: its page is made once per process and kept (the most recent `ARCHIVED_PAGES`); only `registration.you` is the viewer's."""
+        cache = self.__dict__.setdefault("_archived_pages", {})
+        page = cache.pop(t["id"], None)
+        if page is None:
+            accounts = set()
+            for kind in ("match", "entrant", "stage"):
+                for d, _ in self.docs.list(kind, tournament_id=t["id"], limit=10000):
+                    accounts |= {d.get("account_a"), d.get("account_b")}
+            self._names(accounts)
+            page = self._of_tournament(t, None)
+        cache[t["id"]] = page
+        while len(cache) > self.ARCHIVED_PAGES:
+            cache.pop(next(iter(cache)))
+        mine = next((e for e in page["entrants"] if acc is not None and e.get("account_a") == acc.id), None)
+        if not mine:
+            return page
+        return {**page, "registration": {**page["registration"], "you": {"entrant": mine["id"], "status": mine["status"], "availability": mine.get("availability", ""),
+                                                                        "slots_published": mine.get("slots") is not None}}}
+
+    def _forget_archived(self, tournament_id) -> None:
+        """A result of an archived tournament changed (an admin's correction): its stored digest and the page kept in memory are made again."""
+        if not tournament_id:
+            return
+        self.__dict__.get("_archived_pages", {}).pop(tournament_id, None)
+        self.__dict__.pop("_circuit_cache", None)
+        got = self.docs.get("tournament", tournament_id)
+        if got and (got[0].get("archived") or {}).get("digest"):
+            self._update("tournament", tournament_id, lambda d: {**d, "archived": {k: v for k, v in d["archived"].items() if k != "digest"}} if (d.get("archived") or {}).get("digest") else None)
 
     def _of_tournament(self, t, acc) -> dict:
         series = [self._series_view(d["id"]) for d, _ in self.docs.list("series", tournament_id=t["id"], limit=5000)]

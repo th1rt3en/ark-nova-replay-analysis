@@ -173,3 +173,30 @@ def test_a_player_who_signs_up_with_the_bga_id_gets_the_archived_history():
     w.store.create_account(replace(draft, email="ann@example.com", email_lower="ann@example.com"), "11")
     v = w.ms.circuit_view("Ostrich Owlympics", 2025)
     assert "AnnNew" in {r["username"] for r in v["summary"]} and "Ann" not in {r["username"] for r in v["summary"]}
+
+
+def test_an_archived_edition_keeps_its_digest_and_page_until_an_admin_corrects_a_result():
+    w = Cup()
+    store = w.ms.docs._docs
+    docs = archive.build(_edition(), store.reserve, "2026-12-18T10:00:00+00:00")
+    archive.write(docs, store, "2026-12-18T10:00:00+00:00")
+    tid = docs[0][1]
+    _ok(w.cat.get("/api/tournaments"))
+    dg = store.get("tournament", tid)[0]["archived"]["digest"]                 # (stored on the first read: a new process reads one document)
+    assert dg["finish"]["12"] == "Winner" and dg["record"]["12"] == [2, 0, 1, 5, 2] and dg["phase"] == "finished"
+    calls = []
+    real = store.list
+    store.list = lambda *a, **k: calls.append(a[0]) or real(*a, **k)
+    _ok(w.cat.get("/api/tournaments/circuits/Ostrich Owlympics?year=2025"))
+    assert "series" not in calls                                                 # (the circuit page reads the digests only)
+    _ok(w.cat.get(f"/api/tournaments/{tid}"))
+    calls.clear()
+    page = _ok(w.cat.get(f"/api/tournaments/{tid}"))                            # (the page is kept in memory)
+    assert "series" not in calls and "match" not in calls
+    final = next(s for s in page["series"] if s["label"] == "5")
+    _ok(w.admin.post(f"/api/series/{final['id']}/override", json={"winner": "a", "score": {"a": 2, "b": 1}, "reason": "the sheet was wrong"}))
+    assert "digest" not in store.get("tournament", tid)[0]["archived"]
+    v = _ok(w.cat.get("/api/tournaments/circuits/Ostrich Owlympics?year=2025"))
+    assert v["editions"][0]["winner"]["username"] == "Ann"
+    page = _ok(w.cat.get(f"/api/tournaments/{tid}"))
+    assert next(s for s in page["series"] if s["label"] == "5")["winner"] == "a"

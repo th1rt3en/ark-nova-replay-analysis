@@ -232,6 +232,10 @@ def finish_rank(f: Optional[str]) -> int:
     return 50 if f else 99
 
 
+DIGEST_VERSION = 1
+RECORD_KEYS = ("series_won", "series_lost", "series_drawn", "games_won", "games_lost")
+
+
 class Circuits:
     """The tournaments of a circuit (Emu Cup, Ostrich Owlympics, Snark Nova: `circuit` on the tournament) and Ostrich Owlympics' yearly summary. Mixed into `MatchService`."""
 
@@ -247,6 +251,43 @@ class Circuits:
             if c.get("year"):
                 x["years"].add(c["year"])
         return [{**x, "years": sorted(x["years"])} for x in out.values()]
+
+    def edition_digest(self, t: dict) -> dict:
+        """What the list card and the circuit pages need of one tournament: phase, stage briefs, sign-up counts, games, each player's finish and record
+        (series won / lost / drawn, games won / lost). An archived tournament never changes, so its digest is stored on it (`archived.digest`) the first time
+        it is made: a new process (Cloud Run starts from zero) reads one document instead of every stage and series of 37 editions."""
+        from ark_nova.tournaments import archive
+        a = t.get("archived")
+        if a and a.get("digest") and a["digest"].get("v") == DIGEST_VERSION:
+            return a["digest"]
+        stages = [d for d in ((self.docs.get("stage", sid) or (None, 0))[0] for sid in t.get("stage_ids") or []) if d]
+        every = [d for d, _ in self.docs.list("series", tournament_id=t["id"], limit=5000)]
+        series = [d for d in every if d["status"] != "cancelled"]
+        ids = sorted({x for d in series for x in (d.get("account_a"), d.get("account_b")) if x})
+        record = {pid: [0, 0, 0, 0, 0] for pid in ids}
+        for d in series:
+            if d["status"] != "finished" or d.get("bye"):
+                continue
+            for side, pid in (("a", d.get("account_a")), ("b", d.get("account_b"))):
+                if pid not in record:
+                    continue
+                r, w, sc = record[pid], d.get("winner"), d.get("score") or {}
+                r[0 if w == side else 2 if w == "draw" else 1] += 1
+                r[3] += sc.get(side, 0)
+                r[4] += sc.get("b" if side == "a" else "a", 0)
+        reg = self.registration_view(t, None)
+        dg = {"v": DIGEST_VERSION, "phase": self._phase(stages, every), "stages": self._brief_stages(stages), "games": sum(len(d.get("match_ids") or []) for d in series),
+              "registration": {**reg, "you": None}, "finish": {pid: archive.finish_of(t, stages, series, pid) for pid in ids}, "record": record}
+        if a:
+            def put(doc):
+                if ((doc.get("archived") or {}).get("digest") or {}).get("v") == DIGEST_VERSION:
+                    return None
+                return {**doc, "archived": {**doc["archived"], "digest": dg}}
+            try:
+                self._update("tournament", t["id"], put)
+            except Exception:                                             # noqa: BLE001 (not stored: made again next time)
+                pass
+        return dg
 
     def circuit_view(self, name, year=None) -> dict:
         """Every edition of a circuit (winner, runner-up, players, games), newest first; with `year` (a circuit by months) only that year's, and the summary: per player
@@ -266,35 +307,23 @@ class Circuits:
                 raise _err(404, "no_circuit", f"No tournaments of {name}" + (f" in {year}." if year else "."))
             kind = archive.CIRCUITS.get(name, "season")
             editions, players = [], {}
-            for t in tours:
+            digests = [(t, self.edition_digest(t)) for t in tours]
+            names = self._names({pid for _, dg in digests for pid in dg["finish"]})
+            for t, dg in digests:
                 c = t["circuit"]
-                stages = [d for d in ((self.docs.get("stage", sid) or (None, 0))[0] for sid in t.get("stage_ids") or []) if d]
-                series = [d for d, _ in self.docs.list("series", tournament_id=t["id"], limit=5000) if d["status"] != "cancelled"]
-                ids = {x for d in series for x in (d.get("account_a"), d.get("account_b")) if x}
-                names = self._names(ids)
-                fin = {pid: archive.finish_of(t, stages, series, pid) for pid in ids}
+                fin = dg["finish"]
                 win = next((p for p, f in fin.items() if f == "Winner"), None)
                 second = next((p for p, f in fin.items() if f == "Final"), None)
-                games = sum(len(d.get("match_ids") or []) for d in series)
                 editions.append({"id": t["id"], "name": t["name"], "edition": c.get("edition"), "season": c.get("season"), "year": c.get("year"), "month": c.get("month"),
-                                 "archived": bool(t.get("archived")), "phase": self._phase(stages, series), "players": len(ids), "games": games,
+                                 "archived": bool(t.get("archived")), "phase": dg["phase"], "players": len(fin), "games": dg["games"],
                                  "winner": {"id": win, "username": names.get(win, win)} if win else None, "runner_up": {"id": second, "username": names.get(second, second)} if second else None})
                 if year is None:
                     continue
-                for pid in ids:
+                for pid, f in fin.items():
                     row = players.setdefault(pid, {"id": pid, "username": names.get(pid, pid), "months": {}, "series_won": 0, "series_lost": 0, "series_drawn": 0, "games_won": 0, "games_lost": 0})
-                    row["months"][str(c.get("month"))] = fin.get(pid)
-                for d in series:
-                    if d["status"] != "finished" or d.get("bye"):
-                        continue
-                    for side, pid in (("a", d.get("account_a")), ("b", d.get("account_b"))):
-                        if pid not in players:
-                            continue
-                        other = "b" if side == "a" else "a"
-                        r = players[pid]
-                        r["series_won" if d.get("winner") == side else "series_drawn" if d.get("winner") == "draw" else "series_lost"] += 1
-                        r["games_won"] += (d.get("score") or {}).get(side, 0)
-                        r["games_lost"] += (d.get("score") or {}).get(other, 0)
+                    row["months"][str(c.get("month"))] = f
+                    for k, v in zip(RECORD_KEYS, dg["record"].get(pid) or ()):
+                        row[k] += v
             order = (lambda e: (e["season"] or 0)) if kind == "season" else (lambda e: (e["year"] or 0, e["month"] or 0))
             editions.sort(key=order, reverse=True)
             out = {"name": name, "kind": kind, "year": year, "editions": editions}
