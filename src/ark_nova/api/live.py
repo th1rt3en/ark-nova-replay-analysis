@@ -1,4 +1,4 @@
-"""The routes of the live games (docs/live_game_plan.md section 6). The seat token comes in the `X-Seat-Token` header (or `token` in the body / query)."""
+"""The routes of the live games (docs/live_game_plan.md section 6). The seat token comes in the `X-Seat-Token` header (or `token` in the body), never in the query: URLs end up in the request logs."""
 import json
 
 from fastapi import FastAPI, Request
@@ -67,7 +67,7 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
         return data
 
     def token_of(request: Request, body: dict | None = None) -> str | None:
-        return request.headers.get("X-Seat-Token") or (body or {}).get("token") or request.query_params.get("s")
+        return request.headers.get("X-Seat-Token") or (body or {}).get("token")      # (never the query: URLs end up in the request logs, security audit F7)
 
     async def run(fn, *args):
         try:

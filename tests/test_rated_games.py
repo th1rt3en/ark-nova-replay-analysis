@@ -95,7 +95,6 @@ def test_rated_games_are_off_without_an_account_store():
 
 
 def test_a_concession_moves_both_ratings_once_and_the_end_page_tells(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")
     gid, players, seat_a = rated_table(w, alice, bob)
@@ -111,17 +110,18 @@ def test_a_concession_moves_both_ratings_once_and_the_end_page_tells(monkeypatch
     assert w.ratings("Alice", "Bob") == [20.0, 0.0] or w.ratings("Alice", "Bob") == [0.0, 20.0]
 
 
-def test_a_concession_in_the_first_turns_is_not_rated():
+def test_a_concession_in_the_first_turns_is_rated():
+    """Owner 2026-12-18: rated games stay rated even if conceded before turn 4 (security audit F4)."""
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")
     gid, players, seat_a = rated_table(w, alice, bob)
     players[1 - seat_a].c.post(f"/api/games/{gid}/concede", headers=players[1 - seat_a].h, json={})
-    assert w.ratings("Alice", "Bob") == [0.0, 0.0] and w.store.rating_changes(gid) == []
-    assert TestClient(w.app).get(f"/api/games/{gid}/result").json()["ratings"] == []
+    a, b = w.ratings("Alice", "Bob")
+    assert a > 0.0 and b == 0.0 and len(w.store.rating_changes(gid)) == 2
+    assert len(TestClient(w.app).get(f"/api/games/{gid}/result").json()["ratings"]) == 2
 
 
 def test_a_friendly_game_never_changes_a_rating(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")
     made = alice.post("/api/games", json={"rated": False}).json()
@@ -133,7 +133,6 @@ def test_a_friendly_game_never_changes_a_rating(monkeypatch):
 
 
 def test_a_wrap_up_that_fails_after_rating_does_not_rate_twice(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")
     gid, players, seat_a = rated_table(w, alice, bob)
@@ -166,7 +165,6 @@ def test_the_winner_of_a_played_out_game_and_a_draw_by_the_scores():
 
 
 def test_the_second_game_uses_each_players_k_and_the_floor(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")
     gid1, players, seat_a = rated_table(w, alice, bob)

@@ -9,7 +9,6 @@ K = 20                                   # the K of an established player
 K_NEW = 40                               # the K of a player in their first NEW_GAMES rated games
 NEW_GAMES = 20
 FLOOR = 100.0
-MIN_RATED_TURNS = 4                      # a game that is conceded before this many turns were played (all players together) is not rated
 MIN_LISTED_GAMES = 5                     # a player is on the ratings board after this many rated games
 
 

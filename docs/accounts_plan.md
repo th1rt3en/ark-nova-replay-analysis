@@ -117,7 +117,7 @@ a loss never takes a rating below 100; a player already below 100 loses nothing
 - **K per player.** Each player has their own K, from the number of rated games they have already played. A new account starts at 0, so its first wins move it by up to 40.
 - **The floor.** A rating that would drop below 100 stays at 100, and a player who is below 100 does not lose anything in a lost game. The winner gains exactly as if the loser had lost points.
 - **Updated once,** when the game ends, in the same step that archives the record. The unique key on `rating_history` protects against a repeat, and the K of each change is stored with it.
-- **A concession or running out of time counts as a loss.** A concession before 4 turns have been played is not rated. Ties follow the game's own tie-break; a game with no winner after the tie-break scores 0.5 each.
+- **A concession or running out of time counts as a loss.** A concession is rated however early it comes (owner 2026-12-18; there was a 4-turn minimum before). Ties follow the game's own tie-break; a game with no winner after the tie-break scores 0.5 each.
 - **Unrated:** friendly games, games ended by agreement, cancelled games, and early concessions.
 - **Checked against BGA (done).** 74,124 games since 2026-09-01 from `all_games_stat`: with K=20 the median difference from BGA's `elo_delta` is 0.003 and 88.6% of games are within 0.1; the K that BGA's changes imply has a median of 20.0. Players below about 100 always differ (BGA gives them changes this formula does not, for example a loser at 100.0 losing nothing), which is where the floor rule comes from. About 10% of other games differ by a point or two for a reason that was not found.
 

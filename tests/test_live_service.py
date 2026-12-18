@@ -556,3 +556,11 @@ def test_a_new_process_refreshes_stored_decisions_that_the_rules_running_now_do_
     assert [n for n in keeper.notices if n[0] == game_id][-1][1]["reload"]
     stored = keeper.view(game_id, str(seat))
     assert stored["version"] == v and not any(a["args"].get("give") == "A402" for a in stored["decision"]["actions"])
+
+
+def test_a_seat_token_in_the_query_is_not_read():
+    """Security audit F7: URLs end up in the request logs, so the seat token is read only from the X-Seat-Token header (or the body)."""
+    client, _, _ = _app()
+    game_id, players = _start(client)
+    assert client.get(f"/api/games/{game_id}/setup", headers=players[1].h).json()["seat"] == 1
+    assert client.get(f"/api/games/{game_id}/setup", params={"s": players[1].token}).json()["seat"] is None

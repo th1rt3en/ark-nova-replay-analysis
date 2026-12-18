@@ -10,11 +10,11 @@ Method: code reading of every live route and of what each one hands a player; sc
 |---|---|---|---|
 | F1 | High | A new account can claim any BGA player id without proving it owns it: it starts with that player's Elo, gets that player's tournament seed, and the real owner can no longer link their id | open |
 | F2 | Medium | No limit on moves per seat: the game routes are exempt from the rate limit, a batch holds 50 moves, a table has no cap on its actions; one client can keep the single Cloud Run instance busy and grow a game record without end | open |
-| F3 | Medium | Rating farming with fresh accounts: a new account starts at 0, below the floor, so it never loses points; beating it again and again (conceding at turn 4) lifts a rating to ~440 in 100 games and ~550 in 200 | open |
-| F4 | Low-Medium | Free abort of a rated game: a concession before 4 turns is not rated, so a player can drop every rated game whose opening they dislike | open |
-| F5 | Low-Medium | A rated game may be untimed: a losing player can stop moving; nothing ends the game, so the loss is never recorded | open |
-| F6 | Low | The warning before an Assertion / Dominance tells whether the opponent still holds a base project (asked with `/preview` or `check`, without playing the move) | partly fixed (local moves no longer use it); the count is public in the log anyway |
-| F7 | Low | Seat tokens travel in URL queries (`?s=`): they end up in Cloud Run / Worker request logs and the browser history | open |
+| F3 | Medium | Rating farming with fresh accounts: a new account starts at 0, below the floor, so it never loses points; beating it again and again (conceding at turn 4) lifts a rating to ~440 in 100 games and ~550 in 200 | not an issue (owner 2026-12-18) |
+| F4 | Low-Medium | Free abort of a rated game: a concession before 4 turns is not rated, so a player can drop every rated game whose opening they dislike | fixed: every concession of a rated game is rated (owner 2026-12-18) |
+| F5 | Low-Medium | A rated game may be untimed: a losing player can stop moving; nothing ends the game, so the loss is never recorded | not an issue (owner 2026-12-18) |
+| F6 | Low | The warning before an Assertion / Dominance tells whether the opponent still holds a base project (asked with `/preview` or `check`, without playing the move) | partly fixed (local moves no longer use it); the count is public in the log anyway; not an issue (owner 2026-12-18) |
+| F7 | Low | Seat tokens travel in URL queries (`?s=`): they end up in Cloud Run / Worker request logs and the browser history | fixed (section F7) |
 | F8 | Accepted | The caster view shows both hands live, without delay; a caster can pass information to a player | owner decision (docs/casting_plan.md section 2) |
 | F9 | Inherent | A player can run an engine or a bot next to the game (the page now has the engine and the player's own state; the fork and the sandbox already offered the same) | cannot be prevented |
 | F10 | Info | The engine bundle is public: code and card data only; it no longer carries the server's settings or storage modules | fixed in `1000258` |
@@ -48,7 +48,7 @@ Anyone can do it: a friendly game needs no account (only `POST /api/games` itsel
 
 Fix: a token bucket per seat in the service (e.g. 30 moves per 10 s, refusing with 429 beyond); batches of at most 20 moves; a cap on the actions of one turn (e.g. 300) and of a table (e.g. 5,000), after which only confirm / concede are accepted. The page never comes close to these numbers in normal play (a busy turn is 20-40 moves).
 
-### F3 (Medium): rating farming with fresh accounts
+### F3 (Medium): rating farming with fresh accounts (not an issue: owner 2026-12-18)
 
 `accounts/rating.py`: a new account starts at 0; below `FLOOR` (100) a loss costs nothing. Its opponent still gains `K x (1 - expected)` for the win. A concession counts once 4 turns are played (`MIN_RATED_TURNS`). Simulated with the real rating code (one second account that keeps losing and stays at 0):
 
@@ -62,19 +62,22 @@ Each game is about two turns per player (a few minutes). The gain flattens out, 
 
 Fix: a win against an opponent below the floor (or with fewer than N rated games) gives nothing or counts the opponent at the floor; at most a few rated games per pair of accounts per day; Turnstile on signup.
 
-### F4 (Low-Medium): free abort before turn 4
+### F4 (Low-Medium): free abort before turn 4 (fixed)
+
+Fixed (owner 2026-12-18: rated games stay rated even if conceded before turn 4): `MIN_RATED_TURNS` and its check in `LiveService._rate` are gone; a concession of a rated game is rated whenever it comes. Abandoning by agreement and an admin's end stay unrated.
+
 
 `LiveService._rate`: a game conceded before `MIN_RATED_TURNS` (4, both players together) changes no rating. The draft, the opening hand and the map are known by then. A player can concede every rated game with a weak start at no cost (the opponent loses their time too).
 
 Fix: rate an early concession once the setup is over (the draft and the opening discard done), maybe with a lower K; or count early concessions per account and rate them after the second one in a day.
 
-### F5 (Low-Medium): untimed rated games can be stalled
+### F5 (Low-Medium): untimed rated games can be stalled (not an issue: owner 2026-12-18)
 
 `LiveService.create` accepts `time_control: "none"` together with `rated: true` (tournaments too: "untimed is fine"). Nothing ends a game by itself; without clocks there is no overtime claim. A losing player stops moving and the loss is never written.
 
 Fix: a rated game must have a time control; or an inactivity rule for untimed games (the opponent may claim the win after e.g. 72 h without a move); tournaments already have admin tools to settle a match.
 
-### F6 (Low): the Assertion / Dominance warning
+### F6 (Low): the Assertion / Dominance warning (not an issue: owner 2026-12-18)
 
 `engine/turns.py` `irreversible`: the Assertion reveal and an applied Dominance are irreversible only when the opponent holds a base project (`_opponent_holds_base_project` reads the opponent's hand). `/preview` and `/actions` with `check` answer with that warning without playing the move, so a player learns "does the opponent still hold a base project?" for free.
 
@@ -83,7 +86,17 @@ The same fact follows from the public log (the opponent took one and has not pla
 Done: the page's own moves never use it (`live/local.py` sends Assertion and Dominance to the server, `1000258`): with the opponent's hand masked the page would have skipped the warning.
 To do: decide the warning from public facts only (the opponent took a base project that is not on show).
 
-### F7 (Low): seat tokens in URLs
+### F7 (Low): seat tokens in URLs (fixed)
+
+Fixed (owner 2026-12-18: "this is bad, fix it"):
+- The seat links carry the token in the fragment: `play.html?game=E7#s=<token>`. A browser never sends the fragment to a server, so it is in no request log and in no Referer.
+- `play-page.js` reads it (or `?s=` of an older link), keeps it in `localStorage` (`playToken.E7`, as before) and takes it out of the address bar at once (`history.replaceState`): not in the history, a bookmark or a copied address.
+- The page's requests send it only in `X-Seat-Token`; `api/live.py` no longer reads `?s=` (a token in the query is ignored: the request is a spectator's; `tests/test_live_service.py`).
+- The socket offers it as a subprotocol (`new WebSocket(url, ["arknova", "seat.<token>"])`, the `Sec-WebSocket-Protocol` header); the Table object answers `arknova` and refuses a socket URL with `?s=` (400; `cloudflare/test/table.test.ts`).
+- Still in a URL: the lobby socket's ticket (`/lobbies-ws?ticket=`), a short-lived signed ticket for the account's notices, not a seat token (a caster's ticket already goes over the socket).
+
+What follows was the finding:
+
 
 The seat link is `play.html?game=E7&s=<token>`, and the page sends the token in the query of `/setup`, `/state`, `/log` and the socket URL. Request logs of Cloud Run and of the Worker keep full URLs: anybody with read access to the logs can take over a seat. The browser history of a shared computer keeps it too. Cross-site Referer headers carry only the origin (the browser default `strict-origin-when-cross-origin`, no external resources on the play page).
 
@@ -160,11 +173,10 @@ Reading it:
 
 ## 5. Recommended order
 
+Owner 2026-12-18: F3, F5 and F6 are not an issue; F4 and F7 are fixed. Left:
+
 1. F1 (claimed BGA ids): verification before seeding; mark and release disputed ids.
 2. F2 (move flooding): a per-seat move budget and caps; it protects the one Cloud Run instance.
-3. F3 + F4 (rating): no gain against floor accounts, a limit per pair, rate early concessions after the setup.
-4. F5: no untimed rated games outside tournaments, or an inactivity claim.
-5. F7, F6: tokens out of URLs; the warning from public facts.
 
 Push size (24.5 KB per move) is the one cost the seat state added; if mobile data matters, push the seat state as a JSON patch against the last one, or only to a page that asked for it.
 

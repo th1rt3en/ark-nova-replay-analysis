@@ -4,16 +4,10 @@ import random
 
 import pytest
 
-from ark_nova.accounts import rating as elo
 from ark_nova.engine import map_select
 from ark_nova.engine.game import new_game
 from ark_nova.tournaments import mapproc
 from test_tournament_structure import Cup, _ok
-
-
-@pytest.fixture(autouse=True)
-def _short_rated_games(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
 
 
 POOL8 = ["1", "2", "3", "4", "5", "6", "7", "8"]

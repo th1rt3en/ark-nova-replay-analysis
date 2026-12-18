@@ -157,8 +157,8 @@ unseen for 90 s, and a tournament match has no host on the page. Instead:
   `game_id` and becomes `started`, and the casters get "TM12 has started" with their passphrase ready (section 6).
 - The wrap-up (`_note_end`) writes `result` and marks the match `finished`. A game abandoned by agreement (no result)
   puts the match back to `open`, so it can be played again.
-- The rating follows the rules of every rated game (`accounts/rating.py`; a concession before `MIN_RATED_TURNS` is
-  not rated).
+- The rating follows the rules of every rated game (`accounts/rating.py`; a concession is rated however early
+  it comes).
 - The players see their open matches on their profile (and in "Your tables" once played). The account's table list
   (`account_tables`) also records the match id.
 

@@ -3,15 +3,9 @@ every tiebreaker, recursive head-to-head, the tiebreak match that keeps a place 
 and a playoff and a determination match made from the table."""
 import pytest
 
-from ark_nova.accounts import rating as elo
 from ark_nova.tournaments import standings
 from test_tournament_stages import _seeded_cup, _series_by_label
 from test_tournament_structure import _ok
-
-
-@pytest.fixture(autouse=True)
-def _short_rated_games(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
 
 
 def R(a, b, ga, gb, per_game=False):

@@ -2,13 +2,7 @@
 player has to play with the next thing to do."""
 import pytest
 
-from ark_nova.accounts import rating as elo
 from test_tournament_structure import Cup, _ok
-
-
-@pytest.fixture(autouse=True)
-def _short_rated_games(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
 
 
 def test_the_series_chat_is_for_its_players_and_the_admins():

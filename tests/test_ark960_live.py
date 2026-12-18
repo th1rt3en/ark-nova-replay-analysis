@@ -150,9 +150,7 @@ import pytest
 @pytest.mark.parametrize("rated", [False, True])
 def test_the_usual_lobby_settings_apply_to_ark960(rated, mw, monkeypatch):
     """Friendly or rated, base game or Marine Worlds: a custom mode is created and played like every other, and only a rated game moves the ratings."""
-    from ark_nova.accounts import rating as elo
     from test_rated_games import World
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")
     g = alice.post("/api/games", json={"game_mode": "ark960", "marine_worlds": mw, "rated": rated}).json()

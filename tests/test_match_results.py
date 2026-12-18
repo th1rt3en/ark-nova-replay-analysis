@@ -4,17 +4,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from ark_nova.accounts import rating as elo
 from ark_nova.engine.state import Result
 from ark_nova.tournaments import service as tservice
 from test_matches import Tour
 
 FIELDS = {"match_id", "series_id", "game_no", "tournament_id", "tournament_name", "game_id", "players", "winner", "outcome", "replay_url", "ended_at", "recorded_at"}
-
-
-@pytest.fixture(autouse=True)
-def _short_rated_games(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
 
 
 def test_every_field_and_each_players_own_map_and_turns(monkeypatch):

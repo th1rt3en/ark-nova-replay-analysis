@@ -25,7 +25,7 @@ const P = S.play;
 // ---- live play ---------------------------------------------------------------------------------------------------------------------------
 // The server keeps the game (the Table Durable Object) and pushes a view + the seat's legal actions after every move; the page draws them with the same code as the fork and
 // turns a click into one of the legal actions, which it posts. A step is a pushed state; the latest one is the position. The game id and the seat token come from the url
-// (`play.html?game=E12&s=<token>`; no token = a spectator).
+// (`play.html?game=E12#s=<token>`, the token in the fragment; no token = a spectator).
 // ---- the clocks (time control): the server sends the time left at one moment and who runs; the page counts down by itself ----------------------------------------
 function setClock(c) {
   if (!c) return;
@@ -102,8 +102,7 @@ export function studyBar(bar, act) {                                        // t
   bar.append(ok);
 }
 async function reloadStart() {                                              // the game has just started: the map (hidden until now) and the state of the seat
-  const q = P.token ? '?s=' + encodeURIComponent(P.token) : '';
-  const [setup, state] = await Promise.all([playApi('/setup' + q), playApi('/state' + q)]).catch(() => [null, null]);
+  const [setup, state] = await Promise.all([playApi('/setup'), playApi('/state')]).catch(() => [null, null]);
   if (!setup || !state || !setup.ok || !state.ok) return;
   setStudy(setup.body.study);
   setClock(setup.body.clock);
@@ -119,7 +118,7 @@ async function reloadStart() {                                              // t
 }
 const onStarted = () => { if (!P.started) { P.started = true; reloadStart(); } else refreshClock(); };
 async function refreshClock() {
-  const r = await playApi('/setup' + (P.token ? '?s=' + encodeURIComponent(P.token) : '')).catch(() => null);
+  const r = await playApi('/setup').catch(() => null);
   if (r && r.ok && r.body.clock) setClock(r.body.clock);
 }
 export const firstPlayerText = () => (S.replay.players && S.replay.players[0] ? S.replay.players[0].name + ' plays first. ' : '');
@@ -136,18 +135,18 @@ export function playStep(p, index) {
 export async function playLoad() {
   P.id = params.get('game');
   if (!/^E\d+$/.test(P.id || '')) { location.replace('/play.html'); return null; }
-  P.token = params.get('s');
+  P.token = window.PLAY_TOKEN || null;                                   // (play-page.js took it out of the address: #s= of the seat link, kept in localStorage)
   if (!P.token) {                                                      // a game between accounts: the seat belongs to the logged-in account, whose page asks the server for the key (kept in memory only)
     const mine = await fetch('/api/games/' + P.id + '/seat', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (mine && mine.token) P.token = mine.token;
   }
   else try { localStorage.setItem('playToken.' + P.id, P.token); } catch (e) { /* no storage */ }
   if (!P.token) try { P.token = localStorage.getItem('playToken.' + P.id); } catch (e) { /* no storage */ }       // (a seat link of an older game, opened before)
-  const setup = await playApi('/setup' + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
+  const setup = await playApi('/setup');
   if (!setup.ok && (setup.status === 404 || setup.status === 410)) { location.replace('/end.html?game=' + encodeURIComponent(P.id)); return null; }       // the table is gone: it ended and was exported (410: cancelled by an engine release)
   if (!setup.ok) throw new Error(setup.body.message || 'no such game');
   if (['finished', 'conceded', 'abandoned'].includes(setup.body.status)) { location.replace('/end.html?game=' + encodeURIComponent(P.id)); return null; }
-  const state = await playApi('/state' + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
+  const state = await playApi('/state');
   if (!state.ok) throw new Error(state.body.message || 'the game could not be read');
   P.seat = setup.body.seat;
   P.version = state.body.version;
@@ -160,7 +159,7 @@ export async function playLoad() {
   P.replayOnTimeout = !!setup.body.replay_on_timeout;                     // (the tournament's time-out policy lets the player ask for a replay)
   P.started = P.status !== 'waiting';
   let saved = [];                                                      // the log of the moves before this page was opened: the server has it, each line as this viewer reads it
-  const logRes = await playApi('/log' + (P.token ? '?s=' + encodeURIComponent(P.token) : '')).catch(() => null);
+  const logRes = await playApi('/log').catch(() => null);
   if (logRes && logRes.ok && Array.isArray(logRes.body.log)) saved = logRes.body.log;
   saved = (Array.isArray(saved) ? saved : []).filter((e) => e && typeof e.label === 'string' && e.version < state.body.version);
   const past = saved.flatMap((e) => (mapRevealLabels(e.label) ? mapRevealLabels(e.label).map((label) => ({ label, subNext: false })) : logLines(e))          // (a move's lines one by one when it was shown so live, live-lines.js)
@@ -188,7 +187,7 @@ async function fillGap(p) {
   let target = p, log = null;
   try {
     for (let tries = 0; tries < 3; tries++) {
-      const r = await playApi('/log' + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
+      const r = await playApi('/log');
       if (r.ok && Array.isArray(r.body.log)) log = r.body.log;
       if (!P.pendingPush || P.pendingPush.version <= target.version) break;          // (no newer view came while reading: this log is recent enough)
       target = P.pendingPush; P.pendingPush = null;                                   // (a newer view came: fill up to it, with a log read after it came)
@@ -245,7 +244,7 @@ export function pushLive(p) {
   $('jump').max = S.replay.steps.length - 1;
   S.forkBusy = false;
   if ((!S.replay.maps || S.replay.maps.length < 2) && p.view.players[0].map_id) {            // the maps have just been chosen: the page gets them (and the cards)
-    playApi('/setup' + (P.token ? '?s=' + encodeURIComponent(P.token) : '')).then((r) => {
+    playApi('/setup').then((r) => {
       if (r.ok && r.body.maps.length) { Object.assign(S.replay, { maps: r.body.maps, map_names: r.body.map_names, map_images: r.body.map_images, map_views: r.body.map_views, cards: r.body.cards, base_projects: r.body.base_projects }); go(S.replay.steps.length - 1); }
     });
   }
@@ -301,7 +300,7 @@ export async function playConnect() {
   let base = '';
   try { const cfg = await (await fetch('/api/live/config')).json(); base = cfg.ws_base || ''; if (P.seat !== null && P.seat !== undefined) startEngine(cfg.engine_bundle); } catch (e) { /* no config: poll */ }
   const open = () => {
-    const ws = new WebSocket(base + '/ws/' + P.id + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
+    const ws = P.token ? new WebSocket(base + '/ws/' + P.id, ['arknova', 'seat.' + P.token]) : new WebSocket(base + '/ws/' + P.id);   // (the seat token as a subprotocol, never in the URL: security audit F7)
     P.socket = ws;
     let ping = null;
     ws.onopen = () => { P.backoff = 1000; ping = setInterval(() => { try { ws.send('ping'); } catch (e) { /* closed */ } }, 25000); };
@@ -310,7 +309,7 @@ export async function playConnect() {
   };
   if (base) { open(); return; }
   P.poll = setInterval(async () => {                                      // (no socket server configured: ask every 2 seconds)
-    const r = await playApi('/state' + (P.token ? '?s=' + encodeURIComponent(P.token) : '')).catch(() => null);
+    const r = await playApi('/state').catch(() => null);
     if (r && r.ok) { if (r.body.version > P.version) pushLive(r.body); else if (r.body.status && r.body.status !== P.status) { const was = P.status; P.status = r.body.status; render(); if (was === 'waiting') onStarted(); else if (P.status === 'playing') refreshClock(); } }
     const lobby = await playApi('').catch(() => null);                      // (and the names of the seats, which a socket would push)
     if (lobby && lobby.ok) {
@@ -516,7 +515,7 @@ const localHooks = {
   confirmed: (body) => { if (body.view && body.view.clock) setClock(body.view.clock); },
   resync: async (body) => {                                                  // the server refused a move shown already, or its position differs: its position is shown
     let sb = body && body.view ? body : null;
-    if (!sb) { const r = await playApi('/state' + (P.token ? '?s=' + encodeURIComponent(P.token) : '')).catch(() => null); sb = r && r.ok && r.body.view ? r.body : null; }
+    if (!sb) { const r = await playApi('/state').catch(() => null); sb = r && r.ok && r.body.view ? r.body : null; }
     const steps = S.replay.steps, cut = sb ? steps.findIndex((st) => st.version >= sb.version) : -1;
     if (!sb || cut === 0) { location.reload(); return; }
     if (cut > 0) steps.splice(cut);                                          // (the steps of the server's version and later: the page's own, made again from the server's)

@@ -1,7 +1,7 @@
 """Caster registrations (docs/casting_plan.md, section 5): casters register for a tournament match or series, admins approve, at most 4 approved per match."""
 from fastapi.testclient import TestClient
 
-from test_matches import Tour, _short_rated_games  # noqa: F401  (the fixture applies here too)
+from test_matches import Tour
 
 AT = "2026-12-12T10:00:00"
 

@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from ark_nova.accounts import rating as elo
 from ark_nova.api.main import create_app
 from ark_nova.config import Settings
 from ark_nova.engine.state import Result
@@ -62,11 +61,6 @@ class Tour(World):
         r = players[seat].c.post(f"/api/games/{gid}/concede", headers=players[seat].h, json={})
         assert r.status_code == 200, r.text
         self.service.wrap_up(gid)
-
-
-@pytest.fixture(autouse=True)
-def _short_rated_games(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
 
 
 def test_only_an_admin_creates_and_an_admin_cannot_put_themselves_in():

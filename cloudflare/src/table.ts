@@ -22,7 +22,7 @@
 //   POST /rewind     {to_version, snapshot: {state}, views?, engine_version?, message?}: an admin's force undo (docs/admin_games_plan.md): the actions, steps and request
 //                    ids after `to_version` are deleted, `snapshot` is the state at it, `views` replace the stored ones, `engine_version` moves the table to another
 //                    engine (to_version = the version: nothing is deleted, the move of a tournament game to a new engine); then `message` goes to every socket
-// The WebSocket is `GET /ws?s=<seat token>` (no token: a spectator), or `GET /ws?cast=1` for a caster (docs/casting_plan.md 7.2): such a socket gets nothing until its
+// The WebSocket is `GET /ws` with the subprotocols `arknova, seat.<seat token>` (no token: a spectator; the token never goes in the URL, which ends up in logs: security audit F7), or `GET /ws?cast=1` for a caster (docs/casting_plan.md 7.2): such a socket gets nothing until its
 // first message is a valid cast ticket ({type: "ticket", ticket}, never in the URL), is closed when it shows none within 5 s, and is closed before any send once its ticket
 // has expired (the page sends a fresh one over the socket). It gets both seat views without their options (`casterState`, made from the stored rows "0" and "1" when
 // a caster socket is open: no view of its own is stored, so a game nobody casts costs nothing more). The seats and the casters get {type: "casters", names, watch}: who
@@ -36,6 +36,8 @@ import { sha256Hex, timingSafeEqual, verifyCastTicket } from "./auth";
 
 export const FINAL_STATUSES = ["finished", "conceded", "abandoned", "error"];
 const ROLES = ["0", "1", "spectator"];
+export const PROTOCOL = "arknova";                                            // (the WebSocket subprotocol the page offers; the seat token is a second one, `seat.<token>`)
+export const SEAT_PROTOCOL_PREFIX = "seat.";
 const CAST_HELLO_MS = 5000;                                                      // a caster socket must show its ticket within this
 
 // The live cursor's fixed shape (security review S6): x / y in the 1920-px layout, a target from a fixed list of kinds with a short id.
@@ -329,7 +331,9 @@ export class Table extends DurableObject<Env> {
             await this.armAlarm(Date.now() + CAST_HELLO_MS);
             return new Response(null, { status: 101, webSocket: pair[0] });
         }
-        const token = url.searchParams.get("s");
+        if (url.searchParams.has("s")) throw new HttpError(400, "the seat token goes in the Sec-WebSocket-Protocol header, never in the URL");   // (security audit F7: URLs end up in logs)
+        const offered = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map((x) => x.trim()).filter(Boolean);
+        const token = (offered.find((x) => x.startsWith(SEAT_PROTOCOL_PREFIX)) || "").slice(SEAT_PROTOCOL_PREFIX.length) || null;
         let role = "spectator";
         if (token) {
             const h = await sha256Hex(token);
@@ -340,7 +344,8 @@ export class Table extends DurableObject<Env> {
         this.ctx.acceptWebSocket(pair[1], [role]);
         pair[1].send(this.hello(role));
         if (role !== "spectator" && this.casterNames().length) pair[1].send(this.castersMessage());
-        return new Response(null, { status: 101, webSocket: pair[0] });
+        // (a browser fails the socket unless the answer names one of the protocols it offered: the page offers `arknova` next to the token)
+        return new Response(null, { status: 101, webSocket: pair[0], headers: offered.includes(PROTOCOL) ? { "Sec-WebSocket-Protocol": PROTOCOL } : {} });
     }
 
     private hello(role: string): string {

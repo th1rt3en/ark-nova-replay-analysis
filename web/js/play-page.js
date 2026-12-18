@@ -111,7 +111,7 @@
       $('lobbytitle').textContent = 'Game ' + g.game_id;
       $('lobbytext').textContent = 'Open your link, then send the other one to your opponent. Each link is a seat: do not share your own. Who plays first is drawn at random.';
       const me = g.creator_seat || 0;                                   // the creator's seat is drawn: either player may be the first one
-      const mine = base + '&s=' + encodeURIComponent(g.tokens[me]), theirs = base + '&s=' + encodeURIComponent(g.tokens[1 - me]);
+      const mine = base + '#s=' + encodeURIComponent(g.tokens[me]), theirs = base + '#s=' + encodeURIComponent(g.tokens[1 - me]);   // (in the fragment: never sent to a server, so never in a log: security audit F7)
       const box = $('links');
       const row = (title, url, open) => {
         const d = document.createElement('div'); d.className = 'lobbyrow';
@@ -130,9 +130,19 @@
     return;
   }
   if (!/^E\d+$/.test(game)) { location.replace('/play.html'); return; }
-  let token = params.get('s');
-  if (token) store('playToken.' + game, token); else token = store('playToken.' + game);
-  const setup = await api('/' + game + '/setup' + (token ? '?s=' + encodeURIComponent(token) : ''), undefined, token);
+  // The seat token comes in the fragment of a seat link (#s=..., older links: ?s=...). It is kept in this browser and taken out of the address bar at once, so it is not
+  // in the history, a bookmark or a copied address, and the page's own requests carry it only in the X-Seat-Token header (security audit F7).
+  const hashParams = new URLSearchParams(location.hash.slice(1));
+  const linked = hashParams.get('s') || params.get('s');
+  let token = linked;
+  if (token) {
+    store('playToken.' + game, token);
+    hashParams.delete('s'); params.delete('s');
+    const rest = hashParams.toString();
+    history.replaceState(history.state, '', location.pathname + '?' + params.toString() + (rest ? '#' + rest : ''));
+  } else token = store('playToken.' + game);
+  window.PLAY_TOKEN = linked || null;                                    // (play.js reads it, the address no longer has it; without a link it asks the account's seat first, then localStorage)
+  const setup = await api('/' + game + '/setup', undefined, token);
   if (!setup.ok && setup.status === 404) { location.replace('/end.html?game=' + game); return; }     // the table is gone: it ended and was exported (the end page says so when there never was one)
   if (!setup.ok) { $('lobbytitle').textContent = setup.status === 0 ? 'No connection' : 'No such game'; $('lobbytext').textContent = setup.body.message || 'Check the link.'; show(); return; }
   const info = setup.body;

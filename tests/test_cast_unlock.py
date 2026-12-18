@@ -5,7 +5,6 @@ from fastapi.testclient import TestClient
 from ark_nova.live.lobbies import make_ticket
 from ark_nova.tournaments import cast as castmod
 from test_cast_registrations import AT, Cast
-from test_matches import _short_rated_games  # noqa: F401
 
 
 class Live(Cast):

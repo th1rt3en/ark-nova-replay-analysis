@@ -5,14 +5,8 @@ from collections import Counter
 
 import pytest
 
-from ark_nova.accounts import rating as elo
 from ark_nova.tournaments import brackets
 from test_tournament_structure import Cup, _ok
-
-
-@pytest.fixture(autouse=True)
-def _short_rated_games(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
 
 
 def _pairs(items):

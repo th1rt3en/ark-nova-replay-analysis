@@ -3,14 +3,8 @@ downstream rule (a series that has not started gets the right player, a started 
 annulled results, a reserve, a new draw, deadlines per series, the overdue list and the reminders sent once."""
 import pytest
 
-from ark_nova.accounts import rating as elo
 from test_tournament_stages import _seeded_cup, _series_by_label
 from test_tournament_structure import Cup, _ok
-
-
-@pytest.fixture(autouse=True)
-def _short_rated_games(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
 
 
 def _open_match(w, sid):

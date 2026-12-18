@@ -898,8 +898,8 @@ class LiveService:
         return res.winner
 
     def _rate(self, game_id: str, kept: dict) -> None:
-        """The ratings of a rated game that has ended: the winner (a draw counts half) by the scores, the loser of a concession or of overtime. A concession before MIN_RATED_TURNS turns were
-        played, a game without two different accounts, an abandoned or a friendly game: nothing changes. Written once (the store refuses a game that is already rated)."""
+        """The ratings of a rated game that has ended: the winner (a draw counts half) by the scores, the loser of a concession (however early: owner 2026-12-18) or of overtime. A game without
+        two different accounts, an abandoned or a friendly game: nothing changes. Written once (the store refuses a game that is already rated)."""
         cfg = kept.get("config") or {}
         if not cfg.get("rated") or self.ratings is None:
             return
@@ -909,8 +909,6 @@ class LiveService:
         c = self._load(game_id, fresh=True)
         res = c.state.result
         if res is None:
-            return
-        if kept["status"] == "conceded" and c.state.turn < elo.MIN_RATED_TURNS:
             return
         won = self.winner_seat(cfg, res)                                   # (a tournament's true tie is rated as the second player's win, owner 2026-12-12)
         score_a = 0.5 if won is None else (1.0 if won == 0 else 0.0)

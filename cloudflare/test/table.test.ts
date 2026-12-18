@@ -3,6 +3,12 @@ import { describe, expect, it } from "vitest";
 import { hmacHex, sha256Hex, sign } from "../src/auth";
 import { checkCursor, cursorAllowed } from "../src/table";
 
+// A socket as the page opens it: "?s=<token>" in a test becomes the subprotocols `arknova, seat.<token>` (the token is never in the URL: security audit F7).
+const wsInit = (q: string): [string, RequestInit] => {
+    const tok = /^\?s=(.*)$/.exec(q);
+    return tok ? ["http://table/ws", { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "arknova, seat." + tok[1] } }] : ["http://table/ws" + q, { headers: { Upgrade: "websocket" } }];
+};
+
 let counter = 0;
 const newTable = () => env.TABLE.get(env.TABLE.idFromName("T" + ++counter + "-" + Math.random()));
 const call = async (stub: DurableObjectStub, method: string, path: string, body?: unknown) => {
@@ -90,7 +96,7 @@ describe("the Table Durable Object", () => {
     it("pushes to each socket its own view only, and refuses an unknown token", async () => {
         const stub = await created("seat-zero", "seat-one");
         const open = async (q: string) => {
-            const res = await stub.fetch("http://table/ws" + q, { headers: { Upgrade: "websocket" } });
+            const res = await stub.fetch(...wsInit(q));
             if (res.status !== 101) return { status: res.status, ws: null, inbox: [] as any[] };
             const ws = res.webSocket!;
             const inbox: any[] = [];
@@ -114,7 +120,7 @@ describe("the Table Durable Object", () => {
     it("an admin's rewind deletes the moves after a version, stores the new position and engine, and tells every socket (docs/admin_games_plan.md)", async () => {
         const stub = await created("seat-zero", "seat-one");
         for (let v = 0; v < 5; v++) await call(stub, "POST", "/append", move(v, "r" + v, v === 2 ? { snapshot: { state: { s: 3 } } } : {}));
-        const res = await stub.fetch("http://table/ws?s=seat-zero", { headers: { Upgrade: "websocket" } });
+        const res = await stub.fetch(...wsInit("?s=seat-zero"));
         const ws = res.webSocket!, inbox: any[] = [];
         ws.accept();
         ws.addEventListener("message", (e: MessageEvent) => { inbox.push(JSON.parse(e.data as string)); });
@@ -135,9 +141,23 @@ describe("the Table Durable Object", () => {
         expect(inbox.filter((m) => m.type === "admin").map((m) => m.what)).toEqual(["rewind", "pause"]);
     });
 
+    it("takes the seat token from the WebSocket subprotocols, never from the URL (security audit F7)", async () => {
+        const stub = await created("seat-zero", "seat-one");
+        expect((await stub.fetch("http://table/ws?s=seat-zero", { headers: { Upgrade: "websocket" } })).status).toBe(400);
+        const res = await stub.fetch(...wsInit("?s=seat-zero"));
+        expect(res.status).toBe(101);
+        expect(res.headers.get("Sec-WebSocket-Protocol")).toBe("arknova");
+        const ws = res.webSocket!, inbox: any[] = [];
+        ws.accept();
+        ws.addEventListener("message", (e: MessageEvent) => { inbox.push(JSON.parse(e.data as string)); });
+        await new Promise((r) => setTimeout(r, 20));
+        expect(inbox[0].type).toBe("state");
+        expect((await stub.fetch("http://table/ws", { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "arknova, seat.nope" } })).status).toBe(403);
+    });
+
     it("pushes a proposal to abandon to every socket", async () => {
         const stub = await created("seat-zero", "seat-one");
-        const res = await stub.fetch("http://table/ws?s=seat-one", { headers: { Upgrade: "websocket" } });
+        const res = await stub.fetch(...wsInit("?s=seat-one"));
         const ws = res.webSocket!;
         const inbox: any[] = [];
         ws.accept();
@@ -236,7 +256,7 @@ describe("the caster sockets (docs/casting_plan.md 7.2)", () => {
         return stub;
     }
     const open = async (stub: DurableObjectStub, q: string) => {
-        const ws = (await stub.fetch("http://table/ws" + q, { headers: { Upgrade: "websocket" } })).webSocket!;
+        const ws = (await stub.fetch(...wsInit(q))).webSocket!;
         const inbox: any[] = [], closed: number[] = [];
         ws.accept();
         ws.addEventListener("message", (e: MessageEvent) => { if (e.data !== "pong") inbox.push(JSON.parse(e.data as string)); });

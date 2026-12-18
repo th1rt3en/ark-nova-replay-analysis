@@ -1,5 +1,5 @@
 // The Worker: the front door of live.<domain> (docs/live_game_plan.md, 3 and 3.5).
-//   /ws/E12?s=<seat token>            -> the Table Durable Object of E12 (WebSocket)
+//   /ws/E12 (subprotocols arknova, seat.<token>) -> the Table Durable Object of E12 (WebSocket)
 //   /internal/table/E12/<route>       -> the same object's internal routes, only with a valid signature of Cloud Run
 //   /internal/counter/<next|ensure>   -> the id counter, same rule
 //   /lobbies-ws?ticket=<ticket>       -> the Lobbies Durable Object's WebSocket (pushes; the ticket is made by Cloud Run, see auth.ts verifyTicket)

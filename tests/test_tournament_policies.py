@@ -5,16 +5,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from ark_nova.accounts import rating as elo
 from ark_nova.engine.state import Result
 from ark_nova.live import service as lservice
 from ark_nova.tournaments import mapproc, templates
 from test_matches import Tour
-
-
-@pytest.fixture(autouse=True)
-def _short_rated_games(monkeypatch):
-    monkeypatch.setattr(elo, "MIN_RATED_TURNS", 0)
 
 
 def test_bad_policies_are_refused_and_the_defaults_are_not_stored():

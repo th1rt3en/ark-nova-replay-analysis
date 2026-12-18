@@ -43,14 +43,14 @@ def main() -> None:
         client.post(f"/api/games/{live_id}/join", headers=p.h, json={"name": ["Ann", "Bob"][i]})
     _play(live_players, 6, random.Random(5))
     for i, p in enumerate(live_players):
-        print(f"running game {live_id}, seat {i + 1}: http://localhost:{args.port}/play.html?game={live_id}&s={p.token}")
+        print(f"running game {live_id}, seat {i + 1}: http://localhost:{args.port}/play.html?game={live_id}#s={p.token}")
     print(f"spectator: http://localhost:{args.port}/play.html?game={live_id}")
     pick = client.post("/api/games", json={"game_mode": "original"}).json()                # a game whose players still have to choose their maps
     from test_live_service import Player
     pick_players = [Player(client, pick["game_id"], t, random.Random(1)) for t in pick["tokens"]]
     for i, p in enumerate(pick_players):
         client.post(f"/api/games/{pick['game_id']}/join", headers=p.h, json={"name": ["Cy", "Di"][i]})
-        print(f"map choice {pick['game_id']}, seat {i + 1}: http://localhost:{args.port}/play.html?game={pick['game_id']}&s={p.token}")
+        print(f"map choice {pick['game_id']}, seat {i + 1}: http://localhost:{args.port}/play.html?game={pick['game_id']}#s={p.token}")
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 
