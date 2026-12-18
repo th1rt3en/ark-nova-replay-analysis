@@ -479,18 +479,23 @@ export async function playLive(action) {
   S.forkBusy = true;
   renderForkMoves();
   const last = S.replay.steps[S.replay.steps.length - 1];
+  const send = (check) => playApi('/actions', { version: last.version, action: { player: action.player, kind: action.kind, args: action.args }, request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)),
+                                               ...(check ? { check: true, check_irreversible: !S.irrRun } : {}) });          // (S.irrRun: the rest of a "Draw all from deck" run of a bonus's cards, asked once for the first card; action-bar.js `drawAllBonusCards`)
+  const refused = (r) => new Error(r.status === 409 ? 'Another move got in first: look at the new position.' : r.body.message || 'that move cannot be played');
   try {
-    const ask = await playApi('/preview', { version: last.version, action: { player: action.player, kind: action.kind, args: action.args } });
-    if (!ask.ok) throw new Error(ask.status === 409 ? 'Another move got in first: look at the new position.' : ask.body.message || 'that move cannot be played');
-    if (!(await confirmTokens(ask.body))) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played)
-    if (ask.body.irreversible && !S.irrRun) {          // (S.irrRun: the rest of a "Draw all from deck" run of a bonus's cards, asked once for the first card; action-bar.js `drawAllBonusCards`)
-      S.forkBusy = false;
-      const ok = await warnIrreversible(ask.body.reason);
-      if (!ok) { S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played, action-bar.js `tickSole` / fork.js `t1Bar` keep nothing for it)
-      S.forkBusy = true;
+    let done = await send(true);                                             // one request: the move is played at once unless the player must be asked first (changelog 173; it was /preview, then /actions)
+    if (!done.ok) throw refused(done);
+    if (done.body.needs_confirm) {                                           // (nothing was played: ask, then send it again without the check)
+      if (!(await confirmTokens(done.body))) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played)
+      if (done.body.irreversible && !S.irrRun) {
+        S.forkBusy = false;
+        const ok = await warnIrreversible(done.body.reason);
+        if (!ok) { S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played, action-bar.js `tickSole` / fork.js `t1Bar` keep nothing for it)
+        S.forkBusy = true;
+      }
+      done = await send(false);
+      if (!done.ok) throw refused(done);
     }
-    const done = await playApi('/actions', { version: last.version, action: { player: action.player, kind: action.kind, args: action.args }, request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)) });
-    if (!done.ok) throw new Error(done.status === 409 ? 'Another move got in first: look at the new position.' : done.body.message || 'that move cannot be played');
     S.forkBusy = false;
     pushLive(done.body);
   } catch (err) {

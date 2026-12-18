@@ -483,3 +483,41 @@ def test_both_simultaneous_moves_sent_at_once_go_in(monkeypatch):
     assert keeper.state(game_id)["version"] == 2
     _, _, cold = _app(keeper)
     assert cold._load(game_id, fresh=True).version == 2
+
+
+def test_a_checked_move_asks_only_when_the_preview_would_have_and_answers_with_the_stored_view():
+    """The play page sends one request per move (`check: true`) instead of /preview then /actions; the keeper gets one call per move (the clocks ride along)."""
+    client, keeper, service = _app()
+    made = client.post("/api/games", json={"marine_worlds": False, "time_control": {"start": 600, "increment": 30}}).json()
+    game_id, rng = made["game_id"], random.Random(5)
+    players = [Player(client, game_id, t, rng) for t in made["tokens"]]
+    _join_both(client, game_id, players)
+    calls = []
+    real_view, real_config = keeper.view, keeper.update_config
+    keeper.view = lambda *a: calls.append("view") or real_view(*a)
+    keeper.update_config = lambda *a: calls.append("config") or real_config(*a)
+    asked = played = 0
+    for _ in range(400):
+        views = [p.state() for p in players]
+        movers = [(p, v) for p, v in zip(players, views) if v.get("decision")]
+        if not movers or (asked >= 1 and played > 40):
+            break
+        p, v = movers[0]
+        plain = [a for a in v["decision"]["actions"] if a["kind"] not in ("undo_last", "restart_turn", "concede")] or v["decision"]["actions"]
+        act = rng.choice(plain)
+        act = {k: act[k] for k in ("player", "kind", "args")}
+        pre = client.post(f"/api/games/{game_id}/preview", headers=p.h, json={"version": v["version"], "action": act}).json()
+        calls.clear()
+        r = client.post(f"/api/games/{game_id}/actions", headers=p.h, json={"version": v["version"], "action": act, "request_id": f"c{played}{asked}", "check": True}).json()
+        if pre["irreversible"] or pre["ignore_token"] or pre["icon_token"]:
+            assert r["needs_confirm"] and r["irreversible"] == pre["irreversible"] and keeper.state(game_id)["version"] == v["version"]          # (asked, nothing played)
+            asked += 1
+            r = client.post(f"/api/games/{game_id}/actions", headers=p.h, json={"version": v["version"], "action": act, "request_id": f"d{played}{asked}"}).json()
+        else:
+            assert not r.get("needs_confirm")
+        assert r["version"] == v["version"] + 1 and "view" in r
+        assert {k: x for k, x in r.items() if k not in ("duplicate", "status")} == real_view(game_id, str(act["player"]))          # (the view the keeper stored, without asking it again)
+        assert "view" not in calls and "config" not in calls, calls                               # (append only)
+        assert keeper.state(game_id)["config"]["clock"] == service._cache[game_id].clock              # (the clocks reached the keeper with the move)
+        played += 1
+    assert asked >= 1 and played > 40

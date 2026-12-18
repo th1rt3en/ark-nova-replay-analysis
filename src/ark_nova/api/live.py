@@ -161,7 +161,7 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
                 raise IllegalMove("send {version, action, request_id}", 422)
         except LiveError as e:
             return _map(e)
-        return await run(service.move, game_id, token_of(request, body) or "", version, action, body.get("request_id"))
+        return await run(service.move, game_id, token_of(request, body) or "", version, action, body.get("request_id"), bool(body.get("check")), body.get("check_irreversible", True) is not False)
 
     @app.post("/api/games/{game_id}/timeout")
     async def timeout(game_id: str, request: Request):

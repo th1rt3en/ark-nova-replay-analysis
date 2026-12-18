@@ -48,6 +48,14 @@ describe("the Table Durable Object", () => {
         expect((await call(stub, "POST", "/config", {})).status).toBe(422);
     });
 
+    it("merges a config patch sent with a move (the clocks), and a retried move changes nothing", async () => {
+        const stub = await created();
+        expect((await call(stub, "POST", "/append", move(0, "c1", { config_patch: { clock: { ms: [100, 200] } } }))).body.version).toBe(1);
+        expect((await call(stub, "GET", "/state")).body.config).toEqual({ seed: 7, maps: ["1", "2"], clock: { ms: [100, 200] } });
+        await call(stub, "POST", "/append", move(0, "c1", { config_patch: { clock: { ms: [1, 2] } } }));
+        expect((await call(stub, "GET", "/state")).body.config.clock).toEqual({ ms: [100, 200] });
+    });
+
     it("repeats the stored answer for a request id it already has", async () => {
         const stub = await created();
         await call(stub, "POST", "/append", move(0, "same"));

@@ -83,7 +83,7 @@ class FakeKeeper:
                 "snapshot": {"version": since, "state": copy.deepcopy(t.snapshots[since])} if t.snapshots else None,
                 "actions": [{"n": n, "action": copy.deepcopy(a)} for n, a, _ in t.actions if n > since]}
 
-    def append(self, table_id, expected_version, request_id, action, step, views, snapshot=None, status=None, end_reason=None, registry_event=None) -> dict:
+    def append(self, table_id, expected_version, request_id, action, step, views, snapshot=None, status=None, end_reason=None, registry_event=None, config_patch=None) -> dict:
         with self._lock:
             t = self._get(table_id)
             if request_id in t.requests:
@@ -96,6 +96,8 @@ class FakeKeeper:
             t.actions.append((n, copy.deepcopy(action), request_id))
             t.steps.append((n, copy.deepcopy(step)))
             self._store_views(t, views, n)
+            if config_patch:
+                t.config.update(copy.deepcopy(config_patch))                    # (the clocks, stored with the move: cloudflare/src/table.ts `append`)
             if snapshot is not None:
                 t.snapshots[n] = copy.deepcopy(snapshot)
             t.requests[request_id] = n

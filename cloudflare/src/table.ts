@@ -9,7 +9,7 @@
 //   POST /config     {patch}: merge keys into the stored config (the maps and the viewer header once the players have chosen their maps; `abandon` = the proposal to
 //                    abandon and the cooldowns, which is also pushed to the sockets as {type: "abandon"})
 //   GET  /state      latest snapshot + the actions since, the game row, the seat hashes                      what Cloud Run folds to get the state
-//   POST /append     {expected_version, request_id, action, step, views, snapshot?, status?, end_reason?, registry_event?}
+//   POST /append     {expected_version, request_id, action, step, views, snapshot?, status?, end_reason?, registry_event?, config_patch?}
 //   GET  /view?seat= the latest stored view of 0 | 1 | spectator
 //   GET  /request?id= the version a request id was appended at (a retry after a lost answer asks this), 404 when it is not known
 //   POST /seat       {seat, name}                                                                            a player took a seat
@@ -247,6 +247,9 @@ export class Table extends DurableObject<Env> {
             this.sql.exec("INSERT INTO actions (n, action, request_id, at) VALUES (?, ?, ?, ?)", n, JSON.stringify(body.action), body.request_id, now);
             this.sql.exec("INSERT INTO steps (n, step) VALUES (?, ?)", n, JSON.stringify(body.step ?? null));
             this.storeViews(body.views, n);
+            if (body.config_patch && typeof body.config_patch === "object") {          // (keys merged into the config with the move, e.g. the clocks: one call from Cloud Run instead of /append + /config)
+                this.sql.exec("UPDATE game SET config = ? WHERE id = 1", JSON.stringify({ ...JSON.parse(g.config), ...body.config_patch }));
+            }
             if (body.snapshot) this.sql.exec("INSERT OR REPLACE INTO snapshots (version, state) VALUES (?, ?)", n, JSON.stringify(body.snapshot.state));
             this.sql.exec("INSERT INTO requests (request_id, version) VALUES (?, ?)", body.request_id, n);
             this.sql.exec("UPDATE game SET version = ? WHERE id = 1", n);

@@ -56,7 +56,7 @@ class Keeper(Protocol):
     def state(self, table_id: str) -> dict: ...
     def update_config(self, table_id: str, patch: dict) -> None: ...
     def append(self, table_id: str, expected_version: int, request_id: str, action: Any, step: Any, views: dict, snapshot: Any = None, status: str | None = None,
-               end_reason: str | None = None, registry_event: dict | None = None) -> dict: ...
+               end_reason: str | None = None, registry_event: dict | None = None, config_patch: dict | None = None) -> dict: ...          # (config_patch: merged into the config with the move, e.g. the clocks)
     def view(self, table_id: str, role: str) -> dict: ...
     def request_result(self, table_id: str, request_id: str) -> int | None: ...
     def seat(self, table_id: str, seat: int, name: str) -> list: ...
@@ -145,9 +145,10 @@ class HttpKeeper:
     def state(self, table_id) -> dict:
         return self._call("GET", self._t(table_id, "/state"), retry=True)
 
-    def append(self, table_id, expected_version, request_id, action, step, views, snapshot=None, status=None, end_reason=None, registry_event=None) -> dict:
+    def append(self, table_id, expected_version, request_id, action, step, views, snapshot=None, status=None, end_reason=None, registry_event=None, config_patch=None) -> dict:
         body = {"expected_version": expected_version, "request_id": request_id, "action": action, "step": step, "views": views,
-                "snapshot": {"state": snapshot} if snapshot is not None else None, "status": status, "end_reason": end_reason, "registry_event": registry_event}
+                "snapshot": {"state": snapshot} if snapshot is not None else None, "status": status, "end_reason": end_reason, "registry_event": registry_event,
+                "config_patch": config_patch}
         return self._call("POST", self._t(table_id, "/append"), {k: v for k, v in body.items() if v is not None}, retry=True)       # (the request id makes a retry safe)
 
     def view(self, table_id, role) -> dict:

@@ -374,9 +374,14 @@ class LiveService:
             raise IllegalMove(str(e), 422)
         except NotImplementedError:
             raise EngineStopped("game stopped, please report", 503)
-        reason = turns.irreversible(c.state, act, new) if c.state.phase in turns.PLAYING and act.kind not in ("confirm_turn", "undo_last", "restart_turn") \
-            and act.player == (c.state.checkpoint or {}).get("seat", c.state.active_player) else ""          # (only the player who can take moves back is warned: the turn's player, in a break the one whose income it is)
-        return {"irreversible": bool(reason), "reason": reason, "ignore_token": fork.ignore_token_info(c.state, act, new), "icon_token": fork.icon_token_info(c.state, act, new)}
+        return self._warnings(c.state, act, new)
+
+    @staticmethod
+    def _warnings(state: GameState, act: Action, new: GameState) -> dict:
+        """What the page asks the player before the move: it cannot be taken back, it spends the Ignore token, it spends the icon token."""
+        reason = turns.irreversible(state, act, new) if state.phase in turns.PLAYING and act.kind not in ("confirm_turn", "undo_last", "restart_turn") \
+            and act.player == (state.checkpoint or {}).get("seat", state.active_player) else ""          # (only the player who can take moves back is warned: the turn's player, in a break the one whose income it is)
+        return {"irreversible": bool(reason), "reason": reason, "ignore_token": fork.ignore_token_info(state, act, new), "icon_token": fork.icon_token_info(state, act, new)}
 
     # ---- reading --------------------------------------------------------------------------------------------------------------------------
     def log(self, game_id: str, token: str | None) -> dict:
@@ -465,14 +470,18 @@ class LiveService:
         threading.Thread(target=run, daemon=True).start()
 
     # ---- moves ----------------------------------------------------------------------------------------------------------------------------
-    def move(self, game_id: str, token: str, version: int, action: dict, request_id: str | None = None) -> dict:
+    def move(self, game_id: str, token: str, version: int, action: dict, request_id: str | None = None, check: bool = False, check_irreversible: bool = True) -> dict:
+        """Play a move. With `check` a move the page must ask about first (`_warnings`) is not played: the answer is `{needs_confirm: true, ...the warnings}` and the page
+        sends it again without `check` once the player agreed. This replaces the separate `/preview` request before every move (one round trip less per move);
+        `check_irreversible` off: only the token questions count (the rest of a "Draw all from deck" run, asked once)."""
         try:
             with view_memo():                                                # (the position before the move and the one after: their boards and moves are worked out once)
-                return self._move(game_id, token, version, action, request_id)
+                return self._move(game_id, token, version, action, request_id, check=check, check_irreversible=check_irreversible)
         except StaleVersion:                                                 # another move got in between the check and the keeper (two requests at once): check again
-            return self._move(game_id, token, version, action, request_id, fresh=True)          # on the new position: the other player's move of a simultaneous decision still counts, a second copy of this one is refused
+            return self._move(game_id, token, version, action, request_id, fresh=True, check=check, check_irreversible=check_irreversible)          # on the new position: the other player's move of a simultaneous decision still counts, a second copy of this one is refused
 
-    def _move(self, game_id: str, token: str, version: int, action: dict, request_id: str | None = None, fresh: bool = False) -> dict:
+    def _move(self, game_id: str, token: str, version: int, action: dict, request_id: str | None = None, fresh: bool = False, check: bool = False,
+              check_irreversible: bool = True) -> dict:
         c = self._load(game_id, fresh=fresh)
         seat = self._seat_of(c, token)
         if c.version != version:                                             # the cache may be behind: ask the keeper before refusing
@@ -504,6 +513,10 @@ class LiveService:
             self.keeper.set_status(game_id, "error", end_reason=f"rule not implemented: {e}", registry_event={"status": "error", "n_actions": c.version})
             self.wrap_up(game_id)
             raise EngineStopped("game stopped, please report", 503)
+        if check:
+            w = self._warnings(base.state, act, new)
+            if w["ignore_token"] or w["icon_token"] or (w["irreversible"] and check_irreversible):
+                return {"needs_confirm": True, "version": base.version, **w}           # (nothing is stored: the page asks, then sends the move again)
         return self._commit(game_id, c, seat, act, new, request_id, marks=rec.marks, base=base)
 
     def _commit(self, game_id: str, c: "Cached", seat: int, act: Action, new: GameState, request_id: str | None, timeout: bool = False, marks: list | None = None,
@@ -562,18 +575,19 @@ class LiveService:
             game_id, b.version, request_id or uuid.uuid4().hex, {"player": act.player, "kind": act.kind, "args": act.args}, step, all_views,
             snapshot={"engine": new.to_dict(), "eff": eff} if n % SNAPSHOT_EVERY == 0 or over else None, status=end_status if over else None,
             end_reason=((f"seat {seat + 1} ran out of time (overtime)" if timeout else f"seat {seat + 1} conceded") if conceded else "the game was played to the end") if over else None,
-            registry_event={"status": end_status, "n_actions": n, "result": ({**dataclasses.asdict(new.result), **({"reason": "overtime"} if timeout else {})}) if new.result is not None else None} if over else None)
+            registry_event={"status": end_status, "n_actions": n, "result": ({**dataclasses.asdict(new.result), **({"reason": "overtime"} if timeout else {})}) if new.result is not None else None} if over else None,
+            config_patch={"clock": clock_now} if clock_now is not None else None)          # (the clocks are stored with the move: one call to the keeper, not two)
         if not result.get("duplicate"):
             had_maps = bool(b.state.config.maps)
             c.version, c.state, c.eff = result["version"], new, eff
             if clock_now is not None:
                 c.clock = clock_now
-                self.keeper.update_config(game_id, {"clock": clock_now})
             if not had_maps and new.config.maps:
                 self._complete_header(game_id, new)                # (the players have chosen their maps: the viewer header gets them)
             if over:
                 c.status = end_status
-        out = {"version": result["version"], "duplicate": bool(result.get("duplicate")), "status": c.status, **self.keeper.view(game_id, str(seat))}
+        mine = self.keeper.view(game_id, str(seat)) if result.get("duplicate") else {"version": result["version"], **all_views[str(seat)]}          # (the view just stored is the one the keeper would send back: no third call; a retried move reads the stored one)
+        out = {"version": result["version"], "duplicate": bool(result.get("duplicate")), "status": c.status, **mine}
         if over and not result.get("duplicate"):
             self.wrap_up(game_id)                              # (after the answer is read: the keeper deletes the table once the record is exported)
         return out
