@@ -223,6 +223,7 @@ export function pushLive(p) {
   if (P.filling) { fillGap(p); return; }                                    // (a log is being read: this view waits for it)
   if (p.version > P.version + 1 && !p.gapFilled) { fillGap(p); return; }
   if (p.view) learnReveal(p.view);
+  if (P.sendingOwn && p.version === P.version + 1) p = { ...p, own: true };          // (the socket's copy of the player's own move can come before the answer: still the player's own)
   P.version = p.version;
   if (!p.local) P.seatState = p.seat_state || null;                         // (the seat's own state for the moves the page plays itself, localplay.js; a local move brings its own)
   if (p.status) P.status = p.status;
@@ -484,8 +485,9 @@ export async function playLive(action) {
   if (await playLocal(action)) return;                                      // (played at once in the page, sent in the background: localplay.js)
   if (pending()) await drained();                                           // (a move only the server can play waits for the moves shown before it)
   const last = S.replay.steps[S.replay.steps.length - 1];
-  const send = (check) => playApi('/actions', { version: last.version, action: { player: action.player, kind: action.kind, args: action.args }, request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)),
+  const post = (check) => playApi('/actions', { version: last.version, action: { player: action.player, kind: action.kind, args: action.args }, request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)),
                                                ...(check ? { check: true, check_irreversible: !S.irrRun } : {}) });          // (S.irrRun: the rest of a "Draw all from deck" run of a bonus's cards, asked once for the first card; action-bar.js `drawAllBonusCards`)
+  const send = async (check) => { P.sendingOwn = true; try { return await post(check); } finally { P.sendingOwn = false; } };          // (only while the request runs: a push then is this move)
   const refused = (r) => new Error(r.status === 409 ? 'Another move got in first: look at the new position.' : r.body.message || 'that move cannot be played');
   try {
     let done = await send(true);                                             // one request: the move is played at once unless the player must be asked first (changelog 173; it was /preview, then /actions)
