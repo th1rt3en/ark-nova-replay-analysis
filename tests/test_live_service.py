@@ -28,7 +28,19 @@ class Logs:
 def _app(keeper=None):
     keeper = keeper or FakeKeeper()
     service = LiveService(keeper, engine_version="test")
-    return TestClient(create_app(Settings(cache_dir="off"), Idx(), Logs(), live=service)), keeper, service
+    return _entered(TestClient(create_app(Settings(cache_dir="off"), Idx(), Logs(), live=service))), keeper, service
+
+
+_OPEN: list = []
+
+
+def _entered(client):
+    """The client with one event loop for all its requests. A TestClient used without `with` starts a new loop thread (and on Windows a new socketpair) for every
+    request, thousands in a played game; one of them now and then never got its `accept` and the run hung (test_live_substeps, 2026-12-18). Closed after each test
+    (conftest.py `pytest_runtest_teardown`)."""
+    client.__enter__()
+    _OPEN.append(client)
+    return client
 
 
 class Player:

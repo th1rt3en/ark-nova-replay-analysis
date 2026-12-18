@@ -22,3 +22,13 @@ def pytest_collection_modifyitems(config, items):
     if slow:
         config.hook.pytest_deselected(items=slow)
         items[:] = [i for i in items if not i.get_closest_marker("slow")]
+
+
+def pytest_runtest_teardown(item):
+    """The TestClients `test_live_service._app` opened (one event loop each, `_entered`), also for the modules that import `_app`."""
+    import sys
+    mod = sys.modules.get("test_live_service")
+    for c in getattr(mod, "_OPEN", [])[::-1]:
+        c.__exit__(None, None, None)
+    if mod is not None:
+        mod._OPEN.clear()
