@@ -2293,3 +2293,5 @@ body.viewer .movepill .abtn.rep16btn svg.rep16pent { position: static; display: 
 /* live play's action card draft (action-bar.js simulDraft): the opponent's offers, face down until the draft is over */
 body.viewer .draftpop.simul .draftcard.facedown { background: repeating-linear-gradient(135deg, #1f5f63 0 14px, #17262B 14px 28px); filter: saturate(.85); }
 body.viewer .draftpop.simul .draftcard.facedown::before { content: "?"; position: absolute; inset: 0; display: grid; place-items: center; color: #F8EDCB; font: 400 64px 'Bowlby One', system-ui, sans-serif; opacity: .55; }
+/* live play, the bar while the other player decides (play.js playWaitingBar): their latest log line after "X is playing animals…", quieter, cut with an ellipsis */
+body.viewer .movepill .actionbar .waitlast { display: inline-block; max-width: 55%; margin-left: 14px; padding-left: 14px; border-left: 3px dashed rgba(23, 38, 43, .3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; color: rgba(23, 38, 43, .72); font-weight: 500; }

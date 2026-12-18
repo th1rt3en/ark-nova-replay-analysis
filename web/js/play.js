@@ -498,23 +498,44 @@ export async function playLive(action) {
     renderForkMoves(err.message);
   }
 }
+// What the player the game waits for is doing (owner 2026-12-18: the bar said only "Waiting for X…" and the log had to be read): their open decision in words, then their
+// latest log line of this turn. The prompt of the other seat comes without its arguments (live/projection.py), so the words follow its kind only.
+const DOING = {
+  choose_action_card: 'is choosing an action card', build_place: 'is building', cards_take: 'is taking cards', cards_discard: 'is discarding cards', sponsors_play: 'is playing sponsors',
+  animals_play: 'is playing animals', association_tasks: 'is doing an association task', effects: 'is resolving an effect', confirm_turn: 'is finishing their turn',
+  initial_discard: 'is choosing their starting hand', draft: 'is drafting action cards', map_select: 'is choosing a map', break_window: 'is deciding during the break',
+  final_window: 'is deciding at the end of the game',
+};
+function doingLine(seats, pr, name) {
+  const who = seats.map(name).join(' and ');
+  if (!pr || !seats.length) return { text: 'Waiting for ' + (who || 'the other player') + '…', last: '' };
+  const verb = DOING[pr.kind];
+  const text = verb ? who + ' ' + (seats.length > 1 ? verb.replace(/^is /, 'are ') : verb) + '…' : 'Waiting for ' + who + '…';
+  const lines = String(S.replay.steps[S.step].label || '').split('\n').map((l) => l.replace(/<[A-Z-]+>/g, '').trim()).filter(Boolean);
+  const last = lines.length && seats.some((s) => lines[lines.length - 1].startsWith(name(s))) ? lines[lines.length - 1] : '';          // (only a line of theirs: not "The display is replenished", not our own last move)
+  return { text, last };
+}
 export function playWaitingBar(bar) {
   bar.hidden = false;
   bar.replaceChildren();
   const st = S.replay.steps[S.step].state, pr = st.prompt;
   const name = (seat) => (S.replay.players[seat] ? S.replay.players[seat].name : 'a player');
   const toAct = Array.isArray(st.to_act) ? st.to_act : [];            // the seats that have a move now (both when both discard at once)
-  let text;
+  let text, last = '';
   if (['finished', 'conceded', 'abandoned', 'closed'].includes(P.status)) {
     text = 'The game is over.';                                       // (the result and the statistics replace the player boards: showGameEnd)
   }
   else if (['error'].includes(P.status)) text = 'The game is over (' + P.status + ').';
   else if (P.status === 'waiting') text = 'Waiting for the other player to join…';
   else if (pr && pr.kind === 'study') text = 'Studying the map. Waiting for ' + [0, 1].filter((s) => !((st.study || {}).ready || [])[s] && s !== P.seat).map(name).join(' and ') + '. Time left: ';
-  else if (P.seat === null) text = 'Watching: ' + (toAct.length ? toAct.map(name).join(' and ') : pr ? name(pr.player) : '…') + ' to play';
-  else if (personStep(S.replay.steps[S.step + 1] || {})) text = String(S.replay.steps[S.step].label || '').split('\n').filter((l) => l.trim()).pop().replace(/<[A-Z-]+>/g, '').trim();          // (the Lagoon deal is still being shown, step by step: the bar tells that line, not who the game waits for)
-  else text = 'Waiting for ' + (toAct.length ? toAct.filter((s) => s !== P.seat).map(name).join(' and ') : pr && pr.player !== P.seat ? name(pr.player) : 'the other player') + '…';
+  else if (P.seat !== null && personStep(S.replay.steps[S.step + 1] || {})) text = String(S.replay.steps[S.step].label || '').split('\n').filter((l) => l.trim()).pop().replace(/<[A-Z-]+>/g, '').trim();          // (the Lagoon deal is still being shown, step by step: the bar tells that line, not who the game waits for)
+  else {
+    const seats = toAct.length ? toAct.filter((s) => s !== P.seat) : pr && pr.player !== P.seat ? [pr.player] : [];
+    const d = doingLine(seats, pr, name);
+    text = d.text; last = d.last;
+  }
   bar.append(el('b', '', text));
+  if (last) bar.append(el('span', 'waitlast', last));
   if (S.forkError) bar.append(el('span', 'forkerror', S.forkError));        // (a refused proposal to abandon, a concession...: the player who waits has no other place to read it)
   if (pr && pr.kind === 'study' && P.status === 'playing') bar.append(Object.assign(el('b', 'studyclock'), { textContent: studyText() }));
   if (['finished', 'conceded'].includes(P.status)) {
