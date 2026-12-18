@@ -1,4 +1,5 @@
 """The tournament documents in Cloudflare D1, through the Worker (`cloudflare/src/store.ts`, operations `tdoc.*`). Same interface as `MemoryDocs` / `SqliteDocs`."""
+from __future__ import annotations
 import json
 
 from ark_nova.storeclient import StoreClient

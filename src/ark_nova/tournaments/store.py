@@ -4,6 +4,7 @@ A document is a JSON object of a `kind` (tournament / series / match / registrat
 `account_b`, `status`, `ref_id` (what a registration is for: a match or series id) are copied from the document so the lists can be read by them. Every write names the version it replaces (0 for a new document) and fails (None) when somebody else wrote first: the caller reads
 again and decides again.
 """
+from __future__ import annotations
 import json
 import sqlite3
 import threading
