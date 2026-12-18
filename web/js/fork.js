@@ -537,7 +537,7 @@ export function forkBar() {
     for (const [key, list] of byAnimal) {
       const b = el('button', 'forkmove', 'Release ' + cardName(key));
       b.type = 'button'; b.disabled = S.forkBusy;
-      b.onclick = () => { if (list.length === 1) playFork(list[0]); else { S.forkMenu = { label: 'the enclosure to empty for ' + cardName(key), acts: list }; refreshBar(); } };
+      b.onclick = () => { if (S.forkBusy) return; if (list.length === 1) playFork(list[0]); else { S.bpick = { kind: 'release', project: true, sel: [key], stage: 'enc', enc: null, opt: 0 }; render(); } };          // (several enclosures: they light up on the zoo map, one is clicked, then Release; `bpickBar`, board.js; no buttons with coordinates, owner 2026-12-18)
       bar.append(b);
     }
   }

@@ -101,7 +101,7 @@ export function decorateBpick(row, seat) {
 export const animalsChoicePending = () => FORK && S.animalsMode !== 'two' && forkActs((a) => a.kind === 'animals_single').length > 0;
 export function bpickInfo() {                                              // the open map choice with its legal moves, null when none is open
   if (!FORK || !S.bpick) return null;
-  const acts = forkActs((a) => a.kind === 'choose_effect' && a.args.index === S.bpick.index);
+  const acts = S.bpick.project ? forkActs((a) => a.kind === 'choose_release') : forkActs((a) => a.kind === 'choose_effect' && a.args.index === S.bpick.index);          // (`project`: the Release project's animal, chosen in the bar, can leave several enclosures: they are clicked on the map, fork.js)
   return acts.length ? { ...S.bpick, seat: acts[0].player, acts } : null;
 }
 export function animalSelection() {                                       // the animal selected in the hand / display with the enclosures it can go to
