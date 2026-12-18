@@ -114,12 +114,23 @@ def _shows_hidden(view: dict, seat: int) -> bool:
     return any('"?' in json.dumps({k: v for k, v in p.items() if k not in masked}) for p in players if p.get("seat") != seat)
 
 
+SERVER_EFFECTS = ("assertion", "dominance")      # (whether the move can be taken back, and the question before it, depend on the other player's hand: turns._opponent_holds_base_project)
+
+
+def _pending_kind(st: GameState, act: Action) -> str:
+    if act.kind not in ("choose_effect", "skip_effect") or st.prompt is None:
+        return ""
+    pending = st.prompt.args.get("pending") or []
+    i = act.args.get("index", -1)
+    return str(pending[i].get("kind", "")) if isinstance(i, int) and 0 <= i < len(pending) and isinstance(pending[i], dict) else ""
+
+
 def predict(sd: dict, action: dict, seat: int, names: list) -> dict | None:
     """The move on the seat state: {state, view, decision, label, warnings}, or None (the move must go to the server)."""
     try:
         st = GameState.from_dict(sd)
         act = Action(int(action.get("player", -1)), str(action.get("kind", "")), dict(action.get("args") or {}))
-        if act.player != seat or not fork.is_legal(st, act):
+        if act.player != seat or not fork.is_legal(st, act) or _pending_kind(st, act) in SERVER_EFFECTS:
             return None
         new = apply(st, act)
         if new.rng != st.rng or _sizes(new) != _sizes(st) or new.phase not in PLAYING:
