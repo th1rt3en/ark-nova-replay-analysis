@@ -178,3 +178,17 @@ def test_the_second_game_uses_each_players_k_and_the_floor(monkeypatch):
     assert alice_r == 20.0                                                                                       # below 100: a loss costs nothing
     assert bob_r == pytest.approx(40 * (1 - elo.expected(0, 20)))                                                # Bob still gains with his K=40 (his second game)
     assert {c.k for c in w.store.rating_changes(gid1)} == {40} and {c.k for c in w.store.rating_changes(gid2)} == {40}
+
+
+def test_the_seats_of_accounts_show_their_elo_on_the_play_page():
+    """The lobby view and the skeleton of a game give each seat's rating (rounded) when the seat belongs to an account; a friendly seat-link game has none."""
+    w = World()
+    alice, bob = w.browser("Alice"), w.browser("Bob")
+    gid, players, seat_a = rated_table(w, alice, bob)
+    want = [round(r) for r in w.ratings("Alice", "Bob")]
+    by_seat = want if seat_a == 0 else want[::-1]
+    assert alice.get(f"/api/games/{gid}").json()["elos"] == by_seat
+    assert [p["elo"] for p in w.service.skeleton(gid)["players"]] == by_seat
+    anon = w.browser()
+    g = anon.post("/api/games", json={"rated": False}).json()
+    assert anon.get(f"/api/games/{g['game_id']}").json()["elos"] == [None, None]

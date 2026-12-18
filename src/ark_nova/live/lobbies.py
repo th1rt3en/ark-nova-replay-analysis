@@ -439,22 +439,39 @@ class LobbyService:
             return True
 
     def get(self, lobby_id: str, account=None) -> dict:
-        return self.store.call("get", account=_who(account), lobby_id=lobby_id)
+        return self._with_elos(self.store.call("get", account=_who(account), lobby_id=lobby_id))
+
+    def _with_elos(self, view: dict) -> dict:
+        """Each seated (or invited) account's rating, `elo` (rounded), from the account store: the lobby page shows "name (elo)". Without a store, or when it cannot be read, no Elo."""
+        store = getattr(self.live, "ratings", None)
+        seats = (view or {}).get("seats_detail") or []
+        ids = [str(x["account_id"]) for x in seats if x.get("account_id")]
+        if store is None or not ids:
+            return view
+        try:
+            got = store.ratings_of(ids)
+        except Exception:                                    # noqa: BLE001
+            return view
+        for x in seats:
+            r = got.get(str(x.get("account_id") or ""))
+            if r is not None:
+                x["elo"] = round(r[0])
+        return view
 
     def join(self, lobby_id: str, account, seat=None) -> dict:
-        return self.store.call("join", account=_who(account), lobby_id=lobby_id, seat=seat)
+        return self._with_elos(self.store.call("join", account=_who(account), lobby_id=lobby_id, seat=seat))
 
     def leave(self, account) -> dict:
         return self.store.call("leave", account=_who(account))
 
     def kick(self, lobby_id: str, account, target_id) -> dict:
-        return self.store.call("kick", account=_who(account), lobby_id=lobby_id, target_id=target_id)
+        return self._with_elos(self.store.call("kick", account=_who(account), lobby_id=lobby_id, target_id=target_id))
 
     def invite(self, lobby_id: str, account, username: str, seat=None) -> dict:
-        return self.store.call("invite", account=_who(account), lobby_id=lobby_id, username=username, seat=seat)
+        return self._with_elos(self.store.call("invite", account=_who(account), lobby_id=lobby_id, username=username, seat=seat))
 
     def cancel_invite(self, lobby_id: str, account, invite_id: str) -> dict:
-        return self.store.call("cancel_invite", account=_who(account), lobby_id=lobby_id, invite_id=invite_id)
+        return self._with_elos(self.store.call("cancel_invite", account=_who(account), lobby_id=lobby_id, invite_id=invite_id))
 
     def answer(self, account, invite_id: str, accept: bool) -> dict:
         return self.store.call("answer", account=_who(account), invite_id=invite_id, accept=bool(accept))

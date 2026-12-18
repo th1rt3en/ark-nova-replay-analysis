@@ -43,3 +43,4 @@ body.landing { max-width: 56rem; }
 :is(.lobbies, .pp) button.busy { display: inline-flex; align-items: center; gap: 8px; opacity: .85; cursor: progress; }
 :is(.lobbies, .pp) .spinner { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: lobby-spin .8s linear infinite; }
 @keyframes lobby-spin { to { transform: rotate(360deg); } }
+:is(.lobbies, .pp) .seat .name .elo { font-weight: 600; opacity: .7; }        /* (the Elo after the name of a seated player, lobby.js) */

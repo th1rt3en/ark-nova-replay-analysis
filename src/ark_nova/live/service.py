@@ -276,9 +276,21 @@ class LiveService:
             self.sync_registry(game_id)
         return {"seat": seat, "names": names, "status": c.status}
 
+    def _elos(self, cfg: dict) -> list:
+        """The rating of the account of each seat (rounded; None for a seat without an account, or when the ratings cannot be read: the names are shown without it)."""
+        ids = [cfg.get(f"account_{i}") for i in (0, 1)]
+        if self.ratings is None or not any(ids):
+            return [None, None]
+        try:
+            got = self.ratings.ratings_of([str(i) for i in ids if i])
+        except Exception:                                    # noqa: BLE001
+            log.exception("the ratings of the seats could not be read")
+            return [None, None]
+        return [round(got[str(i)][0]) if i and str(i) in got else None for i in ids]
+
     def lobby(self, game_id: str) -> dict:
         s = self.keeper.state(game_id)
-        return {"game_id": game_id, "status": s["status"], "version": s["version"], "names": [x["name"] for x in s["seats"]], "rated": bool(s["config"].get("rated")),
+        return {"game_id": game_id, "status": s["status"], "version": s["version"], "names": [x["name"] for x in s["seats"]], "elos": self._elos(s["config"]), "rated": bool(s["config"].get("rated")),
                 "peaceful": bool((s["config"].get("options") or {}).get("peaceful")), "tournament": bool(s["config"].get("tournament")), **({"tie_to_second": bool(s["config"]["tournament"].get("tie_to_second"))} if s["config"].get("tournament") else {}), **({"rules": ruleset.describe(s["config"]["options"]["rules"])} if (s["config"].get("options") or {}).get("rules") else {})}         # (a tournament game: the players' cursors go to the casters, cast.js)
 
     def study_expire(self, game_id: str) -> dict:
@@ -326,9 +338,10 @@ class LiveService:
         ark = (s["config"].get("options") or {}).get("game_mode") == ark960.MODE
         hidden = ark and s["status"] == "waiting"                                # (Ark960: nobody sees the map before the game starts)
         no_projects = hidden or (ark and s["status"] == "playing" and ark960.pre_draft(self._load(game_id).state))      # (nor the base projects before the end of the action card draft)
+        elos = self._elos(s["config"])                                          # (the zoo tabs show "name (elo)" for a seat with an account: lobby, rated and tournament games)
         study = {"seconds": ark960.study_seconds(), "started_at": s["config"].get("study_started_at"), "now": int(time.time() * 1000)} if ark else None
         return {"game_id": game_id, "study": study, "clock": tc.view(s["config"]["clock"], int(time.time() * 1000)) if s["config"].get("clock") else None, "status": s["status"], "version": s["version"], "seat": seat, "rated": bool(s["config"].get("rated")), "named": [bool(x["name"]) for x in s["seats"]], "marine_worlds": bool(v.get("marine_worlds")), "peaceful": bool((s["config"].get("options") or {}).get("peaceful")), **({"rules": ruleset.describe(s["config"]["options"]["rules"])} if (s["config"].get("options") or {}).get("rules") else {}), **({"replay_on_timeout": True} if (s["config"].get("tournament") or {}).get("replay_on_timeout") else {}),
-                "first_player": 0, "players": [{"seat": i, "id": str(i + 1), "name": x["name"] or f"Seat {i + 1}", "color": (v.get("colors") or [None, None])[i]} for i, x in enumerate(s["seats"])],
+                "first_player": 0, "players": [{"seat": i, "id": str(i + 1), "name": x["name"] or f"Seat {i + 1}", "color": (v.get("colors") or [None, None])[i], "elo": elos[i]} for i, x in enumerate(s["seats"])],
                 "maps": [] if hidden else v.get("maps") or [], "map_names": {m["id"]: m["name"] for m in _pickable_maps() if m.get("geometry")}, "map_images": {m["id"]: f"/maps/map-{PICTURE_OF.get(m['id'], m['id'])}.jpg" for m in _pickable_maps() if m.get("geometry")}, "map_views": self._map_views() if not v.get("maps") and not hidden else {}, "cards": v.get("cards"), "base_projects": [] if no_projects else v.get("base_projects") or [], "shapes": fork.shapes(), "engine_version": s["engine_version"],
                 "abandon": self.abandon_view(s["config"]), "paused": public_pause(s["config"].get("paused"))}
 

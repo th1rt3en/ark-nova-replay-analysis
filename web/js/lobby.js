@@ -36,7 +36,7 @@ function seatCard(s) {
   const role = s.host ? 'Host' : 'Seat ' + (s.index + 1);
   const host = view.is_host;
   if (s.account_id) {                                                   // a player is seated
-    const kids = [el('span', { className: 'role' }, role), el('span', { className: 'name' }, el('span', { className: 'dot' + (s.online ? ' on' : ''), title: s.online ? 'Online' : 'Away' }), s.username + (s.account_id === view.you ? ' (you)' : ''))];
+    const kids = [el('span', { className: 'role' }, role), el('span', { className: 'name' }, el('span', { className: 'dot' + (s.online ? ' on' : ''), title: s.online ? 'Online' : 'Away' }), s.username + (s.account_id === view.you ? ' (you)' : ''), s.elo != null ? el('span', { className: 'elo', title: 'Elo' }, ' (' + s.elo + ')') : '')];
     if (host && !s.host) {
       const rm = el('button', { type: 'button', className: 'danger' }, 'Remove from lobby');
       rm.onclick = () => act('/' + id + '/kick', { account_id: s.account_id });
@@ -131,7 +131,7 @@ async function refresh() {
   try {
     const keep = searchBox && document.activeElement === searchBox;
     const v = await call('/' + id);
-    const sig = (x) => JSON.stringify([x.status, x.players, x.is_member, x.seats_detail.map((s) => [s.account_id, s.username, s.pending]), x.invites, x.can_start]);
+    const sig = (x) => JSON.stringify([x.status, x.players, x.is_member, x.seats_detail.map((s) => [s.account_id, s.username, s.pending, s.elo]), x.invites, x.can_start]);
     if (!keep || !view || sig(v) !== sig(view)) { view = v; draw(); } else view = v;
   } catch (e) {
     if (e.status === 404) { over('This lobby is closed.'); return; }

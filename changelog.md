@@ -7801,3 +7801,8 @@ The account dialog's second signup step (`web/js/account.js` `showChoice`) and t
 
 - `web/js/chat.js` `poll`: only messages with a `seq` above the last one shown are added. The poll started after a send and the poll started by the push of the same message could both be in flight with the same `since`, and both added the message (only the writer has the first poll, so only the writer saw it twice).
 - `web/css/chat.css`: the chat input has its own background (`#fff9e4`) and text colour (`#17262b`), and a placeholder colour, under `.chatform .chatinput`. `style.css`'s `input[type=text]` (transparent, `color: inherit`) beat the old `.chatinput` rule, which left dark text on the dark sidebar.
+
+## 165. The Elo of the players in a lobby and in a live game
+
+- `live/lobbies.py` `LobbyService._with_elos`: the lobby view (`get`, and the views that `join` / `kick` / `invite` / `cancel_invite` return) gives each seated account its rating, `seats_detail[i].elo` (rounded, from the account store; none when it cannot be read). `web/js/lobby.js` shows it after the name, "Alice (512)" (`.seat .name .elo` in `css/lobbies.css`).
+- `live/service.py` `LiveService._elos`: the skeleton's `players[i].elo` and the lobby view of a table (`GET /api/games/{id}`) `elos` (by seat, None for a seat without an account). The zoo tab already draws `who.elo` as "name (elo)" (`zoo.js`). `web/js/play.js` `setElos` / `refreshElos`: when a player joins later (a rated game from the play page) the pushed lobby message only has the names, so the page reads the lobby view once to get the Elo.

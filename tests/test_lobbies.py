@@ -245,3 +245,13 @@ def test_a_custom_map_game_is_played_on_the_hosts_saved_map():
     game = started.json()["game"]["game_id"]
     cfg = w.service.keeper.state(game)["config"]
     assert len(set(cfg["maps"])) == 1 and cfg["maps"][0].startswith("custom-")                            # the same map for both seats
+
+
+def test_the_lobby_shows_the_elo_of_each_seated_player():
+    w = World()
+    alice, bob = w.browser("Alice"), w.browser("Bob")
+    lob = _lobby(alice)
+    joined = bob.post(f"/api/lobbies/{lob['id']}/join", json={"seat": 1}).json()
+    want = [round(r) for r in w.ratings("Alice", "Bob")]
+    assert [s.get("elo") for s in joined["seats_detail"]] == want
+    assert [s.get("elo") for s in w.browser().get(f"/api/lobbies/{lob['id']}").json()["seats_detail"]] == want      # (a visitor sees them too)
