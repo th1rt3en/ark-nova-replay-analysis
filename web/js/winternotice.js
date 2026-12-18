@@ -9,10 +9,28 @@ const KEY = 'winterNoticeSeen';
 const seen = () => { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return true; } };          // (storage blocked: never nag)
 const mark = () => { try { localStorage.setItem(KEY, '1'); } catch (e) { /* nothing */ } };
 
+// Not while the visitor is busy (owner 2026-12-18): the point of view choice, a lightbox (the action card draft, a reveal), any other pop-up (settings, ...) or the final
+// scoring show. The page is asked every 0.8 s; the pop-up comes once nothing of that has been open for two asks in a row (the draft lightbox opens right after the
+// point of view is chosen).
+const shown = (n) => !!n && !n.hidden && getComputedStyle(n).display !== 'none' && n.getClientRects().length > 0;
+const busy = () => !!document.getElementById('povChoice') || shown(document.getElementById('draftbox'))
+  || [...document.querySelectorAll('.modal, .modalback, .egshow')].some(shown);
+let waiting = false;
 export function maybeWinterNotice() {
-  if (FORK || PLAY || SANDBOX || MINIGAME || window.MAP_EDITOR || document.getElementById('winterNotice')) return;
+  if (FORK || PLAY || SANDBOX || MINIGAME || window.MAP_EDITOR || document.getElementById('winterNotice') || waiting) return;
   if (seen()) return;
   if (S.winterTheme) { mark(); return; }
+  waiting = true;
+  let calm = 0;
+  const tick = () => {
+    if (seen() || S.winterTheme) { waiting = false; if (S.winterTheme) mark(); return; }          // (turned on meanwhile, or seen in another tab)
+    calm = busy() ? 0 : calm + 1;
+    if (calm < 2) { setTimeout(tick, 800); return; }
+    waiting = false; showNotice();
+  };
+  setTimeout(tick, 800);
+}
+function showNotice() {
   const back = el('div', 'modalback wnback'); back.id = 'winterNotice';
   const box = el('div', 'wnbox'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Winter theme');
   const done = (open) => { mark(); back.remove(); document.removeEventListener('keydown', onKey, true); if (open) openSettingsTab(1); };

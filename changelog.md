@@ -1,3 +1,11 @@
+## Winter theme: a glacier teal tag for a selected card — 18 December 2026
+
+Owner 2026-12-18. `parkposter.css` (end of file): with the Winter theme on, a card selected with a click (`.marked`, the "Leaf tag": hand, tray, fan, display, endgame cards, action card draft) gets the same tag and check as before, in glacier teal `#3A93A0` instead of green `#3F9A4E`, and the tint over the card in the same colour (`rgba(58, 147, 160, .16)`). Only where the tag was green: the fork, the sandbox and live play keep their blue (`body.viewer:not(.forkpage)`). Theme off: nothing changes.
+
+## Winter theme pop-up: not during the point of view choice or a lightbox — 18 December 2026
+
+Owner 2026-12-18. `winternotice.js`: the one-time pop-up of the replay no longer opens at once over the "Choose which player to spectate" window (where Settings could not even be reached) or the action card draft. `maybeWinterNotice` now waits: every 0.8 s it checks that neither the point of view choice (`#povChoice`), the lightbox (`#draftbox`: draft, reveals), another pop-up (`.modal`, `.modalback`) nor the final scoring show (`.egshow`) is open, and shows the pop-up once that has held for two checks in a row. Turning the theme on meanwhile cancels it. Still the replay only, still once per browser.
+
 ## Merge of the colleague's work of 18 December; the Winter sections are now 180-220 — 18 December 2026
 
 - The colleague's numbered sections 163-179 (signup by BGA id, chat, Elo in lobbies, live draft lightbox, end warning, local moves, Pilfering, tournaments on BGA, seat tokens, ...) keep their numbers; the Winter theme sections that had 163-203 are now 180-220 (+17), and every "changelog NNN" note in the winter code (winter.js, winternotice.js, association.js, ctrack.js, icons.js, parkposter.css, endshow.css, the build_winter_* / build_ice_cards / build_enclosure_sprites scripts, CLAUDE.md) follows. New Winter sections start at 221.

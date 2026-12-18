@@ -2525,3 +2525,9 @@ body.viewer .movepill .endwarn { position: absolute; top: calc(100% + 10px); lef
 body.viewer .movepill .endwarn[hidden] { display: none; }
 body.viewer .movepill .endwarn > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 body.viewer .movepill .endwarn .endwarnicon { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #c8401a; color: #fff; font-weight: 900; }
+
+/* Winter theme: the click-selected card ("Leaf tag", `.marked`) turns from green to a cooler glacier teal, tag and tint alike (owner 2026-12-18). The fork's blue stays. */
+html[data-theme="winter"] body.viewer:not(.forkpage) .card.marked,
+html[data-theme="winter"] body.viewer:not(.forkpage) .folder .card.marked,
+html[data-theme="winter"] body.viewer:not(.forkpage) .draftcard.marked,
+html[data-theme="winter"] body.viewer:not(.forkpage) .draftpop .draftcard.marked { --mk: #3A93A0; --mkt: rgba(58, 147, 160, .16); }
