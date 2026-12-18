@@ -535,3 +535,24 @@ def test_a_checked_move_asks_only_when_the_preview_would_have_and_answers_with_t
         assert keeper.state(game_id)["config"]["clock"] == service._cache[game_id].clock              # (the clocks reached the keeper with the move)
         played += 1
     assert asked >= 1 and played > 40
+
+
+def test_a_new_process_refreshes_stored_decisions_that_the_rules_running_now_do_not_offer():
+    """After a deploy (a new process loads every game from the keeper): when the stored seat decision lists moves the rules running now do not offer (a rule changed while
+    the game waited: Pilfering's random card, 2026-12-18), the views are made again and the pages reload; an unchanged game is left alone."""
+    client, keeper, service = _app()
+    game_id, players = _start(client)
+    _join_both(client, game_id, players)
+    _play(players, 40, random.Random(4))
+    fresh = LiveService(keeper, engine_version="test")
+    fresh.view(game_id, players[0].token)
+    assert not [n for n in keeper.notices if n[0] == game_id]                                     # (the stored views are what the rules offer: nothing happens)
+    seat = next(s for s in (0, 1) if keeper.view(game_id, str(s)).get("decision"))
+    t = keeper._get(game_id)
+    v, payload = t.views[str(seat)]
+    payload["decision"]["actions"].append({"player": seat, "kind": "choose_effect", "args": {"index": 0, "give": "A402"}})          # (a move an older rule offered)
+    again = LiveService(keeper, engine_version="test")
+    again.view(game_id, players[seat].token)
+    assert [n for n in keeper.notices if n[0] == game_id][-1][1]["reload"]
+    stored = keeper.view(game_id, str(seat))
+    assert stored["version"] == v and not any(a["args"].get("give") == "A402" for a in stored["decision"]["actions"])

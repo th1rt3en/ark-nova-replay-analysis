@@ -936,6 +936,5 @@ def test_pilfering_in_a_game_played_in_the_page_gives_a_random_card_and_asks_the
     lines = bgalog.texts(s, rnd, new, ["Ann", "Bob"])
     name = CARDS[gone[0]]["name"].lower()
     assert name in lines["1"].lower() and name in lines["0"].lower() and name not in lines["spectator"].lower()          # (the victim and the player who gets it read the card, spectators a count)
-    import pytest
-    with pytest.raises(Exception):
-        apply(s, Action(1, "choose_effect", {"index": i, "give": "A402"}))           # (choosing the card is not a move of a game played in the page)
+    from ark_nova.replay import fork
+    assert not fork.is_legal(s, Action(1, "choose_effect", {"index": i, "give": "A402"}))          # (choosing the card is not a move of a game played in the page; a stored older one still applies)

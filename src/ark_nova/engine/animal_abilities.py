@@ -587,7 +587,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
             state.rng = rng.state
             p.hand.remove(c)
             to.hand.append(c)
-        elif "give" in a and a["give"] in p.hand and not played(state.config):
+        elif "give" in a and a["give"] in p.hand:                        # (a BGA log's named card; a game played in the page no longer offers it, but its older stored moves still load)
             p.hand.remove(a["give"])
             to.hand.append(a["give"])
         elif a.get("pay") and p.money >= 5 or a.get("pay") and not p.hand and p.money > 0:

@@ -1006,7 +1006,34 @@ class LiveService:
         state, _, eff, _ = self._fold(GameState.from_dict(snap["engine"]), s["actions"], int(s["snapshot"]["version"]), list(snap.get("eff") or []))
         c = Cached(s["version"], state, [x["token_hash"] for x in s["seats"]], s["status"], [x["name"] for x in s["seats"]], eff, s["config"].get("clock"), s["config"].get("paused"))
         self._remember(game_id, c)
+        if hit is None and c.status == "playing":
+            self._refresh_views(game_id, c, s)
         return c
+
+    def _refresh_views(self, game_id: str, c: "Cached", s: dict) -> None:
+        """The first load of a game by this process: when the stored seat decisions are not what the rules running now offer (a deploy changed a rule while the game
+        waited, e.g. Pilfering's random card, 2026-12-18), the views are made again from the state and stored (`rewind` to the version itself deletes nothing), and the
+        pages load again. Never raises: the game goes on with the stored views."""
+        try:
+            stale = False
+            for seat in (0, 1):
+                stored = (self.keeper.view(game_id, str(seat)) or {}).get("decision") or {}
+                fresh = projection.decision(c.state, seat) or {}
+                if json.dumps(stored.get("actions") or [], sort_keys=True) != json.dumps(fresh.get("actions") or [], sort_keys=True):
+                    stale = True
+            if not stale:
+                return
+            note = "The game was updated to the rules running now: the page loads again."
+            views = projection.views(c.state, {role: note for role in projection.ROLES})
+            if s["config"].get("clock"):
+                now = int(time.time() * 1000)
+                for item in views.values():
+                    item["view"]["clock"] = tc.view(s["config"]["clock"], now)
+            self.keeper.rewind(game_id, c.version, {"engine": c.state.to_dict(), "eff": c.eff}, views=views, engine_version=s.get("engine_version") or self.engine_version,
+                               message={"type": "admin", "what": "refresh", "reload": True, "note": note})
+            log.info("live game %s: views refreshed for the rules running now", game_id)
+        except Exception:                                                     # noqa: BLE001
+            log.exception("live game %s: the views could not be refreshed", game_id)
 
     @staticmethod
     def _fold(state: GameState, items: list, n: int, eff: list, check: bool = False) -> tuple:
