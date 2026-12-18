@@ -2295,3 +2295,11 @@ body.viewer .draftpop.simul .draftcard.facedown { background: repeating-linear-g
 body.viewer .draftpop.simul .draftcard.facedown::before { content: "?"; position: absolute; inset: 0; display: grid; place-items: center; color: #F8EDCB; font: 400 64px 'Bowlby One', system-ui, sans-serif; opacity: .55; }
 /* live play, the bar while the other player decides (play.js playWaitingBar): their latest log line after "X is playing animals…", quieter, cut with an ellipsis */
 body.viewer .movepill .actionbar .waitlast { display: inline-block; max-width: 55%; margin-left: 14px; padding-left: 14px; border-left: 3px dashed rgba(23, 38, 43, .3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; color: rgba(23, 38, 43, .72); font-weight: 500; }
+
+/* The end of the game is triggered: a warning just under the move bar (endwarn.js); it hangs from the pill, so it stays with the sticky bar, and lets clicks through to the board */
+body.viewer .movepill .endwarn { position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px;
+  max-width: calc(100% - 40px); box-sizing: border-box; padding: 5px 18px 5px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+  background: #ffe1a8; color: #3b1c06; border: 3px solid #7a2e0a; border-radius: 18px; box-shadow: 0 3px 0 #7a2e0a; font: 800 17px/1.2 'Nunito Sans', system-ui, sans-serif; }
+body.viewer .movepill .endwarn[hidden] { display: none; }
+body.viewer .movepill .endwarn > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+body.viewer .movepill .endwarn .endwarnicon { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #c8401a; color: #fff; font-weight: 900; }

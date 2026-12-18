@@ -32,6 +32,7 @@ import './bpreview.js';
 import { frameKind, frameState, frameText, shortDraw, syncTurnRing } from './frames.js';
 import { resultsAvailable, syncResults } from './results.js';
 import { initFullscreen } from './fullscreen.js';
+import { endWarning } from './endwarn.js';
 
 
 // The players' boards by the layout setting (settings.js): side by side, one at a time with arrows (the seats go round in the order of the tracker), or one above the other
@@ -118,7 +119,8 @@ function renderBoards(picking) {
   const paneTop = $('paneControl')?.scrollTop;                     // (log below the info boxes: while the info boxes are drawn again the pane is shorter for a moment and the browser cuts its scroll; put back before the log follows)
   const s = S.replay.steps[S.step];
   let st = povState(frameState());
-  if (picking) st = { ...st, conservation_options: {}, projects_in_play: [], base_projects: [] };          // (nothing is known of the projects and the rewards of the board yet)
+  if (picking) st = { ...st, conservation_options: {}, projects_in_play: [], base_projects: [] };
+  endWarning(st);                                                  // (the warning under the move bar once the end of the game is triggered, endwarn.js)          // (nothing is known of the projects and the rewards of the board yet)
   const cur = $('current'), kind = frameKind();
   cur.replaceChildren();
   cur.hidden = kind !== 'text' && kind !== 'both' && (FORK || (kind !== 'draft' && kind !== 'reveal'));       // (the replay's draft frame shows the step text in the bar: the cards are in a lightbox)                 // replay: the step text and the bar are never shown together (frames.js)
