@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from ark_nova.live import bundle
 from ark_nova.live.keeper import AlreadyExists, Forbidden, LiveError, NoSuchTable, StaleVersion, TableEnded
 from ark_nova.live.service import AbandonRefused, EngineStopped, GameCancelled, IllegalMove, LiveService, NotReplayable, NotStarted, Paused, RatedRefused
 
@@ -116,7 +117,7 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
 
     @app.get("/api/live/config")
     async def live_config():
-        return {"ws_base": ws_base}
+        return {"ws_base": ws_base, "engine_bundle": f"/py/{bundle.file_name()}"}          # (the engine the page may play its own moves with: the code this server runs, live/bundle.py)
 
     @app.get("/api/games/{game_id}/setup")
     async def setup(game_id: str, request: Request):
@@ -149,6 +150,19 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
     @app.get("/api/games/{game_id}/state")
     async def state(game_id: str, request: Request):
         return game_or_404(game_id) or await run(service.view, game_id, token_of(request))
+
+    @app.post("/api/games/{game_id}/actions/batch")
+    async def actions_batch(game_id: str, request: Request):              # the moves the page played by itself, in order (live/local.py)
+        if (bad := game_or_404(game_id)):
+            return bad
+        try:
+            body = await body_of(request)
+            version, moves = body.get("version"), body.get("moves")
+            if not isinstance(version, int) or not isinstance(moves, list) or not 0 < len(moves) <= 50 or not all(isinstance(m, dict) and isinstance(m.get("action"), dict) for m in moves):
+                raise IllegalMove("send {version, moves: [{action, request_id}]}", 422)
+        except LiveError as e:
+            return _map(e)
+        return await run(service.move_batch, game_id, token_of(request, body) or "", version, moves)
 
     @app.post("/api/games/{game_id}/actions")
     async def actions(game_id: str, request: Request):

@@ -228,7 +228,9 @@ def test_the_play_page_gets_its_setup_and_a_preview_that_changes_nothing():
     sk = client.get(f"/api/games/{game_id}/setup", headers=players[1].h).json()
     assert sk["seat"] == 1 and sk["named"] == [False, False] and len(sk["maps"]) == 2 and len(sk["cards"]) > 200 and sk["shapes"] and sk["players"][0]["color"]
     assert client.get(f"/api/games/{game_id}/setup").json()["seat"] is None                  # a spectator has no seat
-    assert client.get("/api/live/config").json() == {"ws_base": ""}
+    from ark_nova.live import bundle
+    assert client.get("/api/live/config").json() == {"ws_base": "", "engine_bundle": f"/py/{bundle.file_name()}"}
+    assert client.get(f"/py/{bundle.file_name()}").content == bundle.build()[1] and client.get("/py/engine-0.zip").status_code == 404          # (the engine of the page's own moves, live/bundle.py)
     _join_both(client, game_id, players)
     rng = random.Random(9)
     seen = {True: 0, False: 0}

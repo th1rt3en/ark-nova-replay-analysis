@@ -18,6 +18,7 @@ import { expandLagoonDeal, personStep } from './lagoon-deal.js';
 import { expandMapReveal, mapRevealLabels } from './map-reveal.js';
 import { showEngineEnd } from './endshow.js';
 import { castBoot, castersPushed } from './cast.js';
+import { drained, enqueue, flushOnLeave, localOn, localReady, pending, predict, setLocalOn, startEngine } from './localplay.js';
 
 const P = S.play;
 
@@ -150,6 +151,7 @@ export async function playLoad() {
   if (!state.ok) throw new Error(state.body.message || 'the game could not be read');
   P.seat = setup.body.seat;
   P.version = state.body.version;
+  P.seatState = state.body.seat_state || null;                             // (the moves the page can play itself from the first one on, localplay.js)
   P.status = state.body.status || setup.body.status;
   setAbandon(setup.body.abandon);
   setClock(setup.body.clock);
@@ -222,6 +224,7 @@ export function pushLive(p) {
   if (p.version > P.version + 1 && !p.gapFilled) { fillGap(p); return; }
   if (p.view) learnReveal(p.view);
   P.version = p.version;
+  if (!p.local) P.seatState = p.seat_state || null;                         // (the seat's own state for the moves the page plays itself, localplay.js; a local move brings its own)
   if (p.status) P.status = p.status;
   if (p.view && p.view.clock) setClock(p.view.clock);
   stopPass();                                                                // (a move that arrives while the last one's lines are still being shown: the page goes on to the new one, it never stays behind: live play has no way back to a step, playback.js `openClamp`)
@@ -247,7 +250,7 @@ export function pushLive(p) {
   }
   const end = p.view && p.view.end;                                          // (the move that ends the game: the final scoring show first, then the end screen; endshow.js)
   const shown = !!end && showEngineEnd(S.replay.steps.length - 1, (i) => goFree(i), () => showGameEnd(end));
-  if (shown) { /* the show goes to the last step itself */ } else if (batch.length > 1 && mapSteps.length === 1) goFree(firstNew, 0, true); else if (keep) { go(S.replay.steps.length - 1); restoreChoice(choice); render(); } else { go(S.replay.steps.length - 1); passSteps(firstNew, S.replay.steps.length - 1); }          // (live play always follows the newest move: nobody can step back, so nobody is ever left on an older step; owner 2026-12-03, develop's `wasLast` is gone)
+  if (shown) { /* the show goes to the last step itself */ } else if (batch.length > 1 && mapSteps.length === 1) goFree(firstNew, 0, true); else if (keep) { go(S.replay.steps.length - 1); restoreChoice(choice); render(); } else { go(S.replay.steps.length - 1); if (!p.local && !p.own) passSteps(firstNew, S.replay.steps.length - 1); }          // (live play always follows the newest move: nobody can step back, so nobody is ever left on an older step; owner 2026-12-03, develop's `wasLast` is gone)
   if (end) { if (!shown) showGameEnd(end); }
   else playEndCheck();
   if (!hadMove && next.actions.length) turnAlert('It is your turn');                  // the turn has just passed to this player (not after the player's own move)
@@ -295,7 +298,7 @@ async function refreshElos() {
 }
 export async function playConnect() {
   let base = '';
-  try { base = (await (await fetch('/api/live/config')).json()).ws_base || ''; } catch (e) { /* no config: poll */ }
+  try { const cfg = await (await fetch('/api/live/config')).json(); base = cfg.ws_base || ''; if (P.seat !== null && P.seat !== undefined) startEngine(cfg.engine_bundle); } catch (e) { /* no config: poll */ }
   const open = () => {
     const ws = new WebSocket(base + '/ws/' + P.id + (P.token ? '?s=' + encodeURIComponent(P.token) : ''));
     P.socket = ws;
@@ -478,6 +481,8 @@ export async function playLive(action) {
   S.assocPending = assocViewOf(action);                                     // (a university: its Cancel / Undo reopen the choice it came from; consumed by `pushLive`)
   S.forkBusy = true;
   renderForkMoves();
+  if (await playLocal(action)) return;                                      // (played at once in the page, sent in the background: localplay.js)
+  if (pending()) await drained();                                           // (a move only the server can play waits for the moves shown before it)
   const last = S.replay.steps[S.replay.steps.length - 1];
   const send = (check) => playApi('/actions', { version: last.version, action: { player: action.player, kind: action.kind, args: action.args }, request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)),
                                                ...(check ? { check: true, check_irreversible: !S.irrRun } : {}) });          // (S.irrRun: the rest of a "Draw all from deck" run of a bonus's cards, asked once for the first card; action-bar.js `drawAllBonusCards`)
@@ -497,12 +502,54 @@ export async function playLive(action) {
       if (!done.ok) throw refused(done);
     }
     S.forkBusy = false;
-    pushLive(done.body);
+    pushLive({ ...done.body, own: true });
   } catch (err) {
     S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.assocPending = null;                 // (the move failed: as a declined warning)
     renderForkMoves(err.message);
   }
 }
+// ---- moves the page plays itself (localplay.js) -------------------------------------------------------------------------------------------------------------------
+const localHooks = {
+  api: (path, body) => playApi(path, body),
+  confirmed: (body) => { if (body.view && body.view.clock) setClock(body.view.clock); },
+  resync: async (body) => {                                                  // the server refused a move shown already, or its position differs: its position is shown
+    let sb = body && body.view ? body : null;
+    if (!sb) { const r = await playApi('/state' + (P.token ? '?s=' + encodeURIComponent(P.token) : '')).catch(() => null); sb = r && r.ok && r.body.view ? r.body : null; }
+    const steps = S.replay.steps, cut = sb ? steps.findIndex((st) => st.version >= sb.version) : -1;
+    if (!sb || cut === 0) { location.reload(); return; }
+    if (cut > 0) steps.splice(cut);                                          // (the steps of the server's version and later: the page's own, made again from the server's)
+    P.version = steps[steps.length - 1].version;
+    S.forkBusy = false;
+    pushLive({ ...sb, own: true });
+    renderForkMoves('The server did not accept a move as shown: its position is on the board.');
+  },
+};
+async function playLocal(action) {
+  if (!localOn || !localReady() || P.paused) return false;
+  const pred = await predict(action);
+  if (!pred) return false;
+  const w = pred.warnings || {};
+  if (w.ignore_token || w.icon_token || (w.irreversible && !S.irrRun)) {     // (asked as for a move the server plays, play.js `playLive`)
+    S.forkBusy = false;
+    if (!(await confirmTokens(w))) { S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return true; }
+    if (w.irreversible && !S.irrRun && !(await warnIrreversible(w.reason))) { S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return true; }
+  }
+  const base = P.version;
+  enqueue(action, base, pred, localHooks);
+  S.forkBusy = false;
+  pushLive({ version: base + 1, view: pred.view, decision: pred.decision, label: pred.label, local: true });
+  return true;
+}
+function localToggle() {
+  const b = el('button', 'gamemenuitem');
+  b.type = 'button';
+  const paint = () => { b.textContent = localOn ? '⚡ Instant moves on' : '⚡ Instant moves off'; b.title = 'Moves that need nothing from the server (no card drawn, nothing hidden revealed) are shown at once and sent in the background'; };
+  b.onclick = () => { setLocalOn(!localOn); paint(); };
+  paint();
+  return b;
+}
+window.addEventListener('pagehide', () => { if (P.id) flushOnLeave(P.id, playHeaders()); });
+
 // What the player the game waits for is doing (owner 2026-12-18: the bar said only "Waiting for X…" and the log had to be read): their open decision in words, then their
 // latest log line of this turn. The prompt of the other seat comes without its arguments (live/projection.py), so the words follow its kind only.
 const DOING = {
@@ -573,7 +620,7 @@ export function gameMenu() {
   if (P.seat === null) { toggle.title = 'Settings'; list.append(settings); wrap.append(toggle, list); return wrap; }
   const alerts = alertToggle();                                          // (the boxes of the replay controls and of the game line are gone in a live game: their buttons live here)
   alerts.className = 'gamemenuitem';
-  list.append(alerts, settings, concede);
+  list.append(alerts, localToggle(), settings, concede);
   if (P.clock && P.status === 'playing') {                               // time control: win on overtime
     const ot = el('button', 'gamemenuitem', 'End the game: opponent out of time');
     ot.type = 'button'; ot.id = 'claimtime'; ot.disabled = !(clockLeft(1 - P.seat) <= 0);

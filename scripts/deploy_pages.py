@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import subprocess
 import tempfile
 from pathlib import Path
@@ -98,6 +99,17 @@ def only_replay(site: Path) -> None:
             page.write_text(hidden, encoding="utf-8")
 
 
+def engine_bundle(site: Path) -> None:
+    """The engine the play page plays its own moves with (src/ark_nova/live/bundle.py): `py/engine-<hash>.zip`, the name `/api/live/config` gives."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from ark_nova.live import bundle
+    (site / "py").mkdir(exist_ok=True)
+    (site / "py" / bundle.file_name()).write_bytes(bundle.build()[1])
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import fetch_pyodide
+    shutil.copytree(fetch_pyodide.ensure(), site / "py" / "pyodide")          # (Pyodide itself, pinned and checked: the worker loads it from our own site)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--project", default="ark-nova")
@@ -110,6 +122,7 @@ def main() -> None:
         shutil.copytree(ROOT / "web", site)
         for name in ("_headers", "_routes.json"):
             shutil.copy(ROOT / "pages" / name, site / name)
+        engine_bundle(site)
         if args.branch == PRODUCTION_BRANCH:
             only_replay(site) if ONLY_REPLAY else coming_soon(site)
         subprocess.run([wrangler, "pages", "deploy", str(site), "--project-name", args.project, "--branch", args.branch, "--commit-dirty=true"],

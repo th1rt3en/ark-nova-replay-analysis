@@ -9,7 +9,7 @@ const call = async (stub: DurableObjectStub, method: string, path: string, body?
     const res = await stub.fetch("http://table" + path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, body: (await res.json()) as any };
 };
-const views = (n: number) => ({ "0": { view: { for: 0, n }, decision: { n } }, "1": { view: { for: 1, n } }, spectator: { view: { for: "spectator", n } } });
+const views = (n: number) => ({ "0": { view: { for: 0, n }, decision: { n }, seat_state: { n } }, "1": { view: { for: 1, n } }, spectator: { view: { for: "spectator", n } } });
 const move = (expected: number, id: string, extra: Record<string, unknown> = {}) => ({ expected_version: expected, request_id: id, action: { kind: "x", n: expected + 1 }, step: { label: "step " + (expected + 1) }, views: views(expected + 1), ...extra });
 
 async function created(token0 = "tok0", token1 = "tok1") {
@@ -266,6 +266,7 @@ describe("the caster sockets (docs/casting_plan.md 7.2)", () => {
         await tick();
         expect(caster.inbox.at(-1)).toMatchObject({ type: "state", version: 2, seats: { "0": { view: { n: 2 } } } });
         expect(caster.inbox.at(-1).seats["0"].decision).toBeUndefined();
+        expect(caster.inbox.at(-1).seats["0"].seat_state).toBeUndefined();          // (the redacted state of local moves is the player's only)
         expect(spectator.inbox.at(-1).seats).toBeUndefined();
         expect((await call(stub, "POST", "/cast-revoke", { account: "P5" })).body.closed).toBe(1);
         await tick();

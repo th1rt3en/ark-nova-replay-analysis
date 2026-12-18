@@ -350,13 +350,13 @@ export class Table extends DurableObject<Env> {
         return JSON.stringify(row ? { type: "state", version: row.version, status: g.status, ...JSON.parse(row.payload as string) } : { type: "waiting", status: g.status, names: [g.name_0, g.name_1] });
     }
 
-    // The casters' state: both seat views as their players get them, without the options (`decision`, what only the player uses; projection.caster_view on Cloud Run).
+    // The casters' state: both seat views as their players get them, without what only the player uses (`decision`, the options; `seat_state`, the redacted state of local moves; projection.caster_view on Cloud Run).
     // Nothing before the game starts (an Ark960 map is hidden until then; the page reads /api/cast/<id>/view).
     private casterState(g = this.game()): string {
         const rows = new Map(this.sql.exec("SELECT role, version, payload FROM views WHERE role IN ('0', '1')").toArray().map((r) => [r.role as string, r]));
         const r0 = rows.get("0"), r1 = rows.get("1");
         if (g.status === "waiting" || !r0 || !r1) return JSON.stringify({ type: "waiting", status: g.status, names: [g.name_0, g.name_1] });
-        const seat = (r: Record<string, unknown>) => { const { decision: _, ...rest } = JSON.parse(r.payload as string); return rest; };
+        const seat = (r: Record<string, unknown>) => { const { decision: _, seat_state: _s, ...rest } = JSON.parse(r.payload as string); return rest; };
         return JSON.stringify({ type: "state", version: r0.version, status: g.status, seats: { "0": seat(r0), "1": seat(r1) } });
     }
 

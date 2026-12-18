@@ -477,6 +477,20 @@ class LiveService:
         except StaleVersion:                                                 # another move got in between the check and the keeper (two requests at once): check again
             return self._move(game_id, token, version, action, request_id, fresh=True, check=check, check_irreversible=check_irreversible)          # on the new position: the other player's move of a simultaneous decision still counts, a second copy of this one is refused
 
+    def move_batch(self, game_id: str, token: str, version: int, moves: list) -> dict:
+        """The moves the page played by itself (live/local.py, docs/live_local_moves_plan.md), in order: move i on version `version + i`. The answer is the seat's view
+        after the last one, `done` = how many were played. A refusal of the first move is raised as for `move`; a later one stops the batch: `{partial: true, done,
+        error}` with the view after the last move played (the page drops its own steps from there on and takes the server's)."""
+        out: dict = {}
+        for i, m in enumerate(moves):
+            try:
+                out = self.move(game_id, token, version + i, m.get("action") or {}, m.get("request_id"))
+            except LiveError as e:
+                if i == 0:
+                    raise
+                return {**out, "partial": True, "done": i, "error": str(e)}
+        return {**out, "done": len(moves)}
+
     def _move(self, game_id: str, token: str, version: int, action: dict, request_id: str | None = None, fresh: bool = False, check: bool = False,
               check_irreversible: bool = True) -> dict:
         c = self._load(game_id, fresh=fresh)

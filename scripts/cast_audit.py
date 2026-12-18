@@ -4,7 +4,7 @@
     (MODE: random-mirrored / original / free-select / ark960; MW: 1 = Marine Worlds; prints one JSON line: moves and the problems with examples)
 
 Checks after every move:
-- the casters' view (role `caster`) holds exactly the two seat views as their players got them, without their decisions;
+- the casters' view (role `caster`) holds exactly the two seat views as their players got them, without their decisions and seat states;
 - no seat view or log line holds a card that seat may not see, no spectator view or log line a card a spectator may not see (decks, discards, the unused base projects,
   the other seat's hidden cards, the cards inside the open prompt), and the caster view no card of a deck, a discard pile or the unused base projects;
 - what the keeper pushed for the seats and the spectators never carries the casters' `seats`.
@@ -100,13 +100,15 @@ def audit(seed: int, mode: str = "random-mirrored", mw: bool = True, maxmoves: i
         stored = {r: keeper.view(gid, r) for r in ("0", "1", "spectator")}
         cast = svc.cast_view(gid)                                            # (made from the two seat views, as the Table object makes it)
         for r in ("0", "1"):
-            want = {k: v for k, v in stored[r].items() if k != "decision"}
+            want = {k: v for k, v in stored[r].items() if k not in ("decision", "seat_state")}
             if cast.get("seats", {}).get(r) != want:
                 flag("caster seat differs from the seat's view", [step, r])
         if "decision" in json.dumps(cast) and any("decision" in x for x in cast.get("seats", {}).values()):
             flag("caster view carries a decision", [step])
+        if any("seat_state" in x for x in cast.get("seats", {}).values()) or "seat_state" in stored["spectator"]:
+            flag("caster or spectator view carries a seat state", [step])
         for r, seat in (("0", 0), ("1", 1), ("spectator", None)):
-            leak = keys_of({k: v for k, v in stored[r].items() if k != "decision"}) & secret_for(new, seat) - was_public - (own(st, seat) if seat is not None else set())
+            leak = keys_of({k: v for k, v in stored[r].items() if k not in ("decision", "seat_state")}) & secret_for(new, seat) - was_public - (own(st, seat) if seat is not None else set())
             if leak:
                 flag(f"{r} view shows a hidden card", [step, a["kind"], sorted(leak)[:5]])
         leak = keys_of(cast) & (piles(new) - public(new) - was_public - own(st, 0) - own(st, 1))

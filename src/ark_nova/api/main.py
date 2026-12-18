@@ -1103,6 +1103,22 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
 
     if IMG_DIR.is_dir():
         app.mount("/img", StaticFiles(directory=IMG_DIR), name="img")
+
+    @app.get("/py/pyodide/{name}", include_in_schema=False)
+    def pyodide_file(name: str):                                                    # (local runs: the files scripts/fetch_pyodide.py keeps in build/; on Pages they are files of the deploy)
+        folder = ROOT / "build" / "pyodide-0.29.0"
+        path = folder / name
+        if "/" in name or "\\" in name or not path.is_file():
+            return _error(404, "not_found", "Run scripts/fetch_pyodide.py.")
+        kind = {".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".zip": "application/zip"}.get(path.suffix, "application/octet-stream")
+        return Response(path.read_bytes(), media_type=kind, headers={"Cache-Control": "public, max-age=86400"})
+
+    @app.get("/py/{name}", include_in_schema=False)
+    def engine_bundle(name: str):                                                   # the engine for the play page's own moves (live/bundle.py; on Pages a file of the deploy)
+        from ark_nova.live import bundle
+        if name != bundle.file_name():
+            return _error(404, "not_found", "No such engine bundle.")
+        return Response(bundle.build()[1], media_type="application/zip", headers={"Cache-Control": "public, max-age=31536000, immutable"})
     pages_url = os.environ.get("PAGES_URL", "").rstrip("/")
     if pages_url:                                                                   # the site lives on Cloudflare Pages: old links to this service go there
         @app.get("/{path:path}", include_in_schema=False)

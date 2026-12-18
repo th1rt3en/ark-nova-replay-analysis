@@ -46,9 +46,11 @@ The rule is the one of `live/projection.py` (`OWNER_COUNT`, `_mask`, `_project_d
 
 ## 6. Steps
 
-| Step | What |
-|---|---|
-| L1 | the bundle (`scripts/build_engine_bundle.py`, `web/py/`), the worker (`web/js/engine-worker.js`) and its loader; the page reports when the engine is ready |
-| L2 | the seat state (`live/seatstate.py`), sent with every view; the leak test |
-| L3 | the local apply, the queue, `/actions/batch`, the reconciliation; the own lines without the step-through |
-| L4 | measure on dev (target: ≤ 0.3 s per click, the server moves ~0.45 s); a scripted two-page game checks that both pages end with the server's views |
+| Step | What | Status |
+|---|---|---|
+| L1 | the bundle (`live/bundle.py`, served as `/py/engine-<hash>.zip`), Pyodide self-hosted (`scripts/fetch_pyodide.py`, `/py/pyodide/`), the worker (`web/js/engine-worker.js`) | built |
+| L2 | the seat state (`live/local.py` `seat_state`), sent with every seat view; the leak test | built |
+| L3 | the local apply, the queue, `/actions/batch`, the reconciliation (`web/js/localplay.js`); the own lines without the step-through | built |
+| L4 | measure on dev (target: ≤ 0.3 s per click, the server moves ~0.45 s); a scripted two-page game checks that both pages end with the server's views | local demo server: 42-65 ms per local move; dev next |
+
+Built differently from the first draft: the off switch is the game menu's "⚡ Instant moves" (next to the alerts), not a gear row; Pyodide is not committed (pinned hashes, fetched at deploy).
