@@ -344,7 +344,7 @@ function card(t) {
     formatLine(t.stages || []), el('ul', { className: 'tchips' }, ...chips(t.settings, t.registration)),
     t.phase === 'upcoming' || t.registration.state === 'open' ? el('p', { className: 'treg' }, signupLine(t.registration)) : null);      // (once it is under way the sign-up is old news)
 }
-function drawList(all) {
+function drawList(all, circuits) {
   const box = $('listbox');
   const list = all.filter((t) => !t.archived);
   if (!all.length) { box.replaceChildren(el('section', {}, el('p', { className: 'empty' }, 'No tournaments yet.'))); box.hidden = false; return; }
@@ -353,15 +353,15 @@ function drawList(all) {
     const items = list.filter((t) => key(t) === k);
     return items.length ? el('section', { className: 'tgroup' }, el('h2', {}, name, el('span', { className: 'tcount' }, String(items.length))), el('div', { className: 'tcards' }, ...items.map(card))) : null;
   }).filter(Boolean));
+  const secs = circuitSections(circuits);                                // (Emu Cup, Ostrich Owlympics, Snark Nova: js/circuits.js, from the same answer)
+  if (secs.length) box.append(el('h2', { className: 'tcirchead' }, 'Circuits'), ...secs);
   box.hidden = false;
-  circuitSections().then((secs) => { if (secs.length) box.append(el('h2', { className: 'tcirchead' }, 'Circuits'), ...secs); });     // (Emu Cup, Ostrich Owlympics, Snark Nova: js/circuits.js)
 }
 
-// ---- the viewer's own series with the next thing to do (GET /api/tournaments/mine; shown only when there is one)
-async function drawMine() {
-  if (!me()) { $('minebox').hidden = true; return; }
+// ---- the viewer's own series with the next thing to do (`mine` of GET /api/tournaments, logged in only; shown only when there is one)
+function drawMine(d) {
+  if (!d) { $('minebox').hidden = true; return; }
   try {
-    const d = await call('GET', '/mine');
     $('minebox').hidden = !d.series.length;
     $('mine').replaceChildren(...d.series.map((x) => {
       const text = x.action.text.replace('{time}', x.action.time ? localTime(x.action.time) : '');
@@ -373,7 +373,10 @@ async function drawMine() {
   } catch (e) { $('minebox').hidden = true; }
 }
 
+let loadedAs;                                                        // (the account the page was drawn for: undefined = not drawn yet)
+const accountKey = () => (window.arkAccount ? window.arkAccount.id || window.arkAccount.username : null);
 async function load() {
+  loadedAs = accountKey();
   try {
     if (!id && circuitName) {
       $('back').textContent = '← All tournaments'; $('back').href = '/tournament';
@@ -381,8 +384,9 @@ async function load() {
       return;
     }
     if (!id) {
-      drawMine();
-      drawList((await call('GET', '')).tournaments);
+      const d = await call('GET', '');                                   // (one request: the cards, the circuits and the viewer's series)
+      drawMine(d.mine);
+      drawList(d.tournaments, d.circuits);
       return;
     }
     drawTournament(await call('GET', '/' + encodeURIComponent(id)));
@@ -400,5 +404,8 @@ for (const [btn, path] of [['register', 'register'], ['unregister', 'unregister'
     finally { $(btn).disabled = false; }
   };
 }
-document.addEventListener('account-changed', () => load());                   // (logging in or out changes the viewer's own state)
-load();
+// The first draw waits for account.js to say who is logged in (its first `account-changed`, or 1.5 s when the accounts are off), so the page is drawn once, not
+// once as a visitor and again as the player (every request twice, and two late Circuits parts); afterwards only a real log in / log out draws it again.
+document.addEventListener('account-changed', () => { if (accountKey() !== loadedAs) load(); });
+if (window.arkAccount !== undefined) load();
+else setTimeout(() => { if (loadedAs === undefined) load(); }, 1500);

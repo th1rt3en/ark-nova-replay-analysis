@@ -1,7 +1,7 @@
 // [module] The circuits of tournaments played over many editions (docs/tournament_bga_play.md): Emu Cup and Snark Nova by seasons, Ostrich Owlympics by months with a
 // yearly summary. On the tournament list (circuitSections: one section per circuit with its editions as cards, the winner on each) and on their own pages,
 // /tournament?circuit=Emu%20Cup (every edition) and /tournament?circuit=Ostrich%20Owlympics&year=2025 (that year's months and the summary per player).
-// GET /api/tournaments/circuits, GET /api/tournaments/circuits/<name>[?year=]. Styles: css/tournament.css (.tcirc...).
+// The list part comes with GET /api/tournaments (`circuits`); the circuit page reads GET /api/tournaments/circuits/<name>[?year=]. Styles: css/tournament.css (.tcirc...).
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k !== null && k !== undefined && k !== false)); return n; };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -26,14 +26,10 @@ function editionCard(e) {
 }
 
 // the sections of the tournament list, one per circuit (newest edition first; a circuit by months shows each year with its summary link)
-export async function circuitSections() {
-  let list = [];
-  try { list = (await get('')).circuits; } catch (e) { return []; }
-  const views = await Promise.all(list.map((c) => get('/' + encodeURIComponent(c.name)).catch(() => null)));
-  return list.map((c, i) => {
-    const v = views[i];
-    if (!v) return null;
-    const head = el('h2', {}, el('a', { href: circuitUrl(c.name) }, c.name), el('span', { className: 'tcount' }, String(c.editions)));
+export function circuitSections(list = []) {                          // (`circuits` of GET /api/tournaments: [{name, kind, years, editions: [cards]}], no request of its own)
+  return list.map((c) => {
+    const v = c;
+    const head = el('h2', {}, el('a', { href: circuitUrl(c.name) }, c.name), el('span', { className: 'tcount' }, String(c.editions.length)));
     if (c.kind !== 'month') return el('section', { className: 'tgroup tcirc' }, head, el('div', { className: 'tcards' }, ...v.editions.slice(0, 8).map(editionCard)),
       v.editions.length > 8 ? el('p', {}, el('a', { href: circuitUrl(c.name) }, `All ${v.editions.length} editions`)) : null);
     const years = [...new Set(v.editions.map((e) => e.year))].sort((a, b) => b - a);

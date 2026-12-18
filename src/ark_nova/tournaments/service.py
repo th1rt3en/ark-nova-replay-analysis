@@ -178,6 +178,7 @@ class _ReadMemo:
 
     def __init__(self, docs):
         self._docs, self._local = docs, threading.local()
+        self.generation = 0                                               # (+1 at every write of this process: the list page's cache, `MatchService._list_docs`, reads again)
 
     def __getattr__(self, name):
         return getattr(self._docs, name)
@@ -206,17 +207,33 @@ class _ReadMemo:
 
     def list(self, kind, *args, **kw):
         memo = self._memo()
-        rows = self._docs.list(kind, *args, **kw)
-        if memo is not None:
+        if memo is None:
+            return self._docs.list(kind, *args, **kw)
+        key = ("list", kind, args, tuple(sorted(kw.items())))           # (the same list twice in one read: one store call)
+        if key not in memo:
+            rows = self._docs.list(kind, *args, **kw)
             for doc, ver in rows:
                 memo[(kind, doc["id"])] = (doc, ver)
-            return copy.deepcopy(rows)
-        return rows
+            memo[key] = rows
+        return copy.deepcopy(memo[key])
 
     def put(self, kind, doc_id, *args, **kw):
+        self.generation += 1
         if self._memo() is not None:
             self._local.memo.clear()
-        return self._docs.put(kind, doc_id, *args, **kw)
+        try:
+            return self._docs.put(kind, doc_id, *args, **kw)
+        finally:
+            self.generation += 1                                          # (again once it is written: a read that started in between is not kept)
+
+    def put_new_many(self, *args, **kw):
+        self.generation += 1
+        if self._memo() is not None:
+            self._local.memo.clear()
+        try:
+            return self._docs.put_new_many(*args, **kw)
+        finally:
+            self.generation += 1                                          # (again once it is written: a read that started in between is not kept)
 
 
 class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
@@ -356,11 +373,46 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
 
     LIST_SETTINGS = ("marine_worlds", "time_control", "game_mode", "map_options")
 
+    LIST_TTL = 60.0                                     # (seconds the list page's documents are kept at most: a write of another process, the archive import, shows within this)
+
+    def _list_docs(self) -> dict:
+        """The documents the list page needs: every tournament (newest first) and, of the tournaments that are not archived, their stages, series and entrants. Kept in
+        memory until this process writes any tournament document (`_ReadMemo.generation`; Cloud Run runs one instance, so every write of the site goes through it) or
+        for LIST_TTL seconds; the rows, the viewer's own state and "Your series" are computed from it on every request (the clock matters for sign-up windows, deadlines,
+        Ready). An archived tournament needs only its own document (its digest)."""
+        hit = self.__dict__.get("_list_cache")
+        gen, now = self.docs.generation, time.monotonic()
+        if hit and hit["gen"] == gen and now - hit["at"] < self.LIST_TTL:
+            return hit
+        with self.docs.reading():
+            tours = list(reversed(self.tournaments()))
+            per = {}
+            for t in tours:
+                if t.get("archived"):
+                    self.edition_digest(t)                                 # (made and stored once if it is missing: the next fill has it)
+                    continue
+                stages = {d["id"]: d for d, _ in self.docs.list("stage", tournament_id=t["id"], limit=1000)}
+                per[t["id"]] = {"stages": [stages[x] for x in t.get("stage_ids") or [] if x in stages],
+                                "series": [d for d, _ in self.docs.list("series", tournament_id=t["id"], limit=5000)],
+                                "entrants": [d for d, _ in self.docs.list("entrant", tournament_id=t["id"], limit=5000)]}
+        out = {"gen": gen, "at": now, "tours": tours, "per": per}
+        self._list_cache = out
+        return out
+
     def tournament_list(self, acc=None) -> list[dict]:
         """The tournaments with their sign-up (the viewer's own state in `you`), their stages (name, type, format), a few settings for the cards and the phase
         (`upcoming`: nothing drawn or played yet; `underway`; `finished`: every stage drawn and every series over), newest first."""
+        c = self._list_docs()
         with self.docs.reading():
-            return [self._archived_row(t) if t.get("archived") else self._list_row(t, acc) for t in reversed(self.tournaments())]
+            return [self._archived_row(t) if t.get("archived") else self._list_row(t, acc, c["per"][t["id"]]) for t in c["tours"]]
+
+    def list_page(self, acc=None) -> dict:
+        """Everything the list page shows, in one answer: the tournament cards, the circuits' edition cards, and the viewer's own series ("Your series", logged in only).
+        From `_list_docs` and the circuits' cache: a warm server makes no store call for it (only the viewer's open series read their matches)."""
+        c = self._list_docs()
+        with self.docs.reading():
+            return {"tournaments": [self._archived_row(t) if t.get("archived") else self._list_row(t, acc, c["per"][t["id"]]) for t in c["tours"]],
+                    "circuits": self.circuit_cards(c["tours"]), "mine": self._my_tournaments(acc) if acc is not None else None}
 
     def _archived_row(self, t: dict) -> dict:
         """An archived tournament never changes: its card comes from its stored digest (`edition_digest`, bgaplay.py)."""
@@ -368,10 +420,10 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         return {"id": t["id"], "name": t["name"], "circuit": t.get("circuit"), "archived": True, "registration": dg["registration"], "phase": dg["phase"],
                 "settings": {k: v for k, v in (t.get("settings") or {}).items() if k in self.LIST_SETTINGS}, "stages": dg["stages"]}
 
-    def _list_row(self, t: dict, acc) -> dict:
-        stages = [d for d in ((self.docs.get("stage", sid) or (None, 0))[0] for sid in t.get("stage_ids") or []) if d]
-        series = [d for d, _ in self.docs.list("series", tournament_id=t["id"], limit=1000)]
-        return {"id": t["id"], "name": t["name"], "circuit": t.get("circuit"), "archived": bool(t.get("archived")), "registration": self.registration_view(t, acc), "phase": self._phase(stages, series),
+    def _list_row(self, t: dict, acc, per: dict) -> dict:
+        stages, series = per["stages"], per["series"]
+        return {"id": t["id"], "name": t["name"], "circuit": t.get("circuit"), "archived": bool(t.get("archived")), "registration": self.registration_view(t, acc, per["entrants"]),
+                "phase": self._phase(stages, series),
                 "settings": {k: v for k, v in (t.get("settings") or {}).items() if k in self.LIST_SETTINGS}, "stages": self._brief_stages(stages)}
 
     @staticmethod
@@ -1188,10 +1240,11 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         now = self._now_iso()
         rows = []
         tours = {}
-        for t in self.tournaments():
+        c = self._list_docs()                                              # (the series and entrants of every tournament that is not archived, kept in memory)
+        for t in c["tours"]:
             if t.get("archived"):
                 continue                                                   # (finished long ago: nothing to do, and many series)
-            for d, _ in self.docs.list("series", tournament_id=t["id"]):
+            for d in c["per"][t["id"]]["series"]:
                 side = "a" if d.get("account_a") == acc.id else "b" if d.get("account_b") == acc.id else None
                 if side is None or d["status"] not in ("pending", "open"):
                     continue
@@ -1199,7 +1252,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
                 rows.append({"tournament": {"id": t["id"], "name": t["name"]}, "series": d["id"], "label": d["label"], "format": d["format"], "score": d["score"], "side": side,
                              "opponent": self._names([other]).get(other) if other else None, "deadline": self._deadline_of(d), "action": self._next_action(d, side, now),
                              "schedule": self._schedule(d)})
-            e = next((x for x, _ in self.docs.list("entrant", tournament_id=t["id"], account=acc.id)), None)
+            e = next((x for x in c["per"][t["id"]]["entrants"] if x.get("account_a") == acc.id), None)
             if e is not None:
                 tours[t["id"]] = {"id": t["id"], "name": t["name"], "status": e["status"]}
         order = {"play": 0, "ready": 1, "map": 2, "confirm": 3, "time": 4, "soon": 5, "wait": 6}
@@ -1288,10 +1341,12 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         names = self._names([d["account_a"] for d in rows])
         return [{**d, "username": names.get(d["account_a"], d["account_a"])} for d in rows]
 
-    def registration_view(self, t: dict, acc=None) -> dict:
+    def registration_view(self, t: dict, acc=None, rows: Optional[list] = None) -> dict:
+        """The sign-up of a tournament: open or not, the counts, the viewer's own entry (`you`). `rows`: its entrants when the caller has them (the list page)."""
         reg = t.get("registration")
         now = self._now_iso()
-        rows = [d for d, _ in self.docs.list("entrant", tournament_id=t["id"], limit=5000)]
+        if rows is None:
+            rows = [d for d, _ in self.docs.list("entrant", tournament_id=t["id"], limit=5000)]
         mine = next((d for d in rows if acc is not None and d["account_a"] == acc.id), None)
         out = {"open": False, "state": "none", "count": sum(1 for d in rows if d["status"] in self.ACTIVE), "waitlist": sum(1 for d in rows if d["status"] == "waitlisted"),
                "you": {"entrant": mine["id"], "status": mine["status"], "availability": mine.get("availability", ""), "slots_published": mine.get("slots") is not None} if mine else None}

@@ -4,6 +4,7 @@ finished tournament with its standings, its bracket, the players by BGA id, and 
 from dataclasses import replace
 
 import pytest
+from fastapi.testclient import TestClient
 
 from ark_nova.accounts.store import Account
 from ark_nova.tournaments import archive, bgaplay
@@ -194,3 +195,24 @@ def test_an_archived_edition_keeps_its_digest_and_page_until_an_admin_corrects_a
     assert v["editions"][0]["winner"]["username"] == "Ann"
     page = _ok(w.cat.get(f"/api/tournaments/{tid}"))
     assert next(s for s in page["series"] if s["label"] == "5")["winner"] == "a"
+
+
+def test_the_list_page_is_one_answer_and_a_warm_server_reads_no_document():
+    """GET /api/tournaments carries the cards, the circuits and the viewer's series; its documents stay in memory until this process writes one."""
+    w = Cup()
+    store = w.ms.docs._docs
+    archive.write(archive.build(_edition(), store.reserve, "2026-12-18T10:00:00+00:00"), store, "2026-12-18T10:00:00+00:00")
+    w.ms.__dict__.pop("_list_cache", None)                                       # (written past the service, as the import script does: the TTL covers that)
+    first = _ok(w.alice.get("/api/tournaments"))
+    assert w.tid in {t["id"] for t in first["tournaments"]} and first["mine"] == {"series": [], "tournaments": []}
+    assert [c["name"] for c in first["circuits"]] == ["Ostrich Owlympics"] and first["circuits"][0]["editions"][0]["winner"]["username"] == "Ben"
+    calls = []
+    real_list, real_get = store.list, store.get
+    store.list = lambda *a, **k: calls.append(("list", a[0])) or real_list(*a, **k)
+    store.get = lambda *a, **k: calls.append(("get", a[0])) or real_get(*a, **k)
+    again = _ok(w.cat.get("/api/tournaments"))
+    assert calls == [] and again["tournaments"] == first["tournaments"]          # (warm: no store call at all)
+    assert _ok(TestClient(w.app).get("/api/tournaments"))["mine"] is None
+    s = w.series("Alice", "Bobby", "Bo1")                                         # (a write: the next list reads again and shows it at once)
+    after = _ok(w.alice.get("/api/tournaments"))
+    assert ("list", "series") in calls and [r["series"] for r in after["mine"]["series"]] == [s["id"]]

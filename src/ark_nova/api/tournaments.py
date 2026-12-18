@@ -32,7 +32,8 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     # ---- tournaments
     @app.get("/api/tournaments")
     async def list_tournaments(request: Request):
-        return JSONResponse({"tournaments": await run_in_threadpool(matches.tournament_list, await who(request))}, headers=NO_STORE)
+        """The list page in one answer: `tournaments` (the cards; the admin page reads only these), `circuits` (the edition cards), `mine` (the viewer's series, logged in)."""
+        return JSONResponse(await run_in_threadpool(matches.list_page, await who(request)), headers=NO_STORE)
 
     @app.get("/api/tournaments/circuits")
     async def circuits(request: Request):

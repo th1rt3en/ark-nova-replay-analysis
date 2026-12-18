@@ -239,10 +239,10 @@ RECORD_KEYS = ("series_won", "series_lost", "series_drawn", "games_won", "games_
 class Circuits:
     """The tournaments of a circuit (Emu Cup, Ostrich Owlympics, Snark Nova: `circuit` on the tournament) and Ostrich Owlympics' yearly summary. Mixed into `MatchService`."""
 
-    def circuits(self) -> list[dict]:
+    def circuits(self, tours: Optional[list] = None) -> list[dict]:
         from ark_nova.tournaments.archive import CIRCUITS
         out = {}
-        for t in self.tournaments():
+        for t in (self.tournaments() if tours is None else tours):
             c = t.get("circuit") or {}
             if not c.get("name"):
                 continue
@@ -289,7 +289,11 @@ class Circuits:
                 pass
         return dg
 
-    def circuit_view(self, name, year=None) -> dict:
+    def circuit_cards(self, tours: Optional[list] = None) -> list[dict]:
+        """The circuits with their edition cards (winner, runner-up, players, games), newest first: the Circuits part of the list page (`MatchService.list_page`)."""
+        return [{"name": c["name"], "kind": c["kind"], "years": c["years"], "editions": self.circuit_view(c["name"], tours=tours)["editions"]} for c in self.circuits(tours)]
+
+    def circuit_view(self, name, year=None, tours: Optional[list] = None) -> dict:
         """Every edition of a circuit (winner, runner-up, players, games), newest first; with `year` (a circuit by months) only that year's, and the summary: per player
         how far they went each month, the best, series and games won and lost."""
         from ark_nova.tournaments import archive
@@ -302,7 +306,7 @@ class Circuits:
         if hit and now - hit[0] < CIRCUIT_TTL:
             return hit[1]
         with self.docs.reading():
-            tours = [t for t in self.tournaments() if (t.get("circuit") or {}).get("name") == name and (year is None or (t.get("circuit") or {}).get("year") == year)]
+            tours = [t for t in (self.tournaments() if tours is None else tours) if (t.get("circuit") or {}).get("name") == name and (year is None or (t.get("circuit") or {}).get("year") == year)]
             if not tours:
                 raise _err(404, "no_circuit", f"No tournaments of {name}" + (f" in {year}." if year else "."))
             kind = archive.CIRCUITS.get(name, "season")
