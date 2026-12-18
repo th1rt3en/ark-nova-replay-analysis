@@ -2290,3 +2290,6 @@ body.viewer .initsep { flex: none; align-self: center; width: 0; height: 28px; m
 /* Marine Worlds, 15 reputation: the 16 space's bonus as its yellow pentagon alone (blue button) and the 1 appeal instead (grey, appeal icon + "Reputation bonus"); owner 2026-12-15 */
 body.viewer .movepill .abtn.rep16btn { gap: 10px; }
 body.viewer .movepill .abtn.rep16btn svg.rep16pent { position: static; display: block; height: 30px; width: auto; left: auto; top: auto; transform: none; overflow: visible; }
+/* live play's action card draft (action-bar.js simulDraft): the opponent's offers, face down until the draft is over */
+body.viewer .draftpop.simul .draftcard.facedown { background: repeating-linear-gradient(135deg, #1f5f63 0 14px, #17262B 14px 28px); filter: saturate(.85); }
+body.viewer .draftpop.simul .draftcard.facedown::before { content: "?"; position: absolute; inset: 0; display: grid; place-items: center; color: #F8EDCB; font: 400 64px 'Bowlby One', system-ui, sans-serif; opacity: .55; }

@@ -7806,3 +7806,9 @@ The account dialog's second signup step (`web/js/account.js` `showChoice`) and t
 
 - `live/lobbies.py` `LobbyService._with_elos`: the lobby view (`get`, and the views that `join` / `kick` / `invite` / `cancel_invite` return) gives each seated account its rating, `seats_detail[i].elo` (rounded, from the account store; none when it cannot be read). `web/js/lobby.js` shows it after the name, "Alice (512)" (`.seat .name .elo` in `css/lobbies.css`).
 - `live/service.py` `LiveService._elos`: the skeleton's `players[i].elo` and the lobby view of a table (`GET /api/games/{id}`) `elos` (by seat, None for a seat without an account). The zoo tab already draws `who.elo` as "name (elo)" (`zoo.js`). `web/js/play.js` `setElos` / `refreshElos`: when a player joins later (a rated game from the play page) the pushed lobby message only has the names, so the page reads the lobby view once to get the Elo.
+
+## 166. Live play: the action card draft in the lightbox of the replay and the fork
+
+- `web/js/action-bar.js`: `simul` (the lightbox draft, `simulDraft`) is on for live play too (was `FORK && !PLAY`); live play no longer draws the old `draftBar` in the move bar.
+- `simulDraft` in live play: the opponent's offers are secret (`live/projection.py` `_project_draft` gives `offers: []` for the other seat), so their half shows face-down cards (`.draftcard.facedown`, as many as the viewer's own row including the locked first-round card) and their ribbon / dot turns "chosen" from `d.chosen[seat]`. Confirm plays the viewer's own choice only; once it is made the button reads "Waiting for <name>…" (disabled) until the other player chooses. No Back / Next buttons beside the lightbox in live play (nobody steps through a live game).
+- `web/css/parkposter.css` (last lines): `.draftpop.simul .draftcard.facedown` (teal / ink stripes with a "?").

@@ -244,7 +244,8 @@ function draftNav(d, labels = true) {          // (`labels`: the word and the ke
 }
 // The fork's action card draft (owner 2026-12-13): both players choose at once, in the lightbox of the replay. The two players' cards lie side by side under one header (a name ribbon
 // for each player and the title between them); a click selects a card (the player's colour on its frame and star seal), one Confirm plays both choices. The card a player picked in the first
-// round stays on the left of its dashed line with a padlock. Live play keeps `draftBar` (each player decides alone on their own page), the sandbox has no draft.
+// round stays on the left of its dashed line with a padlock. Live play uses the same lightbox (owner 2026-12-18): the viewer's own half is real, the opponent's offers are hidden (projection.py
+// `_project_draft`), so their half shows face-down cards and their ribbon turns 'chosen' when they have chosen (`d.chosen`); Confirm plays the viewer's choice alone. The sandbox has no draft.
 const draftWho = (seat) => seatName(seat);
 function simulDraft(pop, d) {
   const step = S.replay.steps[S.step], keepRound = d.stage === 'keep';
@@ -253,9 +254,12 @@ function simulDraft(pop, d) {
     const done = d.choice && d.choice[seat] ? [].concat(d.choice[seat]) : [];          // (this seat has already chosen: the card stays marked and cannot be changed)
     const sel = mine.length ? (keepSel.get('d' + seat) || []) : done;
     if (mine.length) keepSel.set('d' + seat, sel);
-    return { seat, mine, sel, offers: d.offers[seat] || [], done: !!done.length && !mine.length };
+    const hidden = PLAY && !(d.offers[seat] || []).length;                       // (live play: the other seat's offers are secret until the draft is over)
+    return { seat, mine, sel, offers: d.offers[seat] || [], hidden, done: (!!done.length && !mine.length) || (hidden && !!(d.chosen || [])[seat]) };
   });
   if (!info.some((i) => i.offers.length)) return false;
+  const shown = Math.max(...info.map((i) => i.offers.length + (d.stage === 'pick2' && (d.picked[i.seat] || []).length ? 1 : 0)));        // (with the card the viewer picked in the first round)
+  for (const i of info) if (i.hidden) i.offers = Array.from({ length: shown }, (_, k) => '?' + k);
   const match = (i) => i.mine.find((a) => (keepRound ? [...a.args.keep].sort().join() === [...i.sel].sort().join() : a.args.variant === i.sel[0]));
   const ready = (i) => i.done || !!match(i);
   const cn = Math.max(...info.map((i) => i.offers.length + (d.stage === 'pick2' && (d.picked[i.seat] || []).length ? 1 : 0)));
@@ -275,10 +279,16 @@ function simulDraft(pop, d) {
   const confirm = el('button', 'sdconfirm'), dots = el('span', 'sdots');
   confirm.type = 'button';
   const dotEls = info.map((i) => { const dEl = el('span', 'sddot'); dEl.style.setProperty('--c', seatColor(i.seat)); dEl.style.setProperty('--ct', onColour(seatColor(i.seat))); dots.append(dEl); return dEl; });
-  confirm.append(dots, el('span', 'sdlabel', 'Confirm'));
+  const label = el('span', 'sdlabel', 'Confirm');
+  confirm.append(dots, label);
   const refresh = () => {
     info.forEach((i, k) => dotEls[k].classList.toggle('ok', ready(i)));
-    confirm.disabled = S.forkBusy || !info.every(ready) || !info.some((i) => i.mine.length);
+    const own = info.filter((i) => !i.hidden);                                   // (live play: only the viewer's choice is confirmed here)
+    confirm.disabled = S.forkBusy || !(PLAY ? own : info).every(ready) || !info.some((i) => i.mine.length);
+    if (PLAY) {
+      const other = info.find((i) => i.hidden);
+      label.textContent = info.some((i) => i.mine.length) ? 'Confirm' : other && !ready(other) ? 'Waiting for ' + draftWho(other.seat) + '…' : 'Waiting…';
+    }
     hrow.querySelectorAll('.sdribw').forEach((w, k) => w.classList.toggle('chosen', ready(info[k])));
   };
   info.forEach((i, k) => {
@@ -293,6 +303,7 @@ function simulDraft(pop, d) {
       zone.append(card); row.append(zone);
     }
     for (const v of i.offers) {
+      if (i.hidden) { row.append(el('div', 'draftcard facedown')); continue; }          // (live play: the opponent's offer, face down)
       const card = el('div', 'draftcard' + (i.sel.includes(v) ? ' sel' : '') + (i.mine.length ? ' choosable' : ' locked'));
       const img = el('img'); img.src = draftCardUrl(v); img.alt = v; img.loading = 'lazy';
       card.append(img);
@@ -323,7 +334,7 @@ function simulDraft(pop, d) {
   row.append(confirm);
   pop.append(row);
   confirm.onclick = async () => {
-    const acts = info.filter((i) => i.mine.length).map(match);
+    const acts = info.filter((i) => i.mine.length && !i.done).map(match);
     if (!acts.length || acts.some((a) => !a)) return;
     for (const a of acts) { await playFork(a); }          // (one move for each player: the first one only stores the choice, the second one resolves the round)
   };
@@ -460,7 +471,7 @@ export function actionBar(st, kind = frameKind(), bar = $('actionbar')) {
   if (bar === $('actionbar')) { for (const n of document.querySelectorAll('.movepill > .sellbtn, .movepill > .rightdock')) n.remove(); bar.classList.remove('hassell'); }          // (the Harbor's "Sell 1 card for 3" sits beside the bar: fork.js `sellButton`)
   bar.classList.remove('draftbar', 'historybar');
   if (bar === $('actionbar')) { noteLightbox(); clearReveal(); }                                  // (the lightbox of a Perception / Scavenging / Hunter / Scuba Dive reveal, reveal.js: drawn again below when it is still on show)
-  const simul = FORK && !PLAY && !SANDBOX && bar === $('actionbar') && st.phase === 'setup' && !!st.draft && st.draft.stage !== 'done';          // (the fork's draft: both players at once, `simulDraft`)
+  const simul = FORK && !SANDBOX && bar === $('actionbar') && st.phase === 'setup' && !!st.draft && st.draft.stage !== 'done';          // (the fork's and the live game's draft: both players at once, `simulDraft`)
   const popup = bar === $('actionbar') && (!FORK || simul) ? draftPopup() : null;       // replay: the action card draft is not drawn into the move bar (the cards are far too high for it) but into a lightbox over the boards
   if (popup) { popup.hidden = true; popup.replaceChildren(); popup.classList.remove('lbhide'); }
   if (FORK && !popup && bar === $('actionbar')) { const box = $('draftbox'); if (box && box.querySelector('.draftpop.simul')) { box.hidden = true; box.replaceChildren(); } }          // (the fork's draft is over: its lightbox goes away)
@@ -480,7 +491,7 @@ export function actionBar(st, kind = frameKind(), bar = $('actionbar')) {
     if (simul ? simulDraft(pop, st.draft) : draftBar(pop, st.draft)) {
       pop.style.setProperty('--cn', String(Math.max(3, ...[0, 1].map((i) => (st.draft.offers[i] || []).length + (st.draft.stage === 'pick2' ? 1 : 0)))));
       const wrap = el('div', 'draftwrap');
-      wrap.append(draftNav(-1), pop, draftNav(1));
+      if (PLAY) wrap.append(pop); else wrap.append(draftNav(-1), pop, draftNav(1));          // (live play: nobody steps back or forward)
       const hide = el('button', 'drafthide');                                 // the lightbox dims the whole page, the Fork button included: this hides it (and brings it back) without leaving the step
       hide.type = 'button';
       const sync = () => { popup.classList.toggle('lbhide', !!S.draftHidden); hide.textContent = S.draftHidden ? 'Show Draft' : 'Hide Draft'; hide.setAttribute('aria-pressed', String(!!S.draftHidden)); };
