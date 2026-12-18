@@ -66,12 +66,16 @@ body.poster .lobbies section.tstatus { display: flex; flex-direction: column; ga
 
 /* the availability field */
 /* (style.css gives every form flex-wrap: wrap and a margin: in a column that stretches the rows, hence nowrap and margin 0) */
-body.poster .lobbies form.tavail { display: flex; flex-direction: column; flex-wrap: nowrap; margin: 0; gap: var(--s1); padding-top: var(--s2); border-top: 2px solid rgba(23, 38, 43, .12); }
-.tavail label { font: 700 .75rem 'Park Label', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #52666B; }
-.tavailrow { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
-body.poster .lobbies .tavail input[type=text] { flex: 1 1 18rem; box-sizing: border-box; height: 2.5rem; min-width: 0; }
-.tavail small { font-size: .82rem; color: #52666B; }
-.tavail small.saved { color: var(--ok); font-weight: 700; }
+/* your play times (the scheduler, js/timeslots.js): one row in the status panel, opens the dialog */
+.ttimes { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); padding-top: var(--s2); border-top: 2px solid rgba(23, 38, 43, .12); }
+.ttimestext { display: flex; flex-direction: column; gap: .15rem; flex: 1 1 18rem; }
+.ttimestext b { font: 700 .75rem 'Park Label', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #52666B; }
+.ttimestext small { font-size: .9rem; color: var(--ink); }
+/* the viewer's series of this tournament with their suggested times */
+.tschedlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s3); }
+.tschedlist > li { padding: var(--s2) var(--s3); border: 2px solid rgba(23, 38, 43, .2); border-radius: 14px; background: rgba(255, 249, 228, .6); }
+.tschedhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .8rem; }
+.tschedhead a { margin-left: auto; font-weight: 700; }
 
 /* ---- rules, entrants ---------------------------------------------------------------------------------------------------------------------- */
 .trules { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--s1) var(--s3); margin: 0; padding: 0; list-style: none; }

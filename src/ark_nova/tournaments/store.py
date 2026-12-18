@@ -9,7 +9,8 @@ import sqlite3
 import threading
 from typing import Optional, Protocol
 
-KINDS = {"tournament": "TR", "series": "TS", "match": "TM", "registration": "CR", "entrant": "TE", "stage": "TG", "audit": "TA"}      # (entrant / stage / audit: docs/tournament_revamp_plan.md T0)
+KINDS = {"tournament": "TR", "series": "TS", "match": "TM", "registration": "CR", "entrant": "TE", "stage": "TG", "audit": "TA",
+         "timeslots": "TT"}      # (entrant / stage / audit: docs/tournament_revamp_plan.md T0; timeslots: an account's default play times, its id is the account id, never numbered)
 
 
 class DocStore(Protocol):

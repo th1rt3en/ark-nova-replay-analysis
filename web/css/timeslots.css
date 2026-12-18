@@ -1,0 +1,55 @@
+/* The match scheduler (js/timeslots.js): the week table of play times, its dialog on the tournament page, and a series' suggested times. Park Poster colours. */
+.tsgrid { --ts-ink: #17262B; --ts-on: #2E9B6B; --ts-pend: #F4B63F; color: var(--ts-ink); }
+.tsgscroll { max-height: min(56vh, 30rem); overflow: auto; border: 3px solid var(--ts-ink); border-radius: 14px; background: #FFF9E4; overscroll-behavior: contain; }
+.tsghead, .tsgbody { display: grid; grid-template-columns: 3.6rem repeat(7, minmax(2.6rem, 1fr)); }
+.tsghead { position: sticky; top: 0; z-index: 2; background: #F8EDCB; border-bottom: 3px solid var(--ts-ink); user-select: none; -webkit-user-select: none; }
+.tsgday { display: flex; flex-direction: column; align-items: center; padding: .35rem 0 .3rem; font: 600 .85rem/1.15 'Park Label', system-ui, sans-serif; }
+.tsgday b { font: 400 .95rem/1.1 'Bowlby One', system-ui, sans-serif; letter-spacing: .02em; }
+.tsgday small { opacity: .7; font-size: .75rem; }
+.tsgday.today { background: #F4B63F; border-radius: 0 0 10px 10px; }
+.tsgbody { user-select: none; -webkit-user-select: none; touch-action: none; cursor: cell; }
+.tsgtime { height: 11px; position: relative; font: 600 .72rem/1 'Park Label', system-ui, sans-serif; color: rgba(23, 38, 43, .7); touch-action: pan-y; cursor: default; }
+.tsgtime.hour { overflow: visible; }
+.tsgtime.hour::after { content: ""; position: absolute; left: 0; right: 0; top: 0; border-top: 1px solid rgba(23, 38, 43, .25); }
+.tsgtime:not(:empty) { padding: 2px 0 0 .45rem; }
+.tsgcell { height: 11px; border-left: 1px solid rgba(23, 38, 43, .14); box-sizing: border-box; }
+.tsgcell.hour { border-top: 1px solid rgba(23, 38, 43, .25); }
+.tsgcell.today { background: rgba(244, 182, 63, .12); }
+.tsgcell.on { background: var(--ts-on); border-left-color: rgba(255, 255, 255, .25); }
+.tsgcell.pend.on { background: #6BC79A; }
+.tsgcell.pend:not(.on) { background: rgba(168, 50, 30, .28); }
+.tsgfoot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .5rem; }
+.tsgsum { margin: 0; font: 600 .9rem 'Park Label', system-ui, sans-serif; }
+body.poster .tsgfoot .tsgclear { padding: .25rem .9rem; border: 2px solid var(--ts-ink, #17262B); border-radius: 999px; background: #F8EDCB; color: #17262B; font: 700 .85rem 'Park Label', system-ui, sans-serif; box-shadow: 0 2px 0 #17262B; cursor: pointer; }
+.tsbtns { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .8rem; }
+.tsnote { margin: .5rem 0 0; font: 600 .9rem 'Park Label', system-ui, sans-serif; }
+.tsnote.ok { color: #1F7A4F; }
+.tsnote.dirty { color: #A8321E; }
+.tsnote.err { color: #A8321E; }
+/* the dialog of the tournament page */
+.tsdlgshade { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 1rem; background: rgba(10, 25, 30, .62); }
+.tsdlg { position: relative; box-sizing: border-box; width: min(56rem, 100%); max-height: calc(100vh - 2rem); overflow: auto; padding: 1.2rem 1.4rem 1.3rem; border: 4px solid #17262B; border-radius: 22px; background: #F8EDCB; color: #17262B; box-shadow: 0 8px 0 #17262B; }
+.tsdlg h2 { margin: 0 0 .4rem; font: 400 1.6rem/1.1 'Bowlby One', system-ui, sans-serif; color: #17262B; }
+.tsintro { margin: 0 0 .8rem; max-width: 46rem; font: 500 .95rem/1.35 'Barlow', system-ui, sans-serif; }
+.tsclose { position: absolute; top: .7rem; right: .8rem; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; padding: 0; border: 3px solid #17262B; border-radius: 50%; background: #FFF9E4; color: #17262B; font: 700 1.5rem/1 system-ui, sans-serif; cursor: pointer; }
+.tsdlg .tsbtns button { padding: .45rem 1.1rem; border: 3px solid #17262B; border-radius: 999px; background: #FFF9E4; color: #17262B; box-shadow: 0 3px 0 #17262B; font: 700 1rem 'Park Label', system-ui, sans-serif; cursor: pointer; }
+.tsdlg .tsbtns button.go { background: #EE6C2B; color: #fff; }
+.tsdlg .tsbtns button:disabled { opacity: .5; cursor: default; }
+/* a series' suggested times */
+.tsched { margin-top: .45rem; }
+.tsched p { margin: .3rem 0; }
+.tsprop { font: 600 .95rem/1.4 'Barlow', system-ui, sans-serif; }
+.tsprop.agreed b { color: #1F7A4F; }
+.tsprop.passed { color: #6b5a3a; }
+.tsprop button { margin-left: .5rem; }
+.tssub { font: 600 .88rem/1.35 'Park Label', system-ui, sans-serif; opacity: .85; }
+.tschips { display: flex; flex-wrap: wrap; gap: .45rem; }
+.tschip { display: inline-flex; align-items: baseline; gap: .25rem; padding: .3rem .8rem; border: 2px solid #17262B; border-radius: 999px; background: #FFF9E4; color: #17262B; box-shadow: 0 2px 0 #17262B; font: 600 .9rem 'Park Label', system-ui, sans-serif; cursor: pointer; }
+.tschip small { opacity: .65; font-size: .78rem; }
+.tschip:hover { background: #F4B63F; }
+.tschip.cur { background: #CFE9DA; }
+@media (max-width: 640px) {
+  .tsghead, .tsgbody { grid-template-columns: 2.9rem repeat(7, minmax(1.9rem, 1fr)); }
+  .tsgday small { display: none; }
+  .tsdlg { padding: 1rem .8rem; }
+}

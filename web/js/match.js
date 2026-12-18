@@ -6,6 +6,7 @@
 // chooser for the player whose step it is, POST .../map_step {kind, maps, side}; an admin can make the step for a player (side) or set the maps, POST .../maps {a, b, reason}.
 import { fromLocalInput, localTime, toLocalInput } from './localtime.js';
 import { mountChat } from './chat.js';
+import { scheduleBlock } from './timeslots.js';
 import { onPush, pushReady } from './push.js';
 
 const $ = (id) => document.getElementById(id);
@@ -49,6 +50,7 @@ function render() {
   if (you.can_set_time && document.activeElement !== $('when')) $('when').value = toLocalInput(t.at);
   $('confirm').hidden = !(you.side && t.at && !t.confirmed[you.side] && ['open', 'waiting'].includes(m.status));
 
+  drawSched(you);
   renderMaps(a, b, you);
   $('playbox').hidden = !you.can_ready;
   const other = you.side === 'a' ? 'b' : 'a';
@@ -91,6 +93,25 @@ const HOW = { fixed: 'fixed', random: 'drawn at random', mirror: 'both picked it
   offer: 'offered and taken', pick: 'picked', admin: 'set by the admin', override: 'set by an admin' };
 const VERB = { ban: 'ban a map', pick: 'pick a map (blind: hidden until both have picked)', offer: 'offer two maps', take: 'take one of the two maps on offer' };
 let mapKey = '';
+// the series' scheduler for its players (js/timeslots.js): the proposal with Accept and the times both are free; asked again when the time changes, at most once a minute otherwise
+let schedKey = '', schedAt = 0;
+async function drawSched(you) {
+  const box = $('schedline');
+  if (!m.series || !you.side || !['open', 'waiting'].includes(m.status)) { box.hidden = true; return; }
+  const key = JSON.stringify([m.series.id, m.time]);
+  if (key === schedKey && Date.now() - schedAt < 60000) return;
+  schedKey = key; schedAt = Date.now();
+  try {
+    const res = await fetch('/api/series/' + encodeURIComponent(m.series.id) + '/schedule', { cache: 'no-store' });
+    if (!res.ok) { box.hidden = true; return; }
+    const sch = await res.json();
+    const other = you.side === 'a' ? 'b' : 'a';
+    const block = scheduleBlock({ series: m.series.id, side: you.side, opponent: m.players[other].username, format: m.series.format, schedule: sch }, { onChange: () => { schedKey = ''; load(); }, say });
+    const link = el('a', { href: '/tournament?id=' + encodeURIComponent(m.tournament.id) }, 'Your play times');
+    box.replaceChildren(block, el('p', { className: 'muted small' }, 'Suggested times come from the play times both of you published on the tournament page: ', link, '.'));
+    box.hidden = false;
+  } catch (e) { box.hidden = true; }
+}
 let chatFor = '';
 
 function renderMaps(a, b, you) {

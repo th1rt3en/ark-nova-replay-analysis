@@ -1,9 +1,10 @@
 // [module] The public page of a tournament (web/tournament.html?id=TR3; without an id: the list of tournaments), docs/tournament_revamp_plan.md sections 11 and 12.
 // The list groups the tournaments by phase (sign-up open, coming up, underway, finished) as cards with the format, the settings that matter, the sign-up and the viewer's own badge.
 // A tournament's page: the status panel (the viewer's state as a badge, the one thing to do next, the places, sign-up -> check-in -> play), the rules, the entrants, the stages.
-// GET /api/tournaments, GET /api/tournaments/<id>, POST .../register | unregister | check_in | availability. Every time is in the reader's own time zone. Styles: css/tournament.css.
+// GET /api/tournaments, GET /api/tournaments/<id>, POST .../register | unregister | check_in; the play times and the series' suggested times: js/timeslots.js. Every time is in the reader's own time zone. Styles: css/tournament.css.
 import { localTime, localShort } from './localtime.js';
 import { openAccountDialog } from './account.js';
+import { openTimesDialog, scheduleBlock } from './timeslots.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k !== null && k !== undefined && k !== false)); return n; };
@@ -237,10 +238,29 @@ function statusPanel(d) {
     items.push(['Play', phase === 'finished' ? 'finished' : phase === 'underway' ? 'under way' : 'after the draw', phase === 'underway']);
     steps.replaceChildren(...items.map(([n, w, now]) => el('li', { className: now ? 'now' : '' }, el('b', {}, n + (now ? ' · now' : '')), w)));
   }
-  // when you can play
+  // your play times (the scheduler, js/timeslots.js): published to this tournament or not
   const active = ACTIVE.includes(st) && phase !== 'finished';
-  $('availform').hidden = !active;
-  if (active && document.activeElement !== $('avail')) $('avail').value = you.availability || '';
+  $('timesrow').hidden = !active;
+  if (active) {
+    $('timesnote').textContent = you.slots_published ? 'Published to this tournament: your series get suggested times when your opponent has published theirs too.' : 'Not published yet: publish when you are free, so your series get suggested times.';
+    $('timesbtn').textContent = you.slots_published ? 'View or edit' : 'Set up and publish';
+    $('timesbtn').className = you.slots_published ? '' : 'go';
+  }
+}
+
+// ---- the viewer's series in this tournament: the proposal and the suggested times (scheduleBlock, js/timeslots.js)
+async function drawSched(d) {
+  const box = $('schedbox');
+  if (!me() || d.phase === 'finished') { box.hidden = true; return; }
+  let rows = [];
+  try { rows = (await call('GET', '/mine')).series.filter((x) => x.tournament.id === d.tournament.id); } catch (e) { rows = []; }
+  box.hidden = !rows.length;
+  $('sched').replaceChildren(...rows.map((x) => {
+    const link = x.action.match ? el('a', { href: '/match?id=' + encodeURIComponent(x.action.match) }, 'Match page') : null;
+    return el('li', {}, el('div', { className: 'tschedhead' }, el('b', {}, `Against ${x.opponent || 'a player still to be decided'}`),
+      el('span', { className: 'tmeta' }, `${x.label ? x.label + ' · ' : ''}${x.format} ${x.score.a}-${x.score.b}${x.deadline ? ' · deadline ' + localTime(x.deadline) : ''}`), link),
+      x.opponent ? scheduleBlock(x, { onChange: () => load(), say }) : el('p', { className: 'tssub' }, 'Your opponent is not known yet.'));
+  }));
 }
 
 function drawEntrants(d) {
@@ -292,6 +312,7 @@ function drawTournament(d) {
     ...(real.length ? [el('ol', { className: 'tstagelist' }, ...real.map((st) => el('li', {}, el('span', {}, el('b', {}, st.name), ': ', stageText(st)))))] : []));
   drawEntrants(d);
   drawStages(d);
+  drawSched(d);
   $('box').hidden = false;
 }
 
@@ -340,13 +361,7 @@ async function load() {
     drawTournament(await call('GET', '/' + encodeURIComponent(id)));
   } catch (e) { say(e.status === 404 ? 'No such tournament (or tournaments are not available here).' : e.message); }
 }
-$('availform').onsubmit = async (e) => {
-  e.preventDefault(); say('');
-  const note = $('availnote');
-  try { await call('POST', `/${encodeURIComponent(id)}/availability`, { text: $('avail').value }); note.textContent = 'Saved: your opponents see it.'; note.className = 'saved'; }
-  catch (err) { say(err.message); }
-};
-$('avail').oninput = () => { $('availnote').textContent = 'Shown to your opponents, to help you agree on a time.'; $('availnote').className = ''; };
+$('timesbtn').onclick = () => openTimesDialog(id, { onChange: () => load() });
 $('login').onclick = () => openAccountDialog('login');
 for (const [btn, path] of [['register', 'register'], ['unregister', 'unregister'], ['checkin', 'check_in']]) {
   $(btn).onclick = async () => {

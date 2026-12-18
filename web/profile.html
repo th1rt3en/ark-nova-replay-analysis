@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/css/park-fonts.css">
 <link rel="stylesheet" href="/css/poster-page.css">
 <link rel="stylesheet" href="/css/poster-content.css">
+<link rel="stylesheet" href="/css/timeslots.css">
 </head>
 <body class="poster narrow">
 <p class="small"><a href="/">&larr; Park Nova</a> &middot; <a href="/ratings.html">Ratings</a></p>
@@ -20,6 +21,10 @@
   <section id="matchesbox" hidden>
     <h2>Your tournament matches</h2>
     <div id="matches"></div>
+  </section>
+  <section id="timesbox" hidden>
+    <h2>When you can play</h2>
+    <div id="times"></div>
   </section>
   <section id="tablesbox" hidden>
     <h2>Your tables</h2>
@@ -71,6 +76,7 @@ async function main() {
     $('histbox').append(t);
   }
   if (me && me.account && me.account.id === p.id) {                               // your own profile: every table you have a seat at (the way back without the link), then the way to delete the account
+    import('/js/timeslots.js').then(async (m) => { if (await m.mountTimesEditor($('times'))) $('timesbox').hidden = false; });          // (your default play times: the tournament scheduler)
     const tr = await fetch('/api/me/games', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (tr) {
       $('tablesbox').hidden = false;

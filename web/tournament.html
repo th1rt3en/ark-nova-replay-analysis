@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/css/poster-page.css">
 <link rel="stylesheet" href="/css/poster-content.css">
 <link rel="stylesheet" href="/css/tournament.css">
+<link rel="stylesheet" href="/css/timeslots.css">
 </head>
 <body class="landing poster m-editor">
 <p class="small"><a href="/" id="back">&larr; Park Nova</a></p>
@@ -45,14 +46,14 @@
     </div>
     <div class="tplaces" id="places" hidden></div>
     <ol class="tsteps" id="steps" hidden></ol>
-    <form class="tavail" id="availform" hidden>
-      <label for="avail">When you can play</label>
-      <div class="tavailrow">
-        <input type="text" id="avail" placeholder="e.g. evenings CET, weekends any time" maxlength="200" autocomplete="off">
-        <button type="submit">Save</button>
-      </div>
-      <small id="availnote">Shown to your opponents, to help you agree on a time.</small>
-    </form>
+    <div class="ttimes" id="timesrow" hidden>
+      <div class="ttimestext"><b>Your play times</b><small id="timesnote"></small></div>
+      <button type="button" id="timesbtn">Set them up</button>
+    </div>
+  </section>
+  <section id="schedbox" hidden>
+    <h2>Schedule your series</h2>
+    <ul class="tschedlist" id="sched"></ul>
   </section>
   <section>
     <h2>Rules</h2>

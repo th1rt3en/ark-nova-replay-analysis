@@ -168,6 +168,37 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     async def availability(request: Request, tournament_id: str):
         return await act(request, matches.set_availability, tournament_id, body_keys=("text",))
 
+    # ---- the scheduler (tournaments/timeslots.py): a player's play times, the suggested times of a series, accepting a proposed time
+    @app.get("/api/me/timeslots")
+    async def my_timeslots(request: Request):
+        """{default}: the account's own play times (the profile's table), or null."""
+        return JSONResponse(await run_in_threadpool(matches.my_timeslots, await who(request)), headers=NO_STORE)
+
+    @app.post("/api/me/timeslots")
+    async def save_timeslots(request: Request):
+        """{pattern: {tz, slots: [[start, end], ...]} | null}: saves the default play times."""
+        return await act(request, matches.save_default_timeslots, body_keys=("pattern",))
+
+    @app.get("/api/tournaments/{tournament_id}/timeslots")
+    async def tournament_timeslots(request: Request, tournament_id: str):
+        """{published, default}: the entrant's play times for this tournament and their default."""
+        return JSONResponse(await run_in_threadpool(matches.tournament_timeslots, await who(request), tournament_id), headers=NO_STORE)
+
+    @app.post("/api/tournaments/{tournament_id}/timeslots")
+    async def publish_timeslots(request: Request, tournament_id: str):
+        """{pattern | null}: publishes the play times to this tournament (the suggestions of the entrant's series are made from them)."""
+        return await act(request, matches.publish_timeslots, tournament_id, body_keys=("pattern",))
+
+    @app.get("/api/series/{series_id}/schedule")
+    async def series_schedule(request: Request, series_id: str):
+        """{side, published: {a, b}, suggestions: [{start, end}], proposal, need_minutes}: for the two players (and the admins)."""
+        return JSONResponse(await run_in_threadpool(matches.series_schedule, await who(request), series_id), headers=NO_STORE)
+
+    @app.post("/api/series/{series_id}/accept_time")
+    async def accept_series_time(request: Request, series_id: str):
+        """{time}: confirms that proposed time for every game of the series still to play."""
+        return await act(request, matches.accept_series_time, series_id, body_keys=("time",))
+
     @app.post("/api/series/{series_id}/override")
     async def override_series(request: Request, series_id: str):
         """{winner: a | b | draw | null (take it back), score: {a, b}, reason, public, walkover}."""

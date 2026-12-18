@@ -34,12 +34,12 @@ import threading
 from contextlib import contextmanager
 import time
 from types import SimpleNamespace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from ark_nova.engine import custom_map, gamestats, map_select, ruleset
 from ark_nova.live import clock as tc
-from ark_nova.tournaments import brackets, mapproc, model, seeding, standings, templates
+from ark_nova.tournaments import brackets, mapproc, model, seeding, standings, templates, timeslots
 from ark_nova.tournaments.store import DocStore
 
 READY_SECONDS = 120                     # a Ready the page has not renewed for this long has lapsed (the page renews it every 30 s)
@@ -634,7 +634,7 @@ class MatchService:
         return self.view(match_id, acc)
 
     # ---- the match time: set by an admin or a player, agreed when both players confirmed it -----------------------------------------------
-    def set_time(self, acc, match_id, when) -> dict:
+    def set_time(self, acc, match_id, when, quiet: bool = False) -> dict:
         if acc is None:
             raise TournamentError(401, "login_needed", "Log in first.")
         at = _iso_time(when)
@@ -650,11 +650,13 @@ class MatchService:
             m["time_confirmed"] = {"a": side == "a" and at is not None, "b": side == "b" and at is not None}
             return m
         m = self._update("match", match_id, change)
+        if quiet:                                                          # (a time for the whole series: one notice for the series, `propose_series_time`)
+            return m
         self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_time", "match": m["id"], "time": m["match_time"], "agreed": False,
                                                                       "message": f"{acc.username} proposed a time for {m['id']}: {{time}}. Confirm it on /match?id={m['id']}" if m["match_time"] else f"The time of {m['id']} was cleared."})
         return self.view(match_id, acc)
 
-    def confirm_time(self, acc, match_id, when) -> dict:
+    def confirm_time(self, acc, match_id, when, quiet: bool = False) -> dict:
         """A player confirms the time shown to them (`when` must be it, so a time changed meanwhile is not confirmed by mistake)."""
         at = _iso_time(when)
 
@@ -669,6 +671,8 @@ class MatchService:
             m["time_confirmed"] = {**m["time_confirmed"], side: True}
             return m
         m = self._update("match", match_id, change)
+        if quiet:
+            return m
         if all(m["time_confirmed"].values()):
             self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_time", "match": m["id"], "time": m["match_time"], "agreed": True, "message": f"The time of {m['id']} is agreed: {{time}}."})
         return self.view(match_id, acc)
@@ -1135,6 +1139,8 @@ class MatchService:
             return {"kind": "wait", "text": f"Waiting for {opp} to confirm {{time}}.", "time": t, "match": cur["id"]}
         if t[:16] > now[:16]:
             return {"kind": "soon", "text": "Your game starts {time}.", "time": t, "match": cur["id"]}
+        if _hours_between(t, now) >= self.MISSED_HOURS:                       # (a missed time changes nothing: choose another one, or press Ready whenever both are here)
+            return {"kind": "time", "text": "The agreed time {time} has passed: propose another one.", "time": t, "match": cur["id"]}
         return {"kind": "ready", "text": "It is time: press Ready.", "match": cur["id"]}
 
     def my_tournaments(self, acc) -> dict:
@@ -1155,7 +1161,8 @@ class MatchService:
                     continue
                 other = d.get("account_" + mapproc.other(side))
                 rows.append({"tournament": {"id": t["id"], "name": t["name"]}, "series": d["id"], "label": d["label"], "format": d["format"], "score": d["score"], "side": side,
-                             "opponent": self._names([other]).get(other) if other else None, "deadline": self._deadline_of(d), "action": self._next_action(d, side, now)})
+                             "opponent": self._names([other]).get(other) if other else None, "deadline": self._deadline_of(d), "action": self._next_action(d, side, now),
+                             "schedule": self._schedule(d)})
             e = next((x for x, _ in self.docs.list("entrant", tournament_id=t["id"], account=acc.id)), None)
             if e is not None:
                 tours[t["id"]] = {"id": t["id"], "name": t["name"], "status": e["status"]}
@@ -1217,7 +1224,7 @@ class MatchService:
         rows = [d for d, _ in self.docs.list("entrant", tournament_id=t["id"], limit=5000)]
         mine = next((d for d in rows if acc is not None and d["account_a"] == acc.id), None)
         out = {"open": False, "state": "none", "count": sum(1 for d in rows if d["status"] in self.ACTIVE), "waitlist": sum(1 for d in rows if d["status"] == "waitlisted"),
-               "you": {"entrant": mine["id"], "status": mine["status"], "availability": mine.get("availability", "")} if mine else None}
+               "you": {"entrant": mine["id"], "status": mine["status"], "availability": mine.get("availability", ""), "slots_published": mine.get("slots") is not None} if mine else None}
         if mine and mine["status"] == "waitlisted":                       # (the place on the waiting list: the longest waiting moves up first, as `_promote` does)
             order = sorted((d for d in rows if d["status"] == "waitlisted"), key=lambda d: d.get("signed_up_at") or d["created_at"])
             out["you"]["position"] = 1 + next(i for i, d in enumerate(order) if d["id"] == mine["id"])
@@ -1911,14 +1918,18 @@ class MatchService:
             raise TournamentError(401, "login_needed", "Log in first.")
         if acc.id not in (s["account_a"], s["account_b"]):
             self._admin_of(acc, s)
-        changed = 0
+        changed = []
         for mid in s["match_ids"]:
             m, _ = self._get("match", mid)
             if m["status"] in ("open", "waiting"):
-                self.set_time(acc, mid, when)
-                changed += 1
+                changed.append(self.set_time(acc, mid, when, quiet=True))
         if not changed:
             raise TournamentError(409, "nothing_to_play", "No game of this series is still to play.")
+        m = changed[0]
+        games = "every game still to play" if len(changed) > 1 else m["id"]
+        self._tell([s["account_a"], s["account_b"], *dict.fromkeys(c for x in changed for c in self.casters_of(x))],
+                   {"type": "match_time", "series": series_id, "match": m["id"], "time": m["match_time"], "agreed": False,
+                    "message": f"{acc.username} proposed a time for the series {series_id} ({games}): {{time}}. Accept it on the tournament page or /match?id={m['id']}" if m["match_time"] else f"The time of the series {series_id} was cleared."})
         return self.series_view(series_id)
 
     def set_availability(self, acc, tournament_id, text) -> dict:
@@ -1931,8 +1942,128 @@ class MatchService:
         v = " ".join(str(text or "").split())[:200]
         return self._update("entrant", e["id"], lambda x: {**x, "availability": v})
 
+    # ---- the scheduler: preferred play times (a default per account, a copy published per tournament), suggested times for a series, proposing and accepting one
+    def _pattern(self, raw) -> Optional[dict]:
+        try:
+            return timeslots.normalize(raw)
+        except timeslots.SlotError as e:
+            raise TournamentError(422, "bad_timeslots", str(e))
+
+    def my_timeslots(self, acc) -> dict:
+        """The account's default play times (the profile's table), or None."""
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        hit = self.docs.get("timeslots", str(acc.id))
+        return {"default": hit[0].get("pattern") if hit else None}
+
+    def save_default_timeslots(self, acc, pattern) -> dict:
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        pat = self._pattern(pattern)
+        for _ in range(8):
+            hit = self.docs.get("timeslots", str(acc.id))
+            if self.docs.put("timeslots", str(acc.id), {"account_a": str(acc.id), "pattern": pat}, hit[1] if hit else 0, self._now_iso()) is not None:
+                return {"default": pat}
+        raise TournamentError(409, "busy", "Your play times kept changing: try again.")
+
+    def _entrant_of(self, tournament_id, acc) -> dict:
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        e = next((d for d, _ in self.docs.list("entrant", tournament_id=tournament_id, account=acc.id)), None)
+        if e is None:
+            raise TournamentError(404, "not_entrant", "You are not an entrant of this tournament.")
+        return e
+
+    def tournament_timeslots(self, acc, tournament_id) -> dict:
+        """What the tournament page's table opens with: the times published to this tournament, else the default (`published` None)."""
+        e = self._entrant_of(tournament_id, acc)
+        return {"published": e.get("slots"), **self.my_timeslots(acc)}
+
+    def publish_timeslots(self, acc, tournament_id, pattern) -> dict:
+        """The player's play times for this tournament (None withdraws them): what the suggestions of their series are made from. The opponents of their open
+        series are told that new times can be suggested."""
+        e = self._entrant_of(tournament_id, acc)
+        pat = self._pattern(pattern)
+        self._update("entrant", e["id"], lambda x: {**x, "slots": pat})
+        for d, _ in self.docs.list("series", tournament_id=tournament_id, account=acc.id):
+            if d["status"] not in ("pending", "open"):
+                continue
+            if self.changed is not None:                                   # (the series' pages ask for the suggestions again)
+                try:
+                    self.changed(f"series:{d['id']}")
+                except Exception:                                         # noqa: BLE001
+                    pass
+            other = d["account_b"] if d["account_a"] == acc.id else d["account_a"]
+            if pat is not None and other and self._slots_of(tournament_id, other) is not None:
+                self._tell([other], {"type": "schedule", "series": d["id"], "message": f"{acc.username} published their play times: suggested times for your series {d['id']} are on the tournament page."})
+        return {"published": pat, **self.my_timeslots(acc)}
+
+    def _slots_of(self, tournament_id, account_id) -> Optional[dict]:
+        if not account_id:
+            return None
+        e = next((d for d, _ in self.docs.list("entrant", tournament_id=tournament_id, account=account_id)), None)
+        return (e or {}).get("slots")
+
+    def _proposal(self, s: dict) -> Optional[dict]:
+        """The time on the next game of a series still to play: {time, by, confirmed, agreed, all_games}, or None."""
+        ms = [(self.docs.get("match", mid) or ({}, 0))[0] for mid in s["match_ids"]]
+        todo = [m for m in ms if m.get("status") in ("open", "waiting")]
+        if not todo or not todo[0].get("match_time"):
+            return None
+        m = todo[0]
+        by = m.get("time_set_by")
+        return {"time": m["match_time"], "by": self._names([by]).get(by, by) if by else None, "by_side": "a" if by == m.get("account_a") else "b" if by == m.get("account_b") else None,
+                "confirmed": m["time_confirmed"], "agreed": all(m["time_confirmed"].values()), "all_games": all(x.get("match_time") == m["match_time"] for x in todo),
+                "passed": m["match_time"][:16] <= self._now_iso()[:16]}
+
+    def _schedule(self, s: dict) -> dict:
+        """The scheduler of a series for its players: who has published play times, the suggested times (both published), the current proposal."""
+        pub = {x: self._slots_of(s["tournament_id"], s.get("account_" + x)) for x in ("a", "b")}
+        out = {"published": {x: pub[x] is not None for x in ("a", "b")}, "suggestions": [], "proposal": self._proposal(s), "need_minutes": timeslots.GAME_MINUTES}
+        if s["status"] in ("pending", "open") and all(pub.values()):
+            now = datetime.fromtimestamp(self.clock(), timezone.utc)
+            dl = self._deadline_of(s)
+            until = datetime.fromisoformat(dl) if dl and dl[:16] > self._now_iso()[:16] else None
+            try:
+                out["suggestions"] = timeslots.suggest(pub["a"], pub["b"], now, until)
+            except timeslots.SlotError:
+                pass
+        return out
+
+    def series_schedule(self, acc, series_id) -> dict:
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        with self.docs.reading():
+            s, _ = self._get("series", series_id)
+            if acc.id not in (s["account_a"], s["account_b"]):
+                self._admin_of(acc, s)
+            side = "a" if acc.id == s["account_a"] else "b" if acc.id == s["account_b"] else None
+            return {"series": s["id"], "side": side, **self._schedule(s)}
+
+    def accept_series_time(self, acc, series_id, when) -> dict:
+        """The player accepts the time proposed to them: every game of the series still to play that has this time is confirmed at once."""
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        s, _ = self._get("series", series_id)
+        if acc.id not in (s["account_a"], s["account_b"]):
+            raise FORBIDDEN
+        at = _iso_time(when)
+        side = "a" if acc.id == s["account_a"] else "b"
+        done = []
+        for mid in s["match_ids"]:
+            m, _ = self._get("match", mid)
+            if m["status"] in ("open", "waiting") and m.get("match_time") == at and not m["time_confirmed"].get(side):
+                done.append(self.confirm_time(acc, mid, at, quiet=True))
+        if not done:
+            raise TournamentError(409, "time_changed", "That time is no longer proposed: look at it again.")
+        if all(all(m["time_confirmed"].values()) for m in done):                # (one notice for the series)
+            self._tell([s["account_a"], s["account_b"], *dict.fromkeys(c for x in done for c in self.casters_of(x))],
+                       {"type": "match_time", "series": series_id, "match": done[0]["id"], "time": at, "agreed": True, "message": f"The time of the series {series_id} is agreed: {{time}}."})
+        return self.series_schedule(acc, series_id)
+
     NO_TIME_DAYS = 3
     STEP_HOURS = 24
+    MISSED_HOURS = 2                          # an agreed time this long in the past is missed: the players simply choose another one (no penalty, owner 2026-12-18)
 
     def _behind(self, s: dict, now: str, stages: dict) -> list:
         """Why an open series is behind: [{kind, ...}] (deadline passed, a map step waiting long, no time agreed after NO_TIME_DAYS, an override that reached it)."""
