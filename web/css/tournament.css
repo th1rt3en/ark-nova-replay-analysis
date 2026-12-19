@@ -100,7 +100,8 @@ body.poster .lobbies section.tstatus { display: flex; flex-direction: column; ga
 .tsub span { text-transform: none; letter-spacing: 0; font-weight: 600; }
 .tscroll { overflow-x: auto; }
 table.standings { margin: var(--s1) 0; font-variant-numeric: tabular-nums; background: var(--field); border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; }
-table.standings th, table.standings td { padding: .3rem .7rem; text-align: right; white-space: nowrap; }
+table.standings th, table.standings td { padding: .3rem .55rem; text-align: right; white-space: nowrap; }
+table.standings th { white-space: normal; vertical-align: bottom; }          /* (a long header such as "Sonneborn-Berger (games)" wraps instead of widening the table) */
 table.standings th:nth-child(2), table.standings td:nth-child(2), table.standings th:last-child, table.standings td:last-child { text-align: left; }
 table.standings tr.me td { background: #FFEFB8; }
 .tnote { margin: var(--s1) 0 0; font-size: .82rem; color: #52666B; }
@@ -145,3 +146,15 @@ body.poster :is(.lobbies, .pp) h2.tcirchead, .tcirchead { margin: 2.4rem 0 var(-
 .tcircsumtbl .tname { font-weight: 700; }
 details.tfold > summary { cursor: pointer; }
 details.tfold[open] > summary { margin-bottom: var(--s1); }
+
+/* one player's matches (a click on an entrant): their series, bracket lines and table row stand out, the rest fades */
+.tents li[data-id] { cursor: pointer; }
+.tents li[data-id]:hover { border-color: var(--rust); }
+.tents li.on { background: var(--rust); color: #FFF6DC; border-color: var(--ink); }
+.tents li.on small { color: #FFE2CC; }
+.tfocusnote { margin: var(--s2) 0 0; font: 600 .9rem 'Barlow', system-ui, sans-serif; }
+h2 .tentstoggle { font: 700 .85rem 'Park Label', system-ui, sans-serif; vertical-align: middle; margin-left: var(--s1); }
+.tfocusing .tseries > li:not(.tfocus), .tfocusing .bline:not(.tfocus), .tfocusing table.standings tr[data-p]:not(.tfocus) { opacity: .35; }
+.tfocusing .tseries > li.tfocus { outline: 3px solid var(--rust); outline-offset: 2px; border-radius: 10px; }
+.tfocusing .bline.tfocus { box-shadow: inset 4px 0 0 var(--rust); }
+.tfocusing table.standings tr.tfocus td { background: #FFE2CC; }

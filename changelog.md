@@ -8214,3 +8214,10 @@ Scope: `web/js/icons.js` (`hdUrl`), new `web/icons_hd/winter/r11c5.svg` + `r11c6
 ## 220. Winter: endgame cards less saturated
 
 - The lavender of the endgame (F) cards in the Winter theme is calmer: saturation x.43 (was x.62), value x1.05 (`scripts/build_ice_cards.py`, F branch); the turquoise cells are unchanged. All 46 F pictures regenerated; `WINTER_CARD_V` is `ice20261218c` so browsers fetch them again.
+
+## 181. Tournament page: one player's matches, a foldable entrant list, a table that fits
+Owner 2026-12-19.
+- A click (or Enter) on an entrant's chip highlights that player's series (outlined in rust), bracket lines and table row, fades the others, opens the folded rounds that have one, and writes "Highlighting the matches of X. Clear" under the list; the same chip again (or Clear) turns it off (`focus`, `applyFocus` in `web/js/tournament.js`; the elements carry `data-p` = the player ids, the chips `data-id`). `el()` there now takes `dataset` and `role`.
+- The Entrants heading has Hide / Show; the choice is kept in localStorage `tournament.entrantsHidden`.
+- `table.standings`: the headers wrap (a long one such as "Sonneborn-Berger (games)" widened the table past its box and made it scroll), cell padding .55rem.
+- The rules line of a league without a number of opponents (an archived edition) says "N round(s)" (it said "each player meets undefined different opponents").

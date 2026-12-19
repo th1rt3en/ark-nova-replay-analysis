@@ -8,7 +8,14 @@ import { openTimesDialog, scheduleBlock } from './timeslots.js';
 import { circuitSections, circuitUrl, drawCircuitPage } from './circuits.js';
 
 const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k !== null && k !== undefined && k !== false)); return n; };
+const el = (tag, props = {}, ...kids) => {
+  const { dataset, role, ...rest } = props || {};                     // (`dataset` is read-only on an element: its keys are copied one by one; `role` is an attribute)
+  const n = Object.assign(document.createElement(tag), rest);
+  if (dataset) Object.assign(n.dataset, dataset);
+  if (role) n.setAttribute('role', role);
+  n.append(...kids.filter((k) => k !== null && k !== undefined && k !== false));
+  return n;
+};
 const params = new URLSearchParams(location.search);
 const id = params.get('id') || '';
 const circuitName = params.get('circuit') || '';                                // (a circuit's page: js/circuits.js)
@@ -84,7 +91,7 @@ function standingsTable(tbl) {
   const t = el('table', { className: 'standings' });
   t.append(el('tr', {}, ...['#', 'Player', 'Played', 'W', 'D', 'L', 'Games', 'Points', ...extra.map((k) => DECIDED[k]), 'Place decided by'].map((h) => el('th', {}, h))));
   for (const r of tbl.rows) {
-    t.append(el('tr', { className: me() && r.username === me().username ? 'me' : '' }, el('td', {}, String(r.rank)), el('td', {}, r.username), el('td', {}, String(r.played)), el('td', {}, String(r.won)), el('td', {}, String(r.drawn)),
+    t.append(el('tr', { className: me() && r.username === me().username ? 'me' : '', dataset: { p: r.account || '' } }, el('td', {}, String(r.rank)), el('td', {}, r.username), el('td', {}, String(r.played)), el('td', {}, String(r.won)), el('td', {}, String(r.drawn)),
       el('td', {}, String(r.lost)), el('td', {}, `${r.game_wins}-${r.game_losses}`), el('td', {}, num(r.points)), ...extra.map((k) => el('td', {}, num(r[k]))),
       el('td', {}, r.tied ? (r.pending ? 'tied: tiebreak match to play' : 'tied') : DECIDED[r.decided_by] || r.decided_by)));
   }
@@ -129,7 +136,7 @@ const TB = { series_wins: 'series won', game_diff: 'game record', game_wins: 'ga
 function stageText(st) {
   const c = st.config || {}, parts = [STAGE[st.type] || st.type];
   if (c.formats) parts.push(fmtText(c.formats.default) + (c.formats.grand_final ? `; Grand Final ${fmtText(c.formats.grand_final)}` : '') + (c.formats.third_place ? `; third place ${fmtText(c.formats.third_place)}` : ''));
-  if (st.type === 'league') parts.push(`each player meets ${c.opponents} different opponents`);
+  if (st.type === 'league') parts.push(c.opponents ? `each player meets ${c.opponents} different opponents` : `${(st.rounds || []).length} round(s)`);   // (an archived league has its rounds, not a count of opponents)
   const drawn = ((st.draw || {}).groups || []).length;                 // (an archived stage names its groups in the draw, not in the config)
   if (st.type === 'round_robin') parts.push(`${c.groups ? c.groups + ' group(s)' : c.group_size ? 'groups of ' + c.group_size : drawn ? drawn + ' group(s)' : 'groups'}${c.legs === 2 ? ', everyone twice' : ''}`);
   if (c.third_place) parts.push('a match for third place');
@@ -152,7 +159,7 @@ function bracket(st, byId, who) {
       const s = byId[sid], m = s.matches.find((x) => x.status === 'open' || x.status === 'started') || s.matches[0];
       const hs = s.spec && s.spec.head_start;                                 // (the head start is in the score: mark it)
       const score = (x) => s.bye ? '' : String(s.score[x]) + (hs && hs.slot === x ? '*' : '');
-      const line = (x) => el('div', { className: 'bline' + (s.winner === x ? ' win' : '') + (!s.players[x] ? ' tbd' : '') + (isMe(s, x) ? ' me' : '') }, el('span', {}, who(s, x)), el('span', { title: hs && hs.slot === x ? `includes a ${hs.wins}-0 head start` : '' }, score(x)));
+      const line = (x) => el('div', { className: 'bline' + (s.winner === x ? ' win' : '') + (!s.players[x] ? ' tbd' : '') + (isMe(s, x) ? ' me' : ''), dataset: { p: (s.players[x] && s.players[x].id) || '' } }, el('span', {}, who(s, x)), el('span', { title: hs && hs.slot === x ? `includes a ${hs.wins}-0 head start` : '' }, score(x)));
       const inner = el('div', {}, line('a'), line('b'));
       if (hs) inner.append(el('div', { className: 'bhs' }, `* ${hs.wins}-0 head start`));
       col.append(el('div', { className: 'bbox', title: s.label || '' }, m ? el('a', { href: '/match?id=' + encodeURIComponent(m.id) }, inner) : inner));
@@ -271,9 +278,41 @@ async function drawSched(d) {
   }));
 }
 
+// ---- one player's matches: a click on an entrant highlights their series, bracket lines and table row (and opens the folded rounds that have them); again: off
+let focus = null;
+const playersOf = (s) => ['a', 'b'].map((x) => (s.players && s.players[x] && s.players[x].id) || '').join(' ');
+function applyFocus() {
+  const root = $('box');
+  root.classList.toggle('tfocusing', !!focus);
+  for (const n of root.querySelectorAll('[data-p]')) n.classList.toggle('tfocus', !!focus && n.dataset.p.split(' ').includes(focus));
+  for (const n of root.querySelectorAll('.tents li[data-id]')) n.classList.toggle('on', n.dataset.id === focus);
+  if (focus) for (const dt of root.querySelectorAll('details.tfold')) if (dt.querySelector('.tfocus')) dt.open = true;
+  const note = $('focusnote');
+  if (note) {
+    const on = focus && root.querySelector(`.tents li[data-id="${CSS.escape(focus)}"]`);
+    note.hidden = !on;
+    if (on) note.replaceChildren(`Highlighting the matches of ${on.dataset.name}. `, Object.assign(el('button', { type: 'button', className: 'linkbtn' }, 'Clear'), { onclick: () => { focus = null; applyFocus(); } }));
+  }
+}
+const ENTS_HIDDEN = 'tournament.entrantsHidden';
+function entrantsToggle() {                                             // (the list of entrants can be folded away; the choice is kept in this browser)
+  const box = $('entrants'), head = box.previousElementSibling;
+  let btn = head.querySelector('.tentstoggle');
+  if (!btn) { btn = el('button', { type: 'button', className: 'linkbtn tentstoggle' }); head.append(' ', btn); }
+  const set = (hidden) => { box.hidden = hidden; btn.textContent = hidden ? 'Show' : 'Hide'; btn.setAttribute('aria-expanded', String(!hidden)); try { localStorage.setItem(ENTS_HIDDEN, hidden ? '1' : ''); } catch (e) { /* no storage */ } };
+  btn.onclick = () => set(!box.hidden);
+  let hidden = false; try { hidden = localStorage.getItem(ENTS_HIDDEN) === '1'; } catch (e) { /* no storage */ }
+  set(hidden);
+}
 function drawEntrants(d) {
   const mine = d.registration.you && d.registration.you.entrant;
-  const chip = (e, note) => el('li', { className: (e.id === mine ? 'me' : '') + (e.status === 'waitlisted' ? ' wl' : '') }, e.username, note && el('small', {}, note));
+  const chip = (e, note) => {
+    const li = el('li', { className: (e.id === mine ? 'me' : '') + (e.status === 'waitlisted' ? ' wl' : ''), dataset: { id: e.account_a || '', name: e.username }, tabIndex: 0, role: 'button',
+                          title: 'Highlight their matches' }, e.username, note && el('small', {}, note));
+    const pick = () => { focus = focus === e.account_a ? null : e.account_a; applyFocus(); };
+    li.onclick = pick; li.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); } };
+    return li;
+  };
   const ci = !!d.registration.check_in;
   const inn = d.entrants.filter((e) => ['registered', 'confirmed'].includes(e.status));
   const wl = d.entrants.filter((e) => e.status === 'waitlisted').sort((a, b) => (a.signed_up_at || a.created_at || '').localeCompare(b.signed_up_at || b.created_at || ''));
@@ -281,7 +320,9 @@ function drawEntrants(d) {
   if (inn.length) kids.push(el('ul', { className: 'tents' }, ...inn.map((e) => chip(e, e.status === 'registered' && ci ? 'not checked in' : ''))));
   else kids.push(el('p', { className: 'empty' }, 'Nobody yet.'));
   if (wl.length) kids.push(el('p', { className: 'tentsub' }, 'Waiting list'), el('ul', { className: 'tents' }, ...wl.map((e, i) => chip(e, '#' + (i + 1)))));
+  kids.push(el('p', { id: 'focusnote', className: 'tfocusnote', hidden: true }));
   $('entrants').replaceChildren(...kids);
+  entrantsToggle();
 }
 
 function drawStages(d) {
@@ -292,7 +333,7 @@ function drawStages(d) {
     const link = s.matches.length ? el('a', { href: '/match?id=' + encodeURIComponent(s.matches.find((m) => m.status === 'open')?.id || s.matches[0].id) }, s.label || s.id) : el('span', {}, s.label || s.id);
     const state = s.status === 'finished' ? (s.bye ? 'bye' : 'finished') : s.status === 'pending' ? 'waiting for the players' : 'playing';
     const extra = `${s.override ? ` · ${s.override.walkover ? 'walkover' : 'set by an admin'}${s.override.reason ? ' (' + s.override.reason + ')' : ''}` : ''}${s.annulled ? ' · annulled' : ''}${castText(s)}`;
-    return el('li', { className: isMe(s, 'a') || isMe(s, 'b') ? 'me' : '' }, el('div', { className: 'tsline' }, link, el('span', { className: 'tvs' }, `${who(s, 'a')} – ${who(s, 'b')}`),
+    return el('li', { className: isMe(s, 'a') || isMe(s, 'b') ? 'me' : '', dataset: { p: playersOf(s) } }, el('div', { className: 'tsline' }, link, el('span', { className: 'tvs' }, `${who(s, 'a')} – ${who(s, 'b')}`),
       s.bye ? null : el('span', { className: 'tscore' }, `${s.score.a}-${s.score.b}`), el('span', { className: 'tsm' }, `${s.format} · ${state}${extra}`)), gamesOf(s));
   };
   $('stages').replaceChildren(...(stages.length ? stages.map((st) => {
@@ -332,6 +373,7 @@ function drawTournament(d) {
     ...(real.length ? [el('ol', { className: 'tstagelist' }, ...real.map((st) => el('li', {}, el('span', {}, el('b', {}, st.name), ': ', stageText(st)))))] : []));
   drawEntrants(d);
   drawStages(d);
+  applyFocus();
   drawSched(d);
   $('box').hidden = false;
 }
