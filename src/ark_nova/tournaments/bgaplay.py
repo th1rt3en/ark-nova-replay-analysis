@@ -48,9 +48,88 @@ def lookup_from_index(index):
     return look
 
 
+def logged_from(index, contributions=None):
+    """`logged_tables` from the table index and the kept uploads: (table ids) -> the set of them that have a log (one batch query each, see
+    `BigQueryIndex.logged_among`; an index without the batch is asked table by table, as the dev server's sample logs)."""
+    def logged(ids) -> set:
+        ids = {int(t) for t in ids}
+        if hasattr(index, "logged_among"):
+            found = set(index.logged_among(ids))
+        else:
+            found = {t for t in ids if (rec := index.find(t)) is not None and rec.logged}
+        rest = ids - found
+        if rest and contributions is not None and getattr(contributions, "enabled", False):
+            found |= contributions.kept_among(rest)
+        return found
+    return logged
+
+
+def _results(obj, out: list) -> None:
+    """Every game result in a view (a dict with `replay_url` and `game_id`), wherever it sits."""
+    if isinstance(obj, dict):
+        if "replay_url" in obj and "game_id" in obj:
+            out.append(obj)
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                _results(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            if isinstance(v, (dict, list)):
+                _results(v, out)
+
+
+def _relink(obj, fix: dict):
+    """`obj` with the results of `fix` (id -> new dict) put in; containers on the way are copied, the rest is shared (the views hold the stored documents)."""
+    if isinstance(obj, dict):
+        if id(obj) in fix:
+            return fix[id(obj)]
+        new = None
+        for k, v in obj.items():
+            if isinstance(v, (dict, list)):
+                w = _relink(v, fix)
+                if w is not v:
+                    new = new if new is not None else dict(obj)
+                    new[k] = w
+        return obj if new is None else new
+    if isinstance(obj, list):
+        new = None
+        for i, v in enumerate(obj):
+            if isinstance(v, (dict, list)):
+                w = _relink(v, fix)
+                if w is not v:
+                    new = new if new is not None else list(obj)
+                    new[i] = w
+        return obj if new is None else new
+    return obj
+
+
 class BgaPlay:
     """Mixed into `MatchService` (with `Circuits`, below)."""
     bga_lookup = None                     # (table) -> dict | None, see `lookup_from_index`
+    logged_tables = None                  # (table ids) -> the set of them whose log is collected, see `logged_from`; None = not known (the links stay)
+
+    def _game_links(self, view):
+        """The links of the game results of a view: a game played here (E12) gets `result_url` (the result page: scores, statistics, rating changes; it links the
+        replay), a BGA table keeps `replay_url` only when its log is collected (one batch lookup for the whole view). The stored documents are not changed."""
+        found: list = []
+        _results(view, found)
+        if not found:
+            return view
+        bga = {str(r["game_id"]) for r in found if r.get("replay_url") and str(r.get("game_id") or "").isdigit()}
+        logged = None
+        if bga and self.logged_tables is not None:
+            try:
+                logged = {str(t) for t in self.logged_tables(bga)}
+            except Exception:                                              # noqa: BLE001 (the index is down: the links stay)
+                logged = None
+        fix = {}
+        for r in found:
+            gid = str(r.get("game_id") or "")
+            if gid.startswith("E") and r.get("replay_url") and not r.get("result_url"):
+                fix[id(r)] = {**r, "result_url": f"/end?game={gid}"}
+            elif gid in bga and logged is not None and gid not in logged:
+                fix[id(r)] = {**r, "replay_url": None}
+        return _relink(view, fix) if fix else view
 
     # ---- names of the players without an account ----------------------------------------------------------------------------------------
     def _guest_names(self) -> dict:

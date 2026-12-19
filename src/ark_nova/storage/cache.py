@@ -28,6 +28,14 @@ class TTLCache:
         value = self._get(key)
         return default if value is _MISSING else value
 
+    def put(self, key: Hashable, value: Any, seconds: float) -> None:
+        """Keeps `value` for `key` for `seconds` (a batch lookup fills one entry per item)."""
+        with self._lock:
+            self._items[key] = (self._clock() + seconds, value)
+            self._items.move_to_end(key)
+            while len(self._items) > self._max_size:
+                self._items.popitem(last=False)
+
     def get_or_load(self, key: Hashable, load: Callable[[], Any], ttl: Callable[[Any], float]) -> Any:
         """Cached value for `key`, else `load()` it and keep it for `ttl(value)` seconds (e.g. empty results expire sooner). Requests for the same key that arrive
         while it is loading wait for that load instead of loading it again (a BigQuery lookup is billed per query: the quick and the full replay of a table come together)."""

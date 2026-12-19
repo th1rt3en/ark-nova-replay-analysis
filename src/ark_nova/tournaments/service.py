@@ -1122,6 +1122,11 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
     # ---- reading ---------------------------------------------------------------------------------------------------------------------------
     def view(self, match_id, acc=None) -> dict:
         with self.docs.reading():
+            return self._game_links(self._view(match_id, acc))
+
+    def _plain_view(self, match_id, acc=None) -> dict:
+        """`view` without the game links: for a page made of many matches, which puts the links in once for all of them."""
+        with self.docs.reading():
             return self._view(match_id, acc)
 
     def _view(self, match_id, acc=None) -> dict:
@@ -1170,12 +1175,12 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
 
     def series_view(self, series_id) -> dict:
         with self.docs.reading():
-            return self._series_view(series_id)
+            return self._game_links(self._series_view(series_id))
 
     def _series_view(self, series_id) -> dict:
         """A series with its games. The coin of a game is shown once the game before it has ended (its game is open or played), never before (plan T1)."""
         s, _ = self._get("series", series_id)
-        matches = [self.view(mid) for mid in s["match_ids"]]
+        matches = [self._plain_view(mid) for mid in s["match_ids"]]
         shown = {str(m["series"]["game_no"]) for m in matches if m["status"] not in ("waiting", "not_needed")}
         cast = [e["account"] for e in s.get("casters", []) if e.get("scope") == "series"]
         names = self._names([s["account_a"], s["account_b"], *cast])
@@ -1280,13 +1285,13 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         with self.docs.reading():
             t, _ = self._get("tournament", tournament_id)
             if t.get("archived"):
-                return self._archived_page(t, acc)
+                return self._game_links(self._archived_page(t, acc))
             accounts = set()
             for kind in ("match", "entrant", "stage"):                     # (one list per kind fills the memo: the views below read from it)
                 for d, _ in self.docs.list(kind, tournament_id=t["id"], limit=10000):
                     accounts |= {d.get("account_a"), d.get("account_b")}
             self._names(accounts)
-            return self._of_tournament(t, acc)
+            return self._game_links(self._of_tournament(t, acc))
 
     ARCHIVED_PAGES = 8                                  # (archived pages kept in memory, the last ones read; Emu Cup Season 2 is 1.6 MB)
 
@@ -1331,7 +1336,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         raw = [d for d, _ in self.docs.list("series", tournament_id=t["id"], limit=5000)]
         return {"tournament": {k: v for k, v in t.items() if k != "entries"}, "registration": self.registration_view(t, acc), "stages": out_stages,
                 "phase": self._phase(stages, raw), "brief": self._brief_stages(stages), "entrants": self.entrants(t["id"]), "series": series,
-                "matches": [self.view(d["id"]) for d, _ in self.docs.list("match", tournament_id=t["id"]) if not d.get("series_id")]}
+                "matches": [self._plain_view(d["id"]) for d, _ in self.docs.list("match", tournament_id=t["id"]) if not d.get("series_id")]}
 
     # ---- entrants: the players sign up themselves; an admin can add or remove one as an exception (plan section 11) ---------------------
     ACTIVE = ("registered", "confirmed")              # (counted against the cap; `registered` = signed up, waiting for the check-in)

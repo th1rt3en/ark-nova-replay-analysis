@@ -20,8 +20,8 @@ def change(game, a, b, seat, result, before, after, at="2026-10-11T10:00:00+00:0
 
 
 def test_k_is_40_for_a_new_account_and_20_after_20_rated_games():
-    assert (K, K_NEW, NEW_GAMES, FLOOR) == (20, 40, 20, 100.0)
-    assert [k_for(n) for n in (0, 1, 19, 20, 21, 500)] == [40, 40, 40, 20, 20, 20]
+    assert (K, K_NEW, NEW_GAMES, FLOOR) == (20, 20, 20, 100.0)
+    assert [k_for(n) for n in (0, 1, 19, 20, 21, 500)] == [20, 20, 20, 20, 20, 20]
 
 
 def test_the_formula_is_elo_on_the_400_point_scale():
@@ -34,14 +34,14 @@ def test_the_formula_is_elo_on_the_400_point_scale():
     assert sum(updated(1337.5, 912.25, 0.5)) == pytest.approx(1337.5 + 912.25)                    # the points only move between the two (nobody is near the floor)
 
 
-def test_a_new_account_moves_twice_as_far():
-    assert updated(1000, 1000, 1, 0, 0) == (1020, 980)                                            # both new: K=40
-    assert updated(1000, 1000, 1, 0, 30) == (1020, 990)                                           # each player has their own K
-    assert updated(1000, 1000, 1, 19, 20) == (1020, 990) and updated(1000, 1000, 1, 20, 20) == (1010, 990)
+def test_a_new_account_moves_as_far_as_an_established_one():                                    # (K=20 for every game, owner 2026-12-19)
+    assert updated(1000, 1000, 1, 0, 0) == (1010, 990)
+    assert updated(1000, 1000, 1, 0, 30) == (1010, 990)
+    assert updated(1000, 1000, 1, 19, 20) == (1010, 990) and updated(1000, 1000, 1, 20, 20) == (1010, 990)
 
 
 def test_nobody_drops_below_100_and_a_player_below_it_loses_nothing():
-    assert updated(0, 0, 1, 0, 0) == (20, 0)                                                      # a new account starts at 0: the loser keeps 0, the winner gains as usual
+    assert updated(0, 0, 1, 0, 0) == (10, 0)                                                      # a new account starts at 0: the loser keeps 0, the winner gains as usual
     a, b = updated(50, 500, 0, 20, 20)
     assert a == 50 and b == pytest.approx(500 + 20 * (1 - expected(500, 50)))                       # below the floor, a loss costs nothing; the winner gains the usual amount
     assert updated(100, 100, 0, 20, 20) == (100, 110)                                             # at the floor a loss would go below it: stays 100

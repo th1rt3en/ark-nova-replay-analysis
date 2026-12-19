@@ -13,7 +13,7 @@ Everything in this plan is built, tested and deployed. Details of each step are 
 | B | BGA Elo seed: `bga_player_elo` table (refreshed by hand with `scripts/setup_bga_player_elo.py`), the picker for names with several BGA ids, the warning | Done |
 | B+ | Check of the formula against BGA's `elo_delta` (74,124 games since 2026-09-01) | Done: K=20 on the 400-point scale matches BGA for ordinary ratings (median difference 0.003; 88.6% of games within 0.1). BGA treats players below about 100 differently, which led to the rules below |
 | C | Rated and friendly live games: the choice at creation, accounts on seats, the rating update at game end, the rating changes on the end page | Done |
-| C+ | Rating rules: K=40 for an account's first 20 rated games, K=20 after; a rating never drops below 100, a player below 100 loses nothing in a lost game and the winner gains as usual | Done |
+| C+ | Rating rules: K=20 for every game (owner 2026-12-19; K=40 for an account's first 20 rated games before it); a rating never drops below 100, a player below 100 loses nothing in a lost game and the winner gains as usual | Done |
 | C++ | Profile page and `/api/players/{id}`, ratings board (players with 5 rated games), account deletion, terms and privacy page | Done |
 | M0 | Mini game platform: contract, manifest, stores, rollover, hub, leaderboards (all time and monthly) | Done |
 | M0+ | The daily cron trigger of the Worker (00:00 and 00:10 UTC) | Done; its first real run is the one after 2026-10-10 00:00 UTC |
@@ -34,7 +34,7 @@ Still open, by choice: the minimum number of turns for a rated game is 4 (a conc
 | BGA id already taken | If an account already holds a BGA id (BGA renames: 84,416 names share 84,347 ids), it can't be picked again, because the Elo copy happens once per BGA player. A user who has no free id left becomes a new player with a `P{n}` id. | Proposed |
 | Ownership of a BGA id | Not verified. Anyone can give a BGA id first (the form shows whose id it is and asks "This is me"; the username is free). Seeded ratings are labelled "seeded from BGA". | Decided |
 | Rated and friendly | The table creation step offers Rated or Friendly. Anonymous users can only play Friendly. | Decided |
-| Rating formula | Elo on BGA's 400-point scale. K=40 for an account's first 20 rated games, K=20 after (BGA's own K is 20). A rating never drops below 100; a player below 100 loses nothing in a lost game, the winner gains as usual. | Decided and built |
+| Rating formula | Elo on BGA's 400-point scale. K=20 for every game, BGA's own K (owner 2026-12-19; before it K=40 for an account's first 20 rated games). A rating never drops below 100; a player below 100 loses nothing in a lost game, the winner gains as usual. | Decided and built |
 | Password recovery | No email, so a one-time recovery code is shown at signup. | Decided |
 | Mini games | Two daily games, each isolated in its own folder behind one contract: Daily starting hand and Who's ahead. Separate scores and leaderboards (all time and monthly). | Decided, a few details open |
 

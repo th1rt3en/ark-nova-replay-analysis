@@ -77,7 +77,7 @@
       }
       box.append(t);
     } else {
-      const p = document.createElement('p'); p.textContent = 'This game did not change any rating: it ended before enough turns were played, or the ratings are still being written (reload in a moment).'; box.append(p);
+      const p = document.createElement('p'); p.textContent = 'The ratings of this game are still being written: reload in a moment.'; box.append(p);
     }
   }
   const link = (text, href, primary) => { const a = document.createElement('a'); a.href = href; a.textContent = text; a.className = 'btnlink' + (primary ? '' : ' plain'); $('actions').append(a); };

@@ -86,8 +86,8 @@ function render() {
       default: 'by default' }[r.outcome] || '';
     const why = r.outcome === 'admin' && r.admin && r.admin.reason ? ` (${r.admin.reason})` : '';
     $('result').append(el('h2', {}, 'Result'), el('p', {}, `${win} ${how}${why}: ${r.players.map((p) => `${p.username} ${p.score ?? '–'}`).join(' · ')}`),
-      r.replay_url || r.bga_url ? el('p', {}, r.bga_url ? el('a', { href: r.bga_url, target: '_blank', rel: 'noopener' }, `BGA table ${r.game_id}`) : '', r.bga_url && r.replay_url ? ' · ' : '',
-        r.replay_url ? el('a', { href: r.replay_url }, 'Replay') : '') : '');
+      r.replay_url || r.bga_url || r.result_url ? el('p', {}, ...[r.bga_url ? el('a', { href: r.bga_url, target: '_blank', rel: 'noopener' }, `BGA table ${r.game_id}`) : null,
+        r.result_url ? el('a', { href: r.result_url }, 'Result') : null, r.replay_url ? el('a', { href: r.replay_url }, 'Replay') : null].filter(Boolean).flatMap((a, i) => i ? [' · ', a] : [a])) : '');
   }
 }
 

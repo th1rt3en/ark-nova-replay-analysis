@@ -42,7 +42,7 @@ def test_a_player_reports_the_other_confirms_and_the_series_goes_on():
     assert b["you"]["can_answer"] and not b["you"]["can_withdraw"]
     done = _ok(w.bob.post(f"/api/matches/{mid}/bga_answer", json={"accept": True}))
     assert done["status"] == "finished" and done["result"]["venue"] == "bga" and done["result"]["winner_side"] == "a"
-    assert done["result"]["bga_url"].endswith("table=123456789") and done["result"]["replay_url"] == "/observation-tower?table=123456789"
+    assert done["result"]["bga_url"].endswith("table=123456789") and done["result"]["replay_url"] is None      # (the test index has no log of the table: no Replay link)
     assert [p["score"] for p in done["result"]["players"]] == [120, 99] and done["result"]["reported"]["confirmed_by"] == w.id_of("Bobby")
     sv = _ok(w.admin.get(f"/api/series/{s['id']}"))
     assert sv["score"] == {"a": 1, "b": 0} and sv["matches"][1]["status"] == "open"
@@ -216,3 +216,33 @@ def test_the_list_page_is_one_answer_and_a_warm_server_reads_no_document():
     s = w.series("Alice", "Bobby", "Bo1")                                         # (a write: the next list reads again and shows it at once)
     after = _ok(w.alice.get("/api/tournaments"))
     assert ("list", "series") in calls and [r["series"] for r in after["mine"]["series"]] == [s["id"]]
+
+
+def test_a_bga_table_links_its_replay_only_when_its_log_is_collected_and_the_stored_result_is_not_changed():
+    w = Cup()
+    store = w.ms.docs._docs
+    docs = archive.build(_edition(), store.reserve, "2026-12-18T10:00:00+00:00")
+    archive.write(docs, store, "2026-12-18T10:00:00+00:00")
+    tid = docs[0][1]
+    asked = []
+    w.ms.logged_tables = lambda ids: asked.append(set(ids)) or {"900007"}
+    d = _ok(w.cat.get(f"/api/tournaments/{tid}"))
+    final = next(s for s in d["series"] if s["label"] == "5")
+    links = [m["result"]["replay_url"] for m in final["matches"]]
+    assert links == ["/observation-tower?table=900007", None, None]
+    assert all(m["result"]["bga_url"] for m in final["matches"])                            # (the BGA table is always linked)
+    assert len(asked) == 1 and "900001" in asked[0]                                          # (one lookup for the whole page)
+    again = _ok(w.cat.get(f"/api/tournaments/{tid}"))                                        # (the page kept in memory still has every link: only the answer lost them)
+    assert [m["result"]["replay_url"] for m in next(s for s in again["series"] if s["label"] == "5")["matches"]] == links
+    m = _ok(w.cat.get(f"/api/matches/{final['match_ids'][1]}"))
+    assert m["result"]["replay_url"] is None
+    w.ms.logged_tables = lambda ids: 1 / 0                                                   # (the index is down: the links stay)
+    assert _ok(w.cat.get(f"/api/matches/{final['match_ids'][1]}"))["result"]["replay_url"].endswith("900008")
+
+
+def test_a_game_played_here_links_its_result_page():
+    ms = bgaplay.BgaPlay()
+    view = {"series": [{"matches": [{"result": {"game_id": "E12", "replay_url": "/observation-tower?table=E12"}}]}]}
+    out = ms._game_links(view)
+    assert out["series"][0]["matches"][0]["result"]["result_url"] == "/end?game=E12"
+    assert "result_url" not in view["series"][0]["matches"][0]["result"]                    # (a copy: the stored document is not changed)

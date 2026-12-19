@@ -101,13 +101,13 @@ def test_a_concession_moves_both_ratings_once_and_the_end_page_tells(monkeypatch
     assert _play(players, 5, random.Random(1)) == 5
     loser = players[1 - seat_a]                                                                     # Bob gives up
     assert loser.c.post(f"/api/games/{gid}/concede", headers=loser.h, json={}).json()["status"] == "conceded"
-    assert w.ratings("Alice", "Bob") == [120.0, 100.0]                                               # two new accounts (start 100, K=40): the winner gains 20, the loser is at the floor and loses nothing
+    assert w.ratings("Alice", "Bob") == [110.0, 100.0]                                               # two new accounts (start 100, K=20): the winner gains 10, the loser is at the floor and loses nothing
     out = TestClient(w.app).get(f"/api/games/{gid}/result").json()
     assert out["rated"] is True
-    assert sorted((r["name"], r["before"], r["after"]) for r in out["ratings"]) in ([("Alice", 100, 120), ("Bob", 100, 100)], [("Alice", 100, 100), ("Bob", 100, 120)])
+    assert sorted((r["name"], r["before"], r["after"]) for r in out["ratings"]) in ([("Alice", 100, 110), ("Bob", 100, 100)], [("Alice", 100, 100), ("Bob", 100, 110)])
     assert w.store.ratings_of([w.store.by_username("alice").id])[w.store.by_username("alice").id][1:] == (1, 1)
     w.service.wrap_up(gid)                                                                          # (again: nothing is written twice)
-    assert w.ratings("Alice", "Bob") == [120.0, 100.0] or w.ratings("Alice", "Bob") == [100.0, 120.0]
+    assert w.ratings("Alice", "Bob") == [110.0, 100.0] or w.ratings("Alice", "Bob") == [100.0, 110.0]
 
 
 def test_a_concession_in_the_first_turns_is_rated():
@@ -140,7 +140,7 @@ def test_a_wrap_up_that_fails_after_rating_does_not_rate_twice(monkeypatch):
     w.registry.down = True                                                                          # BigQuery is down: the wrap-up stops after the ratings
     players[1 - seat_a].c.post(f"/api/games/{gid}/concede", headers=players[1 - seat_a].h, json={})
     after = w.ratings("Alice", "Bob")
-    assert sorted(after) == [100.0, 120.0]
+    assert sorted(after) == [100.0, 110.0]
     w.registry.down = False
     assert w.service.wrap_up(gid) is True                                                           # tried again: the record is exported, the ratings stay
     assert w.ratings("Alice", "Bob") == after and len(w.store.rating_changes(gid)) == 2
@@ -149,7 +149,7 @@ def test_a_wrap_up_that_fails_after_rating_does_not_rate_twice(monkeypatch):
 def test_the_winner_of_a_played_out_game_and_a_draw_by_the_scores():
     from ark_nova.engine.state import Result
 
-    for result, want in ((Result(scores=[100, 90], winner=0), (120.0, 100.0)), (Result(scores=[90, 90], winner=None), (100.0, 100.0)), (Result(scores=[80, 95], winner=1), (100.0, 120.0))):
+    for result, want in ((Result(scores=[100, 90], winner=0), (110.0, 100.0)), (Result(scores=[90, 90], winner=None), (100.0, 100.0)), (Result(scores=[80, 95], winner=1), (100.0, 110.0))):
         w2 = World()
         a2, b2 = w2.browser("Alice"), w2.browser("Bob")
         gid, players, seat_a = rated_table(w2, a2, b2)
@@ -168,14 +168,14 @@ def test_the_second_game_uses_each_players_k_and_the_floor(monkeypatch):
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")
     gid1, players, seat_a = rated_table(w, alice, bob)
-    players[1 - seat_a].c.post(f"/api/games/{gid1}/concede", headers=players[1 - seat_a].h, json={})            # Bob gives up: Alice +20 (K=40), Bob stays 0
-    assert w.ratings("Alice", "Bob") == [120.0, 100.0]
+    players[1 - seat_a].c.post(f"/api/games/{gid1}/concede", headers=players[1 - seat_a].h, json={})            # Bob gives up: Alice +10 (K=20), Bob stays 100
+    assert w.ratings("Alice", "Bob") == [110.0, 100.0]
     gid2, players, seat_a = rated_table(w, alice, bob)
     players[seat_a].c.post(f"/api/games/{gid2}/concede", headers=players[seat_a].h, json={})                    # now Alice gives up
     alice_r, bob_r = w.ratings("Alice", "Bob")
     assert alice_r == 100.0                                                                                      # the loss would take her below 100: she stops at the floor
-    assert bob_r == pytest.approx(100 + 40 * (1 - elo.expected(100, 120)))                                                # Bob still gains with his K=40 (his second game)
-    assert {c.k for c in w.store.rating_changes(gid1)} == {40} and {c.k for c in w.store.rating_changes(gid2)} == {40}
+    assert bob_r == pytest.approx(100 + 20 * (1 - elo.expected(100, 110)))                                                # Bob gains with K=20
+    assert {c.k for c in w.store.rating_changes(gid1)} == {20} and {c.k for c in w.store.rating_changes(gid2)} == {20}
 
 
 def test_the_seats_of_accounts_show_their_elo_on_the_play_page():

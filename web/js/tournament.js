@@ -192,6 +192,7 @@ function gamesOf(s) {
       bits.push(` · ${side === 'void' ? 'void' : side ? (m.players[side].username || '?') + ' won' : 'a draw'}${r.outcome === 'admin' ? ' (set by an admin)' : r.outcome === 'default' ? ' (by default)' : ''}${r.tiebreak ? ' (tiebreak)' : ''}`);
       if (r.venue === 'bga' && r.players && r.players[0].score !== null && r.players[0].score !== undefined) bits.push(` · ${r.players[0].score}-${r.players[1].score}`);
       if (r.bga_url) bits.push(' · ', el('a', { href: r.bga_url, target: '_blank', rel: 'noopener' }, 'BGA table'));
+      if (r.result_url) bits.push(' · ', el('a', { href: r.result_url }, 'Result'));
       if (r.replay_url) bits.push(' · ', el('a', { href: r.replay_url }, 'Replay'));
     } else if (m.time && m.time.agreed) bits.push(` · ${localTime(m.time.at)}`);
     else if (['open', 'waiting'].includes(m.status)) bits.push(m.status === 'open' ? ' · to play' : ' · later');

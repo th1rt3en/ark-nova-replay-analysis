@@ -121,6 +121,30 @@ class Contributions:
                 self._rows.popitem(last=False)
         return out
 
+    def kept_among(self, table_ids) -> set[int]:
+        """The tables among `table_ids` that have a complete row (their log was brought and kept): one query for the ones not known yet. Blocking."""
+        if not (self.enabled and self.bq_table):
+            return set()
+        now, out, ask = time.monotonic(), set(), []
+        with self._lock:
+            for t in {int(x) for x in table_ids}:
+                if t in self._rows:
+                    out.add(t)
+                elif self._missing.get(t, 0.0) <= now:
+                    ask.append(t)
+        if ask:
+            from google.cloud import bigquery
+            if self._bq is None:
+                self._bq = bigquery.Client()
+            config = bigquery.QueryJobConfig(query_parameters=[bigquery.ArrayQueryParameter("t", "INT64", sorted(ask))])
+            got = {int(dict(r.items())["table_id"])
+                   for r in self._bq.query(f"SELECT DISTINCT table_id FROM `{self.bq_table}` WHERE table_id IN UNNEST(@t) AND maps IS NOT NULL", job_config=config).result()}
+            for t in ask:
+                if t not in got:
+                    self._note_missing(t)
+            out |= got
+        return out
+
     def _note_missing(self, table_id: int) -> None:
         with self._lock:
             self._missing[table_id] = time.monotonic() + MISS_SECONDS

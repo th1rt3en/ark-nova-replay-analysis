@@ -1,12 +1,12 @@
-"""The rating of rated live games: Elo on BGA's scale (400 points), with a bigger K for a new account and a floor (docs/accounts_plan.md, "Rating formula").
+"""The rating of rated live games: Elo on BGA's scale (400 points), one K for every game and a floor (docs/accounts_plan.md, "Rating formula").
 
-- K is 40 for a player's first 20 rated games and 20 after that (BGA's own K is 20).
+- K is 20 for every game, BGA's own K (owner 2026-12-19; before it a new account had K=40 for its first 20 rated games).
 - A rating never drops below FLOOR (100). A player who is below it (a new account without a BGA Elo starts at 100 since 2026-12-18, accounts/service.py NEW_PLAYER_RATING; older ones started at 0) loses nothing in a lost game; the winner gains as usual.
 """
 from dataclasses import dataclass
 
 K = 20                                   # the K of an established player
-K_NEW = 40                               # the K of a player in their first NEW_GAMES rated games
+K_NEW = 20                               # the K of a player in their first NEW_GAMES rated games (the same as K since 2026-12-19; was 40)
 NEW_GAMES = 20
 FLOOR = 100.0
 MIN_LISTED_GAMES = 5                     # a player is on the ratings board after this many rated games

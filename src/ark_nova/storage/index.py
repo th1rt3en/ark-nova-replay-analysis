@@ -162,6 +162,32 @@ class BigQueryIndex:
 
         return self._cache.get_or_load(("newest", self._index_table), load, lambda v: self.SNAPSHOT_TTL)
 
+    LOGGED_TTL = 24 * 3600.0          # a collected log is never taken away
+    UNLOGGED_TTL = 3600.0             # a log can be collected later
+
+    def logged_among(self, table_ids) -> set[int]:
+        """The tables among `table_ids` whose log is collected (a row in the mapping table): ONE query for every table not cached yet, billed like the
+        single lookup of `find` (the mapping table's table_id column), so a tournament page with a hundred BGA tables costs one lookup, not a hundred."""
+        ids = sorted({int(t) for t in table_ids})
+        out, ask = set(), []
+        for t in ids:
+            known = self._cache.peek(("logged", t))
+            if known is None:
+                ask.append(t)
+            elif known:
+                out.add(t)
+        if ask:
+            from google.cloud import bigquery  # the `gcp` extra
+
+            self._client = self._client or bigquery.Client()
+            config = bigquery.QueryJobConfig(query_parameters=[bigquery.ArrayQueryParameter("ids", "STRING", [str(t) for t in ask])])
+            rows = self._client.query(f"SELECT DISTINCT table_id FROM `{self._logs_table}` WHERE table_id IN UNNEST(@ids)", job_config=config).result()
+            found = {int(dict(r)["table_id"]) for r in rows}
+            for t in ask:
+                self._cache.put(("logged", t), t in found, self.LOGGED_TTL if t in found else self.UNLOGGED_TTL)
+            out |= found
+        return out
+
     def elos_before(self, table_id: int) -> dict[str, int]:
         """{BGA player id: Elo before the game (`pre_match_elo`)}; {} when it cannot be read (the mini games then show no Elo)."""
         try:

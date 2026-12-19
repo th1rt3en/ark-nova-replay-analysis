@@ -24,13 +24,13 @@ def test_every_field_and_each_players_own_map_and_turns(monkeypatch):
     monkeypatch.setattr(tservice.gamestats, "final", lambda state: [{"turns": 21}, {"turns": 20}])
     w.ms.on_game_end(gid, {**kept, "status": "finished", "ended_at": "2026-12-12T20:00:00"}, "finished", fake)
     r = w.admin.get(f"/api/matches/{mid}").json()["result"]
-    assert set(r) == FIELDS
+    assert set(r) == FIELDS | {"result_url"} and r["result_url"] == f"/end?game={gid}"   # (result_url: added by the view, the result page; not stored)
     assert r["tournament_id"] == tid and r["tournament_name"] == "Winter Cup" and r["game_id"] == gid and r["series_id"] is None
     assert r["outcome"] == "points" and r["winner"] == 0 and r["replay_url"] == f"/observation-tower?table={gid}" and r["ended_at"] == "2026-12-12T20:00:00"
     assert [p["username"] for p in r["players"]] == ["Bobby", "Alice"]                        # (playing order: Bobby went first)
     assert [(p["map"], p["turns"], p["score"]) for p in r["players"]] == [("3", 21, 104), ("8a", 20, 97)]
     assert all(set(p) == {"account_id", "username", "score", "map", "turns"} for p in r["players"])
-    assert w.admin.get(f"/api/tournaments/{tid}/results").json()["matches"] == [r]
+    assert w.admin.get(f"/api/tournaments/{tid}/results").json()["matches"] == [{k: v for k, v in r.items() if k != "result_url"}]       # (the export keeps the stored shape)
 
 
 def test_a_series_keeps_each_games_number_and_the_series_score():

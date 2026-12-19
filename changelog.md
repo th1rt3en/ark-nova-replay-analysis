@@ -8221,3 +8221,10 @@ Owner 2026-12-19.
 - The Entrants heading has Hide / Show; the choice is kept in localStorage `tournament.entrantsHidden`.
 - `table.standings`: the headers wrap (a long one such as "Sonneborn-Berger (games)" widened the table past its box and made it scroll), cell padding .55rem.
 - The rules line of a league without a number of opponents (an archived edition) says "N round(s)" (it said "each player meets undefined different opponents").
+
+## 221. Game links: the result page for a game played here, the replay only when a log exists
+Owner 2026-12-19.
+- The profile's "Last rated games" links a game to its result page `/end?game=E37` (scores, the statistics table, the rating changes, and "Watch the replay"), not to the replay.
+- Tournament page and match page: a game played here shows "Result" (to `/end?game=`) before "Replay". The view adds `result_url` (`BgaPlay._game_links` in `tournaments/bgaplay.py`, applied by `MatchService.view` / `series_view` / `of_tournament`; the stored result and the `/results` export keep their shape).
+- A BGA table (archived editions, games reported from BGA) keeps its "Replay" link only when its log is collected; "BGA table" stays. One batch lookup per page (`logged_tables` = `bgaplay.logged_from(index, contributions)`: `BigQueryIndex.logged_among`, one query on the log mapping table for the tables not cached, 24 h for a logged table, 1 h for one without; then `Contributions.kept_among` for the uploads). If the lookup fails the links stay.
+- `end.html`: the note of a rated game without rating changes no longer says the game ended too early (every concession is rated since 2026-12-18).
