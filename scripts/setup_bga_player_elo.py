@@ -7,7 +7,7 @@ of scanning the `all_games_stat` view. It replaces the table: `--schedule` makes
 "This need to be refreshed on a daily basis"), as the account that runs the script. With `--dry-run` it only reports what the query would read.
 Needs credentials (`gcloud auth application-default login`).
 
-    python scripts/setup_bga_player_elo.py [--dry-run] [--schedule] [--table freestyle-190711.ark_nova.bga_player_elo]
+    python scripts/setup_bga_player_elo.py [--dry-run] [--schedule [--service-account 725889947830-compute@developer.gserviceaccount.com]] [--table ...]
 """
 import argparse
 
@@ -33,6 +33,7 @@ def main() -> None:
     ap.add_argument("--table", default="freestyle-190711.ark_nova.bga_player_elo")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--schedule", action="store_true", help="make or update the daily scheduled query (and run the query once now)")
+    ap.add_argument("--service-account", default="", help="the account the scheduled query runs as (e.g. the compute service account); empty = the account running this")
     a = ap.parse_args()
     from google.cloud import bigquery
 
@@ -44,7 +45,7 @@ def main() -> None:
         return
     job.result()
     if a.schedule:
-        schedule(sql, a.table)
+        schedule(sql, a.table, a.service_account)
     n = next(iter(client.query(f"SELECT COUNT(*) n FROM `{a.table}`").result()))["n"]
     print(f"{a.table}: {n} rows")
 
@@ -53,7 +54,7 @@ SCHEDULE_NAME = "bga_player_elo daily"
 SCHEDULE = "every day 04:00"                                                # (UTC; the games of the day before are in the view by then)
 
 
-def schedule(sql: str, table: str) -> None:
+def schedule(sql: str, table: str, service_account: str = "") -> None:
     """The BigQuery scheduled query that rebuilds the table every day (the `bq` command of the Cloud SDK): one per name, updated in place when it exists."""
     import json
     import shutil
@@ -63,12 +64,13 @@ def schedule(sql: str, table: str) -> None:
     bq = shutil.which("bq") or shutil.which("bq.cmd") or "bq"
     run = lambda *args: subprocess.run([bq, f"--project_id={project}", *args], capture_output=True, text=True, check=True).stdout
     params = json.dumps({"query": sql})
+    sa = [f"--service_account_name={service_account}"] if service_account else []
     old = [c for c in json.loads(run("ls", "--transfer_config", "--transfer_location=us", "--format=json") or "[]") if c.get("displayName") == SCHEDULE_NAME]
     if old:
-        run("update", "--transfer_config", f"--params={params}", f"--schedule={SCHEDULE}", old[0]["name"])
+        run("update", "--transfer_config", f"--params={params}", f"--schedule={SCHEDULE}", *sa, old[0]["name"])
         print(f"scheduled query updated: {old[0]['name']} ({SCHEDULE})")
     else:
-        print(run("mk", "--transfer_config", "--data_source=scheduled_query", "--location=us", f"--display_name={SCHEDULE_NAME}", f"--schedule={SCHEDULE}", f"--params={params}").strip()
+        print(run("mk", "--transfer_config", "--data_source=scheduled_query", "--location=us", f"--display_name={SCHEDULE_NAME}", f"--schedule={SCHEDULE}", f"--params={params}", *sa).strip()
               or f"scheduled query made ({SCHEDULE})")
 
 if __name__ == "__main__":
