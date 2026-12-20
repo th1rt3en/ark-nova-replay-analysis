@@ -158,11 +158,17 @@ def _ark960_maps() -> list:
             for i in map_select.allowed_ids({"pack1": True, "pack2": True, "alt": "include"}) if i in group and ark960.applicable(i)]
 
 
-def options() -> dict:
-    """The game modes of the engine (`engine/map_select.py` is the list), with a name and a line of text each."""
-    return {"default": map_select.DEFAULT_MODE, "time_control": tc.options(), "ark960_maps": _ark960_maps(),
+def options(allowed=None) -> dict:
+    """The game modes of the engine (`engine/map_select.py` is the list), with a name and a line of text each. `allowed`: the modes players may start (settings `live_modes`); empty = all."""
+    modes = [m for m in map_select.MODES if m != custom_map.MODE and (not allowed or m in allowed)]     # (a custom map is chosen in a lobby, not for a table made by link)
+    return {"default": map_select.DEFAULT_MODE if map_select.DEFAULT_MODE in modes or not modes else modes[0], "time_control": tc.options(), "ark960_maps": _ark960_maps(),
             "game_modes": [{"id": m, "label": GAME_MODES.get(m, (m, ""))[0], "description": GAME_MODES.get(m, (m, ""))[1], **({"fixed_time_control": ark960.time_control()} if m == ark960.MODE else {})}
-                           for m in map_select.MODES if m != custom_map.MODE]}       # (a custom map is chosen in a lobby, not for a table made by link)
+                           for m in modes]}
+
+
+def mode_allowed(allowed, mode) -> bool:
+    """Whether a player may start a game of `mode` (None = the default mode) where only `allowed` are open (empty = every mode)."""
+    return not allowed or (mode or map_select.DEFAULT_MODE) in allowed
 
 
 def token_hash(token: str) -> str:
@@ -182,6 +188,7 @@ class LiveService:
         self._wrap_tried: dict = {}                                 # game id -> when a failed wrap-up was last tried again (see `_retry_wrap_up`)
         self._wrapping: set = set()                                 # the games whose wrap-up is running
         self._cast_logs: collections.OrderedDict = collections.OrderedDict()   # game -> {upto, log}: the casters' log, read from the record step by step (`cast_log`)
+        self.modes: frozenset = frozenset()                        # the game modes players may start (settings `live_modes`; empty = all): checked by the routes and the lobbies, not by `create` (a tournament's games)
         self.end_hooks: list = []                                   # f(game_id, kept, status, state) at every wrap-up of an ended table (tournaments/service.py); must be safe to call again
 
     # ---- creating and joining -----------------------------------------------------------------------------------------------------------

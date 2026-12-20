@@ -48,6 +48,7 @@ class Settings:
     upload_gcs_bucket: str = ""  # logs the extension uploads are kept here as all_games_logs/<table>.txt (storage/contributions.py); empty = not kept
     replay_gcs_bucket: str = ""  # built replays kept as replay_cache/<replay version>/<name>.json.gz (storage/replays.py); default the fork bucket, "off" = none
     fork_gcs_bucket: str = ""  # forks that players export as replays are kept here as forks/<table>/<n>.json.gz (storage/forks.py); empty, or "fork_export" in DISABLED_FEATURES (production, owner 2026-12-06), = exporting a fork is switched off
+    live_modes: frozenset = frozenset()  # the game modes a player may start (a table by link or a lobby), e.g. {"ark960"} on production (owner 2026-12-20); empty = every mode (LIVE_MODES, commas or spaces; a tournament's games are not limited)
     custom_map_lobbies: bool = False  # the game mode Custom map in a lobby (the host's saved map); off until the saved maps are released (owner 2026-12-15): a lobby of that mode is refused like an unknown mode (CUSTOM_MAP_LOBBIES=1)
     fork_export_daily_limit: int = 20  # forks one player (the account, else the address) may export per day (UTC), counted in the bucket: fork_quota/<day>/<hash of the player> (FORK_EXPORT_DAILY_LIMIT; 0 = no limit)
     upload_bq_table: str = ""  # and their three base projects go to this table (table_id, base_0..2, created_at), e.g. freestyle-190711.ark_nova.base_projects_appendix
@@ -74,6 +75,7 @@ class Settings:
             upload_bq_table=os.environ.get("UPLOAD_BQ_TABLE", ""),
             fork_gcs_bucket=os.environ.get("FORK_GCS_BUCKET", ""),
             replay_gcs_bucket=os.environ.get("REPLAY_GCS_BUCKET", "") or os.environ.get("FORK_GCS_BUCKET", ""),
+            live_modes=frozenset(x for x in re.split(r"[,\s]+", os.environ.get("LIVE_MODES", "").strip()) if x),
             custom_map_lobbies=os.environ.get("CUSTOM_MAP_LOBBIES", "").strip().lower() in ("1", "true", "yes"),
             fork_export_daily_limit=int(os.environ.get("FORK_EXPORT_DAILY_LIMIT", "20")),
             turnstile_site_key=os.environ.get("TURNSTILE_SITE_KEY", ""),

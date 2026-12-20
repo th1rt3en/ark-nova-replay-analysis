@@ -96,7 +96,7 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
     @app.get("/api/live/options")
     async def live_options():
         from ark_nova.live.service import options
-        return options()
+        return options(service.modes)
 
     @app.post("/api/games")
     async def create_game(request: Request):
@@ -104,6 +104,9 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
             body = await body_of(request)
         except LiveError as e:
             return _map(e)
+        from ark_nova.live.service import mode_allowed, options
+        if not mode_allowed(service.modes, body.get("game_mode")):
+            return _error(422, "bad_mode", "This game mode is not available here: " + ", ".join(m["label"] for m in options(service.modes)["game_modes"]) + " only.")
         return await run(service.create, bool(body.get("marine_worlds")), None, body.get("game_mode"), body.get("time_control"), bool(body.get("rated")), await account_of(request), None, None, None, bool(body.get("bdw_maps")), body.get("map_options"), None, bool(body.get("peaceful")))
 
     @app.get("/api/games/{game_id}")

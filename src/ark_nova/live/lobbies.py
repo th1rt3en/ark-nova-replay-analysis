@@ -448,6 +448,9 @@ class LobbyService:
         if bool(settings.get("rated")) and getattr(self.live, "ratings", None) is None:
             raise LobbyError("Rated games are not available here.", 503, "no_ratings")
         extra = {}
+        from ark_nova.live.service import mode_allowed
+        if not mode_allowed(getattr(self.live, "modes", None), settings.get("game_mode") or ark960.MODE):         # (settings `live_modes`: production plays Ark960 only, owner 2026-12-20)
+            raise LobbyError(f"The game mode must be one of {sorted(self.live.modes)}.", 422, "bad_mode")
         if settings.get("game_mode") == custom_map.MODE and not self.custom_maps:
             raise LobbyError(f"The game mode must be one of {[m for m in MODES if m != custom_map.MODE]}.", 422, "bad_mode")
         if settings.get("game_mode") == custom_map.MODE:                       # the host plays one of their own saved maps (the other player gets the same one)
