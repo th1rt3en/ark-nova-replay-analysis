@@ -563,3 +563,10 @@ def test_a_seat_token_in_the_query_is_not_read():
     game_id, players = _start(client)
     assert client.get(f"/api/games/{game_id}/setup", headers=players[1].h).json()["seat"] == 1
     assert client.get(f"/api/games/{game_id}/setup", params={"s": players[1].token}).json()["seat"] is None
+
+
+def test_the_seat_of_a_table_that_is_gone_is_a_404_not_a_500():
+    """A table that ended is deleted from the keeper: its seat (the "Your tables" link of a lobby game) is 404 no_game (2026-12-20 a 500 on production)."""
+    client, _, _ = _app()
+    r = client.get("/api/games/p2612209999/seat")
+    assert r.status_code == 404 and r.json()["status"] == "no_game"

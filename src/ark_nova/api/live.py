@@ -206,7 +206,10 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
         """The seat of the logged-in account in a game between accounts (a lobby's game) and its key: the page keeps it in memory, no link carries it. 404 when the account has no seat."""
         if (bad := game_or_404(game_id)):
             return bad
-        seat = await run_in_threadpool(service.seat_for, game_id, await account_of(request))
+        try:
+            seat = await run_in_threadpool(service.seat_for, game_id, await account_of(request))
+        except NoSuchTable:                                                  # (the table has ended and is gone from the keeper: the page goes to its result)
+            return _error(404, "no_game", "No such game.")
         return JSONResponse(seat) if seat else _error(404, "no_seat", "This account has no seat in this game.")
 
     @app.get("/api/me/games")

@@ -34,6 +34,12 @@ describe("the chat rooms", () => {
         expect((await call(room, "list", { since: 1 })).body.result.messages.map((m: any) => m.seq)).toEqual([2]);
     });
 
+    it("has the rooms of the tables with a day-numbered id (p2612200003) too", async () => {
+        const room = "p2612200003";
+        expect((await post(room, "a", "good luck")).status).toBe(200);
+        expect((await call(room, "list", {})).body.result.messages.map((m: any) => m.text)).toEqual(["good luck"]);
+    });
+
     it("has the private rooms of the tournament series, with admins and a longer keep", async () => {
         const room = "TS7";
         expect((await post(room, "acct1", "when do we play?")).status).toBe(200);

@@ -236,6 +236,14 @@ describe("the push", () => {
         expect(other.got).toEqual([]);
         page.ws.close(); other.ws.close();
     });
+
+    it("the chat of a table with a day-numbered id (p2612200003) is announced too", async () => {
+        const page = await openSocket(null, ["chat:p2612200003"]);
+        await ok("notify", { topic: "chat:p2612200003" });
+        await settle();
+        expect(page.got).toEqual([{ type: "changed", topic: "chat:p2612200003" }]);
+        page.ws.close();
+    });
 });
 
 describe("time control", () => {

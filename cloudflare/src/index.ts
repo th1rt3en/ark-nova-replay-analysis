@@ -117,7 +117,7 @@ export default {
             return env.LOBBIES.get(env.LOBBIES.idFromName("lobbies")).fetch(rewrite(request, "/" + m[1], ""));
         }
 
-        m = /^\/internal\/chat\/((?:E|L|TS)\d{1,9})\/(post|list)$/.exec(path);          // the chat of a lobby or a table: one Durable Object per room (src/chat.ts)
+        m = /^\/internal\/chat\/((?:E|L|TS)\d{1,9}|p\d{10,})\/(post|list)$/.exec(path);          // the chat of a lobby or a table: one Durable Object per room (src/chat.ts)
         if (m) {
             if (request.method !== "POST") return json({ status: "error", message: "wrong method" }, 405);
             if (!(await verify(env.INTERNAL_SECRET, request, path))) return json({ status: "error", message: "forbidden" }, 403);

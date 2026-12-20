@@ -650,16 +650,21 @@ def income_lines(state: GameState, ps) -> list:
 
 
 def endgame_lines(state: GameState, ps) -> tuple:
-    """The conservation points of the endgame for the pop-up: ([[sponsor key, n]], [[endgame card key, n]]), biggest first. The cards are private (the live projection takes them out)."""
-    try:
-        if state.phase in (Phase.OVER, Phase.SCORING):
-            return [], []
-        sp = [[k, endgame.sponsor_points(state, ps.seat, k)["conservation"]] for k in ps.sponsors]
-        cd = [[c, endgame.card_points(state, ps.seat, c)] for c in endgame.kept_endgame_cards(state, ps.seat)]
-        key = lambda x: (-x[1], x[0])
-        return sorted([x for x in sp if x[1]], key=key), sorted([x for x in cd if x[1]], key=key)
-    except Exception:
+    """The conservation points of the endgame for the pop-up: ([[sponsor key, n]], [[endgame card key, n]]), biggest first. The cards are private (the live projection takes them out).
+    The two are worked out apart: in the seat state of a live page (live/local.py) the other player's endgame cards are hidden, so their lines cannot be worked out there,
+    and that must not take away the sponsor lines, which are public (p2612200003: every local move after the other player's S258 differed from the server)."""
+    if state.phase in (Phase.OVER, Phase.SCORING):
         return [], []
+    key = lambda x: (-x[1], x[0])
+    try:
+        sp = sorted([x for x in ([k, endgame.sponsor_points(state, ps.seat, k)["conservation"]] for k in ps.sponsors) if x[1]], key=key)
+    except Exception:
+        sp = []
+    try:
+        cd = sorted([x for x in ([c, endgame.card_points(state, ps.seat, c)] for c in endgame.kept_endgame_cards(state, ps.seat)) if x[1]], key=key)
+    except Exception:
+        cd = []
+    return sp, cd
 
 
 def endgame_appeal_lines(state: GameState) -> list:

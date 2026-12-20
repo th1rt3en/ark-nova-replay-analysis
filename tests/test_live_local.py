@@ -152,3 +152,31 @@ def test_the_engine_bundle_holds_what_a_prediction_needs(tmp_path):
     out = subprocess.run([sys.executable, "-I", "-c", code, str(tmp_path / "eng"), str(tmp_path / "in.json")], capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) is not None
+
+
+def test_the_other_players_endgame_sponsor_lines_are_worked_out_in_the_page_too():
+    """p2612200003: the other player's endgame cards are hidden in the seat state, which made `endgame_lines` give no sponsor lines either: every local move after
+    the other player's S258 (Native Seabirds) differed from the server's view and the page showed 'The server did not accept a move as shown'."""
+    from ark_nova.engine.state import GameState
+    from ark_nova.replay.view import endgame_lines
+    svc = LiveService(FakeKeeper(), engine_version="test")
+    g = svc.create(tail_seed=77)
+    gid, toks = g["game_id"], g["tokens"]
+    for i, t in enumerate(toks):
+        svc.join(gid, t, f"P{i}")
+    rng = random.Random(3)
+    for _ in range(400):                                                   # (until the seat state exists: the game is in its turns)
+        st = svc._cache[gid].state
+        if local.seat_state(st, 1) is not None and any(st.players[0].endgame_hand):
+            break
+        views = [svc.view(gid, t) for t in toks]
+        s = rng.choice([s for s in (0, 1) if views[s].get("decision")])
+        a = rng.choice([a for a in views[s]["decision"]["actions"] if a["kind"] != "concede"])
+        svc.move(gid, toks[s], views[s]["version"], {k: a[k] for k in ("player", "kind", "args")})
+    d = svc._cache[gid].state.to_dict()
+    d["players"][0]["sponsors"] = list(d["players"][0]["sponsors"]) + ["S258"]
+    server = GameState.from_dict(d)
+    page = GameState.from_dict(json.loads(json.dumps(local.seat_state(server, 1))))
+    want = endgame_lines(server, server.players[0])[0]
+    assert want and want[0][0] == "S258"                                   # (the water of the map, not connected yet, scores)
+    assert endgame_lines(page, page.players[0])[0] == want
