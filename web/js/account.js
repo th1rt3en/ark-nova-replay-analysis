@@ -333,7 +333,9 @@ export function bgaField() {
       const pl = await call('bga', { bga_player_id: v });
       if (st.value !== v) return;                                       // (typed on meanwhile)
       st.player = pl;
-      const facts = `Elo ${pl.elo} · ${pl.games} games · last game ${localDate(pl.last_game_at) || 'unknown'}`;
+      const peak = pl.peak_elo !== null && pl.peak_elo !== undefined && pl.peak_elo > pl.elo ? ` · peak ${pl.peak_elo}` : '';
+      const asOf = pl.as_of ? ` (BGA games up to ${localDate(pl.as_of)})` : '';
+      const facts = `Elo ${pl.elo}${peak} · ${pl.games} games · you start at ${pl.start_elo !== undefined ? pl.start_elo : pl.elo}${asOf}`;
       if (!pl.available) { st.error = 'An account already uses that BGA player id.'; found.replaceChildren(el('p', { className: 'acctwarn' }, `BGA player ${pl.name} (${facts}) already has an account here.`)); return; }
       st.me = el('input', { type: 'checkbox' });
       st.me.onchange = () => { st.pick = st.me.checked ? pl.bga_player_id : null; };

@@ -75,7 +75,8 @@ def test_new_names_get_the_next_p_id(svc):
 def test_the_player_gives_their_bga_id_and_it_seeds_the_elo_whatever_the_username(svc):
     assert svc.check("xiao93") == {"username": "xiao93", "available": True, "reason": ""}
     p = svc.bga_player("89107474")
-    assert p == {"bga_player_id": "89107474", "name": "Xiao93", "elo": 448, "games": 410, "last_game_at": "2026-10-08T17:54:00+00:00", "available": True}
+    assert p == {"bga_player_id": "89107474", "name": "Xiao93", "elo": 448, "peak_elo": None, "start_elo": 448, "games": 410, "last_game_at": "2026-10-08T17:54:00+00:00",
+                 "as_of": "", "available": True}
     r = reg(svc, "Little Dragon", GOOD, "89107474")                                     # (the username no longer has to be the BGA name)
     assert r.account.id == "89107474" and r.account.id_source == "bga" and r.account.rating == 447.53 and r.account.bga_elo_seed == 447.53
     assert svc.public(r.account)["seeded_from_bga"] is True
@@ -384,3 +385,16 @@ def test_a_google_only_account_is_deleted_by_typing_its_name(svc):
         svc.delete(acc, None, "Bob")
     svc.delete(acc, None, " alice ")
     assert svc.store.identity("google", "g-1") is None and svc.store.by_email("alice@example.test") is None
+
+
+def test_the_starting_elo_is_the_current_bga_elo_or_the_peak_minus_100_whichever_is_higher():
+    """The colleague's rule (the signup form: "your current BGA Elo or your peak Elo minus 100, whichever is higher")."""
+    high_peak = BgaPlayer("601", "Peaked", 500.0, None, 80, "", peak_elo=750.0, as_of="2026-12-21T04:00:00+00:00")
+    low_peak = BgaPlayer("602", "Steady", 500.0, None, 80, "", peak_elo=560.0)
+    assert (high_peak.start_elo, low_peak.start_elo, BgaPlayer("603", "Old row", 420.0).start_elo) == (650.0, 500.0, 420.0)
+    svc = AccountService(MemoryStore(), ListSeedIndex([high_peak, low_peak]), FastHasher(), Clock())
+    p = svc.bga_player("601")
+    assert (p["elo"], p["peak_elo"], p["start_elo"], p["as_of"]) == (500, 750, 650, "2026-12-21T04:00:00+00:00")
+    a, b = reg(svc, "Peaked here", GOOD, "601"), reg(svc, "Steady here", GOOD, "602")
+    assert (a.account.rating, a.account.bga_elo_seed) == (650.0, 650.0)
+    assert (b.account.rating, b.account.bga_elo_seed) == (500.0, 500.0)

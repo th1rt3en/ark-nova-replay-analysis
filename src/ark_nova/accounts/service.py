@@ -238,7 +238,8 @@ class AccountService:
     def bga_player(self, raw) -> dict:
         """The BGA player of the id a new player typed (or the address of their BGA profile), for the signup form to show before the account is made."""
         p = self._bga(raw)
-        return {"bga_player_id": p.bga_player_id, "name": p.name, "elo": round(p.elo), "games": p.games, "last_game_at": p.last_game_at,
+        return {"bga_player_id": p.bga_player_id, "name": p.name, "elo": round(p.elo), "peak_elo": round(p.peak_elo) if p.peak_elo is not None else None,
+                "start_elo": round(p.start_elo), "games": p.games, "last_game_at": p.last_game_at, "as_of": p.as_of,
                 "available": not self.store.held_ids([p.bga_player_id])}
 
     def _bga(self, raw) -> Optional[BgaPlayer]:
@@ -248,14 +249,14 @@ class AccountService:
         bga_id = parse_bga_id(raw)
         chosen = self.seeds.by_id(bga_id)
         if chosen is None:
-            raise AccountError(422, "bga_id_unknown", "No Ark Nova player with that BGA id in our index (it lists the players with a finished game on BGA, and is updated now and then). "
+            raise AccountError(422, "bga_id_unknown", "No Ark Nova player with that BGA id in our index (it lists the players with a finished game on BGA, and is updated every day). "
                                "Check the number, or leave it empty to start as a new player.")
         return chosen
 
     def _create(self, name: str, lower: str, password_hash: str, email: str, confirmed_at: str, chosen: Optional[BgaPlayer]) -> Account:
-        # (the starting rating: the chosen BGA player's Elo, else NEW_PLAYER_RATING)
+        # (the starting rating: the chosen BGA player's current Elo or peak Elo minus 100, whichever is higher (`BgaPlayer.start_elo`), else NEW_PLAYER_RATING)
         now = self._now()
-        draft = Account("", "new", name, lower, password_hash, "", now, "", bga_elo_seed=chosen.elo if chosen else None, rating=chosen.elo if chosen else NEW_PLAYER_RATING,
+        draft = Account("", "new", name, lower, password_hash, "", now, "", bga_elo_seed=chosen.start_elo if chosen else None, rating=chosen.start_elo if chosen else NEW_PLAYER_RATING,
                         email=email, email_lower=email.lower(), email_confirmed_at=confirmed_at)
         try:
             return self.store.create_account(draft, chosen.bga_player_id if chosen else None)
