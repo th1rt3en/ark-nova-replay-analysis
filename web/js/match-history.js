@@ -1,49 +1,97 @@
-// [module] The match history of the logged-in player (web/match-history.html, owner 2026-12-18; it was the "Your tables" and "Your tournament matches" sections of the own profile):
-// the tables in progress (the way back to them), the tournament matches and the finished tables with their result, end page and replay. GET /api/me/games, /api/matches/mine.
-import { openAccountDialog } from './account.js';
-const $ = (id) => document.getElementById(id);
-const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-const link = (href, text) => { const a = mk('a', null, text); a.href = href; return a; };
-
-function loggedOut(enabled) {
-  $('page').hidden = true; $('msg').hidden = false; $('msg').replaceChildren();
-  if (!enabled) { $('msg').textContent = 'Accounts are not available here.'; return; }
-  const b = mk('button', 'linkbtn', 'Log in'); b.type = 'button'; b.onclick = () => openAccountDialog('login');
-  $('msg').append(b, document.createTextNode(' to see your match history.'));
-}
-function table(head, rows) {
-  const t = mk('table', 'hist');
-  const tr = mk('tr'); for (const h of head) tr.append(mk('th', null, h)); t.append(tr);
-  for (const r of rows) { const row = mk('tr'); for (const c of r) { const td = mk('td'); if (c instanceof Node) td.append(c); else td.textContent = c; row.append(td); } t.append(row); }
-  return t;
-}
-const opponent = (g) => (g.opponent_id ? link('/profile.html?id=' + encodeURIComponent(g.opponent_id), g.opponent) : g.opponent);
-const day = (s) => { const d = new Date(typeof s === 'number' ? s * 1000 : s); return isNaN(d) ? '' : d.toLocaleDateString(); };
-
-async function draw() {
-  const me = await fetch('/api/auth/me', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (!me || !me.account) { loggedOut(!!me); return; }
-  const tr = await fetch('/api/me/games', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  $('msg').hidden = true; $('page').hidden = false;
-  const games = (tr && tr.games) || [];
-  const live = games.filter((g) => g.status === 'live'), done = games.filter((g) => g.status !== 'live');
-  $('livebox').hidden = !live.length;
-  $('live').replaceChildren(table(['Table', 'Against', 'Kind', 'Started', ''], live.map((g) => [g.game_id, opponent(g), g.rated ? 'Rated' : 'Friendly', day(g.created_at), g.play_url ? link(g.play_url, 'Back to the table') : ''])));
-  if (!done.length) $('done').replaceChildren(mk('p', 'muted', 'No finished games yet. Games you start from a lobby or play as a rated game are listed here.'));
-  else {
-    const result = (g) => (g.status === 'abandoned' ? 'Abandoned' : g.result === 'win' ? 'Won' : g.result === 'loss' ? 'Lost' : g.result === 'draw' ? 'Draw' : 'Ended');
-    const links = (g) => { const s = mk('span'); for (const [href, text] of [[g.end_url, 'Result'], [g.replay_url, 'Replay']]) if (href) s.append(link(href, text), document.createTextNode(' ')); return s; };
-    $('done').replaceChildren(table(['Table', 'Against', 'Kind', 'Ended', 'Result', ''], done.map((g) => [g.game_id, opponent(g), g.rated ? 'Rated' : 'Friendly', day(g.ended_at || g.created_at), result(g), links(g)])));
+const el = (tag, cls, ...children) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  node.append(...children);
+  return node;
+};
+const outcomes = { win: ['✓', 'Won'], loss: ['×', 'Lost'], draw: ['=', 'Draw'] };
+const fmt = new Intl.DateTimeFormat('en-GB', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const localDate = iso => {
+  if (!iso) return '—';
+  const date = new Date(typeof iso === 'number' ? iso * 1000 : iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  const parts = Object.fromEntries(fmt.formatToParts(date).map(({type, value}) => [type, value]));
+  const time = el('time', 'date-value', parts.year + '-' + parts.month + '-' + parts.day, el('span', 'history-sub', parts.hour + ':' + parts.minute));
+  time.dateTime = date.toISOString();
+  time.title = fmt.resolvedOptions().timeZone;
+  return time;
+};
+const icons = {
+  Result: 'M6 3h8l4 4v14H6z M14 3v5h5 M9 12h6 M9 16h6',
+  Replay: 'M8 5l12 7-12 7z',
+};
+const makeAction = (label, href) => {
+  const button = el(href ? 'a' : 'span', 'history-action ' + label.toLowerCase(), label);
+  if (href) {
+    button.href = href;
+    button.target = '_blank';
+    button.rel = 'noopener';
   }
-  const tm = await fetch('/api/matches/mine', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (tm && tm.matches && tm.matches.length) {                                       // (docs/casting_plan.md 4: the way to the match page, the time in your own zone)
-    const { localTime } = await import('/js/localtime.js');
-    $('matchesbox').hidden = false;
-    $('matches').replaceChildren(table(['Match', 'Tournament', 'Against', 'Time', 'Status'], tm.matches.map((m) => {
-      const other = m.you.side === 'a' ? m.players.b : m.players.a;
-      return [link('/match?id=' + encodeURIComponent(m.id), m.id), m.tournament.name || '', other.username, m.time.at ? localTime(m.time.at) + (m.time.agreed ? '' : ' (proposed)') : 'No time set', m.status];
-    })));
-  } else $('matchesbox').hidden = true;
+  else {
+    button.setAttribute('aria-disabled', 'true');
+    button.title = 'Replay unavailable';
+  }
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('aria-hidden', 'true');
+  const icon = document.createElementNS(ns, 'path');
+  icon.setAttribute('d', icons[label]);
+  svg.append(icon);
+  button.prepend(svg);
+  return button;
+};
+
+export async function mountMatchHistory(root) {
+  const response = await fetch('/api/me/games?completed=true', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Match history could not be loaded.');
+  const { games } = await response.json();
+  const matches = (games || []).filter(match => ['finished', 'conceded'].includes(match.status));
+  if (!matches.length) {
+    root.replaceChildren(el('p', 'muted', 'No completed matches yet.'));
+    return;
+  }
+  const header = el('tr', '');
+  for (const label of ['Table', 'Opponent', 'Type', 'Mode', 'Date', 'Result', 'Score', 'Turns', 'Map', '']) {
+    const th = el('th', '', label);
+    if (!label) th.setAttribute('aria-label', 'Match actions');
+    th.scope = 'col';
+    header.append(th);
+  }
+  const body = el('tbody', '');
+  for (const match of matches) {
+    const [icon, label] = outcomes[match.result] || ['·', 'Ended'];
+    const symbol = el('span', 'outcome-symbol', icon);
+    symbol.setAttribute('aria-hidden', 'true');
+    const actions = el('div', 'history-actions', makeAction('Result', match.end_url), makeAction('Replay', match.replay_url));
+    const elo = el('span', 'history-sub', 'Elo ' + (match.opponent_elo ?? '—') + ' · You ' + (match.your_elo ?? '—'));
+    elo.title = 'Current player Elo';
+    const opponent = el('td', '', el('span', 'opponent-name', match.opponent || '—'), elo);
+    const score = el('td', 'score');
+    if (match.score?.length === 2) {
+      score.append(String(match.score[0]), el('span', 'score-separator', ' – '),
+        el('span', 'opponent-score', String(match.score[1])));
+      score.setAttribute('aria-label', 'Your score ' + match.score[0] + ', opponent score ' + match.score[1] +
+        (match.end_reason ? ', ' + match.end_reason : ''));
+    } else score.textContent = '—';
+    if (match.end_reason) score.append(el('span', 'history-sub', '(' + match.end_reason + ')'));
+    const mode = match.mode === 'ark960' ? 'Ark960' : match.mode ? 'Normal' : '—';
+    body.append(el('tr', '', el('td', 'table-id', match.game_id), opponent,
+      el('td', 'history-type', match.rated ? 'Rated' : 'Friendly'),
+      el('td', mode === 'Ark960' ? 'ark-mode' : '', mode),
+      el('td', '', localDate(match.ended_at)), el('td', '', el('span', 'outcome ' + (match.result || ''), symbol, label)),
+      score,
+      el('td', 'history-turns', String(match.turns ?? '—')), el('td', 'history-map', match.map ?? '—'),
+      el('td', '', actions)));
+  }
+  const table = el('table', '', el('thead', '', header), body);
+  const scroll = el('div', 'account-scroll', table);
+  scroll.tabIndex = 0;
+  scroll.setAttribute('aria-label', 'Completed matches');
+  root.replaceChildren(scroll);
 }
-document.addEventListener('account-changed', () => draw());
-draw();

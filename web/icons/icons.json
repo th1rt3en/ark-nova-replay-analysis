@@ -11,7 +11,7 @@
         ]
     },
     "r1c2": {
-        "image": "r1c2.webp",
+        "image": "../icons_hd/tile-partner-africa.webp",
         "size": [
             190,
             152
@@ -22,7 +22,7 @@
         ]
     },
     "r1c3": {
-        "image": "r1c3.webp",
+        "image": "../icons_hd/tile-partner-americas.webp",
         "size": [
             190,
             152
@@ -33,7 +33,7 @@
         ]
     },
     "r1c4": {
-        "image": "r1c4.webp",
+        "image": "../icons_hd/tile-partner-asia.webp",
         "size": [
             190,
             152
@@ -44,7 +44,7 @@
         ]
     },
     "r1c5": {
-        "image": "r1c5.webp",
+        "image": "../icons_hd/tile-partner-australia.webp",
         "size": [
             190,
             152
@@ -55,7 +55,7 @@
         ]
     },
     "r1c6": {
-        "image": "r1c6.webp",
+        "image": "../icons_hd/tile-partner-europe.webp",
         "size": [
             190,
             152
@@ -1100,7 +1100,7 @@
         ]
     },
     "r7c14": {
-        "image": "r7c14.webp",
+        "image": "../icons_hd/tile-university-generic.webp",
         "size": [
             121,
             86
@@ -1111,7 +1111,7 @@
         ]
     },
     "r7c15": {
-        "image": "r7c15.webp",
+        "image": "../icons_hd/tile-university-reputation-hand.webp",
         "size": [
             137,
             104
@@ -1122,7 +1122,7 @@
         ]
     },
     "r8c1": {
-        "image": "r8c1.webp",
+        "image": "../icons_hd/tile-university-science-bird.webp",
         "size": [
             121,
             86
@@ -1133,7 +1133,7 @@
         ]
     },
     "r8c2": {
-        "image": "r8c2.webp",
+        "image": "../icons_hd/tile-university-science-herbivore.webp",
         "size": [
             121,
             86
@@ -1144,7 +1144,7 @@
         ]
     },
     "r8c3": {
-        "image": "r8c3.webp",
+        "image": "../icons_hd/tile-university-science-marine.webp",
         "size": [
             121,
             86
@@ -1155,7 +1155,7 @@
         ]
     },
     "r8c4": {
-        "image": "r8c4.webp",
+        "image": "../icons_hd/tile-university-science-predator.webp",
         "size": [
             121,
             86
@@ -1166,7 +1166,7 @@
         ]
     },
     "r8c5": {
-        "image": "r8c5.webp",
+        "image": "../icons_hd/tile-university-science-primate.webp",
         "size": [
             121,
             86
@@ -1177,7 +1177,7 @@
         ]
     },
     "r8c6": {
-        "image": "r8c6.webp",
+        "image": "../icons_hd/tile-university-science-reputation.webp",
         "size": [
             137,
             104
@@ -1188,7 +1188,7 @@
         ]
     },
     "r8c7": {
-        "image": "r8c7.webp",
+        "image": "../icons_hd/tile-university-science-reptile.webp",
         "size": [
             121,
             86
@@ -1199,7 +1199,7 @@
         ]
     },
     "r8c8": {
-        "image": "r8c8.webp",
+        "image": "../icons_hd/tile-university-science-science.webp",
         "size": [
             137,
             104

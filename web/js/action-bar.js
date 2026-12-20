@@ -75,8 +75,8 @@ export function bindActs(node, acts) {
 // a card is chosen to be played (an animal, a sponsor, a Marketing sponsor...): only one can be selected at a time
 // an effect that takes one card of the hand or of the display (digging, ...): the card is selected with a click, then confirmed (see forkBar)
 export const effectKindOf = (a) => { const e = (((S.replay.steps[S.step].options || {}).effects) || []).find((x) => x.index === a.args.index); return e ? e.kind : ''; };
-export const GATED_PICKS = new Set(['digging', 'pouch', 'store', 'pilfer']);          // effects whose card is chosen once their button has been clicked (S.pickOpen), with the rest of the bar out of the way
-export const pickCardOf = (a) => (typeof a.args.display === 'string' ? a.args.display : typeof a.args.hand === 'string' ? a.args.hand : a.kind === 'choose_effect' && typeof a.args.card === 'string' && ['mark', 'pouch'].includes(effectKindOf(a)) ? a.args.card : a.kind === 'choose_effect' && typeof a.args.store === 'string' ? a.args.store : a.kind === 'choose_effect' && typeof a.args.give === 'string' ? a.args.give : null);       // (Mark: the animal of the display to mark; Pouch / Store: the card of the hand; Pilfering: the card the victim gives)
+export const GATED_PICKS = new Set(['digging', 'pouch', 'store']);          // effects whose card is chosen once their button has been clicked (S.pickOpen), with the rest of the bar out of the way
+export const pickCardOf = (a) => (typeof a.args.display === 'string' ? a.args.display : typeof a.args.hand === 'string' ? a.args.hand : a.kind === 'choose_effect' && typeof a.args.card === 'string' && ['mark', 'pouch'].includes(effectKindOf(a)) ? a.args.card : a.kind === 'choose_effect' && typeof a.args.store === 'string' ? a.args.store : null);       // (Mark: the animal of the display to mark; Pouch / Store: the card of the hand. Pilfering has no card pick: the card given is a random one, `give_random`)
 export const cardPickAct = (a) => a.kind === 'choose_effect' && typeof a.args.index === 'number' && !Array.isArray(a.args.cards) && !!pickCardOf(a) && effectKindOf(a) !== 'marketing' && !(GATED_PICKS.has(effectKindOf(a)) && S.pickOpen !== a.args.index);       // (Digging / Pouch / Store: the card is chosen once its button has been clicked)
 export const sharkActs = () => forkActs((a) => a.kind === 'choose_effect' && Array.isArray(a.args.cards) && effectKindOf(a) === 'shark');       // (Shark Attack: the animals of the display it can eat)
 // effects whose choice is made on the zoo map or among the bonuses of the map: Cut Down / Enlarge / Reposition click the enclosures, Move in picks an animal, Archaeologist a bonus (fork.js `bpickBar`, board.js)
@@ -144,6 +144,8 @@ export function forkCardChoosable(key) {
       const v = g[f];
       if (typeof v === 'string') keys.add(v); else if (Array.isArray(v)) for (const x of v) if (typeof x === 'string') keys.add(x);
     }
+    const pc = a.kind === 'choose_effect' ? pickCardOf(a) : null;          // (the card a card pick names is always clickable: the bar's pick and this list cannot disagree, a pick whose card could not be selected froze the game, E37)
+    if (pc) keys.add(pc);
   }
   return keys.has(key);
 }
@@ -154,6 +156,14 @@ export const markLimit = () => {
   const sell = forkActs((a) => a.kind === 'choose_effect' && Array.isArray(a.args.cards) && a.args.index === S.pickOpen && effectKindOf(a) === 'sell');
   return sell.length ? Math.max(...sell.map((a) => a.args.cards.length)) : null;
 };
+// The starting hand (initial selection): the number of cards the seat of this hand zone ("<seat>:hand") keeps (4, 5 on map 14), or null when no initial selection is open for it.
+export function initKeep(zone) {
+  const m = /^(\d+):hand$/.exec(zone || ''); if (!m) return null;
+  const mine = forkActs((a) => a.kind === 'initial_discard' && a.player === +m[1]);
+  if (!mine.length) return null;
+  const offer = new Set(mine.flatMap((a) => a.args.cards));
+  return offer.size - mine[0].args.cards.length;
+}
 export function afterMark() {                                             // a card was (de)selected: an animal's selection also changes the enclosures of the zoo
   if (forkActs((a) => a.kind === 'play_animal' && 'x' in a.args).length) render(); else refreshBar();
 }
@@ -308,7 +318,7 @@ function simulDraft(pop, d) {
     confirm.disabled = S.forkBusy || !(PLAY ? own : info).every(ready) || !info.some((i) => i.mine.length);
     if (PLAY) {
       const other = info.find((i) => i.hidden);
-      label.textContent = info.some((i) => i.mine.length) ? 'Confirm' : other && !ready(other) ? 'Waiting for ' + draftWho(other.seat) + '…' : 'Waiting…';
+      label.textContent = info.some((i) => i.mine.length) ? 'Confirm' : 'Waiting…';
     }
     hrow.querySelectorAll('.sdribw').forEach((w, k) => w.classList.toggle('chosen', ready(info[k])));
   };

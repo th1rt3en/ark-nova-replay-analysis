@@ -1,0 +1,109 @@
+.board { width: 100%; display: block; margin-bottom: .6rem; border-radius: 6px; background: #cfd8c4; }
+.board .bonus-label { font: 700 34px system-ui, sans-serif; fill: #222; text-anchor: middle; pointer-events: none; }
+.board .bonus-number { font: 800 44px system-ui, sans-serif; fill: #fff; stroke: #222; stroke-width: 8px; paint-order: stroke; text-anchor: middle; pointer-events: none; }
+.board .flag-wedge { fill: #dd5749; pointer-events: none; }
+.board .flag-badge-img { clip-path: circle(48.5% at 50% 50%); pointer-events: none; }
+.board .flag-ring { fill: none; stroke: #fff; stroke-width: 2.5; pointer-events: none; }
+.board .money-border, .bonuspanel .money-border, .assocbar .money-border, .bonusbtn .money-border { fill: none; stroke: #fff; stroke-width: 3.5; pointer-events: none; }
+.board .nosprite { fill: rgba(60, 120, 176, .7); stroke: #fff; stroke-width: 3; }
+.strip { flex: 0 0 13%; width: 13%; height: auto; display: block; border-radius: 6px; }
+.bonuspanel { flex: 0 0 16%; width: 16%; height: auto; display: block; border-radius: 6px; }
+.bonuspanel .slot-number, .assocbar .slot-number, .bonusbtn .slot-number { font: 800 34px system-ui, sans-serif; fill: #fff; stroke: #222; stroke-width: 6px; paint-order: stroke; text-anchor: middle; pointer-events: none; }
+.bonuspanel .slot-label, .assocbar .slot-label, .bonusbtn .slot-label { font: 700 30px system-ui, sans-serif; fill: #222; text-anchor: middle; }
+.cons-number { font-family: system-ui, sans-serif; font-weight: 800; fill: #fff; stroke: #222; stroke-width: 0.12em; paint-order: stroke; stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
+.bonuspanel .lift { transition: transform .18s ease-out; }
+.bonuspanel .lockbox:hover .lift { transform: translateY(-30px); }
+.strip .frame, .board .frame { fill: none; stroke-width: 7; pointer-events: none; }
+.strip .tok-new .frame, .board .tok-new .frame { stroke: #2ebe54; animation: tok-fade var(--flash-duration, .8s) ease-out forwards; }
+.strip .tok-gone, .board .tok-gone { pointer-events: none; animation: tok-fade var(--flash-duration, .8s) ease-out forwards; }
+.strip .tok-gone .frame, .board .tok-gone .frame { stroke: #de3026; }
+.board .frame { stroke-linecap: round; stroke-linejoin: round; }
+.strip { flex: 0 0 16.7%; width: 16.7%; }
+.board .pickhex { fill: rgba(255, 255, 255, 0); stroke: none; }
+.board .ghost { opacity: .78; }          /* (the enlarged enclosure of Conference on Australia) */
+.board .placeborder { fill: none; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.board .placeborder.ok { stroke: #1fbf4d; filter: drop-shadow(0 0 6px rgba(31, 191, 77, .9)); }          /* (the other map picks: cut down, reposition, enlarge, the preview) */
+.board .placeborder.bad { stroke: #e0301f; filter: drop-shadow(0 0 6px rgba(224, 48, 31, .9)); }
+.board .placeborder.pl-ok { stroke: #111; }          /* (placing a building, following the cursor, can stand here: black, as on BGA; green would vanish on the many green buildings) */
+.board .placeborder.pl-set { stroke: #1e6b1e; }      /* (pre-placed on a legal spot) */
+.board .placeborder.pl-bad { stroke: #e0301f; }      /* (cannot stand here) */
+.board .anchormark .anchorring { fill: none; stroke-width: 5; }
+.board .anchormark .anchorcross { stroke-width: 5; stroke-linecap: round; }
+.board .anchormark.pl-ok .anchorring, .board .anchormark.pl-ok .anchorcross { stroke: #111; } .board .anchormark.pl-ok .anchorpip { fill: #111; }
+.board .anchormark.pl-set .anchorring, .board .anchormark.pl-set .anchorcross { stroke: #1e6b1e; } .board .anchormark.pl-set .anchorpip { fill: #1e6b1e; }
+.board .anchormark.pl-bad .anchorring, .board .anchormark.pl-bad .anchorcross { stroke: #e0301f; } .board .anchormark.pl-bad .anchorpip { fill: #e0301f; }
+.board .placering { fill: none; stroke: #111; stroke-width: 7; stroke-linecap: round; stroke-dasharray: 0 17; }          /* (BGA's dotted ring) */
+.board .placebtn circle { fill: #fff; stroke: #111; stroke-width: 4; }
+.board .placebtn text { font: 800 46px system-ui, sans-serif; fill: #111; pointer-events: none; }
+.board .placebtn.okbtn circle { fill: #4a76b8; }
+.board .placebtn .glyph { fill: none; stroke: #111; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.board .placebtn.okbtn .glyph { stroke: #fff; }
+.board .placebtn.okbtn.off circle { fill: #b9b9b9; stroke: #6f6f6f; }
+.board .placebtn.cancelbtn circle { fill: #e8c9c2; }
+.bonuspanel .bonuspick { fill: transparent; stroke: none; cursor: var(--cur-hand); }      /* (the bonus spaces that can be freed are clicked here; no visual mark, only the hand cursor: owner 2026-12-09; the chosen one is shown on its button in the bar) */
+.g-board .bonus-number, .g-board .slot-number, .g-board .cons-number { font-family: 'Park Num', system-ui, sans-serif; font-weight: 400; letter-spacing: 0; }
+.g-board .ctcomposed .bonus-number, .g-board .board .bonus-number { font-size: 36px; }          /* (numbers with an inline size keep theirs) */
+.g-board .bonus-number.num-top, .g-board .slot-number.num-top { fill: #fff; stroke: none; stroke-width: 0 !important; paint-order: normal; }
+.g-board .bonus-number.num-under, .g-board .slot-number.num-under { fill: #222; stroke: #222; paint-order: normal; stroke-linejoin: round; }
+.g-board .bonus-number.dk, .g-board .slot-number.dk { fill: #000; stroke: none; paint-order: normal; }
+.g-board .cons-number { fill: #000; stroke: none; paint-order: normal; }
+.g-board .cons-number.rep-number { fill: #fff; }
+body.pgx { color: #f0f8fc; }
+.pgbar .brand { justify-self: start; width: 60px; height: 60px; }
+.pgbar h1 { justify-self: center; }
+#generate {
+  display: flex; align-items: center; justify-content: center; gap: .55em;
+  padding: .3em .65em; border: 1px solid #78c5b98c; border-radius: 10px;
+  background: #123b43; color: #a0eed7; box-shadow: 0 2px #071f27;
+  font: 700 clamp(16px, 4vw, 38px)/1 Outfit, Arial, sans-serif;
+  letter-spacing: .075em; cursor: pointer; white-space: nowrap;
+}
+#generate strong { color: #f1faf6; }
+#generate svg { width: .72em; height: .72em; }
+#generate:hover { background: #1d5056; border-color: #9de7d3; }
+#generate:active { background: #24545a; }
+:is(#generate, .g-map):focus-visible { outline: 2px solid #b6f6ed; outline-offset: -3px; }
+.g-layout {
+  --room: calc(var(--vh1, 1vh) * 100 - 112px);
+  --board-ratio: calc(1.6421 / 1.1496 * 1122 / 976);
+  --list-min: max(275px, 24%);
+  display: grid;
+  grid-template-columns: minmax(0, min(calc(var(--room) * var(--board-ratio)), calc(100% - var(--list-min) - 20px))) minmax(var(--list-min), 1fr);
+  align-items: start;
+  gap: 20px; padding: 16px 18px; box-sizing: border-box;
+}
+.g-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.g-board {
+  display: grid; grid-template-columns: .2667fr 1.1496fr .2258fr;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch; gap: 4px; width: 100%;
+  box-sizing: border-box; aspect-ratio: var(--board-ratio);
+  overflow: visible; border-radius: 16px; background: var(--ink);
+  border-block: 3px solid var(--ink);
+}
+.g-board > svg { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; margin: 0; box-shadow: none; border-radius: 0; }
+.g-board > .board { overflow: hidden; background: var(--ink); }
+.g-board > .bonuspanel { border-radius: 16px 0 0 16px; }
+.g-board > .strip > rect:is(:nth-child(2), :nth-child(3)) { clip-path: inset(0 round 0 16px 16px 0); }
+#maps { display: grid; grid-template-rows: repeat(15, minmax(0, 1fr)); gap: 4px; align-self: stretch; container-type: size; }
+.g-map {
+  width: 100%; min-height: 0;
+  display: flex; align-items: center; text-align: left; box-sizing: border-box;
+  padding: 0 13px; border: 1px solid #4a637d; border-left: 3px solid #4a637d;
+  border-radius: 5px; background: #203047; color: #edf4fa;
+  font: 500 min(20px, 4.2cqh)/1.12 'Segoe UI', Arial, sans-serif; cursor: pointer;
+}
+.g-map:hover { background: #2a4359; }
+.g-map[aria-pressed="true"] { border-color: #619b9e; border-left-color: #91e4cd; background: #264852; color: #e2fff4; }
+@media (min-width: 741px) and (max-width: 979px) { .g-map { font-size: min(15px, 4.2cqh); } }
+@media (max-width: 740px) {
+  .g-layout { grid-template-columns: minmax(0, 1fr); }
+  .g-board { width: 100%; }
+  #maps { container-type: normal; grid-template-rows: none; }
+  .g-map { height: 36px; font-size: 15px; }
+}
+@media (max-width: 420px) {
+  .pgbar .brand { width: 44px; height: 44px; }
+}
+
+.g-status.g-error { position: fixed; bottom: 1rem; left: 1rem; z-index: 4; width: auto; height: auto; clip-path: none; padding: 8px 13px; border: 1px solid #a87a86; border-radius: 6px; background: #283144; color: #ffe2e6; }

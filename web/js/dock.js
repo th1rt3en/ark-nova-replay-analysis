@@ -1,23 +1,38 @@
 // [module] Floating dock at the bottom left with the hands / endgame cards of both players.
 import { $, el, onColour, seatColor, seatRawColor, seatText } from './util.js';
 import { FORK, MINIGAME, PLAY, S, SANDBOX } from './state.js';
-import { curState, hides as povHides, seatOrder, seesAll } from './pov.js';
+import { curState, hides as povHides, povState, seatOrder, seesAll } from './pov.js';
+import { frameKind, frameState } from './frames.js';
+import { forkRevealInfo, fxIconUrl, revealAt, revealPick, takes } from './reveal.js';
 const hides = (seat) => povHides(seat) || (PLAY && S.play.seat !== null && seat !== S.play.seat);       // (a live game is between two real players: the dock only has the player's own hand and endgame cards, nothing of the opponent)
 import { cardRow, quietly } from './cards.js';
 import { pointsBadge } from './egpoints.js';
 import { endgameDiscardAt } from './egdiscard.js';
 import { iconUrl } from './icons.js';
 import { motionOff } from './motion.js';
-import { animalsChoicePending, cardPickAct, forkActs, pickCardOf, sponsorGated } from './action-bar.js';
+import { animalsChoicePending, cardPickAct, forkActs, pastStep, pickCardOf, refreshBar, sponsorGated } from './action-bar.js';
 // the colour of the round buttons of the tray (and the water line of the fork's buttons): a white player is plain white there, not the grey the rest of the page uses so that the white font and the pale paper do not swallow it
 const discColor = (s) => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(seatRawColor(s) || ''); return m && Math.min(...[1, 2, 3].map((i) => parseInt(m[i], 16))) >= 235 ? '#ffffff' : seatColor(s); };
 import { playedChips, playedMode, withCubes } from './zoo.js';
 
 
-// A Hunter / Scuba Dive reveal (the step "X draw ... for hunter effect"): the cards are drawn and one of them is kept. Of the drawn cards only those the effect takes stay
-// bright (animals for Hunter, sponsors for Scuba Dive); the other drawn cards and every other card of the hand are greyed out. The drawn cards are the ones the hand of the
-// drawing player gained in this step. The label is the source (the engine's own prompt is not there when it could not replay the turn).
-function revealDim(seat) {
+// A Perception / Scavenging / Hunter / Scuba Dive reveal in a replay (owner 2026-12-19): the drawn cards are in the hand while the lightbox is open (frames.js) and the hand shows three
+// levels: the cards that are not part of the draw are greyed out (`rvdim`), the drawn cards the effect cannot take (sponsors for Hunter, animals for Scuba Dive) are greyed out and lifted
+// (`rvgrey rvlift`), the ones it can take are lifted (`rvlift`). On the keep step the cards kept are the drawn ones still in the hand. The hand cannot be folded meanwhile (drawTray, the fan).
+const IN_HAND = new Set(['perception', 'scavenging', 'hunter', 'scuba dive']);
+// the reveal of the frame on show whose cards are in this seat's hand: { cards, ok(k) = the effect can take k, fork: the shared selection of a fork / live game / sandbox }
+export function revealHand(seat) {
+  if (MINIGAME) return null;
+  if (FORK) {
+    const cur = S.replay.steps[S.step], fr = cur && !pastStep() && !(S.forkAt !== undefined && S.step < S.forkAt && !PLAY && !SANDBOX) ? forkRevealInfo(cur.options, cur.actions || []) : null;
+    return fr && fr.seat === seat && !hides(seat) ? { cards: fr.cards, ok: (k) => fr.offered.has(k), fork: fr } : null;
+  }
+  if (frameKind() !== 'reveal') return null;
+  const r = revealAt(S.step);
+  return r && r.seat === seat && IN_HAND.has(r.effect) ? { cards: r.cards, ok: (k) => takes(r.effect, k) } : null;
+}
+// fork / sandbox: a Hunter / Scuba Dive step ("X draw ... for hunter effect") greys out everything but the drawn cards the effect takes (the label is the source)
+function labelDim(seat) {
   const i = S.step, st = S.replay.steps[i], me = S.replay.players[seat];
   const label = st ? String(st.label || '') : '';
   const kind = /draw .* for (hunter|scuba dive) effect/i.exec(label);
@@ -26,6 +41,11 @@ function revealDim(seat) {
   const drawn = st.state.players[seat].hand.filter((k) => !before.includes(k));
   const takes = (k) => (/hunter/i.test(kind[1] || kind[0]) ? k.startsWith('A') : k.startsWith('S'));
   return (k) => !(drawn.includes(k) && takes(k));
+}
+function revealDim(seat) {
+  const r = revealHand(seat);
+  if (!r) return FORK ? labelDim(seat) : null;
+  return (k) => (!r.cards.includes(k) ? 'rvdim' : r.ok(k) ? 'rvlift' + (r.fork && r.fork.sel.includes(k) ? ' marked' : '') : 'rvgrey rvlift');
 }
 // while a sponsor is to be played, everything in the hand of that player that is not a playable sponsor is greyed out
 function handDim(seat) {
@@ -147,11 +167,19 @@ function autoSeat(st) {
   if (st.players[a]) S.dockSel = { seat: a, kind: 'hand' };
 }
 export function renderDock(st) {
+  if (!FORK && !SANDBOX && !PLAY && !MINIGAME && S.replay) st = povState(frameState());
+  const fr = FORK && st ? (st.players || []).map((p, i) => revealHand(i)).find((x) => x && x.fork) : null;      // (fork / live game / sandbox: the revealed cards lie in the hand of the choosing seat, after its own cards)
+  if (fr) { const seat = fr.fork.seat, h = st.players[seat].hand, add = fr.cards.filter((k) => !h.includes(k)); if (add.length) st = { ...st, players: st.players.map((p, i) => (i === seat ? { ...p, hand: [...h, ...add] } : p)) }; }
+  document.body.classList.toggle('revealpick', !!fr);                  // (the seal of a card picked in the hand: the effect's icon, parkposter.css)
+  if (fr) document.body.style.setProperty('--rvicon', 'url("' + fxIconUrl(fr.fork.effect) + '")');      // (a replay: the hand of the frame on show, the same state the boards are drawn from, whoever asks for the redraw: the settings, the buttons, the H key, a card moved in the hand)
   let dock = $('dock');
   if (!dock) { dock = el('div', 'dock'); dock.id = 'dock'; document.body.append(dock); }
   if (S.handMode !== 'tray') dock.style.left = '';                                       // (the tray sets `left` on the dock: the fan must go back to the stylesheet's)
-  dock.className = 'dock' + (S.handMode === 'tray' ? ' traymode' : '') + (S.handMode === 'fan' && fanRaised ? ' raised' : '');                 // (the hand is shown in a fan at the screen edge, or in a floating tray)
+  const shownRv = S.dockSel && S.dockSel.kind === 'hand' && revealHand(!seesAll() && S.pov !== null ? S.pov : S.dockSel.seat);      // (a reveal with its cards in the hand on show: the hand stays open and up)
+  const dockHidden = S.dockHidden && !shownRv;
+  dock.className = 'dock' + (S.handMode === 'tray' ? ' traymode' : '') + (S.handMode === 'fan' && (fanRaised || shownRv) ? ' raised' : '') + (shownRv ? ' rvopen' : '');                 // (the hand is shown in a fan at the screen edge, or in a floating tray)
   if (SANDBOX && S.replay.setup) { dock.replaceChildren(); return; }                // (nothing to show before the game: the seat and the maps are chosen first)
+  if (PLAY && st && st.prompt && st.prompt.kind === 'study') { dock.replaceChildren(); document.body.style.paddingBottom = ''; return; }      // (Ark960: nobody has a hand to show while the map is studied)
   if (MINIGAME && S.pov === null) { dock.replaceChildren(); document.body.style.paddingBottom = ''; return; }      // (both hands are under the zoos, zoo.js)
   autoEndgame();
   autoSeat(st);
@@ -171,9 +199,14 @@ export function renderDock(st) {
     const pair = el('div', 'dockpair');
     for (const kind of kinds) {
       const row = kind === 'played' ? el('div', 'cards') : cardRow(cards[kind], kind === 'hand' ? '' : 'small', kind === 'hand' || kind === 'stored' ? '' : 'none', seat + ':' + kind, kind === 'hand' ? handDim(seat) : null, !MINIGAME);                  // (a mini game: no highlighting, no dragging; the page's own hook makes the cards the thing to click)
+      const rh = kind === 'hand' ? revealHand(seat) : null;
+      if (rh && rh.fork) for (const c of row.querySelectorAll('.card[data-key]')) if (rh.cards.includes(c.dataset.key) && rh.ok(c.dataset.key)) {      // (a card the effect can take is chosen right in the hand, the same selection as the lightbox's)
+        c.classList.add('choosable');
+        c.addEventListener('click', (ev) => { ev.stopImmediatePropagation(); if (S.forkBusy) return; revealPick(rh.fork, c.dataset.key); refreshBar(); renderDock(curState()); }, true);
+      }
       if (kind === 'endgame') for (const c of row.querySelectorAll('.card[data-key]')) { const pb = pointsBadge((p.endgame_card_pts || {})[c.dataset.key]); if (pb) c.append(pb); }      // (what each endgame card would score now: a strip on the picture of the small card; the enlarged view is another picture and has none)
       rows[seat + ':' + kind] = row;                                   // (built for both players every time, so the arrivals and departures of the cards are tracked)
-      const on = !S.dockHidden && shownSel && shownSel.seat === seat && shownSel.kind === kind;
+      const on = !dockHidden && shownSel && shownSel.seat === seat && shownSel.kind === kind;
       const b = el('button', 'dockbtn' + (on ? ' on' : ''));
       b.type = 'button';
       const label = S.replay.players[seat].name + ': ' + KIND_NAME[kind] + ' (' + cards[kind].length + ')';
@@ -193,15 +226,16 @@ export function renderDock(st) {
     bar.append(group);
   });
   if (MINIGAME && S.minigame) for (const k of Object.keys(rows)) S.minigame.decorate(rows[k], k);       // (mini game pages: `S.minigame.decorate(row, 'seat:hand')` makes the cards of a row selectable)
-  if (S.handMode === 'tray') { drawTray(dock, rows, shownSel, st); fitDockSpace(dock); return; }
+  if (S.handMode === 'tray') { drawTray(dock, rows, shownSel, st, !!shownRv); fitDockSpace(dock); return; }
   const fold = el('button', 'dockfold');                               // collapse / expand the cards, at the right end of the buttons
   fold.type = 'button';
-  fold.textContent = S.dockHidden ? '▲' : '▼';
+  fold.textContent = dockHidden ? '▲' : '▼';
+  fold.hidden = !!shownRv;
   fold.title = S.dockHidden ? 'Show the cards' : 'Hide the cards';
   fold.setAttribute('aria-label', fold.title); fold.setAttribute('aria-expanded', String(!S.dockHidden));
   fold.onclick = () => { S.dockHidden = !S.dockHidden; saveDock(); renderDock(curState()); };
   bar.append(fold);
-  if (!S.dockHidden && shownSel && rows[shownSel.seat + ':' + shownSel.kind]) {
+  if (!dockHidden && shownSel && rows[shownSel.seat + ':' + shownSel.kind]) {
     const head = el('div', 'dockhead');
     const who = el('b', '', S.replay.players[shownSel.seat].name);
     who.style.color = seatText(shownSel.seat);
@@ -296,7 +330,7 @@ function placeTray(wrap) {
   wrap.style.setProperty('--maxw', b.width + 'px'); wrap.parentNode.style.left = b.left + 'px';
 }
 window.addEventListener('resize', () => { const w = document.querySelector('.handtray'); if (w) placeTray(w); });
-function drawTray(dock, rows, shownSel, st) {
+function drawTray(dock, rows, shownSel, st, forced) {
   const played = !!shownSel && shownSel.kind === 'played';
   const row = played ? el('div', 'cards') : shownSel && rows[shownSel.seat + ':' + shownSel.kind];
   const unseen = st && shownSel && st.phase === 'setup' && (st.draft && st.draft.stage !== 'done' || (!played && !((st.players[shownSel.seat] || {})[shownSel.kind === 'endgame' ? 'endgame_hand' : 'hand'] || []).length));      // (no tray during the action card draft, nor an empty one before the starting hand is dealt: it slides in with the deal)
@@ -304,7 +338,7 @@ function drawTray(dock, rows, shownSel, st) {
     const sx = shownSel ? shownSel.seat : S.dockSel.seat; if (st && st.players[sx]) lastCount[sx] = { count: st.players[sx].hand.length, setup: st.phase === 'setup' };       // (so the deal after the draft is recognised)
     dock.replaceChildren(); return;                                      // (no tray at all during the action card draft: nothing to show yet)
   }
-  const seat = shownSel.seat, folded = S.dockHidden;
+  const seat = shownSel.seat, folded = S.dockHidden && !forced;      // (`forced`: a reveal's cards are in the hand, it cannot be folded)
   row.querySelectorAll('.card-gone').forEach((g) => g.remove());
   const n = [...row.children].filter((c) => c.classList.contains('card')).length, cols = Math.max(1, Math.min(n, TRAY_ROW));
   row.style.setProperty('--n', String(Math.max(1, n)));
@@ -343,6 +377,7 @@ function drawTray(dock, rows, shownSel, st) {
   wrap.style.setProperty('--nb', String(kids.length));                  // (the number of round buttons: the tray is never narrower than they are, see `.trayframe` min-width)
   let fold = wrap.querySelector('.trayfold');                           // the round button at the top right folds / unfolds the tray (the H key does the same)
   if (!fold) { fold = el('button', 'trayfold'); fold.type = 'button'; fold.onclick = toggleDock; wrap.append(fold); }
+  fold.hidden = !!forced;
   fold.title = folded ? 'Show the cards' : 'Hide the cards'; fold.setAttribute('aria-label', fold.title); fold.setAttribute('aria-expanded', String(!folded));
   if (wrap.parentNode !== dock) dock.replaceChildren(wrap);
   placeTray(wrap);

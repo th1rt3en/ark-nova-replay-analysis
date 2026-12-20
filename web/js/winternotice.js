@@ -1,7 +1,7 @@
-// [module] The one-time pop-up that tells a visitor about the Winter theme (changelog 217): shown the first time a browser opens the replay after the update, on the replay page only
-// (not the fork, the sandbox, a live game or a mini game). Closing it (the X, Esc) or pressing "Open settings" marks it as seen for good (localStorage); "Open settings" also opens the
+// [module] The one-time pop-up that tells a visitor about the Winter theme (changelog 217): shown the first time a browser opens the replay, a fork, the sandbox or a live game after the update
+// (not a mini game). Closing it (the X, Esc) or pressing "Open settings" marks it as seen for good (localStorage); "Open settings" also opens the
 // settings pop-up on its Board tab, where the switch lives. Nothing is shown to a visitor who already has the Winter theme on.
-import { FORK, MINIGAME, PLAY, S, SANDBOX } from './state.js';
+import { MINIGAME, S } from './state.js';
 import { el } from './util.js';
 import { openSettingsTab } from './settings.js';
 
@@ -17,7 +17,7 @@ const busy = () => !!document.getElementById('povChoice') || shown(document.getE
   || [...document.querySelectorAll('.modal, .modalback, .egshow')].some(shown);
 let waiting = false;
 export function maybeWinterNotice() {
-  if (FORK || PLAY || SANDBOX || MINIGAME || window.MAP_EDITOR || document.getElementById('winterNotice') || waiting) return;
+  if (MINIGAME || window.MAP_EDITOR || document.getElementById('winterNotice') || waiting) return;
   if (seen()) return;
   if (S.winterTheme) { mark(); return; }
   waiting = true;

@@ -17,7 +17,8 @@ async function call(path, body) {
 const bar = el('div', { id: 'acctbar' });
 const dlg = el('dialog', { id: 'acctdlg', className: 'acctdlg' });
 let account = null;
-const movebar = document.querySelector('body.viewer .movebar');                  // the viewer pages (the play page, the mini games): the widget sits at the right end of the top row
+let accountChangedLocally = false;
+const movebar = document.querySelector('body.viewer .movebar, body.pgx .pgbar');                  // the viewer pages (the play page, the mini games) and the Adventure Playground's band: the widget sits at the right end of the top row
 if (movebar) { bar.classList.add('inmovebar'); movebar.append(bar); }
 const PILL = !!document.querySelector('body.minigame');                         // the Arcade's mini games keep their pill (name, rating, Log out); every other page has the ticket (owner 2026-12-18)
 
@@ -110,9 +111,8 @@ function drawMenu() {
   const top = live.map((g) => row('play', 'Continue your game', { href: g.play_url, sub: `Table ${g.game_id}` + (g.opponent_id ? ` · against ${g.opponent}` : ''), tail: '<span class="live" aria-hidden="true"></span>' }));
   if (invites.length) top.push(row('mail', invites.length === 1 ? 'Invitation' : 'Invitations', { act: 'invites', sub: invites.length === 1 ? `from ${invites[0].host}` : `${invites.length} waiting for your answer`, tail: `<span class="bd">${invites.length}</span>` }));
   if (top.length) html += top.join('') + '<div class="sep" role="separator"></div>';
-  html += row('person', 'Profile', { href: '/profile.html?id=' + encodeURIComponent(account.id) });
-  html += row('history', 'Match history', { href: '/match-history' });
-  html += row('sliders', 'Account settings', { href: '/account-settings' });
+  html += row('history', 'Match history', { act: 'match-history' });
+  html += row('sliders', 'Account settings', { act: 'account-settings' });
   if (roles.includes('caster') || roles.includes('admin')) html += row('mic', 'Casting', { href: '/casting' });
   if (roles.includes('admin')) html += row('shield', 'Admin', { href: '/admin.html' });
   html += '<div class="sep" role="separator"></div>' + row('logout', 'Log out', { act: 'logout', cls: 'out' });
@@ -142,7 +142,10 @@ bar.addEventListener('click', (e) => {
   if (!it) return;
   if (it.dataset.act === 'logout') { e.preventDefault(); logOut(); }
   else if (it.dataset.act === 'invites') { e.preventDefault(); closeMenu(true); document.dispatchEvent(new CustomEvent('show-invites')); }
-  else closeMenu();
+  else if (['match-history', 'account-settings'].includes(it.dataset.act)) {
+    closeMenu(true);
+    openAccountPanel(it.dataset.act);
+  } else closeMenu();
 });
 bar.addEventListener('keydown', (e) => {
   if (!menu) return;
@@ -158,7 +161,7 @@ function renderBar() {
   bar.replaceChildren();
   if (PILL) {                                                                    // (the mini games: name, rating and Log out in the move bar, parkposter.css)
     if (account) {
-      bar.append(el('a', { className: 'acctname', href: '/profile.html?id=' + encodeURIComponent(account.id) }, account.username), el('span', { className: 'muted small acctrating' }, ` rating ${account.rating}`));
+      bar.append(el('span', { className: 'acctname' }, account.username), el('span', { className: 'muted small acctrating' }, ` rating ${account.rating}`));
       const out = el('button', { type: 'button', className: 'linkbtn' }, 'Log out');
       out.onclick = logOut;
       bar.append(out);
@@ -318,7 +321,7 @@ export function bgaField() {
   const found = el('div', { className: 'acctbga', hidden: true });
   const st = { pick: null, value: '', player: null, me: null };
   const box = el('div', { className: 'acctchoice' },
-    el('p', {}, 'Do you play Ark Nova on Board Game Arena? Give your BGA player id and your starting rating is copied from your BGA Elo. Leave it empty to start as a new player (rating 100).'),
+    el('p', {}, 'Enter your BGA player id to take over your starting Elo: your current BGA Elo or your peak Elo minus 100, whichever is higher. Without an id you start at the default rating of 100.'),
     f.row, el('p', { className: 'muted small' }, 'To find it, open your profile on boardgamearena.com: the id is the number at the end of the address (boardgamearena.com/player?id=89107474). You can paste the whole address.'), found);
   async function lookUp() {
     const v = f.input.value.trim();
@@ -412,17 +415,42 @@ async function showForgot() {
 
 export { call, el, field, done as accountChanged };
 export function openAccountDialog(view = 'login') { open(view); }
-export function setAccount(a) { account = a; done(); }
+export function setAccount(a) { accountChangedLocally = true; account = a; done(); }
+
+async function openAccountPanel(panel) {
+  try {
+    const { openPanel } = await import('./account-panels.js');
+    if (account) openPanel(panel);
+  } catch (error) {
+    console.error('Could not open account panel', error);
+  }
+}
+
+function openLinkedAccountPanel() {
+  const panel = location.hash.slice(1);
+  if (!['match-history', 'account-settings'].includes(panel)) return;
+  if (!account) {
+    openAccountDialog('login');
+    return;
+  }
+  history.replaceState(history.state, '', location.pathname + location.search);
+  openAccountPanel(panel);
+}
+
+document.addEventListener('account-changed', event => {
+  if (event.detail) openLinkedAccountPanel();
+});
 
 async function init() {
   try {
     const me = await call('me');
-    account = me.account;
+    if (!accountChangedLocally) account = me.account;
   } catch (e) { return; }                                // the accounts are off on this server: no widget
   window.arkAccountsEnabled = true; window.arkAccount = account;
   if (!movebar) document.body.append(bar);                    // (on a viewer page the widget is already in the move bar)
   document.body.append(dlg);
   renderBar();
   document.dispatchEvent(new CustomEvent('account-changed', { detail: account }));
+  if (!account) openLinkedAccountPanel();
 }
 init();

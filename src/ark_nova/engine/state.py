@@ -78,6 +78,7 @@ class GameConfig:
     map_options: dict = field(default_factory=dict)   # a new game: which maps are in the pool, see engine/map_select.py `normalize` ({pack1, pack2, bdw, alt}); empty = the maps 1-8
     bdw_maps: bool = False                # OLD, only read: states saved before the BDW maps became the map pack `map_options.bdw` (map_select.pool reads it as `bdw`); new code never sets it
     rules: dict[str, Any] = field(default_factory=dict)   # the ruleset of the game (engine/ruleset.py: upgrade_order, no_upgrade); {} = the standard game
+    ark_choose: bool = False              # game_mode ark960: each player chooses their own map at the start (engine/map_select.py), instead of one drawn map for both
     custom_map: Optional[dict[str, Any]] = None    # game_mode custom-map: the map made in the map editor that both players play (the normalized record of engine/custom_map.py; the state carries it so a reload needs no store)
 
 
@@ -169,6 +170,7 @@ class PlayerState:
     flags: dict[str, int] = field(default_factory=dict)         # once-per-turn/break markers, map- and card-specific counters
     initial_offer: list[str] = field(default_factory=list)      # the 8 dealt cards while the initial discard is pending
     icons: dict[str, int] = field(default_factory=dict)         # icon counters (icons.TRACKED), kept in step with the zoo by icons.sync_icons
+    ark960: Optional[dict[str, Any]] = None                     # Ark960: the drawn upgrades / conservation points of the zoo map and the bonuses of the quarters of map 13 (`ark960.extras_for`); None = the map's own
     bonus_layout: Optional[list[dict[str, Any]]] = None         # Ark960: the placement bonuses of the map at their new hexes (entries like the geometry's `placement_bonuses`); None = the map's own
 
 

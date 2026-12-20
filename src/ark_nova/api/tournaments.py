@@ -180,6 +180,16 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
         return await act(request, matches.set_availability, tournament_id, body_keys=("text",))
 
     # ---- the scheduler (tournaments/timeslots.py): a player's play times, the suggested times of a series, accepting a proposed time
+    @app.get("/api/me/colors")
+    async def my_colors(request: Request):
+        """{primary, secondary, palette, names}: the account's preferred player colours (live/colors.py), null until set."""
+        return JSONResponse(await run_in_threadpool(matches.my_colors, await who(request)), headers=NO_STORE)
+
+    @app.post("/api/me/colors")
+    async def save_colors(request: Request):
+        """{primary, secondary}: two different colours of the BGA palette."""
+        return await act(request, matches.save_colors, body_keys=("primary", "secondary"))
+
     @app.get("/api/me/timeslots")
     async def my_timeslots(request: Request):
         """{default}: the account's own play times (the profile's table), or null."""

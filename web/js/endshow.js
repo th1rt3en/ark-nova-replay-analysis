@@ -43,8 +43,10 @@ const trackScore = (a, c) => { a = Math.max(0, Math.min(113, a)); c = Math.max(0
 
 // ---- the block of a replay's final scoring: { start, end, items, from, to, first } or null (cached per replay and length) ----
 const cache = new WeakMap();
+const conceded = (state) => !!state && !!state.result && Number.isInteger(state.result.conceded);
 export function finalBlock() {
   const R = S.replay; if (!R || !R.steps || !R.steps.length) return null;
+  if (conceded(R.steps[R.steps.length - 1].state)) return null;
   const hit = cache.get(R); if (hit && hit.n === R.steps.length) return hit.b;
   const st = R.steps, last = st.length - 1, mv = st[last].move_id;
   let start = last + 1, out = null;
@@ -98,6 +100,7 @@ function addZeros(items, spon, hands) {
 export function engineBlock(i) {
   const R = S.replay, st = R && R.steps; if (!st || !st[i] || !st[i].state || st[i].state.phase !== 'over' || i < 1 || i !== st.length - 1) return null;
   const end = st[i].state, last = st[i - 1].state; if (!last || last.phase === 'over') return null;
+  if (conceded(end)) return null;                                      // (a concession ends the game at once: no sponsor or endgame card is scored, so there is no show)
   let j = i - 1; while (j > 0 && st[j].state && st[j].state.phase === 'scoring') j--;                 // (the endgame discard at the end is a 'scoring' position: the zoo lines come from before it)
   const pre = st[j].state; if (!pre || pre.phase === 'over' || st[j].log_only) return null;
   const items = [];

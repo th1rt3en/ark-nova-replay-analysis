@@ -3,7 +3,7 @@
 // not know (no draw, no hidden card, no decision of the other player) is shown at once and goes to the server in the background (`/actions/batch`, one request in flight,
 // the moves clicked meanwhile go together). The server stays the judge: its answer must show the same view and decision, else (or when it refuses) the page drops its own
 // steps and takes the server's position. A move the engine here cannot play waits until the queue is sent, then goes the usual way (play.js `playLive`).
-// Off with the game menu's "Instant moves" (localStorage `playLocal`).
+// Always on (owner 2026-12-20: the game menu's "Instant moves" switch is gone).
 import { S } from './state.js';
 
 const P = S.play;
@@ -11,12 +11,7 @@ let worker = null, ready = false, nextId = 1;
 const asked = new Map();
 let drainWaiters = [];
 P.queue = []; P.inflight = null; P.seatState = null;
-export let localOn = (() => { try { return localStorage.getItem('playLocal') !== 'off'; } catch (e) { return true; } })();
-
-export function setLocalOn(on) {
-  localOn = on;
-  try { localStorage.setItem('playLocal', on ? 'on' : 'off'); } catch (e) { /* no storage */ }
-}
+export const localOn = true;
 export const localReady = () => ready;
 
 export function startEngine(bundleUrl) {

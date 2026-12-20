@@ -5,6 +5,8 @@
 """
 import os
 
+os.environ.setdefault("CONCEDE_MIN_POINTS", "0")          # (the suite concedes early; tests of the 40-point rule set it themselves)
+
 
 def pytest_addoption(parser):
     parser.addoption("--full", action="store_true", default=False, help="run all the logs of log_examples/ and the tests marked slow")

@@ -1,4 +1,5 @@
 """FastAPI app: /healthz, table lookup (landing page flow), log fetch / verification and the static frontend."""
+import secrets
 import dataclasses
 import functools
 import gzip
@@ -29,6 +30,7 @@ from ark_nova.config import Settings
 from ark_nova.parser.verify import verify_log
 from ark_nova.engine import map_select
 from ark_nova.engine.game import IllegalAction
+from ark_nova.live import colors as lifecolors
 from ark_nova.engine.state import GameState
 from ark_nova.live.keeper import LiveError
 from ark_nova.replay import fork as forking
@@ -419,6 +421,8 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         from ark_nova.tournaments.casters import CasterService
         app.state.matches = MatchService(_tournament_docs(st, accounts), accounts.store, app.state.roles, live=live, notify=app.state.lobbies.tell)
         app.state.matches.changed = app.state.lobbies.notify
+        if live is not None:
+            live.color_prefs = app.state.matches.colors_of                           # (the players' profile colours, frozen into a game when a seat is taken: live/colors.py)
         if not isinstance(app.state.index, NotConfiguredIndex):                    # (a game played on BGA is checked against the replay index: its players, who won)
             from ark_nova.tournaments.bgaplay import lookup_from_index
             app.state.matches.bga_lookup = lookup_from_index(app.state.index)
@@ -483,9 +487,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     @app.get("/api/lookup")
     def lookup(q: str = ""):
         """Landing page: table id or BGA url -> what to do next (`ready` | `needs_log` | `not_indexed` | `unsupported` | `invalid`)."""
-        live_id = re.fullmatch(r"\s*[Ee](\d{1,9})\s*", q)
+        live_id = re.fullmatch(r"\s*(?:[Ee](\d{1,9})|[Pp](\d{10,}))\s*", q)
         if live_id and app.state.live is not None:                                     # a table of the live games: the registry knows it
-            gid = f"E{int(live_id.group(1))}"
+            gid = f"E{int(live_id.group(1))}" if live_id.group(1) else f"p{live_id.group(2)}"
             row = app.state.live.registry_row(gid)
             if row is None:
                 return _error(404, "not_found", "No live game has this id.", table_id=gid)
@@ -823,6 +827,22 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     async def sandbox_maps(marine_worlds: bool = False, bdw: bool = False, bdw_maps: bool = False, pack1: bool = False, pack2: bool = False, alt: str = "off"):
         return JSONResponse({"maps": sandbox.available_maps(marine_worlds, {"pack1": pack1, "pack2": pack2, "bdw": bdw or bdw_maps, "alt": alt})})       # (bdw_maps: the old name, a page loaded before the change)
 
+    @app.get("/api/ark960/layout")
+    async def ark960_layout(map: str = "", seed: int | None = None):
+        """A test page (`web/generate-960.html`): the Ark960 layout and the drawn extras of a map for a seed (random when none is given); no map = the list of maps only."""
+        from ark_nova.engine import ark960
+        from ark_nova.replay.view import map_view as _map_view
+        maps = [m for m in sandbox.available_maps(True, {"pack1": True, "pack2": True, "bdw": True, "alt": "include"}) if ark960.applicable(m["id"])]
+        if not map:
+            return JSONResponse({"maps": [{"id": m["id"], "name": m.get("name", m["id"])} for m in maps]})
+        if map not in {m["id"] for m in maps}:
+            return _error(404, "no_map", "Ark960 cannot be played on that map.")
+        seed = secrets.randbits(31) if seed is None else seed
+        layout = ark960.layout_for(map, seed)
+        extras = ark960.extras_for(map, seed)
+        cells = [(e["x"], e["y"]) for e in layout if not ark960.is_h(e)]
+        return JSONResponse({"seed": seed, "view": _map_view(map, layout, extras), "extras": extras, "problems": ark960.check_layout(map, layout), "measure": ark960.measure(map, cells)})
+
     @app.get("/api/sandbox/map/{map_id}")
     async def sandbox_map(map_id: str):
         if map_id not in {m["id"] for m in sandbox.available_maps(True, {"pack1": True, "pack2": True, "bdw": True, "alt": "include"})} | {"0", "A"}:       # (any map can be shown, whatever the options of the game)
@@ -843,7 +863,16 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         except (ValueError, KeyError, TypeError) as e:
             return _error(422, "invalid", str(e) if isinstance(e, sandbox.SandboxError) else "Send {marine_worlds, maps, controller}.")
         final = GameState.from_dict(steps[-1]["engine_state"])
-        return JSONResponse({**sandbox.skeleton(final), "steps": steps, "sandbox": meta, **({"setup": {"stage": "seat"}} if setup else {})})
+        mine = None                                                             # (the controller's profile colours: their primary is theirs, the bot takes the other colour; live/colors.py)
+        try:
+            acc = await run_in_threadpool(app.state.accounts.account_for, request.cookies.get("ark_session")) if app.state.accounts is not None and getattr(app.state, "matches", None) is not None else None
+            prefs = await run_in_threadpool(app.state.matches.colors_of, acc.id) if acc is not None else None
+            if prefs:
+                seat = 0 if setup else int(body["controller"])
+                mine = lifecolors.colors_for({f"colors_{seat}": list(prefs)}, seat)
+        except Exception:                                                       # noqa: BLE001 (the default colours)
+            mine = None
+        return JSONResponse({**sandbox.skeleton(final, mine), "steps": steps, "sandbox": meta, **({"setup": {"stage": "seat"}} if setup else {})})
 
     @app.post("/api/sandbox/apply")
     async def sandbox_apply(request: Request):

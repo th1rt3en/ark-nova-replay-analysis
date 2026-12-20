@@ -27,6 +27,7 @@
   <p><a href="/">Back to the start page</a></p>
 </section>
 <div id="loading" class="status loading" role="status" hidden>Loading the sandbox…</div>
+<script src="/js/prescale.js"></script>
 <div id="app" hidden>
   <div class="layout">
     <main>
@@ -83,7 +84,7 @@
   const $ = (id) => document.getElementById(id);
   if (params.get('play') === '1' && sessionStorage.getItem('sandboxGame')) {
     window.FORK_MODE = true; window.SANDBOX_MODE = true;
-    $('loading').hidden = false;
+    $('loading').hidden = false; if (window.preScale) window.preScale();
     const s = document.createElement('script'); s.type = 'module'; s.src = '/js/main.js'; document.body.append(s);
     return;
   }

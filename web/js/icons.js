@@ -44,9 +44,14 @@ export const HD_ICON = {
   unstore: 'unstore.webp', discard: 'discard.svg', r11c14: 'wave.webp', r4c13: 'search-sponsor.webp', r4c2: 'digging.webp', r7c11: 'pouch.webp', r7c10: 'perception.webp', r5c14: 'pentagon.webp',
   r6c1: 'tile-bonus-ignore-conditions.webp', r6c2: 'tile-bonus-increased-hand.webp', r6c5: 'tile-bonus-sponsor-gray.webp', r5c15: 'tile-bonus-extra-shift.webp',
   r5c16: 'tile-bonus-icon.webp', r6c3: 'tile-bonus-kiosk-pavilion.webp', r6c4: 'tile-bonus-scoring-cards.webp',
+  // the association tiles in vector (assets_src/icons_vector, rendered by scripts/build_vector_icons.py, 2026-12-19): the 5 partner zoos (their buttons take the `_plain` copy with the thinner outline) and the 10 universities
+  r1c2: 'tile-partner-africa.webp', r1c3: 'tile-partner-americas.webp', r1c4: 'tile-partner-asia.webp', r1c5: 'tile-partner-australia.webp', r1c6: 'tile-partner-europe.webp',
+  r7c14: 'tile-university-generic.webp', r7c15: 'tile-university-reputation-hand.webp', r8c1: 'tile-university-science-bird.webp', r8c2: 'tile-university-science-herbivore.webp',
+  r8c3: 'tile-university-science-marine.webp', r8c4: 'tile-university-science-predator.webp', r8c5: 'tile-university-science-primate.webp', r8c6: 'tile-university-science-reputation.webp',
+  r8c7: 'tile-university-science-reptile.webp', r8c8: 'tile-university-science-science.webp',
   r11c5: 'r11c5.svg', r11c6: 'r11c6.svg',          // the conservation project cards (the gold one: projects in play, the green one: base projects, also the Assertion / project bonus): vector, 2026-12-18
 };
-export const HD_VERSION = 'hd20261218a';          // (money.webp cut to the square on 2026-12-08: a new version so browsers load it)
+export const HD_VERSION = 'hd20261219a';          // (money.webp cut to the square on 2026-12-08: a new version so browsers load it)
 // The page loads the 256 px copies (web/icons_256, scripts/build_icons_256.py; owner 2026-12-12), not the full-size files of web/icons_hd; the vector (.svg) pictures stay in icons_hd.
 const WINTER_SVG = new Set(['r11c5.svg', 'r11c6.svg']);          // (the two conservation project cards in the Winter theme: turquoise shield, icy gold; icons_hd/winter/)
 const WINTER_WEBP = (file) => file === 'conservation.webp' || file === 'pentagon.webp' || file === 'pentagon-slim.webp' || file.startsWith('tile-bonus-');          // (icons_256/winter/: the shield in turquoise, the yellow of the bonus pentagons frosted, changelog 214 / 218)

@@ -18,8 +18,8 @@ export const S = {
   lastBoard: null,   // replay: {st, pov} the boards on show were drawn from (render() skips redrawing identical boards)
   animalEnc: null,   // {card, x, y}: the enclosure clicked for the animal that is selected (not yet confirmed)
   // live play (play.js): the game id, the seat token and seat, the last version pushed, the socket / poll, the status, the abandon proposal, the clocks and the map picked but not confirmed
-  play: { id: null, token: null, seat: null, version: -1, socket: null, poll: null, status: 'playing', backoff: 1000, leaving: false, abandon: { proposal: null, cooldown: {}, skew: 0 },
-          clock: null, clockSkew: 0, mapPick: null, endShown: false, menuOpen: false, study: null, studySkew: 0, studyAsked: false, started: true,
+  play: { id: null, token: null, seat: null, version: -1, socket: null, poll: null, status: 'playing', backoff: 1000, leaving: false, abandon: { proposal: null, cooldown: {}, skew: 0 }, stop: { request: null, halted: false, idle_ms: 120000, skew: 0 }, concedeMin: 40,
+          clock: null, clockSkew: 0, mapPick: null, endShown: false, study: null, studySkew: 0, studyAsked: false, started: true,
           casters: [], watch: [false, false], tournament: false },     // casters: the names of the casters in the caster view now, watch: the seats whose cursor a caster follows (a tournament game: pushed to the seats and the casters, cast.js)
   cast: { can: false, on: false, session: null, pov: 0, socket: null, refresh: null, latest: null },     // the caster view of a tournament game (cast.js): can = the account may unlock it; on = unlocked; session = the cast session token (sessionStorage); pov = the seat whose view is the base; latest = the newest pushed caster message
   forkBusy: false,
@@ -107,7 +107,7 @@ export const S = {
   scale: 1,
   scaled: false,
   // ---- autoplay: one step a second at 1x ------------------------------------------------------------------------
-  sbTab: 'control',   // sidebar tab: 'control' | 'log' | 'chat' (log below the info boxes: the part of the control pane on show, sidebar.js)
+  sbTab: 'control',   // sidebar tab: 'control' | 'log' (log below the info boxes: the part of the control pane on show, sidebar.js)
   logPos: 'tab',      // setting "Log": 'tab' (a tab of its own) | 'below' (under the info boxes; sidebar.js `placeLog`)
   logOrder: { tab: 'oldest', below: 'newest' },      // setting "Log order", one per place of the log: 'oldest' | 'newest' (the move listed first; sidebar.js `logNewest`)
   results: false,     // replay: the results of the finished game are on show instead of the boards (› on the last step, the switch in the move bar; results.js)

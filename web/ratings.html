@@ -27,7 +27,7 @@ fetch('/api/leaderboard/ratings').then((r) => r.json()).then((d) => {
   for (const r of d.rows) {
     const tr = document.createElement('tr');
     const n = document.createElement('td'); n.textContent = r.rank;
-    const who = document.createElement('td'); const a = document.createElement('a'); a.href = '/profile.html?id=' + encodeURIComponent(r.id); a.textContent = r.username; who.append(a);
+    const who = document.createElement('td'); who.textContent = r.username;
     tr.append(n, who, ...[r.rating, r.rated_games, r.rated_wins].map((v) => { const c = document.createElement('td'); c.textContent = v; return c; }));
     t.append(tr);
   }

@@ -19,7 +19,7 @@ from ark_nova.engine import ark960, gamestats
 from ark_nova.engine.game import legal_actions
 from ark_nova.engine.game import HAND_DEAL
 from ark_nova.engine.state import GameState, Phase
-from ark_nova.replay import fork
+from ark_nova.replay import fork, from_record, mapstats
 from ark_nova.replay.options import step_options
 from ark_nova.replay.view import state_view
 
@@ -86,8 +86,10 @@ def project(state: GameState, role: str) -> dict:
     if over:
         v["seed"] = {"tail_seed": state.seed.tail_seed}                      # (revealed to both players at the end of the game)
         res = state.result
+        stats = gamestats.final(state)
         v["end"] = {"scores": list(res.scores) if res else [], "winner": res.winner if res else None, "conceded": res.conceded if res else None,
-                    "stats": gamestats.final(state)}                      # (what the end screen shows: the page does not have to ask for it)
+                    "post_stats": from_record.post_stats({"stats": stats, "end": {"end_triggered_by": getattr(state, "end_triggered_by", None)}}),
+                    "map_stats": mapstats.from_engine(stats, [str(p.map_id) for p in state.players])}          # (the results table of the page, web/js/results.js, as for a replay)
     return v
 
 
@@ -114,7 +116,7 @@ def _project_map_select(m: dict | None, seat: int | None) -> dict | None:
 def hide_map(view: dict) -> dict:
     """The view of a table that has not started (Ark960: the map is shown when the game starts) without its map: no map ids, no layouts, no start buildings."""
     v = dict(view)
-    v["players"] = [{**p, "map_id": "", "bonus_layout": None, "buildings": []} for p in v["players"]]
+    v["players"] = [{**p, "map_id": "", "bonus_layout": None, "ark960": None, "buildings": []} for p in v["players"]]
     v["config"] = {**(v.get("config") or {}), "maps": []}
     v["map_select"] = None
     return v

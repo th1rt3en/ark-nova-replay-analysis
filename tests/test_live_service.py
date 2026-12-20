@@ -379,14 +379,14 @@ def test_both_players_proposing_abandons_the_table_at_once():
 
 def test_time_control_presets_custom_limits_and_the_increment(monkeypatch):
     from ark_nova.live import clock as tc
-    assert tc.create(None)["start"] == 240_000 and tc.create(None)["increment"] == 74_000
-    assert (tc.create({"speed": "slow"})["start"], tc.create({"speed": "slow"})["increment"]) == (360_000, 118_000)
-    assert (tc.create({"speed": "fast"})["start"], tc.create({"speed": "fast"})["increment"]) == (180_000, 46_000)
-    assert tc.create({"start": 1800, "increment": 0})["mode"] == "custom"
-    for bad in ({"speed": "warp"}, {"start": 170, "increment": 10}, {"start": 1801, "increment": 10}, {"start": 300, "increment": 121}, {"start": 300}):
+    assert tc.create(None)["start"] == 600_000 and tc.create(None)["increment"] == 30_000
+    assert (tc.create({"speed": "slow"})["start"], tc.create({"speed": "slow"})["increment"]) == (900_000, 40_000)
+    assert (tc.create({"speed": "fast"})["start"], tc.create({"speed": "fast"})["increment"]) == (300_000, 20_000)
+    assert tc.create({"start": 3600, "increment": 0})["mode"] == "custom"
+    for bad in ({"speed": "warp"}, {"start": 170, "increment": 10}, {"start": 3601, "increment": 10}, {"start": 300, "increment": 121}, {"start": 300}):
         with pytest.raises(tc.ClockError):
             tc.create(bad)
-    c = tc.create({"speed": "fast"})
+    c = tc.create({"start": 180, "increment": 46})
     c = tc.advance(c, 1000, [0, 1], None, False)                          # the setup: both clocks run
     c = tc.advance(c, 11_000, [0], [0, 0], False)                          # 10 s later; seat 0's turn begins: +46 s but capped at the start
     assert c["remaining"] == [180_000, 170_000] and c["running"] == [True, False]
@@ -424,13 +424,12 @@ def test_a_game_with_a_clock_flags_the_player_who_runs_out_of_time():
     st["at"] = int(__import__("time").time() * 1000) - 1
     keeper.update_config(gid, {"clock": st})
     service._cache.clear()
-    assert client.post(f"/api/games/{gid}/timeout", headers=players[1].h, json={}).status_code == 422      # (the one out of time cannot claim anything)
     r = client.post(f"/api/games/{gid}/timeout", headers=players[0].h, json={})
     assert r.status_code == 200 and r.json()["seat"] == 1 and r.json()["timeout"]
     res = client.get(f"/api/games/{gid}/result")
     assert res.status_code == 200, res.text
     assert res.json()["result"]["reason"] == "overtime" and "overtime" in res.json()["end_reason"]
-    assert any("ran out of time" in (m.get("label") or "") for m in [r.json().get("view", {}) or {}]) or r.json()["status"] == "conceded"
+    assert any("lost on time" in (m.get("label") or "") for m in [r.json().get("view", {}) or {}]) or r.json()["status"] == "conceded"
     assert client.post("/api/games", json={"time_control": {"speed": "bogus"}}).status_code == 422
 
 

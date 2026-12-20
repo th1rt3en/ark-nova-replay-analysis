@@ -32,15 +32,15 @@ def test_the_config_is_valid_and_names_the_playable_maps():
     assert not ark960.applicable("8", cfg)                    # (map 8 has 7 bonuses too: its provisional rules ask for 7 rows)
 
 
-def test_the_whole_roster_is_playable_and_the_maps_with_provisional_rules_say_so():
+def test_the_whole_roster_is_playable():
     cfg = ark960.config()
     every_map = [m["id"] for m in data.maps() if m.get("geometry")]
     assert sorted(m for m in every_map if ark960.applicable(m)) == sorted(PLAYABLE)                         # 1-14, the "a" versions and T1: all but the beginner maps 0 and A
     assert {m for m in every_map if not ark960.applicable(m)} == {"0", "A"}
-    assert set(cfg["rules_to_come"]) == {"3", "3a", "7", "7a"} and set(cfg["rules_to_come"]) <= set(PLAYABLE)       # (8 / 8a: `map_special.h`, 12: `map_special.bonus_areas` are written)
-    assert set(cfg["map_special"]) == {"8", "8a", "12"}
+    assert cfg["rules_to_come"] == {}                                                                       # (every map has its rules: tests/test_ark960_rules.py)
+    assert set(cfg["map_special"]) == {"1", "1a", "2", "2a", "3", "3a", "4", "4a", "6", "6a", "7", "7a", "8", "8a", "10", "11", "12", "13"}
     for m in ("3", "3a"):
-        assert ark960.rules(m)["max_adjacent_pairs"] == 99                                                  # provisional: no adjacent-pairs limit (the common one cannot be met with 18 / 19 bonuses)
+        assert ark960.rules(m)["max_adjacent_pairs"] == 1                                                   # the neighbour rule is on (the fixed money bonuses do not count for it)
     assert ark960.rules("8")["min_distinct_y"] == 7
     for m in ("3", "3a", "8", "8a"):                                                                        # (these four get a layout from the game's own draw too)
         layout = ark960.layout_for(m, 11)
@@ -62,7 +62,7 @@ def test_a_bad_config_is_refused():
     with pytest.raises(ark960.Ark960Error):
         ark960.check_config(cfg)
     cfg = copy.deepcopy(ark960.config())
-    cfg["rules_to_come"]["3"] = 3
+    cfg["rules_to_come"] = {"3": 3}
     with pytest.raises(ark960.Ark960Error):
         ark960.check_config(cfg)
     for over in ({"min_distinct_z": 3}, {}, {"max_border": -1}, {"one_hex_apart": "near"}):          # (an override names a rule of `layout` and keeps it valid)
@@ -277,12 +277,12 @@ def _h(layout):
 
 
 @pytest.mark.parametrize("map_id", ["8", "8a"])
-def test_the_h_hexes_of_the_hollywood_maps_are_drawn_two_apart_and_pay_no_placement_bonus(map_id):
+def test_the_h_hexes_of_the_hollywood_maps_are_drawn_three_apart_and_pay_no_placement_bonus(map_id):
     for seed in range(60):
         layout = ark960.layout_for(map_id, seed)
         h = _h(layout)
         assert len(h) == 3 and ark960.check_layout(map_id, layout) == []
-        assert all(hex_distance(a, b) >= 2 for i, a in enumerate(h) for b in h[i + 1:])
+        assert all(hex_distance(a, b) >= 3 for i, a in enumerate(h) for b in h[i + 1:])
         assert len({(e["x"], e["y"]) for e in layout}) == len(layout)                                   # (an H does not share a hex with a bonus)
         p = PlayerState(seat=0, map_id=map_id, bonus_layout=layout)
         assert hollywood_hexes(p) == h and not any(c in board_of(p).bonuses for c in h)                 # the board pays nothing for them
@@ -295,7 +295,7 @@ def test_the_h_hexes_of_the_hollywood_maps_are_drawn_two_apart_and_pay_no_placem
     crowded = copy.deepcopy(layout)
     near = next(c for c in neighbours(h[0]) if c in board(map_id).cells)
     next(e for e in crowded if (e["x"], e["y"]) == h[1]).update(x=near[0], y=near[1])
-    assert any("closer than 2" in p for p in ark960.check_layout(map_id, crowded))
+    assert any("closer than 3" in p for p in ark960.check_layout(map_id, crowded))
 
 
 def test_the_binder_of_map_12_lies_in_the_northwest_and_southeast_or_the_northeast_and_southwest():

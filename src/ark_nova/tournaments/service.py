@@ -39,6 +39,7 @@ from typing import Callable, Optional
 
 from ark_nova.engine import custom_map, gamestats, map_select, ruleset
 from ark_nova.live import clock as tc
+from ark_nova.live import colors as lifecolors
 from ark_nova.tournaments import bgaplay, brackets, mapproc, model, seeding, standings, templates, timeslots
 from ark_nova.tournaments.store import DocStore
 
@@ -829,11 +830,15 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         maps = [by_side[first], by_side["b" if first == "a" else "a"]] if by_side else None
         accs = [self.accounts.by_id(i) for i in seat_ids]
         t = (self.docs.get("tournament", m["tournament_id"]) or ({}, 0))[0]
+        series_first = None
+        if m.get("series_id"):                                      # (spectators and casters see the player who went first in game 1 as the first player all through the series: live/colors.py)
+            got = self._update("series", m["series_id"], lambda x: None if x.get("first_account") else {**x, "first_account": seat_ids[0]})
+            series_first = (got or s or {}).get("first_account") or seat_ids[0]
         try:
             made = self.live.create(marine_worlds=bool(settings.get("marine_worlds")), game_mode=settings.get("game_mode"), time_control=settings.get("time_control"),
                                     rated=True, keep_time_control=settings.get("time_control") is not None, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), rules=settings.get("rules") or None, bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"), maps=maps,
                                     tournament={"match_id": m["id"], "tournament_id": m["tournament_id"], "tournament_name": t.get("name", ""), "series_id": m.get("series_id"),
-                                                "game_no": m.get("game_no"), "tie_to_second": (settings.get("policies") or {}).get("true_tie") != "draw",
+                                                "game_no": m.get("game_no"), **({"series_first": str(series_first)} if series_first else {}), "tie_to_second": (settings.get("policies") or {}).get("true_tie") != "draw",
                                                 **({"replay_on_timeout": True} if (settings.get("policies") or {}).get("time_out") == "claim_or_replay" else {})})
             for seat, a in enumerate(accs):
                 self.live.join(made["game_id"], made["tokens"][seat], a.username, a)
@@ -2078,6 +2083,31 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             return timeslots.normalize(raw)
         except timeslots.SlotError as e:
             raise TournamentError(422, "bad_timeslots", str(e))
+
+    def colors_of(self, account_id) -> Optional[tuple]:
+        """The profile colours of an account (primary, secondary) or None (live/colors.py)."""
+        hit = self.docs.get("colors", str(account_id))
+        d = hit[0] if hit else None
+        return (d["primary"], d["secondary"]) if d and d.get("primary") else None
+
+    def my_colors(self, acc) -> dict:
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        got = self.colors_of(acc.id)
+        return {"primary": got[0] if got else None, "secondary": got[1] if got else None, "palette": lifecolors.PALETTE, "names": lifecolors.NAMES}
+
+    def save_colors(self, acc, primary, secondary) -> dict:
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        try:
+            p, s = lifecolors.clean(primary, secondary)
+        except ValueError as e:
+            raise TournamentError(422, "bad_colors", str(e))
+        for _ in range(8):
+            hit = self.docs.get("colors", str(acc.id))
+            if self.docs.put("colors", str(acc.id), {"account_a": str(acc.id), "primary": p, "secondary": s}, hit[1] if hit else 0, self._now_iso()) is not None:
+                return self.my_colors(acc)
+        raise TournamentError(409, "busy", "Try again.")
 
     def my_timeslots(self, acc) -> dict:
         """The account's default play times (the profile's table), or None."""

@@ -332,9 +332,11 @@ def _build(old: GameState, act: Action, new: GameState, names: list):
             oname = names[owner] if 0 <= owner < len(names) else f"Player {owner + 1}"
             text = f"{oname} gains {' and '.join(words)} ({label})"
             if owner == seat:
-                L.add(text, None, f"You gains {' and '.join(words)} ({label})")
+                L.add(text, None, f"You gain {' and '.join(words)} ({label})")
             else:
-                L.add(text, None, None, other=f"You gains {' and '.join(words)} ({label})")
+                L.add(text, None, None, other=f"You gain {' and '.join(words)} ({label})")
+            _before_finish(L)                                                  # (the sponsor pays as the icon enters the zoo: before the end of the action)
+        _s2_line(old, new, act, L, who)
     except Exception:                                                       # noqa: BLE001 (a log line must never stop a game: fall back to the engine's sentence)
         from ark_nova.live import stepdata
         full = fork.narrate(old, act, new, who)
@@ -406,6 +408,38 @@ def _end_lines(old: GameState, new: GameState, L: "Lines", names: list) -> None:
             L.add(f"{nm(i)} has {p.appeal}<APPEAL> and scores {score - p.appeal} for having {p.conservation}<CONSERVATION>. {nm(i)} scores {score}.")
 
 
+def _s2_bonus(old: GameState, new: GameState, seat: int) -> int:
+    """The extra money of a Sponsors action card of variant 2 that this step paid (engine/game.py `_gain_now`: the first money of the action), 0 when none."""
+    from ark_nova.engine import sponsor_variants
+    ca0, ca1 = old.current_action or {}, new.current_action or {}
+    if ca1.get("seat") == seat and ca1.get("type") == "sponsors" and ca1.get("variant") == 2 and ca1.get("s2_done") and not ca0.get("s2_done"):
+        return sponsor_variants.S2_BONUS.get(ca1.get("level"), 0)
+    if ca0.get("seat") == seat and ca0.get("type") == "sponsors" and ca0.get("variant") == 2 and not ca0.get("s2_done") and not new.current_action:
+        def gained(s):                                                     # (the action ended in this step, `current_action` is gone: money gained in the step = the first gain came with the extra)
+            try:
+                return int(((s.stats or [{}, {}])[seat] or {}).get("money_gained", 0))
+            except (AttributeError, IndexError, TypeError, ValueError):
+                return 0
+        if gained(new) > gained(old):
+            return sponsor_variants.S2_BONUS.get(ca0.get("level"), 0)
+    return 0
+
+
+def _s2_line(old: GameState, new: GameState, act: Action, L: Lines, who: str) -> None:
+    n = _s2_bonus(old, new, act.player)
+    if n:
+        ca = new.current_action or old.current_action or {}
+        L.add(f"{who} gains {n} money (Sponsors{LEVEL.get(ca.get('level'), '')})")
+        _before_finish(L)
+
+
+def _before_finish(L: Lines) -> None:
+    """The line just added goes before "places action card ... (finishing action)" when the step has one (the gains of the action come before its end)."""
+    item = L.items.pop()
+    at = next((i for i, x in enumerate(L.items) if "(finishing action)" in (x[2] or "")), len(L.items))
+    L.items.insert(at, item)
+
+
 def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, who: str) -> None:
     k, a = act.kind, act.args
     seat = act.player
@@ -416,6 +450,9 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
                 kk = "x_tokens" if kk == "xtoken" else kk
                 if kk in delta:
                     delta[kk] -= vv
+    s2 = _s2_bonus(old, new, seat)                                          # (Sponsors action card variant 2: the extra money of the first gain is a line of its own, not the sponsor's: p2612200002)
+    if s2:
+        delta["money"] -= s2
     p0 = old.players[seat]
     other = names[1 - seat] if len(names) > 1 else "the other player"
     if k == "concede":
@@ -433,7 +470,7 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
                 L.add(f"{names[i] if i < len(names) else 'Player ' + str(i + 1)} will play on map {p.map_id}")
         return
     if k in ("study_ready", "study_unready"):
-        L.add(f"{who} is ready to start" if k == "study_ready" else f"{who} is not ready yet")
+        L.quiet = True                                                       # (saying ready / not ready is no step of the game log: the other player must not see it either, owner 2026-12-19; an empty text = a silent step, pov.js `silentStep`)
         return
     if k == "draft_pick":                                                    # the replay's words (replay/view.py `_draft_text`): the card names, what was offered, which round
         d = old.draft or {}
@@ -521,7 +558,7 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         what = f"an additional {t}" if a.get("extra") else enclosure(t) if t.startswith("size-") else ("an " if t[:1] in "aeiou" else "a ") + t.replace("-", " ")
         pending = (old.prompt.args.get("pending") if old.prompt is not None else None) or []
         if any(e.get("placeback") and e.get("type") == t for e in pending):         # Reconstruction: a building that was picked up goes back on the map
-            L.add(f"{who} reposition {what}", None, f"You reposition {what}")
+            L.add(f"{who} repositions {what}", None, f"You reposition {what}")
         else:
             bonus_gain = _placement_gains(old, seat, a)                       # what the covered placement bonuses pay at once (several under one building are effects of their own, logged when chosen)
             spent = -delta["money"] + bonus_gain.get("money", 0)
@@ -811,7 +848,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         if _gain_words(delta):
             left = len(bonuses.worker_tokens(new.players[seat], "supply_"))
             space = "last worker" if left == 0 else "worker space"
-            L.add(f"{who} gains {' and '.join(_gain_words(delta))} ({space})", None, f"You gains {' and '.join(_gain_words(delta))} ({space})")
+            L.add(f"{who} gains {' and '.join(_gain_words(delta))} ({space})", None, f"You gain {' and '.join(_gain_words(delta))} ({space})")
     elif kind == "take_tile" and (a.get("partner") or a.get("university")):  # a partner zoo / university taken as a bonus (a placement bonus of the map, a conservation reward): the association task's words
         if a.get("partner"):
             L.add(f"{who} takes a new partner zoo ({a['partner']})")
@@ -932,7 +969,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         L.add(f"{who} plays {card(c)} {paid} (Marketing)", None, f"You plays {card(c)} {paid} (Marketing)")
         got = _gain_words({kk: delta[kk] + (price if kk == "money" else 0) for kk in delta})
         if got:
-            L.add(f"{who} gains {' and '.join(got)} ({card(c)})", None, f"You gains {' and '.join(got)} ({card(c)})")
+            L.add(f"{who} gains {' and '.join(got)} ({card(c)})", None, f"You gain {' and '.join(got)} ({card(c)})")
     elif kind == "store":
         c = a.get("store")
         L.secret(f"{who} stored {card(c) if c else 'a card'}", f"{who} stored a card", f"You stored {card(c) if c else 'a card'}")

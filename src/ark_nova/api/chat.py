@@ -20,7 +20,7 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 
 def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> None:
-    table_id, lobby_id = re.compile(r"^E\d{1,9}$"), re.compile(r"^L\d{1,9}$")
+    table_id, lobby_id = re.compile(r"^(E\d{1,9}|p\d{10,})$"), re.compile(r"^L\d{1,9}$")
 
     async def account_of(request: Request):
         """The logged-in account; the store is asked in the thread pool (with the D1 store it is a network call, which must not hold up the event loop)."""

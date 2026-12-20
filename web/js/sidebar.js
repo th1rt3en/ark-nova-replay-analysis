@@ -6,13 +6,6 @@ import { $ } from './util.js';
 import { MINIGAME, S } from './state.js';
 
 const TAB_KEY = 'sidebarTab';
-let chatSeen = () => {};                                          // set by `chatTab` (the play page): the Chat tab was opened, the unread count goes
-/** The Chat tab of the play page: `onUnread(n)` of the chat shows the number on the tab; opening the tab clears it. Returns the function to give the chat as `onUnread`. */
-export function chatTab(chat) {
-  const badge = $('tabChat') && $('tabChat').querySelector('.badge');
-  chatSeen = () => chat() && chat().seen();
-  return (n) => { if (badge) { badge.textContent = n > 9 ? '9+' : String(n); badge.hidden = !n || S.sbTab === 'chat'; } };
-}
 /** The log lies under the info boxes (setting "Log" = Below the player boxes). */
 export const logBelow = () => S.logPos === 'below' && !MINIGAME;
 /** The log lists the newest move first (setting "Log order", kept for each place of the log: default oldest first as a tab, newest first below the boxes). */
@@ -26,7 +19,7 @@ function logTop(pane) {
   return pane.scrollTop + (box.getBoundingClientRect().top - pane.getBoundingClientRect().top) / paneScale(pane);
 }
 function marks() {
-  for (const [id, name] of [['tabControl', 'control'], ['tabLog', 'log'], ['tabChat', 'chat']]) {
+  for (const [id, name] of [['tabControl', 'control'], ['tabLog', 'log']]) {
     const b = $(id); if (!b) continue;
     b.classList.toggle('on', S.sbTab === name);
     b.setAttribute('aria-selected', String(S.sbTab === name));
@@ -50,7 +43,7 @@ function jumpTo(tab) {
 }
 /** Log below: light Log once the log reaches the upper half of the pane, Control above that. */
 function spy() {
-  if (!logBelow() || S.sbTab === 'chat' || jumping) return;
+  if (!logBelow() || jumping) return;
   const pane = $('paneControl'), box = logEl();
   if (!pane || !box || pane.hidden || !pane.clientHeight) return;
   const pr = pane.getBoundingClientRect();
@@ -58,7 +51,7 @@ function spy() {
   if (tab !== S.sbTab) { S.sbTab = tab; marks(); }
 }
 /** Log below: the bar's gold underline (parkposter.css, `.sbtabs::after`) slides from Control to Log with the scroll: it starts to move when the log comes up from the bottom of the pane
- *  and lies under Log once the log fills the pane (its top at the top of the pane). On the Chat tab (play page) it lies under Chat. Sets --ulx / --ulw (layout px) on the bar. */
+ *  and lies under Log once the log fills the pane (its top at the top of the pane). Sets --ulx / --ulw (layout px) on the bar. */
 /** Log below: the search bar of the log sticks to the top of the pane and the log lines scroll under it, also under the two cut-off squares of its rounded top corners. The pane
  *  (the scroll box) is masked there (parkposter.css `#paneControl.logstuck`): a mask of the scroll box does not move with its content, so nothing lags behind a scroll.
  *  The mask is on as soon as the control panel (the first box, whose own rounded corners lie at the pane's top while it is on show) has left the top, not only once the bar
@@ -81,7 +74,6 @@ function slide() {
   const bar = document.querySelector('.sbtabs'), a = $('tabControl'), b = $('tabLog');
   if (!bar || !a || !b || !logBelow()) return;
   let p = 0;
-  if (S.sbTab === 'chat') { const c = $('tabChat'); if (c) { bar.style.setProperty('--ulx', c.offsetLeft + 'px'); bar.style.setProperty('--ulw', c.offsetWidth + 'px'); } return; }
   const pane = $('paneControl'), box = logEl();
   if (pane && box && !pane.hidden && pane.clientHeight) {
     const pr = pane.getBoundingClientRect(), t = box.getBoundingClientRect().top - pr.top;
@@ -91,16 +83,14 @@ function slide() {
   bar.style.setProperty('--ulw', (a.offsetWidth + (b.offsetWidth - a.offsetWidth) * p) + 'px');
 }
 function setTab(tab, noScroll) {
-  S.sbTab = tab === 'log' || (tab === 'chat' && $('tabChat')) ? tab : 'control';                        // (the Chat tab exists on the play page only)
+  S.sbTab = tab === 'log' ? 'log' : 'control';
   marks();
-  const below = logBelow(), chat = S.sbTab === 'chat';
-  $('paneControl').hidden = below ? chat : S.sbTab !== 'control';
+  const below = logBelow();
+  $('paneControl').hidden = below ? false : S.sbTab !== 'control';
   $('paneLog').hidden = below || S.sbTab !== 'log';
-  if ($('paneChat')) $('paneChat').hidden = !chat;
-  if (chat) chatSeen();
   slide();
   try { localStorage.setItem(TAB_KEY, S.sbTab); } catch (e) { /* private window */ }
-  if (below && !chat && !noScroll) { jumpTo(S.sbTab); fitSidebar(); return; }      // (the jump first: while it runs the switch does not follow the scroll, `spy`)
+  if (below && !noScroll) { jumpTo(S.sbTab); fitSidebar(); return; }      // (the jump first: while it runs the switch does not follow the scroll, `spy`)
   fitSidebar();
   followLog(true);
 }
@@ -115,17 +105,14 @@ export function placeLog() {
   if (moved) home.append(box);
   if (below) {
     if (!moved) { followLog(true); spy(); return; }      // (only the order changed: the log keeps its place, the line of the step on show comes into view)
-    setTab(S.sbTab === 'chat' ? 'chat' : 'control', true); pane.scrollTop = 0; spy();
+    setTab('control', true); pane.scrollTop = 0; spy();
   }
-  else setTab(S.sbTab === 'chat' ? 'chat' : S.sbTab === 'log' ? 'log' : 'control');
+  else setTab(S.sbTab === 'log' ? 'log' : 'control');
 }
 export function setupSidebar() {
   $('tabControl').onclick = () => setTab('control');
   $('tabLog').onclick = () => setTab('log');
-  if ($('tabChat')) $('tabChat').onclick = () => setTab('chat');
-  let saved = 'control';
-  try { saved = localStorage.getItem(TAB_KEY) || 'control'; } catch (e) { /* private window */ }
-  setTab(saved === 'chat' ? 'chat' : 'control');                       // (a loaded game always starts on Control, whatever tab was open last time; the Chat tab of the play page is remembered)
+  setTab('control');                                                   // (a loaded game always starts on Control, whatever tab was open last time)
   let raf = 0;
   $('paneControl').addEventListener('scroll', stickCorners, { passive: true });          // (at once, not in the next frame: the corners are masked from the scroll that sticks the bar)
   $('paneControl').addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; spy(); slide(); }); }, { passive: true });      // (log below: the switch follows the scroll)

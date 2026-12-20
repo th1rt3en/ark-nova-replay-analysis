@@ -1,0 +1,189 @@
+@import url('/css/player-colors.css');
+@import url('/css/timeslots.css');
+@import url('/css/match-history.css');
+
+html:has(.account-panel[open]) { overflow: hidden; }
+
+.account-panel {
+  --fg: #eef5f7;
+  --muted: #b7cbd3;
+  --accent: #9de7d3;
+  --border: #587582;
+  --bg: #192b36;
+  --err: #ffabaa;
+  --ok: #9de7d3;
+  color-scheme: dark;
+  box-sizing: border-box;
+  width: min(94vw, 1280px);
+  height: min(86dvh, 1000px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 2px solid #648791;
+  border-radius: 20px;
+  background: #192b36;
+  color: var(--fg);
+  box-shadow: 0 24px 80px #000b;
+  font: 400 16px/1.45 'Segoe UI', Arial, sans-serif;
+  overflow: hidden;
+}
+.account-panel[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.account-panel::backdrop { background: rgb(2 10 14 / 82%); }
+.account-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px clamp(16px, 3vw, 36px);
+  background: #102832;
+  border-bottom: 1px solid #6faeaa;
+}
+.account-panel > header h2 {
+  margin: 0;
+  color: #f0fbf7;
+  font: 800 clamp(22px, 3vw, 34px)/1.15 'Tix Head', system-ui, sans-serif;
+}
+.account-panel-close {
+  width: 44px;
+  height: 44px;
+  border: 1px solid #658794;
+  border-radius: 10px;
+  background: #213d49;
+  color: #defff7;
+  font: 400 29px/1 Arial, sans-serif;
+  cursor: pointer;
+}
+.account-panel-content {
+  overscroll-behavior: contain;
+  overflow: auto;
+  padding: clamp(14px, 3vw, 36px);
+}
+.account-panel-content section {
+  margin: 0 0 20px;
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid #456374;
+  border-radius: 13px;
+  background: #213747;
+  min-width: 0;
+}
+.account-panel-content section[hidden] { display: none; }
+.account-panel h3 { margin: 0 0 12px; color: #f0f8fc; }
+.account-panel a { color: #a4e7dc; }
+.account-panel :focus-visible { outline: 2px solid #a4e7dc; outline-offset: 3px; }
+.account-panel .muted { color: var(--muted); }
+.account-panel .acctmsg { color: var(--err); }
+.account-panel .account-scroll { overflow-x: auto; }
+.account-panel table { width: 100%; border-collapse: collapse; }
+.account-panel th, .account-panel td { padding: .65rem; border-bottom: 1px solid #476274; text-align: left; }
+.account-panel th { color: #b9dce6; }
+.account-panel .account-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; align-items: start; }
+.account-panel .acctsection { margin: 0; background: #192d3b; }
+.account-panel :is(input.acctinput, .delete-account input) {
+  box-sizing: border-box;
+  color: var(--fg);
+  background: #112633;
+  border: 1px solid #587582;
+  border-radius: 7px;
+  padding: .5rem .7rem;
+  font: inherit;
+  max-width: 100%;
+}
+.account-panel .acctfield { min-width: 0; }
+.account-panel .acctform { align-items: stretch; }
+.account-panel :is(.acctform, .delete-account) button[type=submit] {
+  border: 1px solid #639992;
+  border-radius: 8px;
+  padding: .5rem .75rem;
+  background: #254a52;
+  color: #e8faf6;
+  min-height: 36px;
+  cursor: pointer;
+}
+.account-panel .acctpweye { color: #d3ecef; }
+.account-panel .account-danger { border-color: #9c646b; }
+.account-panel .account-danger h3 { color: #ffc0bb; }
+.account-panel .delete-account { display: flex; flex-wrap: wrap; gap: .6rem; }
+.account-panel .delete-account .account-danger-button { border-color: #b7757e; background: #633b48; }
+.account-panel button:disabled { opacity: .6; cursor: default; }
+@media (max-width: 600px) {
+  .account-panel { width: calc(100vw - 20px); height: 92dvh; border-radius: 14px; }
+}
+
+/* Account settings: the Playground treatment keeps the form calm, stacked, and readable. */
+.account-panel .panel-account .account-fields {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.account-panel .panel-account .account-fields .acctsection {
+  min-width: 0;
+  background: #192638;
+  border-color: #465d73;
+  padding: 14px 16px;
+}
+.account-panel .panel-account .acctsection h3 {
+  font: 650 18px Outfit, Arial, sans-serif;
+}
+.account-panel .panel-account .acctrow { overflow-wrap: anywhere; }
+.account-panel .panel-account .acctsection .acctform {
+  display: grid;
+  gap: 12px;
+}
+.account-panel .panel-account .acctsection input.acctinput { width: 100%; }
+.account-panel .panel-account .acctsection .acctform button[type=submit] { justify-self: start; }
+.account-panel :is(.acctform, .tsbtns) button[type=submit],
+.account-panel .tsbtns > .go,
+.account-panel .player-colors-button {
+  background: linear-gradient(#77d1c5, #61bcb3);
+  border: 1px solid #8ad6cb;
+  color: #142f32;
+  box-shadow: 0 2px #3b8f89;
+  border-radius: 8px;
+  padding: 8px 13px;
+  font: 700 14px/1.2 'Park Label', Arial, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .065em;
+  min-height: 36px;
+}
+.account-panel .account-times .account-scroll > .muted { margin: 0 0 13px; font-size: 14px; }
+.account-panel .tsgrid { --ts-ink: #e7f2fc; color: var(--ts-ink); }
+.account-panel .tsgscroll {
+  max-height: min(45dvh, 378px);
+  border: 1px solid #537084;
+  border-radius: 10px;
+  background: #142234;
+  scrollbar-color: #547888 #142234;
+}
+.account-panel :is(.tsghead, .tsgbody) {
+  grid-template-columns: 67px repeat(7, minmax(48px, 1fr));
+  min-width: 403px;
+}
+.account-panel .tsghead { background: #202f43; border-bottom: 1px solid #5c7b8c; }
+.account-panel .tsgday { padding: 8px 0; gap: 3px; color: #ecf8ff; }
+.account-panel .tsgday b { font: 700 14px/1.1 Outfit, Arial, sans-serif; }
+.account-panel .tsgday small { color: #b6ccde; opacity: 1; font: 400 12px/1.1 Arial, sans-serif; }
+.account-panel .tsgday.today { background: #26505b; border-radius: 0; color: #c9fcf0; }
+.account-panel .tsgtime, .account-panel .tsgcell { height: 12px; box-sizing: border-box; }
+.account-panel .tsgtime { color: #c4d7e8; font: 400 12px/1 Arial, sans-serif; font-variant-numeric: tabular-nums; }
+.account-panel .tsgtime:not(:empty) { padding: 2px 0 0 8px; }
+.account-panel .tsgtime.hour::after, .account-panel .tsgcell.hour { border-top-color: #4b6176; }
+.account-panel .tsgcell { border-left-color: #364d62; }
+.account-panel .tsgcell.today { background: #1a3043; }
+.account-panel .tsgcell.on { background: #5daea5; border-left-color: #3e827e; }
+.account-panel .tsgcell.pend.on { background: #8dddc9; }
+.account-panel .tsgcell.pend:not(.on) { background: #263d51; }
+.account-panel .tsgcell:hover { box-shadow: inset 0 0 0 1px #b6eee0; }
+.account-panel .tsgfoot { flex-wrap: wrap; }
+.account-panel .tsgsum, .account-panel .tsnote { font: 400 14px/1.35 'Segoe UI', Arial, sans-serif; color: #c7d8e6; }
+.account-panel .tsnote { margin: 0; }
+.account-panel .tsnote.ok { color: #a7ead8; }
+.account-panel .tsnote.dirty { color: #d7e9f8; }
+.account-panel .tsnote.err { color: #ffb6bc; }
+.account-panel .tsgclear {
+  border: 1px solid #5b7788; border-radius: 7px; padding: 5px 10px;
+  background: #263648; color: #e4f0f7; font: 600 14px Outfit, Arial, sans-serif;
+}
+.account-panel .account-danger { border-color: #775761; }
+.account-panel .account-danger .acctmsg:empty { display: none; }
+@media (max-width: 600px) {
+  .account-panel :is(.tsghead, .tsgbody) { grid-template-columns: 56px repeat(7, minmax(36px, 1fr)); min-width: 308px; }
+  .account-panel .tsgtime { font-size: 11px; }
+}

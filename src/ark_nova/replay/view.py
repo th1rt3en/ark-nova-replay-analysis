@@ -749,7 +749,7 @@ def _state_view_of(state: GameState) -> dict:
         p["endgame_live"] = {"appeal": lv["appeal"], "conservation": lv["conservation"]} if lv else None      # (public: sponsors in the zoo)
         p["endgame_sponsor_lines"], p["endgame_card_lines"] = endgame_lines(state, ps)       # (conservation by sponsor / by endgame card; the card lines are private like endgame_cards)
         p["eg_appeal"] = _endgame_has_appeal()
-        p["endgame_unscored"] = 0 if state.phase == Phase.OVER else len(ps.endgame_hand)       # (the endgame cards not scored yet: the engine scores them all in the one step that ends the game; a replay overrides it per card, `_endgame_unscored`)
+        p["endgame_unscored"] = 0 if state.phase == Phase.OVER and not (state.result and state.result.conceded is not None) else len(ps.endgame_hand)       # (the endgame cards not scored yet: the engine scores them all in the one step that ends the game; a replay overrides it per card, `_endgame_unscored`)
         p["endgame_card_pts"] = {k: _card_live(state, ps.seat, k) for k in ps.endgame_hand}       # (what each card of the hand would score now, the one that is discarded too, and after the scoring what it scored; private like the lines)
         p["endgame_appeal_lines"] = al                          # (appeal by sponsor; the endgame cards give no appeal yet, a future card would come as endgame_card_appeal_lines)
         p["endgame_cards"] = lv["cards"] if lv else None        # (private: the endgame cards of the seat; the live projection takes it out for the other viewers)
@@ -814,8 +814,9 @@ def _card_keys(obj: Any, out: set[str]) -> None:
             _card_keys(v, out)
 
 
-def map_view(map_id: str, layout: list | None = None) -> dict:
-    """The map as the viewer draws it. `layout`: the placement bonuses of a player's own layout (Ark960, `engine/ark960.py`) in place of the printed ones."""
+def map_view(map_id: str, layout: list | None = None, extras: dict | None = None) -> dict:
+    """The map as the viewer draws it. `layout`: the placement bonuses of a player's own layout (Ark960, `engine/ark960.py`) in place of the printed ones; `extras`: the rest of what Ark960
+    drew for the player (`PlayerState.ark960`: the upgrades and points of the association spaces, the bonuses of the quarters of map 13)."""
     m = data.map_by_id(map_id)
     geo = m["geometry"] or {}
     base = map_quirks.base_map_id(map_id)
@@ -829,6 +830,15 @@ def map_view(map_id: str, layout: list | None = None) -> dict:
            "hexes": geo.get("hexes", []), "placement_bonuses": layout or geo.get("placement_bonuses", []),
            "special_hexes": special, "bonus_slots": geo.get("bonus_slots", []),
            "association_bonuses": association.map_bonuses(base)}
+    if extras:
+        assoc, quarters = extras.get("assoc"), extras.get("quarters")
+        if assoc:                                                                 # (the strip draws the bonuses of the spaces from these)
+            out["assoc"] = assoc
+            out["association_bonuses"] = {**out["association_bonuses"], **{k: assoc[k] for k in ("partner4", "university3", "last_worker")}}
+        if quarters:                                                              # (map 13: the four bonuses of the quarters moved around: the tag of each side shows the one drawn for it)
+            tag = lambda b: {"type": "Hunter" if "hunter" in b else next(iter(b)), "value": next(iter(b.values()))}
+            side = lambda s: "top" if s["y"] < 0 else "bottom" if s["y"] > 12 else "left" if s["x"] < 0 else "right"
+            out["special_hexes"] = [{**s, "bonus": tag(quarters[side(s)])} if s["kind"] == "area_bonus" else s for s in out["special_hexes"]]
     if data.is_custom_map(base):                                                  # a map made in the map editor: the blank board, the rock / water hexes drawn on it, its association spaces
         out.update(image="/map_editor/blank_map.png", custom_terrain=[h for h in geo.get("hexes", []) if h["terrain"] != "plain"], custom_association=m["association"],
                    **({"upgrade_sets": m["association"]["upgrade"]["sets"]} if m["association"]["upgrade"]["mode"] == "pairs" else {}))
@@ -1308,7 +1318,8 @@ def _endgame_unscored(steps: list, player_names: list, marine_worlds: bool) -> N
             for k in st["state"]["players"][seat].get("endgame_hand") or []:
                 if name_of.get(k) == m.group(2).strip().lower():
                     scored[seat].add(k)
-        over = st["state"].get("phase") in ("scoring", "over")
+        res = st["state"].get("result") or {}
+        over = st["state"].get("phase") in ("scoring", "over") and res.get("conceded") is None          # (a concession scores no card)
         for seat, p in enumerate(st["state"]["players"]):
             p["endgame_unscored"] = 0 if over else sum(1 for k in p.get("endgame_hand") or [] if k not in scored[seat])
 

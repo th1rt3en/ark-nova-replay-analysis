@@ -6,7 +6,6 @@ import { hides, seatOrder } from './pov.js';
 import { motionOff } from './motion.js';
 import { bindPreview, variantStatsBox, zoneNew } from './cards.js';
 import { ACTION_ICON, ACTION_NAMES, iconUrl, inkDxEm, pic, workerUrl } from './icons.js';
-import { clockBadge, gameMenu } from './play.js';
 import { hideIncome, showEndgame, showIncome } from './incomepop.js';
 import { hdPentagonSvg } from './ctrack.js';
 import { BONUS_TOKEN_TYPES } from './assoc-motion-plan.js';
@@ -166,8 +165,6 @@ function headerStats(st, flash) {
     hideMoveHover();                                                     // (the chip's panel of breaks / actions goes with it)
     const brk0 = flash('break', st.break_position, el('div', 'pill brk'), true);
     breakPill(st, brk0, root);
-    const menu0 = PLAY ? gameMenu() : null;
-    if (menu0) root.append(menu0);
     return;
   }
   const rnd = flash('round', st.round, el('div', 'pill rnd'), true);          // (the Round | Turn pill never animates)
@@ -181,8 +178,6 @@ function headerStats(st, flash) {
   root.append(rnd);
   breakPill(st, brk, root);
   bindChip(rh, th, turnNumber);          // (hover: the move bar shows the breaks / the actions of the players, move-hover.js)
-  const menu = PLAY ? gameMenu() : null;                                 // concede / propose to abandon / end on overtime
-  if (menu) root.append(menu);
 }
 // the break chip: the mug, x/9 and the nine pips (appended to the top row; the marker hops from pip to pip, `hopBreak`)
 function breakPill(st, brk, root) {
@@ -228,8 +223,7 @@ export function sidePanel(st) {
     const who = el('span', 'who');
     who.append(name);
     if (SHOW_ELO && pl.elo) { const elo = el('span', 'ppelo', String(pl.elo)); elo.title = 'Elo of ' + pl.name + ' at this table (before the game)'; who.append(elo); }
-    const cb = clockBadge(seat);                                            // the clock of the time control, next to the name
-    head.append(...(cb ? [who, cb, score] : [who, score]));
+    head.append(who, score);
     box.append(head);
 
     const res = el('div', 'ppres');                                        // the five tiles: money (and income), X tokens, reputation, appeal, conservation points

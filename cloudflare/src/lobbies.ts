@@ -16,6 +16,14 @@ const NOTICE_KEEP = 20;
 type MapOptions = { pack1?: boolean; pack2?: boolean; bdw?: boolean; alt?: "include" | "replace" };
 // the map options of a lobby (the same rule as engine/map_select.py `normalize`): the packs (Map Pack 1, 2, the BDW maps) and the alternative maps; nothing set = the maps 1-8.
 // `bdwMaps`: the old separate flag of the BDW maps (a request of an old page, a lobby stored before the change), read as the pack `bdw`
+type TimeControl = { speed: string } | { start: number; increment: number };
+/** The clock choice kept with a lobby: Cloud Run has checked it (`live/clock.py`), this only keeps its short form. */
+function timeControl(t: any): TimeControl | null {
+    if (!t || typeof t !== "object") return null;
+    if ("start" in t || "increment" in t) return { start: Math.round(Number(t.start)) || 0, increment: Math.round(Number(t.increment)) || 0 };
+    return typeof t.speed === "string" ? { speed: t.speed.slice(0, 16) } : null;
+}
+
 function mapOptions(o: any, bdwMaps?: boolean): MapOptions {
     const out: MapOptions = {};
     if (o && o.pack1) out.pack1 = true;
@@ -28,7 +36,7 @@ type Account = { id: string; username: string };
 type Seat = Account | null;
 type Invite = { id: string; to_id: string; to_name: string; seat: number; status: "pending" | "declined" | "accepted" | "expired"; at: number };
 type Lobby = {
-    id: string; mode: string; custom_map?: { id: string; name: string } | null; marine_worlds: boolean; bdw_maps?: boolean /* old lobbies only */; map_options?: MapOptions; peaceful?: boolean; rated: boolean; status: "open" | "starting" | "started"; created_at: number; started_at?: number;
+    id: string; mode: string; custom_map?: { id: string; name: string } | null; ark_map?: string | null; marine_worlds: boolean; bdw_maps?: boolean /* old lobbies only */; map_options?: MapOptions; peaceful?: boolean; time_control?: TimeControl | null; rated: boolean; status: "open" | "starting" | "started"; created_at: number; started_at?: number;
     seats: Seat[]; invites: Invite[]; game: { game_id: string; tokens: Record<string, string> } | null;
 };
 type Args = Record<string, any>;
@@ -272,14 +280,14 @@ export class Lobbies extends DurableObject<Env> {
         this.sweep(); this.heartbeat(a);
         if (this.lobbyOf(a.id)) throw new LobbyError("You are in a lobby already: leave it first.", 409, "in_lobby");
         this.next += 1;
-        const lob: Lobby = { id: `L${this.next}`, mode, custom_map: s.custom_map ? { id: String(s.custom_map.id), name: String(s.custom_map.name) } : null, marine_worlds: !!s.marine_worlds, map_options: mapOptions(s.map_options, !!s.bdw_maps), peaceful: !!s.peaceful, rated: !!s.rated, status: "open", created_at: this.now(), seats: [{ id: a.id, username: a.username }, null], invites: [], game: null };
+        const lob: Lobby = { id: `L${this.next}`, mode, custom_map: s.custom_map ? { id: String(s.custom_map.id), name: String(s.custom_map.name) } : null, ark_map: s.ark_map ? String(s.ark_map).slice(0, 16) : null, marine_worlds: !!s.marine_worlds, map_options: mapOptions(s.map_options, !!s.bdw_maps), peaceful: !!s.peaceful, time_control: timeControl(s.time_control), rated: !!s.rated, status: "open", created_at: this.now(), seats: [{ id: a.id, username: a.username }, null], invites: [], game: null };
         this.lobbies.set(lob.id, lob);
         return this.view(lob, a);
     }
 
     private row(lob: Lobby): any {
         const players = lob.seats.filter((m) => m).length;
-        return { id: lob.id, host: lob.seats[0]!.username, players, seats: SEATS, mode: lob.mode, mode_label: MODE_LABELS[lob.mode] ?? lob.mode, marine_worlds: lob.marine_worlds, map_options: mapOptions(lob.map_options, lob.bdw_maps), peaceful: !!lob.peaceful, rated: lob.rated, full: players >= SEATS, created_at: lob.created_at, map: lob.custom_map?.name ?? null };
+        return { id: lob.id, host: lob.seats[0]!.username, players, seats: SEATS, mode: lob.mode, mode_label: MODE_LABELS[lob.mode] ?? lob.mode, marine_worlds: lob.marine_worlds, map_options: mapOptions(lob.map_options, lob.bdw_maps), peaceful: !!lob.peaceful, time_control: lob.time_control ?? null, rated: lob.rated, full: players >= SEATS, created_at: lob.created_at, map: lob.custom_map?.name ?? null, ark_map: lob.ark_map ?? null };
     }
 
     /** The open lobbies and the games in progress; anybody may look (`a` null = a visitor who is not logged in). */
@@ -289,7 +297,7 @@ export class Lobbies extends DurableObject<Env> {
         const mine = a ? this.lobbyOf(a.id) : undefined;
         const games = [...this.lobbies.values()].filter((l) => l.status === "started" && l.game).sort((x, y) => (y.started_at ?? 0) - (x.started_at ?? 0)).map((l) => {
             const mineGame = !!a && l.seats.some((m) => m && m.id === a.id);             // (a player of the game goes back to it with their account)
-            return { lobby: l.id, game_id: l.game!.game_id, players: l.seats.map((m) => m!.username), mode_label: MODE_LABELS[l.mode] ?? l.mode, marine_worlds: l.marine_worlds, rated: l.rated, started_at: l.started_at, mine: mineGame };
+            return { lobby: l.id, game_id: l.game!.game_id, players: l.seats.map((m) => m!.username), player_ids: l.seats.map((m) => m!.id), mode_label: MODE_LABELS[l.mode] ?? l.mode, marine_worlds: l.marine_worlds, rated: l.rated, started_at: l.started_at, mine: mineGame };
         });
         return { lobbies: rows, games, mine: mine ? mine.id : null, modes: MODES };
     }
@@ -412,7 +420,7 @@ export class Lobbies extends DurableObject<Env> {
         this.needHost(lob, a); this.needOpen(lob);
         if (!lob.seats.every((m) => m)) throw new LobbyError("Both seats must be taken before the game can start.", 409, "not_full");
         lob.status = "starting";
-        return { mode: lob.mode, custom_map: lob.custom_map ?? null, marine_worlds: lob.marine_worlds, map_options: mapOptions(lob.map_options, lob.bdw_maps), peaceful: !!lob.peaceful, rated: lob.rated, seats: lob.seats.map((m) => ({ ...m! })) };
+        return { mode: lob.mode, custom_map: lob.custom_map ?? null, ark_map: lob.ark_map ?? null, marine_worlds: lob.marine_worlds, map_options: mapOptions(lob.map_options, lob.bdw_maps), peaceful: !!lob.peaceful, time_control: lob.time_control ?? null, rated: lob.rated, seats: lob.seats.map((m) => ({ ...m! })) };
     }
     private finishStart(id: string, gameId: string, tokens: Record<string, string>): any {
         const lob = this.get(id);

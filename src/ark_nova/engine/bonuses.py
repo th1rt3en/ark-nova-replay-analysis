@@ -109,7 +109,7 @@ def hire_worker(state, seat: int, where: str = "reserve") -> bool:
             recorder.mark(state, "search")  # (a targeted draw: the board of its own line in the fork / sandbox / live play, so the card arrives with "draws ..." and the page plays the search, recorder.py)
     if len(supply) == 1:
         from ark_nova.engine import association
-        _g()._gain(state, seat, conservation=association.map_bonus(p.map_id, "last_worker"))
+        _g()._gain(state, seat, conservation=association.bonus_of(p, "last_worker"))
     return True
 
 

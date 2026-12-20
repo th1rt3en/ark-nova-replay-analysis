@@ -14,7 +14,7 @@ export const PAGES = ["replay", "fork", "play", "sandbox", "other"] as const;
 type Page = (typeof PAGES)[number];
 
 const ID = /^[A-Za-z0-9_-]{16,40}$/;
-const TABLE = /^(\d{1,12}|E\d{1,9})$/;                     // a BGA table id or a live table
+const TABLE = /^(\d{1,12}|E\d{1,9}|p\d{10,})$/;                     // a BGA table id or a live table
 export const VIEW_GAP_MS = 30 * 60 * 1000;           // the same visitor opening the same replay again within this time is one view
 export const MAX_VIEWS_PER_DAY = 100000;              // (a flood of made-up views cannot grow the table without end)
 

@@ -11,9 +11,10 @@ The state is a dict kept in the keeper's config (`clock`), in milliseconds, and 
 import copy
 
 NONE = "none"                    # a time control of no clocks (an untimed game: `LiveService.create` makes the table without `clock`)
-PRESETS = {"slow": (6 * 60, 118), "normal": (4 * 60, 74), "fast": (3 * 60, 46)}          # speed -> (starting clock, increment) in seconds
+PRESETS = {"slow": (15 * 60, 40), "normal": (10 * 60, 30), "fast": (5 * 60, 20)}          # speed -> (starting clock, increment) in seconds
 DEFAULT_SPEED = "normal"
-START_RANGE = (3 * 60, 30 * 60)                                                             # the fine-grained settings, in seconds
+LOBBY_MIN_START = 5 * 60
+START_RANGE = (3 * 60, 60 * 60)                                                             # the fine-grained settings, in seconds
 INCREMENT_RANGE = (0, 120)
 
 
@@ -24,7 +25,7 @@ class ClockError(ValueError):
 def options() -> dict:
     """What the lobby offers: the presets and the limits of the fine-grained control."""
     return {"default": DEFAULT_SPEED, "presets": [{"id": k, "start": s, "increment": i} for k, (s, i) in PRESETS.items()],
-            "start_range": list(START_RANGE), "increment_range": list(INCREMENT_RANGE)}
+            "start_range": [LOBBY_MIN_START, START_RANGE[1]], "increment_range": list(INCREMENT_RANGE)}
 
 
 def create(spec: dict | None) -> dict:
@@ -72,7 +73,7 @@ def advance(clock: dict, now: int, to_act: list, turn_key: list | None, over: bo
         seat = turn_key[1]
         c["remaining"][seat] = min(c["start"], c["remaining"][seat] + c["increment"])
         c["turn_key"] = list(turn_key)
-    c["running"] = [s in to_act for s in (0, 1)]
+    c["running"] = [False, False] if c.get("halted") else [s in to_act for s in (0, 1)]          # (stopped by the players: nothing runs, the moves go on)
     return c
 
 
@@ -84,7 +85,7 @@ def overtime(clock: dict, now: int, seat: int) -> bool:
 def view(clock: dict, now: int) -> dict:
     """What a page needs to draw the clocks: the time left at `at` and who runs, the server's `now` to correct the page's own clock."""
     return {"mode": clock["mode"], "speed": clock["speed"], "start": clock["start"], "increment": clock["increment"], "remaining": list(clock["remaining"]),
-            "running": list(clock["running"]), "at": clock["at"] if clock["at"] is not None else now, "now": now}
+            "running": list(clock["running"]), "at": clock["at"] if clock["at"] is not None else now, "now": now, "halted": bool(clock.get("halted"))}
 
 
 # ---- an admin's tools for a tournament game (docs/admin_games_plan.md) ----
@@ -109,4 +110,42 @@ def set_max(clock: dict, now: int, seats: list) -> dict:
     c = settle(clock, now)
     for seat in seats:
         c["remaining"][seat] = c["start"]
+    return c
+
+
+# ---- the thinking time of every live game (with or without a time control): the time each seat had a decision to make ----
+# `{"ms": [ms, ms], "running": [bool, bool], "at": ms of the last change}` in the keeper's config (`think`), advanced with every move like the clocks
+# (live/service.py `_commit_memo`); the study of an Ark960 map does not count. The results table shows it (web/js/results.js, "Thinking time").
+
+def think_advance(think: dict | None, now: int, to_act: list, over: bool) -> dict:
+    t = copy.deepcopy(think) if think else {"ms": [0, 0], "running": [False, False], "at": None}
+    if t.get("at") is not None:
+        spent = max(0, now - t["at"])
+        for seat in (0, 1):
+            if t["running"][seat]:
+                t["ms"][seat] += spent
+    t["at"] = now
+    t["running"] = [False, False] if over else [s in to_act for s in (0, 1)]
+    return t
+
+
+def think_seconds(think: dict | None) -> list:
+    """The thinking time of both seats in seconds (None: not measured, a game started before it was kept)."""
+    return [round(ms / 1000) for ms in think["ms"]] if think else [None, None]
+
+
+# ---- the players' own stop (owner 2026-12-20): both players confirm, then no clock runs until either of them resumes; the moves are not refused (unlike an admin's pause) ----
+def halt(clock: dict, now: int) -> dict:
+    """The clocks stop where they are and stay stopped through the moves that follow, until `unhalt`."""
+    c = settle(clock, now)
+    c["running"] = [False, False]
+    c["halted"] = True
+    return c
+
+
+def unhalt(clock: dict, now: int, to_act: list) -> dict:
+    """The clocks of the players who must decide now run again from the time they had."""
+    c = settle(clock, now)
+    c.pop("halted", None)
+    c["running"] = [s in to_act for s in (0, 1)]
     return c

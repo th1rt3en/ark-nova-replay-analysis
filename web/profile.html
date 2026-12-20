@@ -3,59 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Player - Park Nova</title>
-<link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/css/lobbies.css">
-<link rel="stylesheet" href="/css/park-fonts.css">
-<link rel="stylesheet" href="/css/poster-page.css">
-<link rel="stylesheet" href="/css/poster-content.css">
+<meta http-equiv="refresh" content="0;url=/adventure-playground">
+<title>Adventure Playground - Park Nova</title>
 </head>
-<body class="poster narrow">
-<p class="small"><a href="/adventure-playground">&larr; Adventure Playground</a> &middot; <a href="/ratings.html">Ratings</a></p>
-<div id="msg" class="muted">Loading…</div>
-<main id="player" class="pp" hidden>
-  <h1 id="name"></h1>
-  <p class="muted" id="sub"></p>
-  <div class="stats" id="stats"></div>
-  <section>
-    <h2>Last rated games</h2>
-    <div id="histbox"></div>
-  </section>
-</main>
-<script type="module">
-const $ = (id) => document.getElementById(id);
-const id = new URLSearchParams(location.search).get('id') || '';
-const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-async function main() {
-  const me = await fetch('/api/auth/me').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const wanted = id || (me && me.account && me.account.id) || '';
-  if (!wanted) { $('msg').textContent = me && me.enabled ? 'Log in to see your profile, or open a player from the ratings page.' : 'Profiles are not available here.'; return; }
-  const res = await fetch('/api/players/' + encodeURIComponent(wanted));
-  if (!res.ok) { $('msg').textContent = 'No such player.'; return; }
-  const p = await res.json();
-  $('msg').hidden = true; $('player').hidden = false;
-  document.title = p.username + ' - Park Nova';
-  $('name').textContent = p.username;
-  $('sub').textContent = `Player ${p.id} · member since ${p.member_since}` + (p.seeded_from_bga ? ' · starting rating copied from Board Game Arena (not verified)' : '');
-  const stat = (v, l) => { const d = mk('div', 'stat'); d.append(mk('b', typeof v === 'number' ? null : 'word', String(v)), mk('span', null, l)); return d; };
-  $('stats').append(stat(p.rating, 'Rating'), stat(p.rated_games, 'Rated games'), stat(p.rated_wins, 'Wins'), stat(p.listed ? 'Yes' : 'After 5 rated games', 'On the ratings board'));
-  if (!p.history.length) $('histbox').append(mk('p', 'muted', 'No rated games yet.'));
-  else {
-    const t = mk('table', 'hist'); t.innerHTML = '<tr><th>Game</th><th>Against</th><th>Result</th><th>Rating</th></tr>';
-    for (const h of p.history) {
-      const tr = mk('tr');
-      const g = mk('td'); const a = mk('a', null, h.game_id); a.href = '/end?game=' + encodeURIComponent(h.game_id);          // (the result page: scores, statistics, rating changes, and a link to the replay) g.append(a);
-      const o = mk('td'); const oa = mk('a', null, h.opponent); oa.href = '/profile.html?id=' + encodeURIComponent(h.opponent_id); o.append(oa);
-      const r = mk('td', null, h.result === 1 ? 'Win' : h.result === 0 ? 'Loss' : 'Draw');
-      const d = mk('td', h.delta > 0 ? 'up' : h.delta < 0 ? 'down' : '', `${h.before} → ${h.after} (${h.delta > 0 ? '+' : ''}${h.delta})`);
-      tr.append(g, o, r, d); t.append(tr);
-    }
-    $('histbox').append(t);
-  }
-}
-main();
-</script>
-<script type="module" src="/js/account.js"></script>
-<script type="module" src="/js/notify.js"></script>
-</body>
+<body><p><a href="/adventure-playground">Continue to Adventure Playground</a></p></body>
 </html>

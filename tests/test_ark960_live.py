@@ -94,8 +94,8 @@ def test_the_starting_hand_the_base_projects_and_the_track_rewards_are_revealed_
     v = players[0].state()
     assert v["view"]["prompt"]["kind"] == "draft" and set(v["view"]["players"][0]["hand"]) == {"?"}               # (the draft: still hidden)
     assert v["view"]["base_projects"] == [] and v["view"]["conservation_options"] == {}
-    label = keeper.view(game_id, "spectator").get("label", "")
-    assert "ready" in label.lower()
+    label = keeper.view(game_id, "spectator").get("label") or ""
+    assert "ready" not in label.lower()                                                                         # (saying ready is no step of the log)
     for _ in range(80):                                                                                         # the draft: both players pick the first thing they may
         v = players[0].state()
         if v["view"]["prompt"] is None or v["view"]["prompt"]["kind"] != "draft":
@@ -184,7 +184,7 @@ def test_a_player_can_take_ready_back_until_both_are_ready():
     assert players[1].state()["view"]["study"]["ready"] == [True, False]                                      # (the other player sees it)
     assert act(players[0], "study_unready").status_code == 200
     assert players[1].state()["view"]["study"]["ready"] == [False, False]
-    assert "not ready" in keeper.view(game_id, "spectator")["label"].lower()
+    assert (keeper.view(game_id, "spectator").get("label") or "").strip() == ""                                           # (ready / not ready is no line of the game log: a silent step)
     assert act(players[0], "study_ready").status_code == 200 and act(players[1], "study_ready").status_code == 200
     assert players[0].state()["view"]["prompt"]["kind"] in ("draft", "initial_discard")                         # both were ready: the game goes on
 
@@ -204,3 +204,25 @@ def test_a_ready_made_a_moment_after_the_other_players_is_previewed_and_played()
     assert players[0].state()["view"]["prompt"]["kind"] in ("draft", "initial_discard")                         # both were ready: the game goes on
     stale = client.post(f"/api/games/{game_id}/preview", headers=players[1].h, json={"version": old["version"], "action": {"player": 1, "kind": "initial_discard", "args": {"cards": []}}})
     assert stale.status_code in (409, 422)                                                                      # (a move that is not the one still legal is refused as before)
+
+
+def test_each_player_chooses_their_own_map_and_the_study_starts_when_both_have_locked_in():
+    client, keeper, service = _app()
+    made = service.create(game_mode="ark960", ark_choose=True)
+    game_id, rng = made["game_id"], random.Random(1)
+    players = [Player(client, game_id, t, rng) for t in made["tokens"]]
+    _join_both(client, game_id, players)
+    sk = client.get(f"/api/games/{game_id}/setup", headers=players[0].h).json()
+    assert sk["maps"] == [] and sk["study"]["started_at"] is None                                               # (the maps are not chosen yet: no study time runs)
+    v0 = players[0].state()
+    assert [a["kind"] for a in v0["decision"]["actions"]] == ["choose_map"] * len(v0["decision"]["actions"]) and len(v0["decision"]["actions"]) > 1
+    pick = lambda p, m: p.move(p.state()["version"], next(a for a in p.state()["decision"]["actions"] if a["args"]["map"] == m))
+    assert pick(players[0], "2").status_code == 200
+    seen = players[1].state()["view"]
+    assert seen["map_select"]["chosen"] == [True, False] and seen["players"][0]["map_id"] == ""                  # (the other seat's map stays secret until both are in)
+    assert pick(players[1], "4").status_code == 200
+    sk = client.get(f"/api/games/{game_id}/setup", headers=players[0].h).json()
+    assert [m["id"] for m in sk["maps"]] == ["2", "4"] and sk["study"]["started_at"] is not None
+    v = players[0].state()["view"]
+    assert v["prompt"]["kind"] == "study" and [p["map_id"] for p in v["players"]] == ["2", "4"] and all(p["bonus_layout"] for p in v["players"])
+    assert [a["kind"] for a in players[0].state()["decision"]["actions"]] == ["study_ready"]

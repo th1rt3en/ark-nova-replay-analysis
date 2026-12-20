@@ -132,6 +132,7 @@ function cubeHeld(st) {
   return v;
 }
 export const frameState = () => cubeHeld(frameStateRaw());
+const IN_HAND = new Set(['perception', 'scavenging', 'hunter', 'scuba dive']);
 function frameStateRaw() {
   const steps = S.replay.steps, s = steps[S.step];
   let base = s.state;
@@ -153,8 +154,8 @@ function frameStateRaw() {
     }
     return v;
   }
-  // Perception / Scavenging / Hunter / Scuba Dive: while the lightbox shows the cards of the effect they are not in the hand yet (the hand, its counter in the player's box and the dock show
-  // the hand without them); the data (and the engine, as on BGA) counts them as drawn at once, the next frame has them in the hand
+  // The reveals: Resistance, Adapt and Horse Whisperer keep the cards of the lightbox out of the hand / endgame cards until it closes; Perception / Scavenging / Hunter / Scuba Dive show them in the
+  // hand at once (owner 2026-12-19, as the data and the engine count them), Assertion keeps the project taken out until its last frame
   if (frameKind() === 'reveal') {
     const r = revealAt(S.step);
     if (r) {
@@ -183,6 +184,7 @@ function frameStateRaw() {
           delete v.__id; virt.set(key, v);
           return v;
         }
+        if (IN_HAND.has(r.effect)) return base;                          // Perception / Scavenging / Hunter / Scuba Dive (owner 2026-12-19): the drawn cards are shown in the hand while the lightbox is open (the dock greys them by level, dock.js revealDim)
         const out = (r.held || (r.kept === null ? r.cards : r.kept)).slice(), hand = base.players[r.seat].hand.filter((k) => { const j = out.indexOf(k); if (j >= 0) { out.splice(j, 1); return false; } return true; });
         v = { ...base, players: base.players.map((q, i) => (i === r.seat ? { ...q, hand } : q)) };
         delete v.__id; virt.set(key, v);

@@ -255,3 +255,55 @@ def test_the_lobby_shows_the_elo_of_each_seated_player():
     want = [round(r) for r in w.ratings("Alice", "Bob")]
     assert [s.get("elo") for s in joined["seats_detail"]] == want
     assert [s.get("elo") for s in w.browser().get(f"/api/lobbies/{lob['id']}").json()["seats_detail"]] == want      # (a visitor sees them too)
+
+
+def test_the_lobby_keeps_its_clock_checks_it_and_the_game_gets_it():
+    w = World()
+    alice, bob = w.browser("Alice"), w.browser("Bob")
+    assert alice.post("/api/lobbies", json={"time_control": {"start": 299, "increment": 5}}).status_code == 422       # (outside the limits of live/clock.py)
+    assert alice.post("/api/lobbies", json={"time_control": {"speed": "snail"}}).status_code == 422
+    lob = _lobby(alice, time_control={"start": 3600, "increment": 74})
+    assert lob["time_control"] == {"start": 3600, "increment": 74}
+    assert alice.get("/api/lobbies").json()["lobbies"][0]["time_control"] == {"start": 3600, "increment": 74}
+    assert bob.post(f"/api/lobbies/{lob['id']}/join", json={"seat": 1}).status_code == 200
+    started = alice.post(f"/api/lobbies/{lob['id']}/start", json={})
+    assert started.status_code == 200, started.text
+    gid = started.json()["game"]["game_id"]
+    clock = w.keeper.tables[gid].config["clock"]
+    assert (clock["start"], clock["increment"]) == (3_600_000, 74_000)
+
+
+def test_an_ark960_lobby_keeps_the_hosts_map_and_the_game_is_played_on_it():
+    w = World()
+    alice, bob = w.browser("Alice"), w.browser("Bob")
+    assert alice.post("/api/lobbies", json={"game_mode": "ark960", "ark_map": "10"}).status_code == 422                  # (a Marine Worlds map in a base game)
+    assert alice.post("/api/lobbies", json={"game_mode": "ark960", "ark_map": "9"}).status_code == 422                   # (not in the pool: Map Pack 1 is off)
+    assert alice.post("/api/lobbies", json={"game_mode": "ark960", "ark_map": "nonsense"}).status_code == 422
+    assert alice.post("/api/lobbies", json={"game_mode": "random-mirrored", "ark_map": "3"}).status_code == 422          # (only Ark960 lets the host choose)
+    lob = _lobby(alice, game_mode="ark960", ark_map="3")
+    assert lob["ark_map"] == "3"
+    assert alice.get("/api/lobbies").json()["lobbies"][0]["ark_map"] == "3"
+    assert bob.post(f"/api/lobbies/{lob['id']}/join", json={"seat": 1}).status_code == 200
+    started = alice.post(f"/api/lobbies/{lob['id']}/start", json={})
+    assert started.status_code == 200, started.text
+    gid = started.json()["game"]["game_id"]
+    assert list(w.keeper.tables[gid].config["maps"]) == ["3", "3"]
+
+
+def test_an_ark960_lobby_where_each_player_chooses_their_own_map_starts():
+    w = World()
+    alice, bob = w.browser("Alice"), w.browser("Bob")
+    lob = _lobby(alice, game_mode="ark960", ark_map="choose")
+    assert bob.post(f"/api/lobbies/{lob['id']}/join", json={"seat": 1}).status_code == 200
+    started = alice.post(f"/api/lobbies/{lob['id']}/start", json={})
+    assert started.status_code == 200, started.text
+    gid = started.json()["game"]["game_id"]
+    assert not w.keeper.tables[gid].config.get("maps")
+
+
+def test_the_options_list_the_maps_ark960_can_be_chosen_on():
+    from ark_nova.live.service import options
+    maps = {m["id"]: m for m in options()["ark960_maps"]}
+    assert "0" not in maps and "A" not in maps
+    assert maps["3"]["group"] == "base" and maps["3a"]["group"] == "alt" and maps["9"]["group"] == "pack1" and maps["T1"]["group"] == "pack2"
+    assert maps["13"]["mw"] is True and maps["1"]["mw"] is False

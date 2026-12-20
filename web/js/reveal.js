@@ -11,7 +11,9 @@ import { info, largeOf, cardName, bindPreview } from './cards.js';
 import { setPending } from './handfly.js';
 import { iconUrl } from './icons.js';
 import { pointsBadge } from './egpoints.js';
-import { draftMarks } from './action-bar.js';          // (the cards the viewer highlighted with a click, shared with the action card draft; cleared at every step)
+import { draftMarks, refreshBar } from './action-bar.js';
+import { renderDock } from './dock.js';
+import { curState } from './pov.js';          // (the cards the viewer highlighted with a click, shared with the action card draft; cleared at every step)
 
 const DRAW = /^(.+?) draws .* for (perception|hunter|scuba dive|scavenging) effect$/i;
 const MAXROW = 5, MAXROW_BIG = 6, BIG_FROM = 11, ROWED = new Set(['perception', 'hunter', 'scuba dive', 'scavenging']);
@@ -168,11 +170,11 @@ export function showReveal(r, nav) {
   hideButton('Selection');
 }
 // the same button as the action card draft: the lightbox dims the whole page, this hides it (the board and the player boxes are free) and brings it back
-function hideButton(what) {
+function hideButton(what, after) {
   const box = layer(), hide = el('button', 'drafthide');
   hide.type = 'button';
   const sync = () => { box.classList.toggle('lbhide', !!S.revealHidden); hide.textContent = (S.revealHidden ? 'Show ' : 'Hide ') + what; hide.setAttribute('aria-pressed', String(!!S.revealHidden)); };
-  hide.onclick = () => { S.revealHidden = !S.revealHidden; sync(); };
+  hide.onclick = () => { S.revealHidden = !S.revealHidden; sync(); if (after) after(); };
   sync();
   box.append(hide);
 }
@@ -368,6 +370,50 @@ function endgameDiscardFork(o, acts, play) {
 }
 
 // The fork and the live game: the pending reveal / scavenge effect of the player (options.effects): `cards` are the cards of the effect, `n` how many are kept
+// fork / live game / sandbox: the pending Perception / Hunter / Scuba Dive / Scavenging choice of the seat that has the moves (null when there is none, or a Scavenging lightbox waits
+// behind its button). The selection (`S.revealSel.sel`, in the order of the clicks) is shared by the lightbox and the hand (dock.js): a click on a card the effect can take in either
+// selects it, beyond `n` the earliest choice makes room; Confirm (lightbox, or the move bar while the lightbox is hidden) plays the move whose kept cards are the selection.
+const keepsOf = (a) => (Array.isArray(a.args.keep) ? a.args.keep : a.args.keep != null ? [a.args.keep] : a.args.card != null ? [a.args.card] : []);
+export function forkRevealInfo(o, acts) {
+  if (!FORK || !o) return null;
+  const e = (o.effects || []).find((x) => (x.kind === 'reveal' || x.kind === 'scavenge') && Array.isArray(x.cards) && x.cards.length);
+  if (!e || (e.kind === 'scavenge' && lbHeld(o, e))) return null;
+  const mine = acts.filter((a) => a.kind === 'choose_effect' && a.args.index === e.index);
+  if (!mine.length) return null;
+  const effect = e.kind === 'scavenge' ? 'scavenging' : e.filter === 'animal' ? 'hunter' : e.filter === 'sponsor' ? 'scuba dive' : 'perception';
+  if (!S.revealSel || S.revealSel.index !== e.index || S.revealSel.step !== S.step) S.revealSel = { index: e.index, step: S.step, sel: [] };
+  const sel = S.revealSel.sel, n = e.n || 1, offered = new Set(mine.flatMap(keepsOf));
+  const match = () => mine.find((a) => [...keepsOf(a)].sort().join() === [...sel].sort().join());
+  return { e, seat: o.seat, effect, n, mine, offered, sel, match, cards: e.cards, skip: acts.find((a) => a.kind === 'skip_effect' && a.args.index === e.index) };
+}
+export const fxIconUrl = (effect) => iconUrl(FX_ICON[effect]);
+export function revealPick(r, k) {                                    // a click on a card the effect can take: select / unselect it (beyond n: the earliest choice goes)
+  const i = r.sel.indexOf(k);
+  if (i >= 0) r.sel.splice(i, 1); else { if (r.sel.length >= r.n) r.sel.shift(); r.sel.push(k); }
+}
+// the move bar while the lightbox is hidden: Confirm once the selection is a legal keep, Cancel once something is selected (it clears the selection), the Skip of an optional effect
+export function revealBar(bar, o, acts, play) {
+  const r = forkRevealInfo(o, acts);
+  if (!r || !S.revealHidden) return;
+  const none = !r.offered.size, a = r.match();
+  if (a) {
+    const ok = el('button', 'forkmove forkconfirm', none ? 'Keep nothing' : 'Confirm');
+    ok.type = 'button'; ok.disabled = S.forkBusy; ok.style.setProperty('--pc', seatColor(r.seat));
+    ok.onclick = () => { if (!S.forkBusy) play(a); };
+    bar.append(ok);
+  }
+  if (r.sel.length) {
+    const c = el('button', 'forkmove passbtn skipcancel', 'Cancel');
+    c.type = 'button';
+    c.onclick = () => { r.sel.length = 0; refreshBar(); renderDock(curState()); };
+    bar.append(c);
+  }
+  if (r.skip) {
+    const s = el('button', 'forkmove forkskip', 'Skip ' + NAME[r.effect]);
+    s.type = 'button'; s.onclick = () => { if (!S.forkBusy) play(r.skip); };
+    bar.append(s);
+  }
+}
 export function forkReveal(o, acts, play, cancel) {
   if (horseFork(o, acts, play)) return true;
   if (adaptFork(o, acts, play)) return true;
@@ -394,7 +440,8 @@ export function forkReveal(o, acts, play, cancel) {
   const confirm = el('button', 'forkmove forkconfirm');
   confirm.type = 'button'; confirm.style.setProperty('--pc', seatColor(seat));
   const match = () => mine.find((a) => [...keys(a)].sort().join() === [...sel].sort().join());
-  const refresh = () => {
+  const refresh = (sync) => {
+    if (sync) renderDock(curState());                                  // (a click in the lightbox: the hand shows the same selection)
     confirm.textContent = none ? 'Keep nothing' : 'Confirm';
     confirm.disabled = S.forkBusy || !match();
     for (const c of row.querySelectorAll('.draftcard')) { const k = c.dataset.key; c.classList.toggle('picked', sel.includes(k)); c.classList.toggle('passed', sel.length >= n && !sel.includes(k)); const m = c.querySelector('.draftcheck'); if (sel.includes(k) && !m) c.append(el('span', 'draftcheck', '✓')); else if (!sel.includes(k) && m) m.remove(); }
@@ -404,7 +451,7 @@ export function forkReveal(o, acts, play, cancel) {
     c.dataset.key = k;
     if (ok) {
       c.classList.add('choosable');
-      c.onclick = () => { const i = sel.indexOf(k); if (i >= 0) sel.splice(i, 1); else { if (sel.length >= n) sel.shift(); sel.push(k); } refresh(); };
+      c.onclick = () => { const i = sel.indexOf(k); if (i >= 0) sel.splice(i, 1); else { if (sel.length >= n) sel.shift(); sel.push(k); } refresh(effect !== 'assertion'); };
     } else c.classList.add('unavailable');
     row.append(c);
   }
@@ -427,5 +474,6 @@ export function forkReveal(o, acts, play, cancel) {
   pop.append(group);
   refresh();
   open(pop, e.cards.length);
+  if (effect !== 'assertion') hideButton('Selection', () => { refreshBar(); renderDock(curState()); });      // (owner 2026-12-19: hidden, the cards are chosen in the hand, Confirm / Cancel in the move bar)
   return true;
 }

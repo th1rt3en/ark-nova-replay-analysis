@@ -4,7 +4,7 @@ import { actionChanges } from './action-motion-plan.js';
 function withControlGeometry(read) {
   const pane = document.getElementById('paneControl');
   if (!pane?.hidden) return read();
-  const others = ['paneLog', 'paneChat'].map((id) => document.getElementById(id)).filter((n) => n && !n.hidden);
+  const others = ['paneLog'].map((id) => document.getElementById(id)).filter((n) => n && !n.hidden);
   const visibility = pane.style.visibility;
   try {
     pane.style.visibility = 'hidden'; others.forEach((n) => { n.hidden = true; }); pane.hidden = false;

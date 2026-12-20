@@ -1,0 +1,86 @@
+#ark960-guide.ark-guide {
+  position: fixed;
+  inset: 0;
+  width: var(--ark-dialog-width, min(780px, 94vw));
+  max-width: none;
+  max-height: var(--ark-dialog-height, calc(100dvh - 28px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid #547988;
+  border-radius: 17px;
+  background: #192437;
+  color: #eef7fb;
+  box-shadow: 0 20px 60px #031018b3;
+  font: 400 16px/1.45 'Segoe UI', Arial, sans-serif;
+}
+#ark960-guide.ark-guide[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+#ark960-guide.ark-guide::backdrop { background: rgb(3 12 20 / 76%); }
+.ark-guide .ark-guide-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 15px 24px; background: #142a36; border-bottom: 1px solid #78c4b5;
+}
+#ark960-guide.ark-guide h2 { margin: 0; font: 700 29px/1.14 Outfit, Arial, sans-serif; }
+#ark960-guide .ark-guide-close {
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 1px solid #658794; border-radius: 8px; background: #213d49; color: #defff7; font: 24px/1 Arial, sans-serif;
+}
+.ark-guide-content { overflow-y: auto; overscroll-behavior: contain; padding: 17px 24px 15px; }
+.ark-guide-content > p { margin: 0 0 22px; color: #d7e5ef; }
+.ark-guide-content a { color: #a4e7dc; text-underline-offset: .15em; }
+.ark-guide-topics { display: grid; gap: 7px; }
+.ark-guide-topics details {
+  overflow: hidden; border: 1px solid #445d73; border-radius: 8px; background: #223248;
+}
+.ark-guide-topics details[open] { border-color: #527b86; background: #1d2c40; }
+.ark-guide-topics summary {
+  list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 10px 14px; cursor: pointer; color: #f0f8fc; font: 600 17px/1.25 Outfit, Arial, sans-serif;
+}
+.ark-guide-topics summary::-webkit-details-marker { display: none; }
+.ark-guide-topics summary::after {
+  content: ''; flex: 0 0 7px; height: 7px; margin-right: 4px; border: solid #a0ded3;
+  border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg);
+}
+.ark-guide-topics details[open] summary { background: #284355; color: #c3f5e9; }
+.ark-guide-topics details[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.ark-guide-topics summary:hover { background: #2a4057; }
+.ark-guide :is(summary, button, a):focus-visible { outline: 2px solid #9de7d3; outline-offset: -3px; }
+.ark-guide-detail { padding: 10px 14px 12px; color: #d7e5ef; font: inherit; }
+.ark-guide-detail p { margin: 0; }
+.ark-guide-detail p + p { margin-top: 6px; }
+.ark-guide-content .ark-study-note { margin: 22px 0 0; }
+.ark-guide-footer {
+  display: flex; justify-content: flex-end; padding: 12px 24px 14px;
+  border-top: 1px solid #455e72; background: #162538;
+}
+.ark-generate-link {
+  display: inline-flex; align-items: center; gap: 12px; padding: 8px 13px;
+  border: 1px solid #9adecf; border-radius: 8px; background: #7bc9bd; color: #153136;
+  text-decoration: none; font: 700 15px/1.2 Outfit, Arial, sans-serif;
+}
+.ark-generate-link:hover { background: #9adecf; }
+@media (max-width: 520px) {
+  #ark960-guide.ark-guide { font-size: 14px; line-height: 1.4; }
+  #ark960-guide.ark-guide h2 { font-size: 24px; }
+  .ark-guide .ark-guide-head, .ark-guide-content, .ark-guide-footer { padding-inline: 14px; }
+  .ark-guide .ark-guide-head { padding-block: 10px; }
+  .ark-guide-content { padding-block: 12px; }
+  .ark-guide-content > p { margin-bottom: 16px; }
+  .ark-guide-content .ark-study-note { margin: 16px 0 0; }
+  .ark-guide-topics summary { padding-block: 8px; font-size: 15px; }
+  .ark-guide-footer { padding-block: 9px; }
+}
+@media (max-height: 720px) {
+  .ark-guide .ark-guide-head { padding-block: 9px; }
+  .ark-guide-content { padding-block: 10px; }
+  .ark-guide-content > p { margin-bottom: 16px; }
+  .ark-guide-content .ark-study-note { margin: 16px 0 0; }
+  .ark-guide-topics { gap: 5px; }
+  .ark-guide-topics summary { padding-block: 7px; }
+  .ark-guide-detail { padding-block: 8px; }
+  .ark-guide-footer { padding-block: 8px; }
+}
+#ark960-guide .ark-guide-head form { display: block; margin: 0; }
+#ark960-guide .ark-guide-head { box-sizing: border-box !important; height: 107px !important; min-height: 107px !important; padding: 15px 24px !important; align-items: center; }
+#ark960-guide .ark-guide-head form { align-self: flex-start; margin: 0 !important; }

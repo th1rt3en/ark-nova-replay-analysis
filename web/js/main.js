@@ -106,7 +106,7 @@ function pickMaps() {
   if (seat === null || seat === undefined) return null;
   const mv = (S.replay.map_views || {})[S.play.mapPick];
   const out = [null, null];
-  out[seat] = mv || null;
+  out[seat] = mv && S.play.study ? { ...mv, placement_bonuses: [], special_hexes: (mv.special_hexes || []).filter((h) => h.kind !== 'hollywood_h') } : mv || null;          // (Ark960: the bonuses are placed at random after the choice: only the terrain is shown)
   return out;
 }
 export function render() {
@@ -238,7 +238,7 @@ function init() {
     if (e.key === 'm' || e.key === 'M') { e.preventDefault(); toggleMute(); return; }          // (M: sound off / back to the volume it had, settings.js `toggleMute`)
     if ((e.key === 'q' || e.key === 'Q') && tabbedLayout()) { e.preventDefault(); zooStep(e.shiftKey ? -1 : 1); return; }          // (Q / Shift + Q: the other player board, only while the boards are Tabbed; the arrows on the board's name tab do the same, `zooStep`)
     const keys = { ArrowLeft: () => stepBy(-1), ArrowRight: () => stepBy(1), ' ': () => { document.activeElement?.blur?.(); setPlaying(!S.timer); }, Home: () => goHome(), h: () => toggleDock(), H: () => toggleDock(), End: () => go(S.replay.steps.length - 1, 99) };
-    if (S.results && !PLAY && !SANDBOX && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) keys[e.key] = () => { if (!!S.gsGraph === (e.key === 'ArrowDown')) return; S.gsGraph = e.key === 'ArrowDown'; syncResults(); };       // (on the game stats: ↑ Table, ↓ Graph; the key of the view that is already open does nothing, no redraw)
+    if (S.results && !SANDBOX && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) keys[e.key] = () => { if (!!S.gsGraph === (e.key === 'ArrowDown')) return; S.gsGraph = e.key === 'ArrowDown'; syncResults(); };       // (on the game stats: ↑ Table, ↓ Graph; the key of the view that is already open does nothing, no redraw)
     if (FORK && e.key === ' ') return;                                  // (no autoplay in a fork / sandbox / live game: Space must keep pressing the focused button)
     if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
   });
@@ -321,7 +321,7 @@ let loadProgress = null;                                                 // (the
 function boot() {
   fitScale();
 
-  if (!SANDBOX && !PLAY && !MINIGAME && !/^(E\d+|\d+)$/.test(table || '')) { location.replace('/'); return; }
+  if (!SANDBOX && !PLAY && !MINIGAME && !/^(E\d+|p\d{10,}|\d+)$/.test(table || '')) { location.replace('/'); return; }
   loadProgress = !SANDBOX && !PLAY && !MINIGAME && window.Progress && $('loading')
     ? Progress.start($('loading'), { key: FORK ? 'fork' : 'replay', title: FORK ? 'Loading the fork' : 'Loading the table and its log', expected: FORK ? 5000 : 9000,
                                      stages: [[0, 'Looking up the table'], [0.08, 'Reading the log'], [0.25, 'Replaying the game with the engine'], [0.8, 'Building the steps']] })

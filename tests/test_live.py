@@ -222,3 +222,10 @@ def test_association_is_greyed_out_when_no_worker_is_left():
     assert not any(a.kind == "choose_action_card" and a.args["type"] == "association" for a in acts)
     assert any(a.kind == "skip_action" and a.args.get("type") == "association" for a in acts)
     assert "association" not in ((step_options(s) or {}).get("cards") or {})
+
+
+def test_the_counter_numbers_each_day_on_its_own():
+    k = FakeKeeper()
+    assert [k.next_number("261220") for _ in range(3)] == [1, 2, 3]
+    assert k.next_number("261221") == 1 and k.next_number("261220") == 4
+    assert k.next_number() == 1                                          # the old counter (E ids) is separate

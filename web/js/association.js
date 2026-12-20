@@ -214,7 +214,7 @@ function bonusFill(g, bn, x, y, h) {
 // the 3rd partner zoo, the map's conservation on the 4th partner zoo / 3rd university, map 12's binder on the 2nd university, a custom map's own bonuses.
 export function slotBonusTag(map, key, size = 26) {
   const [kind, num] = key.split('_'), n = +num, custom = map.custom_association, bonuses = map.association_bonuses || {};
-  const sets = map.upgrade_sets || UPGRADE_SETS[map.id];
+  const plan = assocPlan(map), slotKind = plan.slots[kind] && plan.slots[kind][n];
   let name = null, value = 0, tip = '', bn = null, binder = false;
   if (custom) {
     bn = (kind === 'partner' ? custom.partner_zoos : custom.universities)[n - 1];
@@ -223,8 +223,9 @@ export function slotBonusTag(map, key, size = 26) {
   } else if (kind === 'partner' && n === 3) { name = 'Worker'; tip = 'hire a worker'; }
   else if (kind === 'partner' && n === 4 && bonuses.partner4) { name = 'conservation'; value = bonuses.partner4; tip = value + ' conservation'; }
   else if (kind === 'university' && n === 3 && bonuses.university3) { name = 'conservation'; value = bonuses.university3; tip = value + ' conservation'; }
-  else if (kind === 'university' && n === 2 && map.id === '12') { binder = true; tip = 'cover a binder'; }
-  else if (n === 2 && !sets) { name = 'upgrade-card'; tip = 'upgrade an action card'; }
+  else if (slotKind === 'binder' || (!map.assoc && kind === 'university' && n === 2 && map.id === '12')) { binder = true; tip = 'cover a binder'; }
+  else if (slotKind === 'upgrade') { name = 'upgrade-card'; tip = 'upgrade an action card'; }
+  else if (slotKind === 'extra-shift') { name = 'bonus-extra-shift'; tip = 'Extra Shift'; }
   else return null;
   const t = hdPentagonSvg(name || '-', size);
   if (bn) bonusFill(t, bn, 40, 41, 50);
@@ -241,15 +242,16 @@ export function slotBonusTag(map, key, size = 26) {
 // `extra-shift` / `conservation` (map 11's second and third set), the colour is the one of the strip's lines. Empty when the map has no sets.
 export const SET_COLORS = ['#b98a34', '#3b8190', '#a2597f'];
 export function upgradeSetItems(map) {
-  const sets = map.upgrade_sets || UPGRADE_SETS[map.id];
-  if (!sets) return [];
-  const items = sets.map((n) => ({ n, kind: 'upgrade' }));
-  if (map.id === '11') items.push({ n: 2, kind: 'extra-shift' }, { n: 3, kind: 'conservation' });
-  return items.map((it) => ({ ...it, color: SET_COLORS[it.n - 1] }));
+  return assocPlan(map).sets.map((it) => ({ ...it, color: SET_COLORS[it.n - 1] }));
 }
 // the pentagon of one set's bonus for its line in the bar, `size` px high (same look as the slot tags)
 export function setBonusTag(kind, size = 20) {
-  const t = hdPentagonSvg(kind === 'upgrade' ? 'upgrade-card' : kind === 'extra-shift' ? 'bonus-extra-shift' : 'conservation', size);
+  let t;
+  if (kind === 'binder') {                                                         // the binder is no placement bonus: its plain icon, no pentagon
+    const k = size / 80;
+    t = svg('svg', { viewBox: '-4 -4 88 94', width: 88 * k, height: 94 * k, overflow: 'visible' });
+    t.append(binderSvg(40, 40, 80 / 76));
+  } else t = hdPentagonSvg(kind === 'upgrade' ? 'upgrade-card' : kind === 'extra-shift' ? 'bonus-extra-shift' : 'conservation', size);
   if (kind === 'conservation') {
     const x = svg('text', { x: 40, y: 55.5, 'text-anchor': 'middle', class: 'bonus-number dk conservation', style: 'font-size:36px', 'pointer-events': 'none' });
     x.textContent = '1'; x.setAttribute('transform', shieldNumberTransform()); t.append(x);
@@ -392,7 +394,22 @@ for (let n = 1; n <= 3; n++) STRIP.university[n] = STRIP_BOX2 + (3 - n) * STRIP_
 export const SLOT_SIZE = { partner: [253, 198], university: [248, 175] };         // the silhouettes of the slots; a university has the proportions of its token (119 x 84)
 const CONS_GROW = GROW.conservation;          // the shield on the strip's raster pentagons (the HD ones grow in bonusart.js `nudged`)
 const UPGRADE_SETS = { '12': [1, 2], T1: [1, 2], '11': [1] };
-export const stripUnits = (map) => (map.upgrade_sets || UPGRADE_SETS[map.id] ? 507 : 351);          // the width of the strip's view box: 78 units on each side for the lines and bigger pentagons of the upgrade sets
+const EFFECT_KIND = { upgrade: 'upgrade', extra_shift: 'extra-shift', conservation: 'conservation', binder: 'binder' };
+// Where the zoo map's bonuses are: { slots: { partner: { n: kind }, university: { n: kind } }, sets: [{ n, kind }] } with kind `upgrade` / `extra-shift` / `conservation`. `slots` = a bonus on one space (the upgrade
+// on the 2nd partner zoo and the 2nd university of most maps), `sets` = a bonus of the n-th partner zoo + university pair (a line joins the two). An Ark960 game draws them (`map.assoc`, from the engine's
+// `PlayerState.ark960`); else the map's own: maps 12 and T1 have the upgrades on the first two pairs, map 11 the upgrade on the first pair, the Extra Shift on the second, 1 conservation on the third.
+export function assocPlan(map) {
+  if (map.assoc) {
+    const a = map.assoc, one = (row) => Object.fromEntries(Object.entries(row || {}).map(([n, e]) => [+n, EFFECT_KIND[e]]));
+    return { slots: { partner: one(a.partner), university: one(a.university) }, sets: Object.entries(a.sets || {}).map(([n, e]) => ({ n: +n, kind: EFFECT_KIND[e] })).sort((x, y) => x.n - y.n || x.kind.localeCompare(y.kind)) };
+  }
+  const sets = map.upgrade_sets || UPGRADE_SETS[map.id];
+  if (!sets) return { slots: { partner: { 2: 'upgrade' }, university: { 2: 'upgrade' } }, sets: [] };
+  const items = sets.map((n) => ({ n, kind: 'upgrade' }));
+  if (map.id === '11') items.push({ n: 2, kind: 'extra-shift' }, { n: 3, kind: 'conservation' });
+  return { slots: { partner: {}, university: {} }, sets: items };
+}
+export const stripUnits = (map) => (assocPlan(map).sets.length ? 507 : 351);          // the width of the strip's view box: 78 units on each side for the lines and bigger pentagons of the upgrade sets
 
 // the look of the strip (the bonus pentagons have an ink edge and a hard shadow like the zoo panels)
 const ST = { paper: '#ede5d3', grid: 'rgba(0,0,0,.07)', pink: '#dbadc8', blue: '#93d4e7', blue2: '#92d2e8', frame: '#000', frameW: 8, shadow: 0, plaque: ['#000', .20], dark: ['#000', .17], uni: ['#000', .30], hex: '#F2E23D', hexLine: '#17262B', hexW: 3.1, hexShadow: 3.2, hexSheen: 0 };
@@ -465,7 +482,7 @@ export function associationStrip(p, map, seat) {
   } else {
     consInHex(175, STRIP.partner[4], bonuses.partner4, '4th partner zoo: ' + bonuses.partner4 + ' conservation');
     consInHex(175, STRIP.university[3], bonuses.university3, '3rd university: ' + bonuses.university3 + ' conservation');
-    if (map.id === '12') {                                                  // map 12 (AI): the 2nd university covers a binder (hides an action strength)
+    if (map.id === '12' && !map.assoc) {                                    // map 12 (AI): the 2nd university covers a binder (hides an action strength); an Ark960 game draws its place (the slots / sets below)
       const g = svg('g', { class: 'binderbonus' }); g.append(binderSvg(175, STRIP.university[2] + 16, 1.45)); s.append(g);
     }
   }
@@ -480,15 +497,20 @@ export function associationStrip(p, map, seat) {
   const putUpgrade = (cx, cy, h, tip) => {                                        // the action card upgrade sits on a yellow pentagon like the other bonuses
     hdHex(cx, cy, 'upgrade-card', h, tip, 'upgradebonus');
   };
-  const sets = map.upgrade_sets || UPGRADE_SETS[map.id];                          // (the map editor gives the sets itself)
-  if (!sets) {
-    putUpgrade(175, STRIP.partner[2], BONUS_H, 'Upgrade an action card (2nd partner zoo)');
-    putUpgrade(175, STRIP.university[2], BONUS_H, 'Upgrade an action card (2nd university)');
-  } else {
-    const items = sets.map((n, i) => ({ n, kind: 'upgrade', side: i % 2 === 0 ? 1 : -1 }));                      // the first set on the left margin, the second on the right
+  const plan = assocPlan(map);                                                    // (the map editor gives the sets itself; an Ark960 game draws the places)
+  for (const kind of ['partner', 'university']) {
+    for (const [n, what] of Object.entries(plan.slots[kind])) {
+      const label = kind === 'partner' ? 'partner zoo' : 'university';
+      if (what === 'binder') { const g = svg('g', { class: 'binderbonus' }); g.append(binderSvg(175, STRIP[kind][n] + 16, 1.45)); s.append(g); }
+      else if (what === 'extra-shift') hdHex(175, STRIP[kind][n], 'bonus-extra-shift', BONUS_H, 'Extra Shift (' + n + 'nd ' + label + ')', 'extrashiftbonus');
+      else putUpgrade(175, STRIP[kind][n], BONUS_H, 'Upgrade an action card (' + n + 'nd ' + label + ')');
+    }
+  }
+  if (plan.sets.length) {
+    let up = 0;                                                                  // (the first set of upgrades on the left margin, the second on the right)
     // map 11 (Caves): the second set (2 partner zoos + 2 universities) gives an Extra Shift (the Extra Shift tile), the third one 1 conservation. The sets overlap, so the lines cross once: the
     // third one bulges further out on the left
-    if (map.id === '11') items.push({ n: 2, kind: 'extra-shift', side: -1 }, { n: 3, kind: 'conservation', side: 1, outer: true });
+    const items = plan.sets.map((it) => (it.kind === 'upgrade' ? { ...it, side: up++ % 2 === 0 ? 1 : -1 } : it.kind === 'extra-shift' ? { ...it, side: -1 } : { ...it, side: 1, outer: true }));
     items.forEach(({ n, kind, side, outer }) => {
       const ex = side === 1 ? 15 : 351 - 15, cx = side === 1 ? (outer ? -80 : -50) : 351 + 50, PH = 118;          // the ends lie in the margin, clear of the frame of the zoo / university region (x 24 .. 327)
       const y1 = STRIP.partner[n], y2 = STRIP.university[n];
@@ -502,6 +524,7 @@ export function associationStrip(p, map, seat) {
       else if (kind === 'extra-shift') {                                                  // the Extra Shift tile of the icon sheet (its own pentagon), the one of the Worker hex of map 11
         hdHex(mx, my, 'bonus-extra-shift', PH, 'Extra Shift for the second set: a 2nd partner zoo and a 2nd university', 'extrashiftbonus');
       }
+      else if (kind === 'binder') { const g = svg('g', { class: 'binderbonus' }); g.append(binderSvg(mx, my, PH / 76)); s.append(g); }          // (cover a binder for the second set; no pentagon: it is not a placement bonus)
       else putUpgrade(mx, my, PH, 'Upgrade an action card (set ' + n + ': a partner zoo and a university)');
     });
   }

@@ -76,6 +76,14 @@ def map_bonus(map_id: str, key: str) -> int:
     return int(v)
 
 
+def bonus_of(p, key: str) -> int:
+    """`map_bonus` for a player: an Ark960 game draws the conservation points of the 4th partner zoo, the 3rd university and the last worker (`PlayerState.ark960["assoc"]`)."""
+    a = (p.ark960 or {}).get("assoc")
+    if a and key in a:
+        return int(a[key])
+    return map_bonus(p.map_id, key)
+
+
 # ---- setup ---------------------------------------------------------------------------------------------------------------------
 
 def initial_board(marine_worlds: bool) -> list:
@@ -631,6 +639,10 @@ def space_bonuses(state, p, kind: str, k: int) -> None:
             else:
                 bonuses.apply_bonus(state, p.seat, {t: v}, origin="association")
         return
+    a = (p.ark960 or {}).get("assoc")
+    if a:                                                      # Ark960: the upgrades and the points were drawn (ark960.draw_association)
+        _drawn_space_bonuses(state, p, a, kind, k, old_p, old_u, n_p, n_u)
+        return
     if p.map_id not in SET_MAPS:
         if k == 2:
             bonuses.defer(state, dict(upgrade, source=f"second {kind}"))
@@ -649,6 +661,37 @@ def space_bonuses(state, p, kind: str, k: int) -> None:
             _space_pay(state, p, "4th Partner zoo", "conservation", map_bonus(p.map_id, "partner4"))
     elif k == 3:
         _space_pay(state, p, "3rd University", "conservation", map_bonus(p.map_id, "university3"))
+
+
+def _fire(state, p, effect: str, label: str) -> None:
+    """One drawn bonus of a space or a set: an action card upgrade, map 11's Extra Shift (optional: the worker taken back) or 1 conservation."""
+    if effect == "upgrade":
+        bonuses.defer(state, {"kind": "upgrade", "player": p.seat, "optional": False, "source": label})
+    elif effect == "extra_shift":
+        bonuses.defer(state, {"kind": "extra_shift", "source": "map11", "optional": True, "player": p.seat})
+    elif effect == "conservation":
+        _space_pay(state, p, label, "conservation", 1)
+    # "binder" (map 12): nothing to pay, map_rules.conceal_markers counts it
+
+
+def _drawn_space_bonuses(state, p, a: dict, kind: str, k: int, old_p: int, old_u: int, n_p: int, n_u: int) -> None:
+    """`space_bonuses` of an Ark960 game: a bonus on one space (`a[kind][k]`) when its tile is placed, a bonus of a set (`a["sets"][n]`) when the n-th pair is complete; the 3rd partner zoo hires a
+    worker, the 4th partner zoo and the 3rd university pay their drawn points."""
+    eff = (a.get(kind) or {}).get(str(k))
+    if eff:
+        _fire(state, p, eff, f"{_ordinal(k)} {kind}")
+    old_min, new_min = min(old_p, old_u), min(n_p, n_u)
+    if new_min > old_min:
+        eff = (a.get("sets") or {}).get(str(new_min))
+        if eff:
+            _fire(state, p, eff, f"set {new_min}" if eff != "conservation" else f"{_ordinal(new_min)} {'Partner zoo' if kind == 'partner' else 'University'}")
+    if kind == "partner":
+        if k == 3:
+            _space_pay(state, p, "3rd Partner zoo", worker=True)
+        elif k == 4:
+            _space_pay(state, p, "4th Partner zoo", "conservation", bonus_of(p, "partner4"))
+    elif k == 3:
+        _space_pay(state, p, "3rd University", "conservation", bonus_of(p, "university3"))
 
 
 def put_in_play(state, p, key: str, card: dict) -> list:

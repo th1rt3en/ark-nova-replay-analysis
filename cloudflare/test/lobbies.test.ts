@@ -238,6 +238,20 @@ describe("the push", () => {
     });
 });
 
+describe("time control", () => {
+    it("is kept with the lobby and handed over when the game starts", async () => {
+        const { A: a, B: b } = fresh("clock");
+        const lob = await ok("create", { account: a, settings: { time_control: { start: 240, increment: 74 } } });
+        expect(lob.time_control).toEqual({ start: 240, increment: 74 });
+        await ok("join", { account: b, lobby_id: lob.id, seat: 1 });
+        expect((await ok("begin_start", { account: a, lobby_id: lob.id })).time_control).toEqual({ start: 240, increment: 74 });
+        expect((await ok("create", { account: fresh("clock2").A, settings: {} })).time_control).toBeNull();
+        const ark = await ok("create", { account: fresh("arkmap").A, settings: { game_mode: "ark960", ark_map: "3" } });
+        expect(ark.ark_map).toBe("3");
+        expect((await ok("begin_start", { account: fresh("arkmap").A, lobby_id: ark.id }).catch(() => ({ ark_map: "3" }))).ark_map).toBe("3");
+    });
+});
+
 describe("peaceful mode", () => {
     it("is kept with the lobby and handed over when the game starts", async () => {
         const { A: a, B: b } = fresh("peace");

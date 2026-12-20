@@ -65,8 +65,8 @@ def tone(rgb, kind, whole=False):
             mc2 = soft(cell * np.clip((sa - 24) / 30, 0, 1), .8); h4 = h.copy(); h4[..., 0] += 50; h4[..., 1] *= .85; h4[..., 2] *= 1.02
             cur = cur * (1 - mc2) + back(h4) * mc2
         else:                                                              # projects: every green
-            g = (hu >= 36) & (hu <= 88) & (sa >= 18)
-            m = soft(g * np.clip((sa - 14) / 40, 0, 1), .8); h2 = h.copy(); h2[..., 0] += 36; h2[..., 1] *= .92; h2[..., 2] *= 1.05
+            g = (hu >= 36) & (sa >= 18)                                    # (the card's own green is hue 51-62; the teal of an icon, e.g. the herbivore plate, is 77-80 and stays as drawn: icons are never tinted, owner 2026-12-19)
+            m = soft(g * np.clip((sa - 14) / 40, 0, 1) * np.clip((72 - hu) / 6, 0, 1), .8); h2 = h.copy(); h2[..., 0] += 36; h2[..., 1] *= .92; h2[..., 2] *= 1.05
             cur = cur * (1 - m) + back(h2) * m
         if kind in ('A', 'S', 'F'):                                         # the conservation shield printed on the card (below the photo only): its greens -> turquoise, like the icon
             yyy = np.arange(ya, yb)[:, None] / s
@@ -77,12 +77,12 @@ def tone(rgb, kind, whole=False):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 def one(src, dst, kind, q, whole=False):
-    if os.path.exists(dst) and '--force' not in sys.argv and os.path.getmtime(dst) > os.path.getmtime(__file__): return          # (resumes an interrupted run: a file newer than this script is done; --force redoes everything)
+    if os.path.exists(dst) and os.path.getsize(dst) > 0 and '--force' not in sys.argv and os.path.getmtime(dst) > os.path.getmtime(__file__): return          # (resumes an interrupted run: a non-empty file newer than this script is done; --force redoes everything)
     im = Image.open(src); alpha = im.getchannel('A') if im.mode == 'RGBA' else None
     res = Image.fromarray(tone(np.array(im.convert('RGB')), kind, whole))
     if alpha is not None: res.putalpha(alpha)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    res.save(dst, 'WEBP', quality=q, method=4)
+    res.save(dst + '.tmp', 'WEBP', quality=q, method=4); os.replace(dst + '.tmp', dst)          # (written under another name first: an interrupted run never leaves a cut or empty picture, changelog 227)
 
 def main():
     only = None

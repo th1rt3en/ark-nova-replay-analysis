@@ -8,7 +8,7 @@
 
 :root{
   --ink:#17262B; --cream:#FFF7E6; --paper:#FFF3DA; --mute:#5E5446; --sand:#EFCB8E;
-  --replay:#1D8AA1; --custom:#E9662A; --sandbox:#E0A02A; --mini:#8058C4; --editor:#3E9A55;
+  --replay:#1D8AA1; --custom:#2B8574; --sandbox:#E0A02A; --mini:#8058C4; --editor:#E9662A;
   color-scheme:light;
 }
 body.parkmap a{color:inherit}

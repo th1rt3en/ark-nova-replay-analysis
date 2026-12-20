@@ -2,7 +2,7 @@
 import { $, el, title } from './util.js';
 import { FORK, MINIGAME, PLAY, S, SANDBOX } from './state.js';
 import { pic } from './icons.js';
-import { afterMark, forkCardChoosable, forkSingleSelect, markLimit } from './action-bar.js';
+import { afterMark, forkCardChoosable, forkSingleSelect, initKeep, markLimit } from './action-bar.js';
 import { snakeSafe } from './nosnake.js';
 import { sponsorStatRows } from './sponsor-stats.js';
 import { discounted, priceBadge, priceSrc, withPrice } from './price.js';
@@ -340,13 +340,14 @@ function refan(row) {                                                // the card
   if (!row.style.getPropertyValue('--n')) return;
   cards.forEach((c, i) => c.style.setProperty('--i', (i - (cards.length - 1) / 2).toFixed(1)));       // (the held card turns with its slot; dragRow keeps the grabbed point still)
 }
+const dimClass = (dimmed, k) => { const d = dimmed && dimmed(k); return !d ? '' : ' ' + (typeof d === 'string' ? d : 'dim'); };      // (`dimmed` says true = greyed out, or the class names to give the card: the levels of a reveal, dock.js revealDim)
 export function cardRow(rawKeys, cls, emptyText, zone, dimmed, markable) {
   const row = el('div', 'cards' + (cls ? ' ' + cls : ''));
   const keys = markable ? orderedKeys(zone, rawKeys) : rawKeys;
   if (!keys.length) row.append(el('span', 'empty', emptyText === '' ? '\u00a0' : emptyText || 'none')); // '' = no text (an empty hand), the space keeps the row's height
   const z = zone ? zoneNew(zone, keys) : null;
   const zs = /^(\d+):(hand|stored)$/.exec(zone || ''), pseat = zs ? +zs[1] : undefined;            // (the cards of a hand / storage show the price after their owner's discounts)
-  const items = keys.map((k, i) => (k ? card(k, (z && !quiet && z.isNew(k) ? 'card-new' : '') + (dimmed && dimmed(k) ? ' dim' : ''), pseat) : el('div', 'card')));
+  const items = keys.map((k, i) => (k ? card(k, (z && !quiet && z.isNew(k) ? 'card-new' : '') + dimClass(dimmed, k), pseat) : el('div', 'card')));
   keys.forEach((k, i) => { if (k) items[i].dataset.key = k; });
   if (z && !quiet) for (const g of z.gone) items.splice(Math.min(g.index, items.length), 0, ghost(g.key));
   if (markable) {
@@ -372,8 +373,11 @@ export function cardRow(rawKeys, cls, emptyText, zone, dimmed, markable) {
         if (FORK && !cardMarks.has(mark) && !forkCardChoosable(node.dataset.key)) return;              // (fork, sandbox, live play: only for a decision; the free highlight is the replay's)
         if (cardMarks.has(mark)) cardMarks.delete(mark);
         else {
-          const lim = FORK ? markLimit() : null;
-          if (lim !== null) {                                                                          // Sunbathing: at most `lim` cards, the earliest selection makes room (a Set keeps the order of the clicks)
+          const lim = FORK ? markLimit() : null, ik = FORK ? initKeep(zone) : null;
+          if (ik !== null) {                                                                           // the starting hand: at most the cards to keep, the earliest selection makes room
+            const held = [...cardMarks].filter((x) => x.startsWith(zone + '#'));
+            while (held.length >= ik) cardMarks.delete(held.shift());
+          } else if (lim !== null) {                                                                          // Sunbathing: at most `lim` cards, the earliest selection makes room (a Set keeps the order of the clicks)
             const held = [...cardMarks].filter((x) => /:hand#|^display#/.test(x));
             while (held.length >= lim) cardMarks.delete(held.shift());
           } else if (FORK && forkSingleSelect()) for (const x of [...cardMarks]) if ((S.unstoreMode === null ? /:hand#|^display#|:stored#/ : /:hand#|^display#/).test(x)) cardMarks.delete(x);        // a card to play: the new choice replaces the old one

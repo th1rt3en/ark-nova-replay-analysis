@@ -1,6 +1,7 @@
 """Replaying a recorded live game without the engine (docs/live_game_plan.md 9.3)."""
 import gzip
 import json
+import re
 import random
 import subprocess
 import sys
@@ -128,10 +129,11 @@ def test_a_record_of_every_viewer_format_still_opens():
 
 def test_the_replay_route_and_the_lookup_of_a_live_table():
     record, final, (client, game_id, service) = _recorded_game(60)
+    assert re.fullmatch(r"p\d{6}\d{4,}", game_id) and record["game_id"] == game_id
     r = client.get(f"/api/tables/{game_id}/replay")
     assert r.status_code == 200 and len(r.json()["steps"]) > 10 and r.json()["steps"][0]["index"] == 0
     assert client.get(f"/api/lookup?q={game_id}").json() == {"status": "ready", "table_id": game_id, "next": f"/observation-tower?table={game_id}"}
-    assert client.get("/api/lookup?q=e" + game_id[1:]).json()["status"] == "ready"
+    assert client.get("/api/lookup?q=" + game_id[0].upper() + game_id[1:]).json()["status"] == "ready"
     assert client.get("/api/tables/E4242/replay").status_code == 404 and client.get("/api/lookup?q=E4242").status_code == 404
     running_id, players = _start(client)
     _join_both(client, running_id, players)

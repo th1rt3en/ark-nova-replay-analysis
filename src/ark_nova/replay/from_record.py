@@ -40,7 +40,8 @@ def replay_from_record(record: dict, table_id: str | None = None) -> dict:
         raise RecordError(f"this record has the viewer format {version!r}, which this version cannot read")
     names = record.get("names") or []
     players = [{"seat": i, "id": str((record.get("player_ids") or ["1", "2"])[i]), "name": names[i] if i < len(names) and names[i] else f"Player {i + 1}",
-                "color": (viewer.get("colors") or [None, None])[i]} for i in (0, 1)]
+                "color": (viewer.get("colors") or [None, None])[i],
+                "thinking_time": round(record["think"]["ms"][i] / 1000) if (record.get("think") or {}).get("ms") else None} for i in (0, 1)]          # (seconds; a record made before it was kept has none)
     view = viewer["initial_view"]
     steps = unpack_prefix(record.get("prefix") or [])                                    # (an exported fork: the steps of the game up to the fork point come first)
     if steps:

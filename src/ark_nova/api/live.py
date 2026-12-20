@@ -10,7 +10,7 @@ from ark_nova.live.keeper import AlreadyExists, Forbidden, LiveError, NoSuchTabl
 from ark_nova.live.service import AbandonRefused, EngineStopped, GameCancelled, IllegalMove, LiveService, NotReplayable, NotStarted, Paused, RatedRefused
 
 MAX_BODY = 20_000
-GAME_ID = r"^E\d{1,9}$"
+GAME_ID = r"^(E\d{1,9}|p\d{10,})$"
 
 
 def _error(status: int, code: str, message: str, **extra) -> JSONResponse:
@@ -85,8 +85,13 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
 
     @app.get("/api/tables/E{number:int}/replay")
     async def recorded_replay(number: int):
-        """The replay of a recorded live game (`E12`): built from its record, not from a BGA log."""
+        """The replay of a recorded live game of the first kind (`E12`): built from its record, not from a BGA log."""
         return await run(service.recorded_replay, f"E{number}")
+
+    @app.get("/api/tables/p{number:int}/replay")
+    async def recorded_replay_by_day(number: int):
+        """The same for a table id of the new kind (`p2612200001`: the day and the number of the day)."""
+        return await run(service.recorded_replay, f"p{number}")
 
     @app.get("/api/live/options")
     async def live_options():
@@ -134,6 +139,10 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
         except LiveError as e:
             return _map(e)
         return await run(service.preview, game_id, token_of(request, body) or "", body["version"], body["action"])
+
+    @app.get("/api/games/{game_id}/elo")
+    async def end_elos(game_id: str):
+        return game_or_404(game_id) or await run(service.end_elos, game_id)
 
     @app.get("/api/games/{game_id}/result")
     async def outcome(game_id: str):
@@ -198,12 +207,13 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
         return JSONResponse(seat) if seat else _error(404, "no_seat", "This account has no seat in this game.")
 
     @app.get("/api/me/games")
-    async def my_games(request: Request):
+    async def my_games(request: Request, completed: bool = False):
         """The tables of the logged-in account (the way back to a table that was left without its link)."""
         account = await account_of(request)
         if account is None:
             return _error(401, "not_logged_in", "Log in to see your tables.")
-        return JSONResponse({"games": await run_in_threadpool(service.my_games, account)}, headers={"Cache-Control": "no-store"})
+        games = await run_in_threadpool(service.completed_games if completed else service.my_games, account)
+        return JSONResponse({"games": games}, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/games/{game_id}/abandon")
     async def abandon_state(game_id: str):
@@ -232,6 +242,23 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
         except LiveError as e:
             return _map(e)
         return await run(service.abandon_answer, game_id, token_of(request, body) or "", body["agree"])
+
+    @app.get("/api/games/{game_id}/stopclock")
+    async def stopclock_state(game_id: str):
+        return game_or_404(game_id) or await run(service.stopclock_status, game_id)
+
+    for _name, _fn in (("open", "stopclock_open"), ("confirm", "stopclock_confirm"), ("cancel", "stopclock_cancel"), ("resume", "stopclock_resume"), ("idle", "stopclock_idle")):
+        def _make(fn_name):
+            async def handler(game_id: str, request: Request):
+                if (bad := game_or_404(game_id)):
+                    return bad
+                try:
+                    body = await body_of(request)
+                except LiveError as e:
+                    return _map(e)
+                return await run(getattr(service, fn_name), game_id, token_of(request, body) or "")
+            return handler
+        app.post("/api/games/{game_id}/stopclock/" + _name)(_make(_fn))
 
     @app.post("/api/games/{game_id}/concede")
     async def concede(game_id: str, request: Request):

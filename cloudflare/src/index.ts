@@ -22,7 +22,7 @@ import { runStoreOp } from "./store";
 import { sendMail } from "./mail";
 import { rollover, tick, HOURLY } from "./cron";
 
-const TABLE_ID = /^E\d{1,9}$/;
+const TABLE_ID = /^(E\d{1,9}|p\d{6}\d{4,})$/;                    // E12 (the first tables) or p2612200001 (day + number of the day)
 const json = (data: unknown, status = 200): Response => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
 
 /** An internal call from Cloud Run may come gzipped (src/ark_nova/workerhttp.py: a body over 1 KB, e.g. a live move's step and views): a body that starts with the gzip
@@ -96,7 +96,12 @@ export default {
         if (m) {
             if (!(await verify(env.INTERNAL_SECRET, request, path))) return json({ status: "error", message: "forbidden" }, 403);
             const counter = env.COUNTER.get(env.COUNTER.idFromName("counter"));
-            if (m[1] === "next" && request.method === "POST") return json({ n: await counter.next() });
+            if (m[1] === "next" && request.method === "POST") {
+                const day = ((await request.json<{ day?: string }>().catch(() => ({}) as { day?: string })).day ?? "").toString();
+                if (day === "") return json({ n: await counter.next() });
+                if (!/^\d{6}$/.test(day)) return json({ status: "error", message: "send {day: YYMMDD}" }, 422);
+                return json({ n: await counter.nextOfDay(day) });
+            }
             if (m[1] === "ensure" && request.method === "POST") {
                 const n = Number((await request.json<{ n?: number }>().catch(() => ({}) as { n?: number })).n);
                 if (!Number.isInteger(n) || n < 0) return json({ status: "error", message: "send {n}" }, 422);

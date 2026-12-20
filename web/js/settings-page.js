@@ -1,34 +1,50 @@
-// [module] The account settings of the logged-in player (web/account-settings.html, owner 2026-12-18; it was the Account section and the deletion of the own profile):
-// the email, the password and Google (account-settings.js `mountSettings`), then the way to delete the account (POST /api/auth/delete).
-import { openAccountDialog } from './account.js';
+import { call, el } from './account.js';
 import { mountSettings } from './account-settings.js';
-const $ = (id) => document.getElementById(id);
-let mounted = false;
+import { mountPlayerColors } from './player-colors.js';
 
-async function draw() {
-  const me = await fetch('/api/auth/me', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (!me || !me.account) {
-    $('page').hidden = true; $('msg').hidden = false; $('msg').replaceChildren();
-    if (!me) { $('msg').textContent = 'Accounts are not available here.'; return; }
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'linkbtn'; b.textContent = 'Log in'; b.onclick = () => openAccountDialog('login');
-    $('msg').append(b, document.createTextNode(' to change your account settings.'));
-    mounted = false; return;
-  }
-  $('msg').hidden = true; $('page').hidden = false;
-  if (mounted) return;
-  mounted = true;
-  $('acctsettings').replaceChildren();
-  const s = await mountSettings($('acctsettings'));
-  $('acctbox').hidden = !s;
-  import('./timeslots.js').then(async (m) => { if (await m.mountTimesEditor($('times'))) $('timesbox').hidden = false; }).catch(() => {});          // (your default play times: the tournament scheduler, Thong 2026-12-18; it was on the own profile)
-  const noPassword = s && !s.has_password;                                         // an account made with Google confirms the deletion with its username
-  if (noPassword) { $('delpw').type = 'text'; $('delpw').placeholder = 'Type your username'; $('delpw').autocomplete = 'off'; $('delpw').ariaLabel = 'Your username'; }
-  $('delform').onsubmit = async (e) => {
-    e.preventDefault();
-    const r = await fetch('/api/auth/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(noPassword ? { confirm: $('delpw').value } : { password: $('delpw').value }) });
-    if (r.ok) { location.href = '/adventure-playground'; return; }
-    $('delmsg').textContent = (await r.json().catch(() => ({}))).message || 'The account could not be deleted.';
+export async function mountSettingsPanel(root, refresh) {
+  const accountBox = el('div', { className: 'account-fields' });
+  const accountSection = el('section', { className: 'panel-account' }, el('h3', {}, 'Account'), accountBox);
+  const settings = await mountSettings(accountBox, {
+    refresh,
+    returnTo: location.pathname + location.search + '#account-settings',
+  });
+  if (!settings) throw new Error('Account settings could not be loaded.');
+
+  const times = el('div', { className: 'account-scroll' });
+  const timesSection = el('section', { hidden: true, className: 'account-times' }, el('h3', {}, 'Tournaments: Playing times'), times);
+  const input = el('input', settings.has_password
+    ? { type: 'password', placeholder: 'Your password', autocomplete: 'current-password', required: true }
+    : { type: 'text', placeholder: 'Your username', autocomplete: 'off', required: true });
+  input.setAttribute('aria-label', input.placeholder);
+  const remove = el('button', { type: 'submit', className: 'account-danger-button' }, 'Delete my account');
+  const message = el('p', { className: 'acctmsg' });
+  message.setAttribute('role', 'alert');
+  const form = el('form', { className: 'delete-account' }, input, remove);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    remove.disabled = true;
+    message.textContent = '';
+    try {
+      await call('delete', settings.has_password ? { password: input.value } : { confirm: input.value });
+      location.href = '/adventure-playground';
+    } catch (error) {
+      message.textContent = error.message || 'The account could not be deleted.';
+      remove.disabled = false;
+    }
   };
+  const colors = el('div', {});
+  const colorsSection = el('section', { className: 'account-colors' }, el('h3', {}, 'Player colors'), colors);
+  root.replaceChildren(accountSection, colorsSection, timesSection,
+    el('section', { className: 'account-danger' },
+      el('h3', {}, 'Delete this account'),
+      el('p', { className: 'muted' }, 'Your name, email, password, Google link and sessions are removed and the account becomes “Deleted player”. Your rated games and their rating changes stay. This cannot be undone.'),
+      form, message));
+  mountPlayerColors(colors);
+  try {
+    const { mountTimesEditor } = await import('./timeslots.js');
+    timesSection.hidden = !(await mountTimesEditor(times));
+  } catch {
+    // Default play times are unavailable on hosts without tournament scheduling.
+  }
 }
-document.addEventListener('account-changed', () => draw());
-draw();

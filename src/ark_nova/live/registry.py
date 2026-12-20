@@ -67,6 +67,7 @@ def build_row(table_id: str, seq: int, kept: dict, event: dict, now: float | Non
 class Registry(Protocol):
     def append(self, row: dict) -> None: ...
     def latest(self, table_id: str) -> dict | None: ...
+    def latest_many(self, table_ids: list[str]) -> dict[str, dict]: ...
 
 
 class FakeRegistry:
@@ -90,6 +91,9 @@ class FakeRegistry:
             last["started_at"] = last.get("started_at") or max(started)
         return last
 
+    def latest_many(self, table_ids: list[str]) -> dict[str, dict]:
+        return {table_id: row for table_id in table_ids if (row := self.latest(table_id)) is not None}
+
 
 class BigQueryRegistry:
     def __init__(self, project: str = PROJECT, dataset: str = DATASET, client=None):
@@ -112,6 +116,13 @@ class BigQueryRegistry:
         job = self.client.query(q, job_config=self.bq.QueryJobConfig(query_parameters=[self.bq.ScalarQueryParameter("t", "STRING", table_id)]))
         rows = list(job.result())
         return dict(rows[0]) if rows else None
+
+    def latest_many(self, table_ids: list[str]) -> dict[str, dict]:
+        if not table_ids:
+            return {}
+        q = f"SELECT * FROM `{self.project}.{self.dataset}.{VIEW}` WHERE table_id IN UNNEST(@tables)"
+        options = self.bq.QueryJobConfig(query_parameters=[self.bq.ArrayQueryParameter("tables", "STRING", table_ids)])
+        return {row["table_id"]: dict(row) for row in self.client.query(q, job_config=options).result()}
 
     def ensure(self) -> None:
         """Create the dataset objects when they are missing (idempotent): the events table and the view."""

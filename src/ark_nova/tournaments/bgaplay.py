@@ -125,7 +125,7 @@ class BgaPlay:
         fix = {}
         for r in found:
             gid = str(r.get("game_id") or "")
-            if gid.startswith("E") and r.get("replay_url") and not r.get("result_url"):
+            if (gid.startswith("E") or gid.startswith("p")) and r.get("replay_url") and not r.get("result_url"):
                 fix[id(r)] = {**r, "result_url": f"/end?game={gid}"}
             elif gid in bga and logged is not None and gid not in logged:
                 fix[id(r)] = {**r, "replay_url": None}

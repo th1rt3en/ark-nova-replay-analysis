@@ -49,7 +49,7 @@ class Forbidden(LiveError):
 
 
 class Keeper(Protocol):
-    def next_number(self) -> int: ...
+    def next_number(self, day: str | None = None) -> int: ...
     def ensure_counter(self, n: int) -> int: ...
     def init(self, table_id: str, config: dict, engine_version: str, token_hashes: list[str], views: dict | None = None, snapshot: Any = None,
              registry_event: dict | None = None) -> int: ...
@@ -127,8 +127,8 @@ class HttpKeeper:
         return f"/internal/table/{table_id}{route}"
 
     # ---- the counter ----
-    def next_number(self) -> int:
-        return int(self._call("POST", "/internal/counter/next", {})["n"])
+    def next_number(self, day: str | None = None) -> int:
+        return int(self._call("POST", "/internal/counter/next", {"day": day} if day else {})["n"])
 
     def ensure_counter(self, n: int) -> int:
         return int(self._call("POST", "/internal/counter/ensure", {"n": n})["n"])

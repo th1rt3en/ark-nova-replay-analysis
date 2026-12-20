@@ -16,5 +16,3 @@
 .chatnote { margin: 0; color: #b3261e; font-size: .85rem; }
 .chatnote[hidden] { display: none; }
 .chatnote .linkbtn { background: none; border: 0; color: inherit; text-decoration: underline; cursor: var(--cur-hand); font: inherit; padding: 0; }
-#tabChat .badge { display: inline-block; min-width: 1.1em; padding: 0 .3em; margin-left: .3em; border-radius: 999px; background: #e9662a; color: #fff; font-size: .75em; line-height: 1.4; text-align: center; }
-#tabChat .badge[hidden] { display: none; }

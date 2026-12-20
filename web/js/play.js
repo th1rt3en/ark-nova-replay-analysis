@@ -2,7 +2,9 @@
 // legal actions and posts it. Also the clocks, the end of the game, abandoning by agreement, the turn alert and the game menu. State: `S.play` (state.js).
 import { stageBreaks } from './break-stages.js';
 import { passSteps, stopPass } from './bar-pass.js';
-import { $, el } from './util.js';
+import { $, el, seatText } from './util.js';
+import { labelNode } from './log-labels.js';
+import { shortDraw, stepText } from './frames.js';
 import { S, params } from './state.js';
 import { render } from './main.js';
 import { buildMoveList, go, goFree } from './playback.js';
@@ -13,12 +15,13 @@ import { sameDecision } from './live-choice.js';
 import { CHOICE_KEYS, parkChoice } from './park.js';          // (the keys: park.js)
 import { liveLineSteps, logLines } from './live-lines.js';
 import { mountChat } from './chat.js';
-import { chatTab } from './sidebar.js';
+import { chatWindow } from './chatwin.js';
 import { expandLagoonDeal, personStep } from './lagoon-deal.js';
 import { expandMapReveal, mapRevealLabels } from './map-reveal.js';
 import { showEngineEnd } from './endshow.js';
 import { castBoot, castersPushed } from './cast.js';
-import { drained, enqueue, flushOnLeave, localOn, localReady, pending, predict, setLocalOn, startEngine } from './localplay.js';
+import { autoFlag, initLive, setAbandon, setStop, updateLive } from './livecontrols.js';
+import { drained, enqueue, flushOnLeave, localOn, localReady, pending, predict, startEngine } from './localplay.js';
 
 const P = S.play;
 
@@ -45,26 +48,16 @@ function clockText(seat) {
   return (ms < 0 && s > 0 ? '-' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 export function tickClocks() {
-  for (const n of document.querySelectorAll('.clock[data-seat]')) {
+  for (const n of document.querySelectorAll('.livetime[data-seat]')) {
     const seat = +n.dataset.seat, ms = clockLeft(seat);
     n.textContent = clockText(seat);
     n.classList.toggle('running', !!(P.clock && P.clock.running[seat] && P.status === 'playing'));
     n.classList.toggle('low', ms !== null && ms < 30000);
-    n.classList.toggle('negative', ms !== null && ms < 0);
   }
   for (const n of document.querySelectorAll('.studyclock')) n.textContent = studyText();
   studyExpiry();
-  const claim = $('claimtime');                                              // the menu's button to win on overtime: enabled while the opponent's clock is not above zero
-  if (claim) claim.disabled = !(P.seat !== null && P.clock && clockLeft(1 - P.seat) <= 0);
-  const again = $('replaytime');
-  if (again) again.disabled = !(P.seat !== null && P.clock && clockLeft(1 - P.seat) <= 0);
-}
-export function clockBadge(seat) {
-  if (!P.clock) return null;
-  const b = el('span', 'clock', clockText(seat));
-  b.dataset.seat = String(seat);
-  b.title = 'Time left (' + (P.clock.mode === 'custom' ? 'custom' : P.clock.speed) + ' time control: ' + Math.round(P.clock.start / 60000 * 10) / 10 + ' min, +' + Math.round(P.clock.increment / 1000) + ' s per turn)';
-  return b;
+  updateLive();
+  autoFlag();
 }
 // ---- Ark960: the study time of the map before the draft ------------------------------------------------------------------------------------
 // The server says when the study time began (the moment both players had joined) and how long it is; the page counts down by itself. At zero a page asks the server to end it
@@ -92,10 +85,9 @@ function studyExpiry() {
 }
 export function studyBar(bar, act) {                                        // the bar while the viewer studies the map: the time left, and the button to say they are ready (or not any more)
   const ready = act.kind === 'study_unready';                               // (the legal action of a ready player is to take it back)
-  const them = S.replay.players[1 - act.player], theirs = ((S.replay.steps[S.step].state.study || {}).ready || [])[1 - act.player];
   bar.hidden = false;
   bar.replaceChildren(el('b', '', 'Study your map. Time left: '), Object.assign(el('b', 'studyclock'), { textContent: studyText() }),
-                      el('span', 'studystate', ' ' + (ready ? 'You are ready.' : '') + (them ? ' ' + them.name + (theirs ? ' is ready.' : ' is not ready yet.') : '') + ' '));
+                      el('span', 'studystate', ' ' + (ready ? 'You are ready.' : '') + ' '));          // (what the other player did stays unsaid)
   const ok = el('button', 'forkmove' + (ready ? '' : ' forkconfirm'), ready ? 'Not ready' : "I'm ready");
   ok.type = 'button'; ok.disabled = S.forkBusy; ok.title = ready ? 'Take your "ready" back' : 'The game starts as soon as both players are ready';
   ok.onclick = () => playFork(act);
@@ -134,7 +126,7 @@ export function playStep(p, index) {
 }
 export async function playLoad() {
   P.id = params.get('game');
-  if (!/^E\d+$/.test(P.id || '')) { location.replace('/play.html'); return null; }
+  if (!/^(E\d+|p\d{10,})$/.test(P.id || '')) { location.replace('/play.html'); return null; }
   P.token = window.PLAY_TOKEN || null;                                   // (play-page.js took it out of the address: #s= of the seat link, kept in localStorage)
   if (!P.token) {                                                      // a game between accounts: the seat belongs to the logged-in account, whose page asks the server for the key (kept in memory only)
     const mine = await fetch('/api/games/' + P.id + '/seat', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -149,10 +141,13 @@ export async function playLoad() {
   const state = await playApi('/state');
   if (!state.ok) throw new Error(state.body.message || 'the game could not be read');
   P.seat = setup.body.seat;
+  S.orient = P.seat === 1 ? 1 : 0;                                         // (a player always has their own map on the left / top, their info box above and their action card draft on the left; a spectator sees seat 0 first; pov.js `seatOrder`)
   P.version = state.body.version;
   P.seatState = state.body.seat_state || null;                             // (the moves the page can play itself from the first one on, localplay.js)
   P.status = state.body.status || setup.body.status;
   setAbandon(setup.body.abandon);
+  setStop(setup.body.stopclock);
+  P.concedeMin = setup.body.concede_min;
   setClock(setup.body.clock);
   setPaused(setup.body.paused);
   setStudy(setup.body.study);
@@ -184,6 +179,7 @@ async function fillGap(p) {
   if (P.filling) { if (!P.pendingPush || p.version > P.pendingPush.version) P.pendingPush = p; return; }
   P.filling = true;
   const from = P.version;
+  const passFrom = p.passFrom ?? S.replay.steps.length;                       // (the bar passes the filled-in lines too, not only the newest move's: owner 2026-12-20)
   let target = p, log = null;
   try {
     for (let tries = 0; tries < 3; tries++) {
@@ -204,8 +200,8 @@ async function fillGap(p) {
   P.filling = false;
   const next = P.pendingPush && P.pendingPush.version > target.version ? P.pendingPush : target;
   P.pendingPush = null;
-  if (next !== target) { pushLive({ ...target, gapFilled: true }); pushLive(next); }          // (a view newer still came during the last read: it gets a gap fill of its own)
-  else pushLive({ ...next, gapFilled: true });
+  if (next !== target) { pushLive({ ...target, gapFilled: true, passFrom }); pushLive({ ...next, passFrom }); }          // (a view newer still came during the last read: it gets a gap fill of its own)
+  else pushLive({ ...next, gapFilled: true, passFrom });
 }
 // What the viewer has selected for a decision (cards, draft picks, an open menu or mode, a building being placed). Going to another step clears it (playback.js `go`); in live
 // play the other player's move must not: when both decide at once (the initial discard, the draft, the discards of a break) the viewer keeps the selection as long as the new
@@ -245,12 +241,13 @@ export function pushLive(p) {
   S.forkBusy = false;
   if ((!S.replay.maps || S.replay.maps.length < 2) && p.view.players[0].map_id) {            // the maps have just been chosen: the page gets them (and the cards)
     playApi('/setup').then((r) => {
-      if (r.ok && r.body.maps.length) { Object.assign(S.replay, { maps: r.body.maps, map_names: r.body.map_names, map_images: r.body.map_images, map_views: r.body.map_views, cards: r.body.cards, base_projects: r.body.base_projects }); go(S.replay.steps.length - 1); }
+      if (r.ok && r.body.maps.length) { setStudy(r.body.study); Object.assign(S.replay, { maps: r.body.maps, map_names: r.body.map_names, map_images: r.body.map_images, map_views: r.body.map_views, cards: r.body.cards, base_projects: r.body.base_projects }); go(S.replay.steps.length - 1); }
     });
   }
-  const end = p.view && p.view.end;                                          // (the move that ends the game: the final scoring show first, then the end screen; endshow.js)
+  const end = p.view && p.view.end;
+  if (end) P.endInfo = end;                                                  // (the move that ends the game: the final scoring show first, then the end screen; endshow.js)
   const shown = !!end && showEngineEnd(S.replay.steps.length - 1, (i) => goFree(i), () => showGameEnd(end));
-  if (shown) { /* the show goes to the last step itself */ } else if (batch.length > 1 && mapSteps.length === 1) goFree(firstNew, 0, true); else if (keep) { go(S.replay.steps.length - 1); restoreChoice(choice); render(); } else { go(S.replay.steps.length - 1); if (!p.local && !p.own) passSteps(firstNew, S.replay.steps.length - 1); }          // (live play always follows the newest move: nobody can step back, so nobody is ever left on an older step; owner 2026-12-03, develop's `wasLast` is gone)
+  if (shown) { /* the show goes to the last step itself */ } else if (batch.length > 1 && mapSteps.length === 1) goFree(firstNew, 0, true); else if (keep) { go(S.replay.steps.length - 1); restoreChoice(choice); render(); } else { go(S.replay.steps.length - 1); passSteps(p.passFrom ?? firstNew, S.replay.steps.length - 1); }          // (every move's lines go through the bar, the player's own too, as before changelog 175; owner 2026-12-20. `passFrom`: a gap filled from the log starts at its first line, `fillGap`)          // (live play always follows the newest move: nobody can step back, so nobody is ever left on an older step; owner 2026-12-03, develop's `wasLast` is gone)
   if (end) { if (!shown) showGameEnd(end); }
   else playEndCheck();
   if (!hadMove && next.actions.length) turnAlert('It is your turn');                  // the turn has just passed to this player (not after the player's own move)
@@ -281,6 +278,7 @@ function adminPushed(m) {
 function playMessage(m) {
   if (m.type === 'admin') { adminPushed(m); return; }
   if (m.type === 'abandon') setAbandon(m, true);
+  else if (m.type === 'stopclock') setStop(m, true);
   else if (m.type === 'state') pushLive(m);
   else if (m.type === 'lobby') { (m.names || []).forEach((n, i) => { if (n) S.replay.players[i].name = n; }); if (m.status) P.status = m.status; playHeadline(); render(); if (P.status === 'playing') onStarted(); refreshElos(); }
   else if (m.type === 'status') { P.status = m.status; render(); playEndCheck(); if (P.status === 'playing') onStarted(); }
@@ -325,33 +323,38 @@ export async function playConnect() {
     if (r && r.ok && P.status === 'playing') {                            // (and the proposal to abandon, which a socket would push)
       const ab = await playApi('/abandon').catch(() => null);
       if (ab && ab.ok) { if (ab.body.status && ab.body.status !== P.status) { P.status = ab.body.status; render(); playEndCheck(); } else setAbandon(ab.body, true); }
+      const sc = await playApi('/stopclock').catch(() => null);
+      if (sc && sc.ok && P.status === 'playing') setStop(sc.body, true);
     }
     else if (r && r.status === 404) { clearInterval(P.poll); P.status = 'closed'; render(); playEndCheck(); }
     if (['finished', 'conceded', 'abandoned', 'closed'].includes(P.status)) clearInterval(P.poll);        // (over: nothing more to ask)
   }, 2000);
 }
 // ---- the end of the game ------------------------------------------------------------------------------------------------------------
-// The result and the statistics of the game slide in from the right in place of the player boards; a button switches between them and the final position.
+// The results table of the replays (results.js: Compare | Graph, the switch Final board | Game stats in the move bar) opens in place of the boards. The engine's numbers come
+// with the last view (`end.post_stats`, `end.map_stats`, live/projection.py), the thinking time the server measured (`end.think`, seconds, live/clock.py `think_advance`), the
+// Elo of the accounts from `/api/games/{id}/elo` (a rated game's new rating and its change once the wrap-up wrote them, else the account's rating). An abandoned game has none.
 function showGameEnd(end) {
-  if (P.endShown || !window.EndStats) return;
-  const names = [0, 1].map((i) => (S.replay.players[i] ? S.replay.players[i].name : 'Player ' + (i + 1)));
-  const conceded = end.conceded === 0 || end.conceded === 1;
-  const w = end.winner === 0 || end.winner === 1 ? end.winner : null;
-  try {
-    EndStats.render($('endstats'), { names, scores: end.scores || [], winner: end.winner, conceded: conceded ? end.conceded : null, status: end.abandoned ? 'abandoned' : conceded ? 'conceded' : 'finished', reason: end.reason, stats: end.stats, tieToSecond: !!P.tieToSecond || !!end.tieToSecond });
-  } catch (err) { console.error('end screen', err); return; }                // (not marked as shown: the next check draws it again)
+  if (P.endShown) return;
   P.endShown = true;
-  const bar = $('endbar');
-  bar.replaceChildren();
-  bar.append(el('b', '', end.abandoned ? 'Game abandoned: no winner.' : w === null ? 'Game over: a tie.' : 'Game over: ' + names[w] + ' wins ' + end.scores[w] + '-' + end.scores[1 - w] + '.'));
-  const sw = el('button', 'turnbtn confirm');
-  sw.type = 'button';
-  const paint = () => { sw.textContent = document.body.classList.contains('showstats') ? 'Show the final board' : 'Show the game statistics'; };
-  sw.onclick = () => { document.body.classList.toggle('showstats'); paint(); };
-  bar.append(sw);
-  const ab = $('abandonbox'); if (ab) ab.hidden = true;
-  document.body.classList.add('gameover', 'showstats');
-  paint();
+  if (end.abandoned) { render(); return; }                                  // (the move bar says the game was abandoned: playWaitingBar)
+  S.replay.post_stats = end.post_stats || null;
+  S.replay.map_stats = end.map_stats || null;
+  (end.think || []).forEach((t, i) => { if (S.replay.players[i]) S.replay.players[i].thinking_time = t; });
+  S.results = true;
+  render();
+  loadElos();
+}
+async function loadElos() {
+  for (let i = 0; i < 12; i++) {
+    const r = await playApi('/elo').catch(() => null);
+    if (r && r.ok) {
+      (r.body.seats || []).forEach((e, k) => { const p = S.replay.players[k]; if (p && e) { p.elo_after = e.elo; p.elo_change = e.change; } });
+      if (S.results) render();
+      if (!r.body.pending) return;
+    }
+    await new Promise((ok) => setTimeout(ok, 1500));                       // (a rated game: the ratings are written by the wrap-up a moment after the last move)
+  }
 }
 
 // the game has ended but its last position did not reach the page (the socket closed first, or there is none): ask for the result instead
@@ -363,68 +366,11 @@ async function endFromResult() {
     const r = await fetch('/api/games/' + encodeURIComponent(P.id) + '/result').catch(() => null);
     if (r && r.ok) {
       const d = await r.json();
-      if (d.status === 'abandoned') { showGameEnd({ abandoned: true, scores: [], winner: null }); if (P.endShown) return; }
-      else if (d.stats && d.result) { showGameEnd({ tieToSecond: !!d.tie_to_second, scores: d.result.scores || [], winner: d.result.winner, conceded: d.result.conceded, reason: d.result.reason || (/overtime/.test(d.end_reason || '') ? 'overtime' : undefined), stats: d.stats.players }); if (P.endShown) return; }
+      if (d.status === 'abandoned') { showGameEnd({ abandoned: true }); return; }
+      if (d.status === 'finished' || d.status === 'conceded') { location.replace('/end.html?game=' + encodeURIComponent(P.id)); return; }       // (the end page opens the replay of the game, with its results)
     }
     await new Promise((ok) => setTimeout(ok, 1000));
   }
-}
-
-// ---- abandoning by agreement ----------------------------------------------------------------------------------------------------------
-// One player proposes, the other accepts (the game ends with no winner) or rejects (the proposer must wait before proposing again). The server keeps the proposal and
-// the cooldowns and pushes every change; `#abandonbox` shows an open proposal wherever the page is.
-function setAbandon(a, fromSocket) {
-  if (!a) return;
-  const was = P.abandon.proposal;
-  P.abandon = { proposal: a.proposal || null, cooldown: a.cooldown || {}, skew: (a.now || Date.now()) - Date.now() };
-  renderAbandon();
-  clearTimeout(P.abandonTimer);
-  const wait = P.seat === null ? 0 : abandonWait();
-  if (wait > 0) P.abandonTimer = setTimeout(refreshGameMenu, wait * 1000 + 300);      // (the menu button is enabled again when the cooldown is over)
-  if (fromSocket && P.abandon.proposal && (!was || was.at !== P.abandon.proposal.at) && P.abandon.proposal.by !== P.seat && P.seat !== null) turnAlert('Your opponent proposes to abandon the game');
-  if (fromSocket && $('actionbar')) refreshBar();
-}
-const abandonWait = () => {                                              // seconds until this seat may propose again (0 = now)
-  const until = +(P.abandon.cooldown[String(P.seat)] || 0);
-  return Math.max(0, Math.ceil((until - (Date.now() + P.abandon.skew)) / 1000));
-};
-async function abandonCall(path, body) {
-  const r = await playApi('/abandon' + path, body || {});
-  if (r.ok && r.body.status === 'abandoned') { P.status = 'abandoned'; setAbandon({ proposal: null, cooldown: {} }); render(); playEndCheck(); }       // (answered yes, or both players proposed: the table is closed)
-  else if (r.ok && r.body.proposal !== undefined) setAbandon(r.body);
-  else if (!r.ok) renderForkMoves(r.body.message || 'The game server did not answer (HTTP ' + r.status + '): try again in a moment.');
-  return r;
-}
-function abandonButton() {
-  if (P.seat === null || P.status !== 'playing' || P.abandon.proposal) return null;
-  const wait = abandonWait();
-  const b = el('button', 'turnbtn restart', 'Propose to abandon');
-  b.type = 'button';
-  b.title = wait ? 'You can propose again in ' + Math.ceil(wait / 60) + ' minute(s)' : 'Ask the other player to end the game with no winner';
-  b.disabled = wait > 0;
-  b.onclick = async () => { if (confirm('Ask the other player to abandon the game? It ends with no winner if they agree.')) { await abandonCall(''); } };
-  return b;
-}
-function renderAbandon() {
-  const box = $('abandonbox');
-  if (typeof refreshGameMenu === 'function') refreshGameMenu();
-  if (!box) return;
-  box.replaceChildren();
-  const pr = P.abandon.proposal;
-  box.hidden = !pr || P.status !== 'playing' || P.seat === null;
-  if (box.hidden) return;
-  const name = (seat) => (S.replay && S.replay.players && S.replay.players[seat] ? S.replay.players[seat].name : 'The other player');
-  if (pr.by === P.seat) {
-    const w = el('button', 'turnbtn restart', 'Withdraw');
-    w.type = 'button'; w.onclick = () => abandonCall('/withdraw');
-    box.append(el('b', '', 'You proposed to abandon the game. Waiting for ' + name(1 - P.seat) + '… '), w);
-    return;
-  }
-  const yes = el('button', 'turnbtn confirm', 'Agree');
-  yes.type = 'button'; yes.onclick = () => abandonCall('/answer', { agree: true });
-  const no = el('button', 'turnbtn restart', 'Reject');
-  no.type = 'button'; no.title = 'They cannot propose again for a while'; no.onclick = () => abandonCall('/answer', { agree: false });
-  box.append(el('b', '', name(pr.by) + ' proposes to abandon the game (no winner). '), yes, no);
 }
 
 // ---- the turn alert ---------------------------------------------------------------------------------------------------------------------
@@ -445,12 +391,13 @@ function beep() {
     });
   } catch (e) { /* the browser does not allow sound yet */ }
 }
+document.addEventListener('alertsound', beep);                              // (the setting "Alert sound" was switched on: the sound once, settings.js)
 function stopTitleFlash() {
   if (titleTimer) { clearInterval(titleTimer); titleTimer = null; document.title = 'Play ' + P.id + ' - Park Nova'; }
 }
 function turnAlert(text) {
   if (!alertsOn || P.seat === null) return;
-  beep();
+  if (S.alertSound) beep();                                                   // (the setting "Alert sound", default off; the flashing title and the notification stay)
   if (document.hidden || !document.hasFocus()) {
     if (!titleTimer) {
       let on = false;
@@ -459,24 +406,12 @@ function turnAlert(text) {
     try { if (window.Notification && Notification.permission === 'granted') new Notification('Ark Nova', { body: text, tag: 'ark-nova-turn-' + P.id }); } catch (e) { /* not allowed */ }
   }
 }
-function alertToggle() {
-  const b = el('button', 'alertbtn');
-  b.type = 'button';
-  const paint = () => { b.textContent = alertsOn ? '\u{1F514} Alerts on' : '\u{1F515} Alerts off'; b.title = 'A sound, a flashing tab title and a notification when it is your turn'; };
-  b.onclick = () => {
-    alertsOn = !alertsOn;
-    try { localStorage.setItem('playAlerts', alertsOn ? 'on' : 'off'); } catch (e) { /* no storage */ }
-    if (alertsOn) { beep(); try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* not available */ } }
-    paint();
-  };
-  paint();
-  return b;
-}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) stopTitleFlash(); });
 window.addEventListener('focus', stopTitleFlash);
 
 export async function playLive(action) {
   if (S.forkBusy) return;
+  if (P.clock && P.clock.halted) { renderForkMoves('The clock is stopped: resume it to move.'); return; }          // (the players stopped the clock: no moves until it runs again)
   parkChoice(action);                                                       // (a free action: the open decision comes back after it, park.js)
   S.assocPending = assocViewOf(action);                                     // (a university: its Cancel / Undo reopen the choice it came from; consumed by `pushLive`)
   S.forkBusy = true;
@@ -544,32 +479,35 @@ async function playLocal(action) {
   pushLive({ version: base + 1, view: pred.view, decision: pred.decision, label: pred.label, local: true });
   return true;
 }
-function localToggle() {
-  const b = el('button', 'gamemenuitem');
-  b.type = 'button';
-  const paint = () => { b.textContent = localOn ? '⚡ Instant moves on' : '⚡ Instant moves off'; b.title = 'Moves that need nothing from the server (no card drawn, nothing hidden revealed) are shown at once and sent in the background'; };
-  b.onclick = () => { setLocalOn(!localOn); paint(); };
-  paint();
-  return b;
-}
 window.addEventListener('pagehide', () => { if (P.id) flushOnLeave(P.id, playHeaders()); });
 
-// What the player the game waits for is doing (owner 2026-12-18: the bar said only "Waiting for X…" and the log had to be read): their open decision in words, then their
-// latest log line of this turn. The prompt of the other seat comes without its arguments (live/projection.py), so the words follow its kind only.
-const DOING = {
-  choose_action_card: 'is choosing an action card', build_place: 'is building', cards_take: 'is taking cards', cards_discard: 'is discarding cards', sponsors_play: 'is playing sponsors',
-  animals_play: 'is playing animals', association_tasks: 'is doing an association task', effects: 'is resolving an effect', confirm_turn: 'is finishing their turn',
-  initial_discard: 'is choosing their starting hand', draft: 'is drafting action cards', map_select: 'is choosing a map', break_window: 'is deciding during the break',
-  final_window: 'is deciding at the end of the game',
+// What the player the game waits for must do (owner 2026-12-20): the first words of their own bar ("must choose an action card"), with their name in their colour; the
+// prompt of the other seat comes without its arguments (live/projection.py), so the words follow its kind only. At the end of a turn (confirm / undo / restart) the
+// other player reads the last line of that turn, as the replay shows it.
+const MUST = {
+  choose_action_card: 'must choose an action card', build_place: 'must build', cards_take: 'must draw cards', cards_discard: 'must discard cards',
+  sponsors_play: 'must break or play sponsors', animals_play: 'must play an animal', association_tasks: 'must choose an association task to perform', effects: 'must choose an effect',
+  map_select: 'must choose the map of their zoo', break_window: 'must resolve the break', final_window: 'must resolve the end of the game', draft: 'must draft action cards',
 };
-function doingLine(seats, pr, name) {
-  const who = seats.map(name).join(' and ');
-  if (!pr || !seats.length) return { text: 'Waiting for ' + (who || 'the other player') + '…', last: '' };
-  const verb = DOING[pr.kind];
-  const text = verb ? who + ' ' + (seats.length > 1 ? verb.replace(/^is /, 'are ') : verb) + '…' : 'Waiting for ' + who + '…';
-  const lines = String(S.replay.steps[S.step].label || '').split('\n').map((l) => l.replace(/<[A-Z-]+>/g, '').trim()).filter(Boolean);
-  const last = lines.length && seats.some((s) => lines[lines.length - 1].startsWith(name(s))) ? lines[lines.length - 1] : '';          // (only a line of theirs: not "The display is replenished", not our own last move)
-  return { text, last };
+function mustWords(pr, seat, st) {
+  if (pr.kind === 'initial_discard') { const keep = st.players[seat] && st.players[seat].map_id === '14' ? 5 : 4; return 'must choose ' + keep + ' cards to keep'; }
+  return MUST[pr.kind] || 'must decide';
+}
+function waitingNodes(seats, pr, st) {
+  if (!pr || !seats.length) return [el('b', '', 'Waiting for the other player…')];
+  if (pr.kind === 'confirm_turn') {                                          // the last line of the turn (a step without a line of its own shows the line before it: frames.js `stepText`)
+    const lines = String(stepText(S.step) || '').split('\n').filter((l) => l.trim());
+    if (lines.length) return [labelNode(shortDraw(lines[lines.length - 1]), S.replay.steps[S.step])];
+  }
+  const out = [];
+  seats.forEach((s, k) => {
+    if (k) out.push(el('b', '', ' and '));
+    const who = el('span', 'who', S.replay.players[s] ? S.replay.players[s].name : 'a player');
+    who.style.color = seatText(s);
+    out.push(who);
+  });
+  out.push(el('b', '', ' ' + mustWords(pr, seats[0], st)));
+  return out;
 }
 export function playWaitingBar(bar) {
   bar.hidden = false;
@@ -577,21 +515,20 @@ export function playWaitingBar(bar) {
   const st = S.replay.steps[S.step].state, pr = st.prompt;
   const name = (seat) => (S.replay.players[seat] ? S.replay.players[seat].name : 'a player');
   const toAct = Array.isArray(st.to_act) ? st.to_act : [];            // the seats that have a move now (both when both discard at once)
-  let text, last = '';
+  let text = '';
   if (['finished', 'conceded', 'abandoned', 'closed'].includes(P.status)) {
-    text = 'The game is over.';                                       // (the result and the statistics replace the player boards: showGameEnd)
+    const ot = P.endInfo && P.endInfo.reason === 'overtime' && P.endInfo.conceded !== null && P.endInfo.conceded !== undefined ? name(P.endInfo.conceded) + ' lost on time' : null;
+    text = ot || (P.status === 'abandoned' ? 'The game was abandoned: no winner.' : 'The game is over.');          // (the results table replaces the boards: showGameEnd, results.js)
   }
   else if (['error'].includes(P.status)) text = 'The game is over (' + P.status + ').';
   else if (P.status === 'waiting') text = 'Waiting for the other player to join…';
-  else if (pr && pr.kind === 'study') text = 'Studying the map. Waiting for ' + [0, 1].filter((s) => !((st.study || {}).ready || [])[s] && s !== P.seat).map(name).join(' and ') + '. Time left: ';
+  else if (pr && pr.kind === 'study') text = (P.seat === null ? 'The players are studying the map. Time left: ' : 'You are ready. Time left: ');          // (not who else is ready)
   else if (P.seat !== null && personStep(S.replay.steps[S.step + 1] || {})) text = String(S.replay.steps[S.step].label || '').split('\n').filter((l) => l.trim()).pop().replace(/<[A-Z-]+>/g, '').trim();          // (the Lagoon deal is still being shown, step by step: the bar tells that line, not who the game waits for)
   else {
     const seats = toAct.length ? toAct.filter((s) => s !== P.seat) : pr && pr.player !== P.seat ? [pr.player] : [];
-    const d = doingLine(seats, pr, name);
-    text = d.text; last = d.last;
+    bar.append(...waitingNodes(seats, pr, st));
   }
-  bar.append(el('b', '', text));
-  if (last) bar.append(el('span', 'waitlast', last));
+  if (text) bar.append(el('b', '', text));
   if (S.forkError) bar.append(el('span', 'forkerror', S.forkError));        // (a refused proposal to abandon, a concession...: the player who waits has no other place to read it)
   if (pr && pr.kind === 'study' && P.status === 'playing') bar.append(Object.assign(el('b', 'studyclock'), { textContent: studyText() }));
   if (['finished', 'conceded'].includes(P.status)) {
@@ -601,61 +538,6 @@ export function playWaitingBar(bar) {
     bar.append(a);
   }
 }
-// The game menu, in the row of the round counter: concede, propose to abandon, the settings. A spectator gets it with the settings only (the gear of the control box is
-// hidden in a live game; the caster view of a tournament game is opened there, cast.js).
-export function gameMenu() {
-  if (!['playing', 'waiting'].includes(P.status)) return null;
-  const wrap = el('div', 'gamemenu'); wrap.id = 'gamemenu';
-  const toggle = el('button', 'gamemenubtn', 'Game ▾');
-  toggle.type = 'button'; toggle.title = 'Concede, propose to abandon…'; toggle.setAttribute('aria-haspopup', 'true'); toggle.setAttribute('aria-expanded', String(P.menuOpen));
-  const list = el('div', 'gamemenulist'); list.hidden = !P.menuOpen;
-  toggle.onclick = (e) => { e.stopPropagation(); P.menuOpen = !P.menuOpen; list.hidden = !P.menuOpen; toggle.setAttribute('aria-expanded', String(P.menuOpen)); };
-  const concede = el('button', 'gamemenuitem', 'Concede');
-  concede.type = 'button'; concede.title = 'Give up the game';
-  concede.onclick = async () => {
-    P.menuOpen = false; list.hidden = true;
-    if (!confirm('Concede the game?')) return;
-    const r = await playApi('/concede', {});
-    if (r.ok) { if (r.body.view) pushLive(r.body); P.status = 'conceded'; render(); playEndCheck(); } else renderForkMoves(r.body.message || 'could not concede');
-  };
-  const settings = el('button', 'gamemenuitem', 'Settings');
-  settings.type = 'button'; settings.title = 'Settings (S)';
-  settings.onclick = () => { P.menuOpen = false; list.hidden = true; const g = $('settings'); if (g) g.click(); };
-  if (P.seat === null) { toggle.title = 'Settings'; list.append(settings); wrap.append(toggle, list); return wrap; }
-  const alerts = alertToggle();                                          // (the boxes of the replay controls and of the game line are gone in a live game: their buttons live here)
-  alerts.className = 'gamemenuitem';
-  list.append(alerts, localToggle(), settings, concede);
-  if (P.clock && P.status === 'playing') {                               // time control: win on overtime
-    const ot = el('button', 'gamemenuitem', 'End the game: opponent out of time');
-    ot.type = 'button'; ot.id = 'claimtime'; ot.disabled = !(clockLeft(1 - P.seat) <= 0);
-    ot.title = "Available while your opponent's clock is at zero or below: you win on overtime";
-    ot.onclick = async () => {
-      P.menuOpen = false; list.hidden = true;
-      if (!confirm("End the game now? You win on overtime because your opponent's clock has run out.")) return;
-      const r = await playApi('/timeout', {});
-      if (r.ok) { if (r.body.view) pushLive(r.body); P.status = 'conceded'; render(); playEndCheck(); } else renderForkMoves(r.body.message || 'could not end the game');
-    };
-    list.append(ot);
-    if (P.replayOnTimeout) {                                             // (tournament policy claim_or_replay: the same game is played again instead)
-      const rp = el('button', 'gamemenuitem', 'Ask for a replay: opponent out of time');
-      rp.type = 'button'; rp.id = 'replaytime'; rp.disabled = !(clockLeft(1 - P.seat) <= 0);
-      rp.title = "Available while your opponent's clock is at zero or below: this table ends without a result and the tournament opens the game again";
-      rp.onclick = async () => {
-        P.menuOpen = false; list.hidden = true;
-        if (!confirm('End this table without a result? The tournament opens the same game again.')) return;
-        const r = await playApi('/timeout_replay', {});
-        if (r.ok) { P.status = 'abandoned'; render(); playEndCheck(); } else renderForkMoves(r.body.message || 'could not ask for a replay');
-      };
-      list.append(rp);
-    }
-  }
-  const ab = abandonButton();
-  if (ab) { ab.className = 'gamemenuitem'; const click = ab.onclick; ab.onclick = () => { P.menuOpen = false; list.hidden = true; return click(); }; list.append(ab); }
-  wrap.append(toggle, list);
-  return wrap;
-}
-document.addEventListener('click', (e) => { if (P.menuOpen && !e.target.closest('#gamemenu')) { P.menuOpen = false; const l = document.querySelector('#gamemenu .gamemenulist'); if (l) l.hidden = true; } });
-export function refreshGameMenu() { const old = $('gamemenu'); const fresh = gameMenu(); if (old && fresh) old.replaceWith(fresh); else if (old) old.remove(); }
 // confirm the turn / take it back: legal actions of the engine, drawn like the buttons of the replay's confirm bar
 export function playTurnButtons(bar, acts) {
   const find = (k) => acts.find((a) => a.kind === k);
@@ -685,7 +567,7 @@ export function initPlay() {
   document.title = 'Play ' + P.id + ' - Park Nova';
   if ($('chatroot') && !P.chat) {                                              // the chat of the table: the players write with their seat token, a spectator needs an account
     let chat = null;
-    const onUnread = chatTab(() => chat);
+    const onUnread = chatWindow(() => chat);
     chat = P.chat = mountChat($('chatroot'), { kind: 'tables', id: P.id, token: P.token, onUnread });
   }
   const box = $('forkinfo');
@@ -694,7 +576,7 @@ export function initPlay() {
   playHeadline();
   if (P.seat !== null) { S.dockSel = { seat: P.seat, kind: 'hand' }; S.dockHidden = false; }
   document.body.classList.add('forkpage', 'playpage');
-  renderAbandon();
+  initLive({ api: playApi, render, say: renderForkMoves, endCheck: playEndCheck, pushLive, alert: turnAlert, setClock, clockLeft });
   playConnect();
   castBoot();                                                                    // (a tournament game: the casters, cast.js)
   setInterval(tickClocks, 500);

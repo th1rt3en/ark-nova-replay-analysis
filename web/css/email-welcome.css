@@ -1,0 +1,30 @@
+body.email-welcome { font: 400 20px/1.45 'Segoe UI', Arial, sans-serif; }
+.welcome { width: min(1050px, calc(100% - 48px)); margin: clamp(24px, 5vh, 58px) auto 34px; }
+.welcome .pn { border-color: #4a777e; }
+.welcome .pn .ph {
+  min-height: 82px; height: auto; padding-inline: 32px; gap: 16px; justify-content: center;
+}
+.welcome .ph h2 { margin: 0; font: var(--lobby-heading); font-size: 41px; color: #fff; text-align: center; }
+.welcome .welcome-check { flex: 0 0 42px; height: 42px; width: 42px; display: grid; place-items: center; }
+.welcome .welcome-check svg { width: 25px; height: 25px; }
+.welcome-body { --welcome-inset: clamp(18px, 3.5vw, 36px); padding: 18px var(--welcome-inset) 0; }
+.welcome-body:not(:has(.player-color-form)) { padding-bottom: 24px; }
+.welcome-error { color: #ffb4bc; }
+.welcome .color-title {
+  margin: 0 0 15px; text-align: center; color: #e4eef1;
+  font: 700 23px/1.2 Outfit, sans-serif; text-transform: uppercase; letter-spacing: .065em;
+}
+.welcome .color-actions { justify-content: center; padding-block: 26px; }
+.welcome #createbtn { margin: 0; min-height: 48px; height: auto; padding: 11px 20px; font-size: 18px; }
+.welcome .player-colors-status { margin: 0 0 16px; text-align: center; }
+@media (max-width: 979px) {
+  body.email-welcome { font-size: 17px; }
+  .welcome .pn .ph { min-height: 66px; padding-inline: 18px; }
+  .welcome .ph h2 { font-size: 32px; }
+  .welcome #createbtn { font-size: 14px; }
+}
+@media (max-width: 520px) {
+  .welcome { width: calc(100% - 22px); }
+  .welcome #createbtn { max-width: 100%; justify-content: center; gap: 6px; }
+  .welcome #createbtn::after { font-size: 20px; }
+}

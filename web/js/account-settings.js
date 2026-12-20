@@ -2,7 +2,7 @@
 // the other devices are logged out) and Google (link or unlink; unlinking needs a password, so the account keeps a way in).
 import { call, el, field, googleUrl } from './account.js';
 
-export async function mountSettings(root) {
+export async function mountSettings(root, { refresh = () => location.reload(), returnTo } = {}) {
   let s;
   try { s = await call('account'); } catch (e) { return null; }
   const row = (...k) => el('div', { className: 'acctrow' }, ...k);
@@ -49,7 +49,7 @@ export async function mountSettings(root) {
     try {
       await call('password', { current: cur ? cur.input.value : null, password: p1.input.value });
       pform.reset(); tell(pm, 'Done. We sent an email to tell you about it.');
-      if (!s.has_password) setTimeout(() => location.reload(), 900);
+      if (!s.has_password) setTimeout(refresh, 900);
     } catch (err) { tell(pm, err.message, true); }
     pgo.disabled = false;
   };
@@ -62,10 +62,10 @@ export async function mountSettings(root) {
     gBox.append(row(el('span', {}, 'Linked: ', el('b', {}, s.google.email)), un), gm);
     un.onclick = async () => {
       un.disabled = true; tell(gm, '');
-      try { await call('google/unlink', {}); location.reload(); } catch (err) { tell(gm, err.message, true); un.disabled = false; }
+      try { await call('google/unlink', {}); refresh(); } catch (err) { tell(gm, err.message, true); un.disabled = false; }
     };
   } else if (s.google_available) {
-    gBox.append(row(el('span', { className: 'muted' }, 'Not linked. Link it to log in with one click.'), el('a', { href: googleUrl('link'), className: 'acctgoogle' }, 'Link Google')), gm);
+    gBox.append(row(el('span', { className: 'muted' }, 'Not linked. Link it to log in with one click.'), el('a', { href: googleUrl('link', returnTo), className: 'acctgoogle' }, 'Link Google')), gm);
   } else gBox.hidden = true;
 
   root.replaceChildren(emailBox, pwBox, gBox);

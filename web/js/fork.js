@@ -11,6 +11,7 @@ import { curState, orientParam, povParam } from './pov.js';
 import { cardMarks, cardName, orderedKeys } from './cards.js';
 import { ACTION_ICON, ICON_IDS, iconUrl, pic } from './icons.js';
 import { autoEffectAct, sharkActs, snapPickOpen, sponsorChoice, sponsorGated } from './action-bar.js';
+import { revealBar } from './reveal.js';
 import { heldDeadSkip, undoTarget, markAutoRun, snapPrompt, snapWho, snapViewActive, cardSnapOpen, deadEffect, blockedBuild, optionalOnly, passAllOptional, forkActs, projectCancel, stepCancel, CARD_PICKS, GATED_PICKS, MAP_PICKS, promptSentence, incomeBarOn, takeAllowed, animalsChoicePending, bpickInfo, cardPickAct, pastStep, pickCardOf, refreshBar, turnButtons, speciesChoiceOpen, assocViewOf } from './action-bar.js';
 const FINISH_KINDS = new Set(['finish_animals', 'finish_build', 'finish_sponsors', 'finish_association']);          // (the end of a level II action: a Pass)
 import { parkChoice } from './park.js';
@@ -530,7 +531,7 @@ function forkBarDraw() {
       for (const a of picks) S.forkClaimed.add(a);
       bar.hidden = false;
       if (!picks.some((a) => a.args.map === S.play.mapPick)) S.play.mapPick = picks.length === 1 ? picks[0].args.map : null;
-      bar.replaceChildren(el('b', '', firstPlayerText() + 'Choose the map of your zoo: click a map to see its layout, then confirm'));
+      bar.replaceChildren(el('b', '', firstPlayerText() + (S.play.study ? 'Choose the map of your zoo (its placement bonuses will be at random places): click a map to see it, then lock it in' : 'Choose the map of your zoo: click a map to see its layout, then confirm')));
       const list = el('div', 'sbmaps');
       for (const a of picks) {
         const b = el('button', 'forkmove sbmapbtn' + (a.args.map === S.play.mapPick ? ' on' : ''), 'Map ' + a.args.map + ((S.replay.map_names || {})[a.args.map] ? ': ' + S.replay.map_names[a.args.map] : ''));
@@ -540,7 +541,7 @@ function forkBarDraw() {
       bar.append(list);
       const chosenMap = picks.find((a) => a.args.map === S.play.mapPick);
       if (chosenMap) {
-        const ok = el('button', 'forkmove forkconfirm', 'Confirm map ' + chosenMap.args.map);
+        const ok = el('button', 'forkmove forkconfirm', (S.play.study ? 'Lock in map ' : 'Confirm map ') + chosenMap.args.map);
         ok.type = 'button'; ok.disabled = S.forkBusy; ok.onclick = () => playFork(chosenMap);
         bar.append(ok);
       }
@@ -737,6 +738,7 @@ function forkBarDraw() {
   for (const a of acts) if (a.kind === 'choose_effect' && GATED_PICKS.has(effKinds.get(a.args.index)) && S.pickOpen !== a.args.index) S.forkClaimed.add(a);       // (Digging / Pouch / Store: their moves are chosen after their button has been clicked)
   for (const a of acts) if (a.kind === 'choose_effect' && typeof a.args.card === 'string' && ['assertion', 'search_discard'].includes(effKinds.get(a.args.index))) S.forkClaimed.add(a);       // (Assertion / Horse Whisperer: the cards are chosen in the lightbox)
   for (const a of acts) if (a.kind === 'choose_effect' && a.args.keep !== undefined && effKinds.get(a.args.index) === 'scavenge') S.forkClaimed.add(a);       // (Scavenging: the card to keep is chosen in the lightbox)
+  revealBar(bar, cur.options, acts, (a) => { if (!S.forkBusy) playFork(a); });          // (Perception / Hunter / Scuba Dive / Scavenging with the lightbox hidden: Confirm / Cancel of the selection made in the hand, reveal.js)
   for (const a of acts) if (a.kind === 'choose_effect' && (Array.isArray(a.args.discard) || (typeof a.args.card === 'string' && /^F\d{3}/.test(a.args.card)))) S.forkClaimed.add(a);       // (Adapt / Resistance / the endgame discard: the cards are chosen in the lightbox, one move per combination is no button)
   const placeActs = acts.filter((a) => a.kind === 'place_building');
   for (const a of placeActs) S.forkClaimed.add(a);
@@ -1180,8 +1182,8 @@ function forkBarDraw() {
     const eff = ((cur.options && cur.options.effects) || []).find((e) => e.index === grp.idx) || {};
     const picked = [...marked(grp.p + ':hand', st.players[grp.p].hand), ...marked('display', st.display).filter(Boolean)].filter((k) => grp.list.some((a) => pickCardOf(a) === k));
     const mine = picked.length ? grp.list.filter((a) => pickCardOf(a) === picked[0]) : [];
-    if (eff.kind === 'digging' || eff.kind === 'mark' || eff.kind === 'pouch' || eff.kind === 'store' || eff.kind === 'pilfer') bar.replaceChildren();         // (the Digging / Pouch / Store / Pilfering button was clicked / a Mark is to be resolved: only its prompt is left)
-    const gated = eff.kind === 'digging' || eff.kind === 'mark' || eff.kind === 'pouch' || eff.kind === 'store' || eff.kind === 'pilfer';
+    if (eff.kind === 'digging' || eff.kind === 'mark' || eff.kind === 'pouch' || eff.kind === 'store') bar.replaceChildren();         // (the Digging / Pouch / Store button was clicked / a Mark is to be resolved: only its prompt is left)
+    const gated = eff.kind === 'digging' || eff.kind === 'mark' || eff.kind === 'pouch' || eff.kind === 'store';
     if (picked.length && !gated) { const badge = bar.querySelector('.acbadge'); bar.replaceChildren(); if (badge) bar.append(badge); S.forkSolo = true; }          // (a card is selected: only its prompt and its confirm)
     const who3 = el('span', 'who', seatName(grp.p));
     who3.style.color = seatText(grp.p);
@@ -1192,7 +1194,6 @@ function forkBarDraw() {
     const promptText = kind === 'mark' ? must + ' select an animal of the display to mark, then confirm'
       : kind === 'pouch' ? must + ' choose a card from ' + (yours ? 'your' : 'their') + ' hand to pouch'
       : kind === 'store' ? must + ' choose a card from ' + (yours ? 'your' : 'their') + ' hand to store'
-      : kind === 'pilfer' ? must + ' choose a card from ' + (yours ? 'your' : 'their') + ' hand to give (Pilfering)'
       : must + ' select a card ' + [inHand ? 'from ' + (yours ? 'your' : 'the') + ' hand' : '', onDisplay ? 'on the display' : ''].filter(Boolean).join(' or ');          // (only where a card can be chosen)
     const promptB = el('b', '', promptText + (picked.length ? ': ' + cardName(picked[0]) : ''));
     const baseWho = bar.querySelector(':scope > span.who');
@@ -1209,10 +1210,10 @@ function forkBarDraw() {
     if (!(eff.kind === 'store' && !picked.length)) bar.append(confirmWith(mine.find((a) => !a.args.rescue), 'Confirm'));          // (Store: no Confirm before a card is selected)
     if (grp.list.some((a) => a.args.rescue)) bar.append(confirmWith(mine.find((a) => a.args.rescue), "Confirm and use map 10's effect"));
     if (picked.length && !gated) bar.append(cancelSel());
-    if (eff.kind === 'pouch' || (eff.kind === 'store' && picked.length) || eff.kind === 'pilfer') {                                // (Pouch / Store / Pilfering: Cancel goes back to the effects, the card choice closes; Store: only once a card is selected, Undo does the rest)
+    if (eff.kind === 'pouch' || (eff.kind === 'store' && picked.length)) {                                // (Pouch / Store: Cancel goes back to the effects, the card choice closes; Store: only once a card is selected, Undo does the rest)
       const cancel = el('button', 'forkmove passbtn skipcancel', 'Cancel');
       cancel.type = 'button';
-      cancel.onclick = () => { if (!cardPicked()) { S.pickOpen = null; S.bpick = eff.kind === 'pilfer' ? { kind: 'pilfer', index: grp.idx, sel: [], opt: 0 } : null; } for (const m of [...cardMarks]) if (/:hand#|^display#/.test(m)) cardMarks.delete(m); render(); };          // (a card selected: Cancel only unselects it)
+      cancel.onclick = () => { if (!cardPicked()) { S.pickOpen = null; S.bpick = null; } for (const m of [...cardMarks]) if (/:hand#|^display#/.test(m)) cardMarks.delete(m); render(); };          // (a card selected: Cancel only unselects it)
       bar.append(cancel);
     }
     for (const a of acts.filter((x) => x.kind === 'skip_effect' && x.args.index === grp.idx)) { S.forkClaimed.add(a); bar.append(btn(a, 'Pass', false)); }
@@ -1618,12 +1619,12 @@ function bpickBar(bar, bp, cur, acts) {
       const i = el('img', 'icon'); i.src = '/badges/' + badge + '.webp'; i.alt = ''; i.height = 28; b.prepend(i);
       extra.push(b);
     }
-  } else if (bp.kind === 'pilfer') {                                               // what the victim sees: pay 5 money or give a card of the hand
-    prompt = bp.acts.some((a) => a.args.give_random) ? ' must give 5 money or a random card' : ' must give 5 money or a card';
-    const pay = bp.acts.find((a) => a.args.pay), give = bp.acts.filter((a) => typeof a.args.give === 'string'), nothing = bp.acts.find((a) => a.args.nothing), random = bp.acts.find((a) => a.args.give_random);
-    if (pay) { const b = choice('Give', () => playFork(pay)); b.append(amountIcon('money', 5) || '5 money'); extra.push(b); }
+  } else if (bp.kind === 'pilfer') {                                               // what the victim sees: pay 5 money or give a random card of the hand (the rules: the card is drawn at random, never chosen)
+    const pay = bp.acts.find((a) => a.args.pay), nothing = bp.acts.find((a) => a.args.nothing), random = bp.acts.find((a) => a.args.give_random);
+    const money = Math.min(5, ((st.players[p0] || {}).money) || 0);          // (no cards and less than 5 money: all the money there is)
+    prompt = pay && random ? ' must give 5 money or a random card' : random ? ' must give a random card' : pay ? ' must give ' + money + ' money' : ' is not affected';
+    if (pay) { const b = choice('Give', () => playFork(pay)); b.append(amountIcon('money', money) || money + ' money'); extra.push(b); }
     if (random) extra.push(choice('Give a random card', () => playFork(random)));          // (a game played in the page: the card is drawn at random from the hand, owner 2026-12-18)
-    if (give.length) extra.push(choice('Give a card', () => { S.pickOpen = bp.index; S.bpick = null; S.forkDockStep = -1; render(); }));
     if (nothing) extra.push(choice('Nothing happens', () => playFork(nothing)));
   } else if (bp.kind === 'continent') {                                            // map 9: the continent marker to remove (a badge each), then the bonus it pays
     const conts = [...new Set(bp.acts.filter((a) => a.args.continent).map((a) => a.args.continent))], stage = bp.stage || (conts.length === 1 ? 'bonus' : 'continent'), c = bp.sel[0] || conts[0];

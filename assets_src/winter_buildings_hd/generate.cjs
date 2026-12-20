@@ -2,7 +2,7 @@ const sharp=require('sharp'),{Potrace}=require('potrace'),fs=require('fs'),dir='
 const out='HD/';fs.mkdirSync(out,{recursive:true});
 const trace=async(input,threshold,color,turdSize=2)=>{let t=new Potrace({threshold,turdSize,alphaMax:1,optTolerance:.19});await new Promise((ok,no)=>t.loadImage(input,e=>e?no(e):ok()));return t.getPathTag(color)};
 async function build(k){
-let m=meta.sprites[k],[w,h]=m.size,[anchorX,anchorY]=m.anchor,file=dir+m.image;
+let m=meta.sprites[k],[w,h]=m.size,[anchorX,anchorY]=m.anchor,file=dir+(k==='pavilion'?m.image:m.image.replace(/\.svg$/,'.webp'));
 if(k==='pavilion'){fs.copyFileSync(file,out+m.image);return}
 let data=await sharp(file).ensureAlpha().raw().toBuffer(),raw={width:w,height:h,channels:4};
 let ax=anchorX,ay=anchorY;let hexes=[],icon=false;

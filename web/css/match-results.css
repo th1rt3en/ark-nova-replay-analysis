@@ -1,0 +1,52 @@
+html.result-document { color-scheme: dark; background: #102a36; }
+body.viewer.result-page {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  max-width: none;
+  color: #e7f3f6;
+  background: radial-gradient(ellipse at 63% 0%, #20515a, #102a36 64%, #0c202a);
+}
+body.viewer.result-page::before, body.viewer.result-page::after { display: none; }
+.result-header {
+  position: relative; display: grid; place-items: center;
+  height: 62px; box-sizing: border-box; border-bottom: 2px solid #6daea5; background: #102832;
+}
+.result-header h1 { margin: 0; color: #f0faf8; font: 800 24px/1 'Park Label', Arial, sans-serif; }
+body.result-page .result-back {
+  position: absolute; left: 16px; display: grid; place-items: center;
+  width: 36px; aspect-ratio: 1; border-radius: 50%; border: 1px solid #608891;
+  background: #1d3d49; text-decoration: none; color: #e4faf7; font: 22px/1 Arial, sans-serif;
+}
+body.result-page .result-back:hover { background: #285763; }
+.result-page main { width: min(1540px, calc(100% - 32px)); margin: 18px auto; }
+.result-page #result-message { margin: 34px 0 0; text-align: center; color: #cfdee5; font: 500 16px/1.5 'Segoe UI', sans-serif; }
+.result-page [hidden] { display: none !important; }
+body.viewer.result-page .gs {
+  height: max(540px, calc(100dvh - 98px));
+  grid-template-columns: clamp(180px, 18vw, 260px) minmax(0, 1fr);
+  column-gap: 16px;
+}
+body.viewer.result-page .gstg { margin-inline: 8px; }
+body.viewer.result-page .gsrail { overflow-y: auto; }
+@media (max-width: 700px) {
+  .result-page main { width: calc(100% - 16px); margin-block: 10px; }
+  body.viewer.result-page .gs {
+    --sp: 124px;
+    height: max(600px, calc(100dvh - 82px));
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  body.viewer.result-page .gstg { grid-area: 1 / 1; margin: 0; flex-direction: row; }
+  body.viewer.result-page .gstg button { flex: 1; height: 35px; }
+  body.viewer.result-page .gshd { grid-area: 2 / 1; grid-template-columns: minmax(0, 1fr) var(--sp) minmax(0, 1fr); }
+  body.viewer.result-page .gsnm { font-size: 15px; overflow-wrap: anywhere; }
+  body.viewer.result-page .gssc .n { font-size: 31px; }
+  body.viewer.result-page .gsrail { grid-area: 3 / 1; padding: 0; overflow-x: auto; }
+  body.viewer.result-page .gsrail ul { flex-direction: row; padding: 0 4px; white-space: nowrap; gap: 14px; }
+  body.viewer.result-page .gsrail ul::before, body.viewer.result-page .gsdot { display: none; }
+  body.viewer.result-page .gsrail button { height: 34px; font-size: 13px; letter-spacing: .03em; }
+  body.viewer.result-page .gsbody, body.viewer.result-page .gsgraph { grid-area: 4 / 1; }
+}

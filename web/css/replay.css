@@ -851,14 +851,12 @@ body.viewer { padding-bottom: 5rem; }
 .sbmaps { display: flex; flex-wrap: wrap; gap: .3rem; flex-basis: 100%; justify-content: center; }
 .sbmapbtn.on { background: #4a76b8; color: #fff; outline: 3px solid #f5c542; }
 
-/* selections that are confirmed afterwards (fork / sandbox) are blue; the plain highlight of the replay stays yellow */
-.forkpage .draftcard.marked, .forkpage .card.marked, .forkpage .folder .card.marked, .sbproject.marked { outline: 4px solid #2f80e8; outline-offset: 1px; box-shadow: 0 0 14px 3px rgba(47, 128, 232, .85); }
-.forkpage .draftcard.picked.marked { outline-color: #2ebe54; box-shadow: 0 0 0 3px #2f80e8, 0 0 14px 3px rgba(47, 128, 232, .85); }
+/* the base projects picked in the sandbox's setup are blue (the selected cards of every mode are drawn by parkposter.css) */
+.sbproject.marked { outline: 4px solid #2f80e8; outline-offset: 1px; box-shadow: 0 0 14px 3px rgba(47, 128, 232, .85); }
 .assoc .assocpick:hover { stroke: #2f80e8; }
 .sbmapbtn.on { outline: 3px solid #2f80e8; }
 .abtn.gainx.on { outline: 3px solid #2f80e8; }
 .sbbtn.on { outline: 3px solid #2f80e8; }
-.forkpage .markable:hover { outline-color: #2f80e8; }
 
 .sbproject.taken { opacity: .35; cursor: not-allowed; }
 .projslot.sbhost { position: relative; }
@@ -872,19 +870,15 @@ body.viewer { padding-bottom: 5rem; }
 html { overflow-y: scroll; }
 
 /* a hand / endgame / display card the viewer selected with a click, as on BGA: a thin green frame and a big green check mark in a translucent light rounded square in the
-   middle of the card (blue in the fork, where the choice is confirmed afterwards) */
+   middle of the card */
 .card.marked, .folder .card.marked { outline: 3px solid #4cae4f; outline-offset: -1px; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
 .card.marked::after, .draftcard.marked::after { content: ''; position: absolute; left: 50%; top: 35%; z-index: 3; width: 46%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 12%; pointer-events: none;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M18 54 L40 76 L84 26' fill='none' stroke='%232fa843' stroke-width='17' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 78% no-repeat, rgba(238, 238, 238, .82); }
-.forkpage .card.marked, .forkpage .folder .card.marked { outline-color: #2f80e8; }
-.forkpage .card.marked::after, .forkpage .draftcard.marked::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M18 54 L40 76 L84 26' fill='none' stroke='%232f80e8' stroke-width='17' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 
 /* the same for the cards of the action card draft that the viewer highlights with a click (the picked ones keep their green frame and the check mark on the corner) */
 .draftcard.marked::after { top: 30%; }       /* (the draft card is taller than a hand card: keep the square on the artwork) */
 .draftcard.marked { outline: 3px solid #4cae4f; outline-offset: -1px; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
 .draftcard.picked.marked { outline: 4px solid #2ebe54; outline-offset: 1px; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
-.forkpage .draftcard.marked { outline: 3px solid #2f80e8; outline-offset: -1px; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
-.forkpage .draftcard.picked.marked { outline: 4px solid #2ebe54; outline-offset: 1px; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
 
 /* draft: the offered cards keep their own height (the row stretches them to the height of the green zone of the first pick, which left an empty strip below the shorter ones) */
 .draftcards > .draftcard { align-self: flex-start; }
@@ -920,11 +914,6 @@ a.ppname.light { -webkit-text-stroke: 4px #000; paint-order: stroke fill; }     
 /* the enclosures a selected animal can go to (`.animalpick`, board.js; fork.js): BGA's look, a black border and no tint; the one clicked turns BGA blue #004CFF and the bar gets Confirm (owner 2026-12-10) */
 .encpick.animalpick, .encpick.animalpick:hover { fill: transparent; stroke: #111; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
 .encpick.animalpick.on { stroke: #004cff; }
-.pphead .clock { margin-left: .6rem; margin-right: auto; font-size: 1rem; }
-.clock { margin-left: auto; font: 700 1.15rem ui-monospace, Consolas, monospace; padding: .05rem .5rem; border-radius: 6px; background: rgba(0, 0, 0, .12); color: #2b1d12; }
-.clock.running { background: #2f6b4f; color: #fff; }
-.clock.negative { background: #b3261e; color: #fff; }
-.clock.running.low, .clock.low { background: #b3261e; color: #fff; }
 .mappreview { flex-basis: 100%; width: min(100%, 62rem); margin: .4rem auto 0; padding: .4rem; box-sizing: border-box; }
 .mappreview .zooRow { margin-bottom: 0; }
 .mappreview > img { display: block; max-width: 100%; max-height: calc(var(--vh, 1vh) * 62); margin: 0 auto; border-radius: 8px; }
@@ -979,17 +968,7 @@ body.viewer .lobby a { color: #7a3b00; font-weight: 600; }
 
 /* live play: an open proposal to abandon, the turn alert switch */
 .abandonbox { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: 0 0 .6rem; padding: .55rem .8rem; background: #fff3d6; border: 2px solid #b8862e; border-radius: 8px; color: #2b1d12; }
-.alertbtn { margin-left: .6rem; padding: .15rem .55rem; font: inherit; font-size: .85rem; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; cursor: var(--cur-hand); opacity: .85; }
-.alertbtn:hover { opacity: 1; }
 
-/* the game menu in the row of the round counter */
-.breaktrack .gamemenu { margin-left: auto; position: relative; font-size: .95rem; }
-.gamemenubtn { padding: .25rem .6rem; border: 1px solid #4a3727; border-radius: 6px; background: #f6efcf; color: #2b1d12; cursor: var(--cur-hand); font: inherit; }
-.gamemenulist { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; min-width: 12rem; display: flex; flex-direction: column; background: #f6efcf; border: 2px solid #1b110a; border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, .5); overflow: hidden; }
-.gamemenulist[hidden] { display: none; }
-.gamemenuitem { padding: .5rem .8rem; border: 0; border-bottom: 1px solid #c9b98a; background: transparent; color: #2b1d12; text-align: left; cursor: var(--cur-hand); font: inherit; }
-.gamemenuitem:hover:not(:disabled) { background: #e3d49a; }
-.gamemenuitem:disabled { opacity: .5; cursor: not-allowed; }
 
 /* the dock: one group per player with its two buttons (hand | endgame cards) */
 .dockbar { border-radius: 18px; align-items: flex-end; }

@@ -16,7 +16,7 @@
   const show = () => { $('lobby').hidden = false; };
   const start = () => {
     for (const id of ['acctbar', 'acctdlg']) { const n = $(id); if (n) n.remove(); }                // (the account widget belongs to the lobby, not to the board)
-    $('lobby').hidden = true; $('loading').hidden = false;
+    $('lobby').hidden = true; $('loading').hidden = false; if (window.preScale) window.preScale();
     window.FORK_MODE = true; window.PLAY_MODE = true;
     const s = document.createElement('script'); s.type = 'module'; s.src = '/js/main.js'; document.body.append(s);
   };
@@ -129,7 +129,7 @@
     show();
     return;
   }
-  if (!/^E\d+$/.test(game)) { location.replace('/play.html'); return; }
+  if (!/^(E\d+|p\d{10,})$/.test(game)) { location.replace('/play.html'); return; }
   // The seat token comes in the fragment of a seat link (#s=..., older links: ?s=...). It is kept in this browser and taken out of the address bar at once, so it is not
   // in the history, a bookmark or a copied address, and the page's own requests carry it only in the X-Seat-Token header (security audit F7).
   const hashParams = new URLSearchParams(location.hash.slice(1));

@@ -200,6 +200,10 @@ def main() -> None:
         meta["pavilion"]["image"] = "pavilion_hd_outlined.svg"
     elif args.theme == "winter" and (WINTER_OUT / "pavilion_hd.webp").exists():                # our earlier recreation in BGA's salmon (scripts/build_winter_pavilion.py)
         meta["pavilion"]["image"] = "pavilion_hd.webp"
+    if args.theme == "winter":                                                                 # the upscaled vector buildings (assets_src/winter_buildings_hd/generate.cjs, changelog 226): <key>.svg beside <key>.webp, same logical size / anchor / cells
+        for key in meta:
+            if key != "pavilion" and (WINTER_OUT / (key + ".svg")).exists():
+                meta[key]["image"] = key + ".svg"
     (out_dir / "sprites.json").write_text(json.dumps({"hex_radius": R, "sprites": meta}, indent=4))
     print(f"saved {len(meta)} sprites to {out_dir}")
     if args.contact_sheet:

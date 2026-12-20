@@ -17,13 +17,26 @@
     },
     "map_overrides": {
         "2a": {"min_distinct_y": 7},
-        "3": {"max_adjacent_pairs": 99},
-        "3a": {"max_adjacent_pairs": 99},
         "8": {"min_distinct_y": 7}
     },
     "map_special": {
-        "8": {"h": {"min_distance": 2}},
-        "8a": {"h": {"min_distance": 2}},
+        "1": {"keep_clear": {"kinds": ["observation_tower"]}},
+        "1a": {"keep_clear": {"kinds": ["observation_tower"]}},
+        "2": {"far": {"type": "Partner-Zoo", "from": "gate", "around": true, "min_distance": 2}},
+        "2a": {"far": {"type": "Partner-Zoo", "from": "gate", "around": true, "min_distance": 2}},
+        "3": {"fixed": {"types": ["money"]}},
+        "3": {"fixed": {"types": ["money"]}},
+        "3a": {"fixed": {"types": ["money"]}},
+        "4": {"far": {"type": "Multiplier", "from": "commercial_harbor", "min_distance": 8}},
+        "4a": {"far": {"type": "Multiplier", "from": "commercial_harbor", "min_distance": 8}},
+        "6": {"far": {"type": "Fac", "from": "research_institute", "min_distance": 8}},
+        "6a": {"far": {"type": "Fac", "from": "research_institute", "min_distance": 8}},
+        "7": {"apart": {"type": "kiosk", "min_distance": 3}},
+        "7a": {"apart": {"type": "kiosk", "min_distance": 3}},
+        "8": {"h": {"min_distance": 3}},
+        "8a": {"h": {"min_distance": 3}},
+        "10": {"apart": {"type": "Digging", "min_distance": 4, "neighbour_rule": true}},
+        "11": {"apart": {"type": "store", "min_distance": 3, "neighbour_rule": true}, "must_hold": {"cells": [[3, 2], [4, 3], [3, 4]], "min": 1}},
         "12": {
             "bonus_areas": {
                 "bonus": "conceal",
@@ -35,14 +48,20 @@
                 },
                 "options": [["NW", "SE"], ["NE", "SW"]]
             }
+        },
+        "13": {
+            "quarters": {
+                "groups": ["xtoken", "appeal", "money", "Mark"],
+                "free": ["Clever", "take-in-range-or-deck"]
+            }
         }
     },
-    "rules_to_come": {
-        "3": "provisional: the common rules without the adjacent-pairs limit (19 bonuses); its own bonus rules to come",
-        "3a": "provisional: the common rules without the adjacent-pairs limit (18 bonuses); its own bonus rules to come",
-        "7": "common rules for now; its own bonus rules (13 bonuses) to come",
-        "7a": "common rules for now; its own bonus rules (12 bonuses) to come"
+    "association": {
+        "split_one_in": 4,
+        "triples": [[2, 1, 0], [2, 0, 1], [1, 2, 0], [1, 0, 2], [1, 1, 1], [0, 2, 1], [0, 1, 2]],
+        "map11_pairs": [[2, 0], [0, 2], [1, 1]]
     },
+    "rules_to_come": {},
     "study_seconds": 300,
     "time_control": {"start": 600, "increment": 30}
 }

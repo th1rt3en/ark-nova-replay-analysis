@@ -1,0 +1,49 @@
+.account-panel:has(.match-history) {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: var(--history-width, min(94vw, 1150px));
+  height: var(--history-height, 86dvh);
+  border-color: #537988;
+  background: #192437;
+}
+.account-panel:has(.match-history) > header { background: #142a36; border-bottom-color: #78c4b5; }
+.account-panel:has(.match-history) > header h2 { font: var(--lobby-heading); font-size: clamp(24px, 3vw, 34px); }
+.account-panel:has(.match-history) .account-panel-content { padding: clamp(12px, 2vw, 25px); }
+.account-panel .match-history .account-scroll { scrollbar-color: #577886 #111e2c; }
+.account-panel .match-history table { min-width: 900px; background: #223045; }
+.account-panel .match-history th { background: #152336; color: #b7cde0; font: 600 12px/1.2 Outfit, Arial, sans-serif; letter-spacing: .075em; text-transform: uppercase; }
+.account-panel .match-history th, .account-panel .match-history td { border-color: #58748955; padding: 12px 9px; text-align: center; white-space: nowrap; }
+.account-panel .match-history :is(th, td) + :is(th, td) { border-left: 1px solid #58748955; }
+.account-panel .match-history :is(th, td):last-child { width: 1%; }
+.account-panel .match-history tbody tr:last-child td { border-bottom: 0; }
+.account-panel .match-history tbody tr:nth-child(even) { background: #15253955; }
+.account-panel .match-history tbody tr:hover { background: #39547445; }
+.account-panel .match-history td { font-size: 14px; }
+.account-panel .match-history .table-id { color: #aabed2; font-size: 13px; font-variant-numeric: tabular-nums; }
+.account-panel .match-history .opponent-name { color: #f0f8fc; font: 600 17px/1.1 Outfit, Arial, sans-serif; }
+.account-panel .match-history .history-sub { display: block; margin-top: 4px; color: #aec4d7; font: 400 12px/1.3 'Segoe UI', Arial, sans-serif; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+.account-panel .match-history .history-type { color: #c1d0df; }
+.account-panel .match-history .ark-mode { color: #ffd298; }
+.account-panel .match-history .date-value { font-variant-numeric: tabular-nums; }
+.account-panel .match-history .outcome {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 61px; box-sizing: border-box;
+  padding: 4px 7px; border: 1px solid #6b819a; border-radius: 6px;
+  background: #334558; color: #e2eaf5; font: 650 13px/1.2 Outfit, Arial, sans-serif;
+}
+.account-panel .match-history .outcome.win { color: #a6f1d8; background: #224c46; border-color: #53877c; }
+.account-panel .match-history .outcome.loss { color: #ffc0ca; background: #513447; border-color: #996176; }
+.account-panel .match-history .outcome-symbol { flex: 0 0 13px; text-align: center; }
+.account-panel .match-history .score { font: 700 18px/1 Outfit, Arial, sans-serif; font-variant-numeric: tabular-nums; color: #f4faff; }
+.account-panel .match-history .score-separator, .account-panel .match-history .opponent-score { color: #b7cbdf; }
+.account-panel .match-history .history-turns, .account-panel .match-history .history-map { font-variant-numeric: tabular-nums; color: #c9daea; }
+.account-panel .match-history .history-actions { display: flex; justify-content: center; gap: 7px; }
+.account-panel .match-history .history-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 34px; padding: 5px 9px; border: 1px solid #63859b; border-radius: 7px;
+  color: #deeffb; background: #22394d; font: 600 13px Outfit, Arial, sans-serif; text-decoration: none; cursor: pointer;
+}
+.account-panel .match-history .history-action.replay { color: #102e35; background: #83cfc6; border-color: #a4e4db; }
+.account-panel .match-history .history-action[href]:hover { filter: brightness(1.13); }
+.account-panel .match-history .history-action[aria-disabled="true"] { opacity: .46; cursor: default; }
+.account-panel .match-history .history-action svg { width: 14px; height: 14px; }

@@ -8,7 +8,7 @@ import { HANDSHAKE } from './handshake.js';
 // Enclosures and buildings: web/enclosures/winter/ (scripts/build_enclosure_sprites.py --theme winter) holds a winter twin of every sprite with the
 // regular one's anchor, size and cells. `encWinter` maps a regular image name to its twin (only twins whose geometry matches; anything else stays regular).
 const ENC_V = '?v=art20261112';
-const WINTER_V = '?v=winter20261218c';          // (its own cache tag: bump it when a winter sprite changes; ENC_V stays the regular one's)
+const WINTER_V = '?v=winter20261218d';          // (its own cache tag: bump it when a winter sprite changes; ENC_V stays the regular one's)
 let encWinter = null, encLoading = null;
 export function setWinterEnclosures(winterJson) {                  // (main.js, when the page opens with the theme on: the winter sprites.json fetched with the regular one)
   const m = {}, w = (winterJson && winterJson.sprites) || {};
@@ -145,4 +145,4 @@ const ICE_CARD = /\/(cards|cards_large)\/([APSF]\d+(?:_(?:ns|sw|MW))?)\.webp(?=$
 export const winterCardUrl = (url) => (S.winterTheme && url ? url.replace(ICE_CARD, (m, dir, key) => '/' + dir + '/ice/' + key + '.webp' + WINTER_CARD_V) : url);
 // The project strips (the project areas): web/project_strips/ice/ holds the turquoise copies.
 export const winterStripUrl = (url) => (S.winterTheme && url ? url.replace(/\/project_strips\/(P\d+(?:_MW)?\.webp)/, (m, f) => '/project_strips/ice/' + f + WINTER_CARD_V) : url);
-const WINTER_CARD_V = '?v=ice20261218c';
+const WINTER_CARD_V = '?v=ice20261219a';

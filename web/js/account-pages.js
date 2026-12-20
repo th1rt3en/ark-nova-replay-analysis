@@ -1,4 +1,4 @@
-// The pages of the account emails and of Google sign-in (docs/email_sso_plan.md): account-confirm.html (the link of a signup or of a new address), account-reset.html
+// The pages of the account emails and of Google sign-in (docs/email_sso_plan.md): account-reset.html
 // (a new password) and account-welcome.html (a new Google player chooses a username; a failed Google sign-in says why). Which page it is: <body data-account-page>.
 // The token of an email link is in the fragment (#token=...), so it never reaches a server log or a Referer; it is taken out of the address bar at once.
 import { call, el, field, bgaField, openAccountDialog, setAccount } from './account.js';
@@ -18,19 +18,6 @@ const p = (...k) => el('p', {}, ...k);
 const err = (text) => el('p', { className: 'acctmsg', role: 'alert' }, text);
 const go = (href, text) => el('p', {}, el('a', { href, className: 'acctgo' }, text));
 const loginButton = (text = 'Log in') => { const b = el('button', { type: 'button' }, text); b.onclick = () => openAccountDialog('login'); return b; };
-
-async function confirmPage() {
-  const token = frag().get('token');
-  if (!token) return say(err('This link is not complete. Open it again from the email.'), loginButton());
-  say(p('Confirming your email address…'));
-  try {
-    const r = await call('email/confirm', { token });
-    setAccount(r.account);
-    say(p('Your email address is confirmed and you are logged in as ', el('b', {}, r.account.username), '.'), go('/adventure-playground', 'Go to the Adventure Playground'));
-  } catch (e) {
-    say(err(e.message), p('You can log in and ask for a new link there.'), loginButton());
-  }
-}
 
 function resetPage() {
   const token = frag().get('token');
@@ -67,7 +54,7 @@ const GOOGLE_ERRORS = {
   google_failed: 'Google did not answer. Try again in a minute.',
   google_in_use: 'That Google account is linked to another account.',
   google_linked: 'This account is already linked to another Google account.',
-  not_logged_in: 'Log in first, then link Google from your profile.',
+  not_logged_in: 'Log in first, then link Google from Account settings.',
 };
 
 async function welcomePage() {
@@ -111,4 +98,4 @@ async function welcomePage() {
   };
 }
 
-({ confirm: confirmPage, reset: resetPage, welcome: welcomePage })[document.body.dataset.accountPage]?.();
+({ reset: resetPage, welcome: welcomePage })[document.body.dataset.accountPage]?.();

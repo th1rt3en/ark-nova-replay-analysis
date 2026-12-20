@@ -308,8 +308,7 @@ function entrantsToggle() {                                             // (the 
 function drawEntrants(d) {
   const mine = d.registration.you && d.registration.you.entrant;
   const chip = (e, note) => {
-    const li = el('li', { className: (e.id === mine ? 'me' : '') + (e.status === 'waitlisted' ? ' wl' : ''), dataset: { id: e.account_a || '', name: e.username }, tabIndex: 0, role: 'button',
-                          title: 'Highlight their matches' }, e.username, note && el('small', {}, note));
+    const li = el('li', { className: (e.id === mine ? 'me' : '') + (e.status === 'waitlisted' ? ' wl' : ''), dataset: { id: e.account_a || '', name: e.username }, tabIndex: 0, role: 'button' }, e.username, note && el('small', {}, note));
     const pick = () => { focus = focus === e.account_a ? null : e.account_a; applyFocus(); };
     li.onclick = pick; li.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); } };
     return li;

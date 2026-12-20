@@ -1,7 +1,7 @@
 // [module] Turns the <ICON> markup of move-list lines into icons and badges.
 import { el, niceNames, seatText } from './util.js';
 import { ACTION_ICON, ACTION_NAMES, ICON_IDS, VARIANT_NAMES, iconUrl } from './icons.js';
-import { S } from './state.js';
+import { PLAY, S } from './state.js';
 import { bonusTile } from './shared.js';
 import { placementBonusName } from './bonus-names.js';
 
@@ -233,7 +233,31 @@ export function amountIcon(kind, n) {
 }
 // The text of a log line / step text with the players' names in their colour (on the pale paper: `seatText`, the colour the decisions of the move bar use).
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-function namedNodes(text) {
+// Live play (owner 2026-12-20): a seat reads its own lines with "You" and the verb without its -s ("panda draws A" -> "You draw A", "panda's" -> "Your"), in its colour like
+// the names. Done here, when the text is drawn, so every reader of the labels (card motion, the log's icons and groups) still gets the server's third person.
+const IRREGULAR = { has: 'have', is: 'are', was: 'were', does: 'do', goes: 'go' };
+export function baseVerb(w) {
+  if (IRREGULAR[w]) return IRREGULAR[w];
+  if (w.length > 3 && w.endsWith('ies')) return w.slice(0, -3) + 'y';
+  if (/(ches|shes|sses|xes|zes)$/.test(w)) return w.slice(0, -2);
+  if (w.length > 2 && w.endsWith('s') && !/(ss|us)$/.test(w)) return w.slice(0, -1);
+  return w;
+}
+function youNodes(text, seat) {
+  const name = S.replay.players[seat] && S.replay.players[seat].name;
+  const other = S.replay.players[1 - seat] && S.replay.players[1 - seat].name;
+  if (!name || name === other) return null;
+  const you = (w) => { const sp = el('span', 'pname', w); sp.style.color = seatText(seat); return sp; };
+  if (text.startsWith(name + "'s ")) return [you('Your'), ...namedNodes(text.slice(name.length + 2), true)];
+  const m = new RegExp('^' + escapeRe(name) + ' ([A-Za-z\']+)').exec(text);
+  if (m) return [you('You'), document.createTextNode(' ' + baseVerb(m[1])), ...namedNodes(text.slice(m[0].length).replace(/ and scores /, ' and score '), true)];
+  if (/^You [a-z]+s\b/.test(text)) { const w = /^You ([a-z]+)/.exec(text)[1]; return [you('You'), ...namedNodes(' ' + baseVerb(w) + text.slice(4 + w.length), true)]; }
+  if (/^You\b/.test(text)) return [you('You'), ...namedNodes(text.slice(3), true)];
+  return null;
+}
+function namedNodes(text, inner = false) {
+  const mine = PLAY && S.play && (S.play.seat === 0 || S.play.seat === 1) ? S.play.seat : null;
+  if (mine !== null && text && !inner) { const y = youNodes(text, mine); if (y) return y; }
   const players = (S.replay && S.replay.players) || [];
   const names = players.map((p, i) => ({ name: p.name || '', seat: i })).filter((x) => x.name).sort((a, b) => b.name.length - a.name.length);
   if (!names.length || !text) return [document.createTextNode(text)];

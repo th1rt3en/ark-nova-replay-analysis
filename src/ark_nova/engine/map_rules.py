@@ -19,7 +19,15 @@ def conceal_markers(p) -> int:
     hexes = sum(1 for c, bonuses in bd.bonuses.items() if c in covered and any(b and b["type"] == "conceal" for b in bonuses))
     universities = sum(1 for t in p.tokens if t.location.startswith("university_"))
     workers = sum(1 for t in p.tokens if t.type == "worker" and not t.location.startswith("supply_"))
-    return min(len(CONCEAL_ORDER), hexes + (universities >= 2) + (workers >= 3))
+    partners = sum(1 for t in p.tokens if t.location.startswith("partner_"))
+    a = (p.ark960 or {}).get("assoc")
+    if a:                                                     # Ark960: the 4th binder lies on a drawn space or on a pair (ark960.draw_association)
+        have = {"partner": partners, "university": universities}
+        assoc = sum(1 for kind in have for n, e in (a.get(kind) or {}).items() if e == "binder" and have[kind] >= int(n))
+        assoc += sum(1 for n, e in (a.get("sets") or {}).items() if e == "binder" and min(partners, universities) >= int(n))
+    else:
+        assoc = int(universities >= 2)                        # (the printed board: the 2nd university)
+    return min(len(CONCEAL_ORDER), hexes + assoc + (workers >= 3))
 
 
 def strength_bonus(p, slot: int) -> int:
@@ -212,7 +220,7 @@ def quarter_bonus(state, seat: int, name: str) -> None:
     """The depicted bonus of a covered area, when it is covered and in each break (the left one is a Hunter 4 effect)."""
     from ark_nova.engine import bonuses
     from ark_nova.engine import game as g
-    bonus = QUARTER_BONUS[name]
+    bonus = ((state.players[seat].ark960 or {}).get("quarters") or QUARTER_BONUS)[name]            # (Ark960 draws which quarter pays what)
     from ark_nova.engine import gamestats
     gamestats.map_count(state, seat, "quad_" + ("hunters" if "hunter" in bonus else next(iter(bonus))))
     if "hunter" in bonus:

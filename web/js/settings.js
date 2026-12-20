@@ -20,7 +20,9 @@ export const MUSIC = AMBIENCE;                                             // th
 const syncAmbience = () => setAmbience(S.music, Math.min(1, S.soundVolume * S.musicVolume * 2));          // (Volume x Ambience volume; both at 50 %, the defaults, play the file at 0.5: about 10 LU under the card and step sounds)
 export const SPEEDS = [0.5, 1, 1.5, 2, 3, 4];                                  // the autoplay speeds, the steps of the slider (1 = the default)
 export const HAND_SCALES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];            // the sizes of the cards in the hand (1 = the default size)
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ speed: S.speed, animationSpeed: S.animationSpeed, animations: S.animations, timeline: S.showTimeline, egLive: S.endgameLive, discounts: S.applyDiscounts, hand: S.handScale, bpreview: S.previewBuilding, hoverEnlarge: S.hoverEnlarge, encBorders: S.encBorders, winterTheme: S.winterTheme, actionStrip: S.actionStrip, handMode: S.handMode, noSnake: S.noSnake, animalSounds: S.animalSounds, stepSound: S.stepSound, soundsV: SOUNDS_V, volume: Math.round(S.soundVolume * 100), volBack: Math.round(S.volBack * 100), snakeSounds: S.snakeSounds, animalFor: S.animalFor, shoebillKey: S.shoebillKey, animalVolume: Math.round(S.animalVolume * 100), music: S.music, musicVolume: Math.round(S.musicVolume * 100), s274: S.s274, vcSeason: S.vcSeason, zoos: S.zooLayout, boardSwitch: S.boardSwitch, played: S.playedMode, drawerFull: S.drawerFull, logPos: S.logPos, logOrder: S.logOrder })); } catch (e) { /* no storage */ } };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(keepForLive({ speed: S.speed, animationSpeed: S.animationSpeed, animations: S.animations, timeline: S.showTimeline, egLive: S.endgameLive, discounts: S.applyDiscounts, hand: S.handScale, bpreview: S.previewBuilding, hoverEnlarge: S.hoverEnlarge, encBorders: S.encBorders, winterTheme: S.winterTheme, actionStrip: S.actionStrip, handMode: S.handMode, noSnake: S.noSnake, animalSounds: S.animalSounds, stepSound: S.stepSound, soundsV: SOUNDS_V, volume: Math.round(S.soundVolume * 100), volBack: Math.round(S.volBack * 100), snakeSounds: S.snakeSounds, animalFor: S.animalFor, shoebillKey: S.shoebillKey, animalVolume: Math.round(S.animalVolume * 100), music: S.music, musicVolume: Math.round(S.musicVolume * 100), s274: S.s274, vcSeason: S.vcSeason, zoos: S.zooLayout, boardSwitch: S.boardSwitch, played: S.playedMode, drawerFull: S.drawerFull, logPos: S.logPos, logOrder: S.logOrder, alertSound: S.alertSound }))); } catch (e) { /* no storage */ } };
+// Live play forces three settings (no timeline, no endgame live count, no placement preview): what it writes back is the stored value of those, so the replay and the fork keep the player's choice.
+const keepForLive = (o) => { if (PLAY) { const raw = read(); o.timeline = raw.timeline; o.egLive = raw.egLive; o.bpreview = raw.bpreview; } return o; };
 document.addEventListener('drawerfull', () => save());
 /* (no 'kelayout' save: see above) */                    // (the Key events graph of the results: order and open types, results.js `keSave`)                  // (the size button of the drawer, zoo.js: narrow beside the map / expanded over it)
 let mvolSlider = null;                                                     // the Ambience volume slider (set by winterAmbience)
@@ -64,7 +66,7 @@ export function toggleSettings() {
 function close() { const m = $('settingsModal'); if (m) m.hidden = true; document.dispatchEvent(new Event('settingsclosed')); }
 // the timeline is a row of its own between the two button rows of the control panel; while it is off, a decorative line (#tldeco) holds its place
 export function applyTimeline() {
-  const shown = S.showTimeline && !(S.replay && S.replay.partial);          // (a partial replay, the first moves only: its timeline would end after a few steps and mislead; the full replay brings it, main.js `loadRest`)
+  const shown = !PLAY && S.showTimeline && !(S.replay && S.replay.partial);          // (a partial replay, the first moves only: its timeline would end after a few steps and mislead; the full replay brings it, main.js `loadRest`)
   const t = $('timeline');
   if (t) t.hidden = !shown;
   const d = $('tldeco');                                                   // the decorative line that the timeline replaces
@@ -92,6 +94,7 @@ const ICONS = {
   snowflake: ['M12 2.5V21.5M3.8 7.2L20.2 16.8M3.8 16.8L20.2 7.2M14.6 3.4L12 6L9.4 3.4M5.9 5.4L6.8 9L3.3 10M3.3 14L6.8 15L5.9 18.6M9.4 20.6L12 18L14.6 20.6M18.1 18.6L17.2 15L20.7 14M20.7 10L17.2 9L18.1 5.4', '#a9d8f0'],
   boards: ['M3 5h8v14H3zM13 5h8v14h-8z', '#8fd09a'], played: ['M5 8h10v12H5zM9 4h10v12', '#e7c15d'], hand: ['M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15', '#9fb7e6'], frame: ['M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z', '#6fd0c3'], lens: ['M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15 15l5 5', '#f0a8c8'],
   discount: ['M3 13l8-8h8v8l-8 8zM14.5 9.5h.01', '#f0a58f'], sound: ['M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10', '#9fd3c7'],
+  bell: ['M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 19a2 2 0 0 0 4 0z', '#f4b63f'],
   note: ['M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', '#eea9c4'], paw: ['M12 12.5c-2.5 0-5 2.6-5 5 0 1.7 1.2 2.5 2.6 2.5 1 0 1.5-.4 2.4-.4s1.4.4 2.4.4c1.4 0 2.6-.8 2.6-2.5 0-2.4-2.5-5-5-5zM3.5 10.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M7.3 6.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M13.3 6.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M17.1 10.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0', '#f2b27a'],
   statue: ['M4 20h16M7 20V10M12 20V10M17 20V10M4 10h16L12 4z', '#cdb8e8'], panda: ['M12 20.5c4.4 0 7.5-2.8 7.5-6.3S16.4 8.5 12 8.5s-7.5 2.2-7.5 5.7 3.1 6.3 7.5 6.3zM5.8 10.2A2.7 2.7 0 1 1 9 7.2M18.2 10.2A2.7 2.7 0 1 0 15 7.2', '#e4e0d4', '<ellipse cx="8.8" cy="13.5" rx="1.7" ry="2.2" transform="rotate(18 8.8 13.5)"/><ellipse cx="15.2" cy="13.5" rx="1.7" ry="2.2" transform="rotate(-18 15.2 13.5)"/><ellipse cx="12" cy="16.8" rx="1.3" ry="0.9"/>'],
 };
@@ -101,15 +104,16 @@ export const settingsChip = (k) => chip(k);
 const applyTheme = () => { if (S.winterTheme) document.documentElement.dataset.theme = 'winter'; else delete document.documentElement.dataset.theme; };                              // (cast.js builds its rows of the Control tab with it)
 export function setupSettings() {
   const st = read();
-  S.previewBuilding = st.bpreview !== false;                              // default: on
+  S.previewBuilding = !PLAY && st.bpreview !== false;                     // default: on; never in a live game (nothing may be tried out on the board there)
   S.hoverEnlarge = st.hoverEnlarge !== false;                             // "Show enlarged card upon hover" (owner 2026-12-17), default: on; a long press on a touch screen still opens it (cards.js `showPreview`)
   S.actionStrip = st.actionStrip === true && !MINIGAME;                    // default: off (the action cards pinned under each board, zoo.js `actionStrip`)
   S.encBorders = st.encBorders === true;                                  // default: off
   S.winterTheme = st.winterTheme === true;                                // default: off (BGA's winter skin, every mode)
   applyTheme();
   S.applyDiscounts = st.discounts !== false;                              // default: on
-  S.endgameLive = st.egLive !== false;                                    // default: on
-  S.showTimeline = st.timeline === true;                                   // default: off
+  S.endgameLive = !PLAY && st.egLive !== false;                           // default: on; never in a live game
+  S.showTimeline = !PLAY && st.timeline === true;                          // default: off; never in a live game
+  S.alertSound = st.alertSound === true;                                   // "Alert sound" (live play: a sound when it is your turn), default: off
   S.logPos = st.logPos === 'below' && !MINIGAME ? 'below' : 'tab';         // default: the log is a tab of its own (sidebar.js `placeLog`)
   { const o = st.logOrder || {}, pick = (v, d) => (v === 'oldest' || v === 'newest' ? v : d); S.logOrder = { tab: pick(o.tab, 'oldest'), below: pick(o.below, 'newest') }; }      // default: oldest first as a tab, newest first below the boxes
   S.speed = SPEEDS.includes(st.speed) ? st.speed : 1;                  // default: 1x
@@ -204,6 +208,10 @@ export function setupSettings() {
   const stepsw = el('input'); stepsw.type = 'checkbox'; stepsw.className = 'setswitch'; stepsw.checked = S.stepSound;
   stepsw.onchange = () => { S.stepSound = stepsw.checked; save(); if (S.stepSound) playStep(); };
   stepRow.append(el('span', 'setlabel', 'Animation sounds'), stepsw);
+  const alertRow = el('label', 'setrow');                                 // live play: a sound when it is your turn (play.js `turnAlert`)
+  const alsw = el('input'); alsw.type = 'checkbox'; alsw.className = 'setswitch'; alsw.checked = S.alertSound;
+  alsw.onchange = () => { S.alertSound = alsw.checked; save(); if (S.alertSound) { document.dispatchEvent(new Event('alertsound')); try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* not available */ } } };
+  alertRow.append(el('span', 'setlabel', 'Alert sound'), alsw);
   const speedRow = el('div', 'setrow setslide');                         // the autoplay speed: a slider with five steps (0.5x ... 4x)
   speedRow.append(el('span', 'setlabel', 'Autoplay speed'), knobSlider(SPEEDS, S.speed, 'Autoplay speed', (v) => { setSpeed(v); save(); }));
   const tlRow = el('label', 'setrow');
@@ -232,6 +240,8 @@ export function setupSettings() {
   };
   pvLabel.append(helpMark('Map placement preview', pvNote));
   pvRow.append(pvLabel, pvsw);
+  const lock = (row, sw) => { sw.checked = false; sw.disabled = true; row.classList.add('off'); row.inert = true; row.setAttribute('aria-disabled', 'true'); };          // a setting that live play does not allow: off, greyed out, cannot be reached
+  if (PLAY) { lock(egRow, egsw); lock(pvRow, pvsw); }
   const ebRow = el('label', 'setrow');                                    // a border round every enclosure (board.js ENC_BORDER)
   const ebsw = el('input'); ebsw.type = 'checkbox'; ebsw.className = 'setswitch'; ebsw.checked = S.encBorders;
   ebsw.onchange = () => { S.encBorders = ebsw.checked; save(); document.dispatchEvent(new Event('encborders')); };
@@ -382,7 +392,7 @@ export function setupSettings() {
   orderRow.append(el('span', 'setlabel', 'Log order'), dropdown(osel));
   const castBox = el('div', 'setcast'); castBox.id = 'castSettings'; castBox.hidden = true;          // the casting rows of a tournament game (cast.js `drawBar`: the players' note, the caster's unlock / cursor / leave), empty elsewhere
   const tabs = el('div', 'settabs'); tabs.setAttribute('role', 'tablist');       // Control | Board | Cards | Sound: the rows are grouped on four tabs; the one last used stays open while the page is open
-  const panels = [['Control', [[animRow, 'anim'], [animationRow, 'stopwatch'], [egRow, 'shield'], [tlRow, 'time'], [speedRow, 'speed'], [logRow, 'log'], [orderRow, 'order'], [castBox, null]]], ['Board', [[zooRow, 'boards'], [bswRow, 'swap'], [modeRow, 'hand'], [playedRow, 'played'], [asRow, 'actions'], [pvRow, 'lens'], [ebRow, 'frame'], [wtRow, 'snowflake']]], ['Cards', [[handRow, 'played'], [dcRow, 'discount'], [heRow, 'lens'], [statueRow, 'statue'], [snakeRow, 'panda']]], ['Sound', [[volRow, 'sound'], [musicRow, 'music'], [mvolRow, 'mvol'], [stepRow, 'note'], [sndRow, 'paw']]]].map(([name, rows], i) => {
+  const panels = [['Control', [[animRow, 'anim'], [animationRow, 'stopwatch'], [egRow, 'shield'], ...(PLAY ? [] : [[tlRow, 'time'], [speedRow, 'speed']]), [logRow, 'log'], [orderRow, 'order'], [castBox, null]]], ['Board', [[zooRow, 'boards'], [bswRow, 'swap'], [modeRow, 'hand'], [playedRow, 'played'], [asRow, 'actions'], [pvRow, 'lens'], [ebRow, 'frame'], [wtRow, 'snowflake']]], ['Cards', [[handRow, 'played'], [dcRow, 'discount'], [heRow, 'lens'], [statueRow, 'statue'], [snakeRow, 'panda']]], ['Sound', [[volRow, 'sound'], [musicRow, 'music'], [mvolRow, 'mvol'], ...(PLAY ? [[alertRow, 'bell']] : []), [stepRow, 'note'], [sndRow, 'paw']]]].map(([name, rows], i) => {
     const pn = el('div', 'setpanel'); pn.setAttribute('role', 'tabpanel'); for (const [r, k] of rows) { if (k) r.prepend(chip(k)); pn.append(r); }
     const b = el('button', 'settab', name); b.type = 'button'; b.setAttribute('role', 'tab');
     b.onclick = () => showTab(i);

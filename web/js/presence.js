@@ -33,7 +33,7 @@ async function workerBase() {
 // A replay was opened: the table and the players' names go to the Worker once per page load (`POST <worker>/presence/view`), with the same anonymous id as the heartbeat; the
 // Worker counts the same id on the same table within 30 minutes once (a reload). Read on the statistics page (web/site-stats.html): replays watched, tables, the players watched most.
 export async function recordView(table, names) {
-  if (window.ARK_NO_PRESENCE || !/^(E\d+|\d+)$/.test(String(table || ''))) return;
+  if (window.ARK_NO_PRESENCE || !/^(E\d+|p\d{10,}|\d+)$/.test(String(table || ''))) return;
   const base = await workerBase();
   if (!base) return;
   const body = JSON.stringify({ id: visitorId(), table: String(table), names: (names || []).filter((n) => typeof n === 'string' && n).slice(0, 4) });

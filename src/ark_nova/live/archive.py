@@ -20,6 +20,7 @@ def build_record(kept: dict, rec: dict, result=None) -> dict:
         "schema_version": cfg.get("schema_version", 1), "options": cfg.get("options"), "tail_seed": cfg.get("tail_seed"), "player_ids": cfg.get("player_ids"), "maps": cfg.get("maps"),
         "names": g.get("names"), "viewer": cfg.get("viewer"), "viewer_schema_version": (cfg.get("viewer") or {}).get("viewer_schema_version"), "status": g["status"], "end_reason": g.get("end_reason"), "result": result,
         "created_at": g.get("created_at"), "ended_at": g.get("ended_at"), "n_actions": g["version"],
+        "think": cfg.get("think"), "accounts": [cfg.get("account_0"), cfg.get("account_1")], "rated": bool(cfg.get("rated")),          # (the thinking time and the accounts: the results table)
         "actions": [{"n": a["n"], "action": a["action"], "at": a.get("at")} for a in rec["actions"]],
         "steps": [{"n": s["n"], "step": s["step"]} for s in rec["steps"]],
     }

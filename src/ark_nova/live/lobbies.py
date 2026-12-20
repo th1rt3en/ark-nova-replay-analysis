@@ -26,6 +26,7 @@ import uuid
 from types import SimpleNamespace
 
 from ark_nova.engine import ark960, custom_map, map_select
+from ark_nova.live import clock as tc
 from ark_nova.live.keeper import USER_AGENT, LiveError, NoSuchTable, sign
 from ark_nova import workerhttp
 
@@ -162,7 +163,7 @@ class MemoryLobbies:
         if self._lobby_of(account["id"]) is not None:
             raise LobbyError("You are in a lobby already: leave it first.", 409, "in_lobby")
         self._next += 1
-        lob = {"id": f"L{self._next}", "mode": mode, "marine_worlds": bool(settings.get("marine_worlds")), "map_options": map_select.normalize(settings.get("map_options"), bool(settings.get("bdw_maps"))), "peaceful": bool(settings.get("peaceful")), "rated": bool(settings.get("rated")), "status": "open", "created_at": self.clock(), "custom_map": settings.get("custom_map"),
+        lob = {"id": f"L{self._next}", "mode": mode, "marine_worlds": bool(settings.get("marine_worlds")), "map_options": map_select.normalize(settings.get("map_options"), bool(settings.get("bdw_maps"))), "peaceful": bool(settings.get("peaceful")), "time_control": _clock_spec(settings.get("time_control")), "rated": bool(settings.get("rated")), "status": "open", "created_at": self.clock(), "custom_map": settings.get("custom_map"), "ark_map": settings.get("ark_map"),
                "seats": [{"id": account["id"], "username": account["username"]}, None], "invites": [], "game": None}
         self._lobbies[lob["id"]] = lob
         return self._view(lob, account)
@@ -178,14 +179,14 @@ class MemoryLobbies:
         for lob in sorted(self._lobbies.values(), key=lambda x: -x.get("started_at", 0)):
             if lob["status"] == "started" and lob["game"]:
                 is_mine = bool(account) and any(m and m["id"] == account["id"] for m in lob["seats"])
-                games.append({"lobby": lob["id"], "game_id": lob["game"]["game_id"], "players": [m["username"] for m in lob["seats"]], "mode_label": _label(lob["mode"]), "marine_worlds": lob["marine_worlds"],
+                games.append({"lobby": lob["id"], "game_id": lob["game"]["game_id"], "players": [m["username"] for m in lob["seats"]], "player_ids": [m["id"] for m in lob["seats"]], "mode_label": _label(lob["mode"]), "marine_worlds": lob["marine_worlds"],
                               "rated": lob["rated"], "started_at": lob["started_at"], "mine": is_mine})        # (a player of the game goes back to it with their account)
         return {"lobbies": sorted(rows, key=lambda r: -r["created_at"]), "games": games, "mine": mine["id"] if mine else None, "modes": list(MODES)}
 
     def _row(self, lob: dict) -> dict:
         players = sum(1 for m in lob["seats"] if m)
         return {"id": lob["id"], "host": lob["seats"][0]["username"], "players": players, "seats": SEATS, "mode": lob["mode"], "mode_label": _label(lob["mode"]),
-                "marine_worlds": lob["marine_worlds"], "map_options": map_select.normalize(lob.get("map_options"), lob.get("bdw_maps", False)), "peaceful": bool(lob.get("peaceful")), "rated": lob["rated"], "full": players >= SEATS, "created_at": lob["created_at"], "map": (lob.get("custom_map") or {}).get("name")}
+                "marine_worlds": lob["marine_worlds"], "map_options": map_select.normalize(lob.get("map_options"), lob.get("bdw_maps", False)), "peaceful": bool(lob.get("peaceful")), "time_control": lob.get("time_control"), "rated": lob["rated"], "full": players >= SEATS, "created_at": lob["created_at"], "map": (lob.get("custom_map") or {}).get("name"), "ark_map": lob.get("ark_map")}
 
     def op_get(self, lobby_id, account=None) -> dict:
         """Anybody may look at a lobby, logged in or not (a link to it does not seat them: a logged-in player takes an empty seat, `join`)."""
@@ -332,7 +333,7 @@ class MemoryLobbies:
         if not all(lob["seats"]):
             raise LobbyError("Both seats must be taken before the game can start.", 409, "not_full")
         lob["status"] = "starting"
-        return {"mode": lob["mode"], "marine_worlds": lob["marine_worlds"], "map_options": map_select.normalize(lob.get("map_options"), lob.get("bdw_maps", False)), "peaceful": bool(lob.get("peaceful")), "rated": lob["rated"], "custom_map": lob.get("custom_map"), "seats": [dict(m) for m in lob["seats"]]}
+        return {"mode": lob["mode"], "marine_worlds": lob["marine_worlds"], "map_options": map_select.normalize(lob.get("map_options"), lob.get("bdw_maps", False)), "peaceful": bool(lob.get("peaceful")), "time_control": lob.get("time_control"), "rated": lob["rated"], "custom_map": lob.get("custom_map"), "ark_map": lob.get("ark_map"), "seats": [dict(m) for m in lob["seats"]]}
 
     def op_finish_start(self, lobby_id, game_id, tokens) -> dict:
         lob = self._get(lobby_id)
@@ -388,6 +389,37 @@ def make_ticket(secret: str, account, now: float | None = None) -> str:
     return payload + "." + hmac.new(secret.encode(), ("lobbyws|" + payload).encode(), hashlib.sha256).hexdigest()
 
 
+CHOOSE = "choose"                                                           # `ark_map` of an Ark960 lobby whose players choose their own map at the start of the game
+
+
+def _ark_map(value, marine_worlds: bool, map_options: dict) -> str:
+    """The map the host of an Ark960 lobby chose: in the pool of the lobby's map options, a Marine Worlds map only in a Marine Worlds game, and one Ark960 can be played on."""
+    m = str(value)
+    if m == CHOOSE:                                                           # each player chooses their own map when the game starts
+        return m
+    if m not in map_select.allowed_ids(map_options) or (m in map_select.MARINE_WORLDS_MAPS and not marine_worlds) or not ark960.applicable(m):
+        raise LobbyError("That map is not in the pool of this game.", 422, "bad_map")
+    return m
+
+
+def _clock_spec(spec):
+    """The lobby's clock choice, checked and kept in its short form: None (not given: the default speed), {"speed"} or {"start", "increment"} in seconds (`live/clock.py`)."""
+    if spec is None:
+        return None
+    if isinstance(spec, dict) and spec.get("speed") == "slow":                 # (the lobby page has no Slow preset any more; tournaments and the live service still know it)
+        raise LobbyError("The Slow time control is not offered in lobbies.", 422, "bad_time_control")
+    try:
+        validated = tc.create(spec)
+        # Keep older lobby clocks valid when their games start. The minimum applies to new lobbies.
+        if validated["mode"] == "custom" and int(spec["start"]) < tc.LOBBY_MIN_START:
+            raise tc.ClockError(f"the starting clock must be at least {tc.LOBBY_MIN_START // 60} minutes")
+    except tc.ClockError as e:
+        raise LobbyError(str(e), 422, "bad_time_control")
+    if "start" in spec or "increment" in spec:
+        return {"start": int(spec["start"]), "increment": int(spec["increment"])}
+    return {"speed": spec.get("speed") or tc.DEFAULT_SPEED}
+
+
 class LobbyService:
     """What the routes call: the lobby store (the Worker, or the twin in memory) and the live service that makes the table. `ws_url` + `secret`: where the pages open their
     WebSocket (the Worker's `/lobbies-ws`) and what signs their ticket; without them (the dev server, the tests) the pages poll."""
@@ -423,12 +455,31 @@ class LobbyService:
                 raise LobbyError("Custom maps are not available here.", 503, "no_maps")
             rec = self.maps.record_for_game(account.id, str(settings.get("map_id") or ""))
             extra = {"custom_map": {"id": str(settings["map_id"]), "name": rec["name"]}}
-        return self.store.call("create", account=_who(account), settings={"game_mode": settings.get("game_mode"), "marine_worlds": bool(settings.get("marine_worlds")), "map_options": map_select.normalize(settings.get("map_options"), bool(settings.get("bdw_maps"))), "peaceful": bool(settings.get("peaceful")), "rated": bool(settings.get("rated")), **extra})
+        if settings.get("ark_map") not in (None, ""):                             # Ark960 with a chosen map: "choose" = each player picks their own at the start of the game (an older lobby may hold the one map the host picked)
+            if (settings.get("game_mode") or ark960.MODE) != ark960.MODE:
+                raise LobbyError("Only Ark960 lets the host choose the map.", 422, "bad_map")
+            extra["ark_map"] = _ark_map(settings["ark_map"], bool(settings.get("marine_worlds")), map_select.normalize(settings.get("map_options"), bool(settings.get("bdw_maps"))))
+        return self.store.call("create", account=_who(account), settings={"game_mode": settings.get("game_mode"), "marine_worlds": bool(settings.get("marine_worlds")), "map_options": map_select.normalize(settings.get("map_options"), bool(settings.get("bdw_maps"))), "peaceful": bool(settings.get("peaceful")), "time_control": _clock_spec(settings.get("time_control")), "rated": bool(settings.get("rated")), **extra})
 
     def list_open(self, account=None) -> dict:
         out = self.store.call("list", account=_who(account))
-        out["games"] = [g for g in out.get("games", []) if self._alive(g["game_id"])]            # (a game that has ended is gone from the keeper)
+        out["games"] = self._rank_games([g for g in out.get("games", []) if self._alive(g["game_id"])])            # (a game that has ended is gone from the keeper)
         return out
+
+    def _rank_games(self, games: list) -> list:
+        """The games in progress, the highest average rating first (a game without ratings last, then the newest): each gets `elos` (one per seat, None = unknown) and `elo` (their average, None if
+        neither is known). The account ids the lobbies hold are used for the lookup and are not passed on."""
+        store = getattr(self.live, "ratings", None)
+        ids = sorted({str(i) for g in games for i in g.get("player_ids", []) if i})
+        try:
+            got = store.ratings_of(ids) if store is not None and ids else {}
+        except Exception:                                    # noqa: BLE001
+            got = {}
+        for g in games:
+            elos = [round(got[str(i)][0]) if str(i) in got else None for i in g.pop("player_ids", [])]
+            known = [e for e in elos if e is not None]
+            g["elos"], g["elo"] = elos, (round(sum(known) / len(known)) if known else None)
+        return sorted(games, key=lambda g: (g["elo"] is None, -(g["elo"] or 0), -(g.get("started_at") or 0)))
 
     def _alive(self, game_id: str) -> bool:
         try:
@@ -491,7 +542,11 @@ class LobbyService:
             for k, m in enumerate(info["seats"]):
                 by_seat[host_seat if k == 0 else 1 - host_seat] = m
             rec = self.maps.record_for_game(info["seats"][0]["id"], info["custom_map"]["id"]) if info["mode"] == custom_map.MODE else None       # (the host's map as it is now)
-            made = self.live.create(marine_worlds=info["marine_worlds"], peaceful=bool(info.get("peaceful")), map_options=info.get("map_options"), game_mode=info["mode"], rated=info["rated"], account=account, custom_map_record=rec,
+            ark_map = info.get("ark_map") if info["mode"] == ark960.MODE else None
+            ark_choose = ark_map == CHOOSE
+            if ark_choose:
+                ark_map = None
+            made = self.live.create(ark_choose=ark_choose, maps=[ark_map, ark_map] if ark_map else None, marine_worlds=info["marine_worlds"], peaceful=bool(info.get("peaceful")), map_options=info.get("map_options"), time_control=info.get("time_control"), keep_time_control=True, game_mode=info["mode"], rated=info["rated"], account=account, custom_map_record=rec,
                                     seat_accounts=[m["id"] for m in by_seat], creator_seat=host_seat)
             for seat, m in enumerate(by_seat):                                  # the seats belong to the accounts: no key goes into a link or into the lobby (`LiveService.seat_for`)
                 self.live.join(made["game_id"], made["tokens"][seat], m["username"], SimpleNamespace(id=m["id"], username=m["username"]))

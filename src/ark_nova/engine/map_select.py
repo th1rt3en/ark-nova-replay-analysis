@@ -4,7 +4,8 @@
 - `original`: each player is dealt 2 maps of the pool (4 different maps) and independently picks the one to play;
 - `random-mirrored` (default): both players play on the same map drawn at random from the pool, nothing to choose;
 - `free-select`: both players pick any map of the pool (the same one is allowed);
-- `ark960`: like `random-mirrored`, on the maps that `ark960.applicable` allows, and the placement bonuses are at random places (`engine/ark960.py`).
+- `ark960`: like `random-mirrored`, on the maps that `ark960.applicable` allows, and the placement bonuses are at random places (`engine/ark960.py`); with `GameConfig.ark_choose` each player picks their own map (like
+  `free-select`, from the maps Ark960 can be played on) and each zoo gets the layout of its own map.
 The pool is the maps 1-8 and, with `GameConfig.map_options` (`normalize`): `pack1` adds the maps 9 and 10, `pack2` the maps 11-14 and T1 (the Marine Worlds maps 10-14 only in a Marine Worlds game),
 `alt` = "include" adds the alternative maps 1a-8a, "replace" plays 1a-8a in place of 1-8; the beginner maps 0 / A are never in it; `bdw` adds the four Board Design Workshop maps BDW1..BDW4 (a map pack like the others; the old separate flag `GameConfig.bdw_maps` of saved states is read as `bdw`); minus
 `GameConfig.maps_to_exclude`. A game that is given its `maps` (a replay, a test) skips all this; `new_game` option `maps` (a tournament's map procedure, `begin_given`) skips the choice but keeps the rest (Ark960's layout).
@@ -95,7 +96,7 @@ def begin(state) -> None:
     if len(maps) < need:
         raise ValueError(f"the map pool has {len(maps)} maps, the game mode {mode!r} needs {need}")
     rng = Rng(state.rng)
-    if mode in ("random-mirrored", ark960.MODE):
+    if mode == "random-mirrored" or (mode == ark960.MODE and not cfg.ark_choose):
         drawn = list(maps)
         rng.shuffle(drawn)
         state.rng = rng.state
@@ -171,8 +172,8 @@ def _finish(state) -> None:
     from ark_nova.engine import game
     chosen = list(state.map_select["chosen"])
     game.assign_maps(state, chosen)
-    if state.config.game_mode == ark960.MODE:                  # the same layout for both players (the map is the same)
-        layout = ark960.layout_for(chosen[0], state.seed.tail_seed)
-        for p in state.players:
-            p.bonus_layout = copy.deepcopy(layout)
+    if state.config.game_mode == ark960.MODE:                  # the layout of the player's own map (the same layout for both players when the map is the same: it comes from the map and the seed only)
+        for p, m in zip(state.players, chosen):
+            p.bonus_layout = ark960.layout_for(m, state.seed.tail_seed)
+            p.ark960 = ark960.extras_for(m, state.seed.tail_seed)                   # (the drawn upgrades / points of the zoo map, the quarters of map 13)
     game.continue_setup(state)

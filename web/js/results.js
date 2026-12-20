@@ -1,6 +1,7 @@
 // [module] The results of a finished replay (BGA's "Game results" tab): at the last step the move bar becomes the switch Final board | Game stats, › on the last step opens
 // the results and ‹ closes them. The statistics are counted in the browser from the raw log (`countStats`, fetched once when the end is reached), the score race (the graph
-// view for now) from the replay's steps. Replays and forks played to their end (a fork's numbers come from the engine: its last step's `post_stats`); not the sandbox, live games or the mini games.
+// view for now) from the replay's steps. Replays, forks played to their end (a fork's numbers come from the engine: its last step's `post_stats`) and live games (the last view's
+// `end`, play.js `showGameEnd`: the engine's numbers, the measured thinking time, the Elo of the accounts); not the sandbox or the mini games.
 import { $, el, title, seatColor, seatRawColor, seatText } from './util.js';
 import { FORK, MINIGAME, PLAY, S, SANDBOX, params, table } from './state.js';
 import { framesOf } from './frames.js';
@@ -22,7 +23,8 @@ const finalState = () => S.replay.steps[lastStep()].state;
 const LIVE_FORK = FORK && !PLAY && !SANDBOX;
 const noClock = () => !!S.replay.fork_replay || LIVE_FORK;                                 // (a fork has no clock and changes no rating)
 export function resultsAvailable() {
-  if (PLAY || MINIGAME || SANDBOX || !S.replay) return false;
+  if (MINIGAME || SANDBOX || !S.replay) return false;
+  if (PLAY) return finalState().phase === 'over' && !!S.replay.post_stats;          // (a live game: play.js puts the engine's numbers of the last view there)
   if (FORK) return finalState().phase === 'over' && !!S.replay.steps[lastStep()].post_stats;
   const st = finalState();
   return st.phase === 'over' || (S.postStats && S.postStats.synthetic) || (S.postStats && S.postStats.conceded !== null && S.postStats.conceded !== undefined);          // (synthetic: a fork that stopped before the end, scored where it stands)
@@ -217,6 +219,7 @@ async function readLog() {
 }
 // read and count once; a render follows (the switch of a conceded game appears, the panel fills)
 export function loadStats() {
+  if (PLAY) { S.postStats = S.replay.post_stats || null; return; }
   if (LIVE_FORK) {                                                                  // a fork: the engine's numbers of its last step (they change when the fork is played on from an earlier step)
     const last = S.replay.steps[lastStep()];
     S.postStats = last.post_stats || null;
@@ -861,7 +864,7 @@ function endgamePoints() {
 }
 function outcome() {
   const st = finalState(), names = S.replay.players.map((p) => p.name);
-  const conceded = st.phase === 'over' ? null : S.postStats && S.postStats.conceded;
+  const conceded = st.result && Number.isInteger(st.result.conceded) ? st.result.conceded : st.phase === 'over' ? null : S.postStats && S.postStats.conceded;          // (a live game's record knows it from its result)
   const scores = st.result && st.result.scores ? st.result.scores : st.players.map((p) => p.score);
   let winner = st.result && Number.isInteger(st.result.winner) ? st.result.winner : null;
   if (conceded !== null && conceded !== undefined) winner = 1 - conceded;
@@ -948,7 +951,7 @@ function gsRow([label, a, b, pick]) {                                  // pick (
   row.append(val(0, a), el('div', 'gslab', label), val(1, b));
   return row;
 }
-function panel() {
+export function resultsPanel(redraw = syncResults) {
   const O = outcome(), D = S.postStats && S.postStats.players ? S.postStats : null;
   const box = el('div', 'gs' + (S.gsGraph ? ' graph' : ''));
   const [L, R] = seatOrder();                                          // left / right seat: the same order as the maps and info boxes
@@ -957,7 +960,7 @@ function panel() {
   for (const [k, label] of [['table', 'Comparison'], ['graph', 'Graph']]) {
     const b = el('button'); b.type = 'button'; b.innerHTML = GS_ICON[k] + '<span>' + (k === 'table' ? 'Table' : 'Graph') + '</span><i class="chk"></i>'; b.setAttribute('aria-label', label);
     b.setAttribute('aria-pressed', String((k === 'graph') === !!S.gsGraph));
-    b.onclick = () => { if ((k === 'graph') !== !!S.gsGraph) { S.gsGraph = k === 'graph'; syncResults(); } };
+    b.onclick = () => { if ((k === 'graph') !== !!S.gsGraph) { S.gsGraph = k === 'graph'; redraw(); } };
     tg.append(b);
   }
   const hd = el('div', 'gshd');
@@ -969,7 +972,7 @@ function panel() {
     if (noClock()) return null;                                                                            // (a fork changes no rating)
     const p = S.replay.players[i] || {};
     if (Number.isFinite(p.elo_after) && Number.isFinite(p.elo_change)) return { elo: p.elo_after, d: p.elo_change };
-    if (!LOCAL) return null;
+    if (!LOCAL || PLAY || !table || /^(E\d+|p\d{10,})$/.test(table)) return null;                                       // (a live game or its replay: the accounts' Elo, or nothing)
     const w = O.winner === null || O.winner === i; return { elo: w ? 130 : 116, d: w ? 7 : -7 };
   };
   const side = (i, pos) => {
@@ -986,7 +989,7 @@ function panel() {
   };
   const spine = el('div', 'gsspine'); const sc = el('div', 'gssc');
   const hi = (k) => (O.winner === null || O.winner === k ? '' : ' lo');
-  const eg = endgamePoints();
+  const eg = O.conceded !== null && O.conceded !== undefined ? null : endgamePoints();          // (a concession scores nothing at the end)
   const swrap = (k) => {                                                                                    // a score with its endgame points (hourglass + value between two thin lines) hanging under it
     const w = el('span', 'gsw'), n = el('span', 'n' + hi(k), String(O.scores[k])); w.append(n);
     if (eg) { const g = el('span', 'gseg'); g.style.setProperty('--hg', hourglassColor(k));
@@ -1005,7 +1008,7 @@ function panel() {
     const li = el('li'); const b = el('button', '', title); b.type = 'button'; li.append(b); ul.append(li); lis.push(li);
     const sec = el('section', 'gssec'); const sh = el('div', 'gssh'); sh.append(el('i'), el('span', '', title), el('i')); sec.append(sh, ...rows.map(gsRow));
     body.append(sec); secs.push(sec);
-    b.onclick = () => { if (S.gsGraph) { if ((S.gsCat || 0) !== i) { S.gsCat = i; syncResults(); } return; } pick = i; body.scrollTo({ top: sec.offsetTop - 6, behavior: 'smooth' }); spy(); };
+    b.onclick = () => { if (S.gsGraph) { if ((S.gsCat || 0) !== i) { S.gsCat = i; redraw(); } return; } pick = i; body.scrollTo({ top: sec.offsetTop - 6, behavior: 'smooth' }); spy(); };
   });
   const missing = LIVE_FORK && S.forkInfo ? S.forkInfo.stats_missing || 0 : 0;           // (steps before the fork point that the engine did not play: its statistics miss them)
   if (D && missing) body.prepend(el('div', 'gsnote', 'The engine did not replay ' + missing + ' step' + (missing === 1 ? '' : 's') + ' of the game before the fork point: what happened in ' + (missing === 1 ? 'it' : 'them') + ' is missing from these numbers.'));
@@ -1048,7 +1051,7 @@ function resultsSwitch() {
   return w;
 }
 export function syncResults() {
-  if (PLAY || MINIGAME || SANDBOX) return;
+  if (MINIGAME || SANDBOX) return;
   if (S.step === lastStep()) loadStats();                                             // (read the log once the end is reached: a conceded game's switch needs it)
   if (!atLast()) S.wantResults = false;
   if (S.wantResults && atLast() && resultsAvailable()) { S.wantResults = false; S.results = true; }       // (an address that points at the results, main.js boot)
@@ -1063,7 +1066,7 @@ export function syncResults() {
   let sec = $('results');
   if (!S.results) { if (sec) sec.remove(); S.gsScroll = 0; return; }
   if (!sec) { sec = el('section', 'results'); sec.id = 'results'; $('zoos').after(sec); }
-  sec.replaceChildren(panel());
+  sec.replaceChildren(resultsPanel());
   fitResults(); requestAnimationFrame(fitResults); setTimeout(fitResults, 400);
 }
 // The bottom edge of the table is the bottom edge of the last player info box in the sidebar (or the bottom of the window where the box is cut off): `--gsh` caps the height.

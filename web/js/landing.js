@@ -160,10 +160,10 @@ function compass() {
 /* ================= the attractions ================= */
 const OPTS = [
   { id: 'replay', name: 'Observation Tower', c: '#1D8AA1', d: '#12667A', href: '/observation-tower', short: 'Step through a finished BGA game' },
-  { id: 'custom', name: 'Adventure Playground', c: '#E9662A', d: '#B44A19', href: '/adventure-playground', short: 'Open a lobby or join one' },
+  { id: 'custom', name: 'Adventure Playground', c: '#2B8574', d: '#105451', href: '/adventure-playground', short: 'Open a lobby or join one' },
   { id: 'sandbox', name: 'Reconstruction', c: '#E0A02A', d: '#A9740F', href: '/reconstruction', short: 'Set up and edit any board' },
   { id: 'mini', name: 'Arcade', c: '#8058C4', d: '#5C3B98', href: '/arcade', short: 'Daily puzzles on real games' },
-  { id: 'editor', name: 'Drawing Board', c: '#3E9A55', d: '#2A6E3C', href: '/drawing-board', short: 'Design your own zoo map' },
+  { id: 'editor', name: 'Drawing Board', c: '#E9662A', d: '#B44A19', href: '/drawing-board', short: 'Design your own zoo map' },
   { id: 'library', name: 'Science Library', c: '#C2344D', d: '#8E2236', href: '/science-library', short: 'Every card, with filters' },
   { id: 'research', name: 'Research Institute', c: '#2F5DA8', d: '#1E3F7A', href: '/research-institute', short: 'Statistics on cards, actions and players' },
   { id: 'pubs', name: 'Publications', c: '#D9568E', d: '#A63A69', href: '/publications', short: 'Support Park Nova' },

@@ -2,7 +2,7 @@
     "hex_radius": 136,
     "sprites": {
         "size-1_empty": {
-            "image": "size-1_empty.webp",
+            "image": "size-1_empty.svg",
             "anchor": [
                 136,
                 118
@@ -14,7 +14,7 @@
             "cells": 1
         },
         "size-1_occupied": {
-            "image": "size-1_occupied.webp",
+            "image": "size-1_occupied.svg",
             "anchor": [
                 136,
                 118
@@ -26,7 +26,7 @@
             "cells": 1
         },
         "size-2_empty": {
-            "image": "size-2_empty.webp",
+            "image": "size-2_empty.svg",
             "anchor": [
                 136,
                 118
@@ -38,7 +38,7 @@
             "cells": 2
         },
         "size-2_occupied": {
-            "image": "size-2_occupied.webp",
+            "image": "size-2_occupied.svg",
             "anchor": [
                 136,
                 118
@@ -50,7 +50,7 @@
             "cells": 2
         },
         "size-3_empty": {
-            "image": "size-3_empty.webp",
+            "image": "size-3_empty.svg",
             "anchor": [
                 136,
                 118
@@ -62,7 +62,7 @@
             "cells": 3
         },
         "size-3_occupied": {
-            "image": "size-3_occupied.webp",
+            "image": "size-3_occupied.svg",
             "anchor": [
                 136,
                 118
@@ -74,7 +74,7 @@
             "cells": 3
         },
         "size-4_empty": {
-            "image": "size-4_empty.webp",
+            "image": "size-4_empty.svg",
             "anchor": [
                 136,
                 353
@@ -86,7 +86,7 @@
             "cells": 4
         },
         "size-4_occupied": {
-            "image": "size-4_occupied.webp",
+            "image": "size-4_occupied.svg",
             "anchor": [
                 136,
                 353
@@ -98,7 +98,7 @@
             "cells": 4
         },
         "size-5_empty": {
-            "image": "size-5_empty.webp",
+            "image": "size-5_empty.svg",
             "anchor": [
                 340,
                 353
@@ -110,7 +110,7 @@
             "cells": 5
         },
         "size-5_occupied": {
-            "image": "size-5_occupied.webp",
+            "image": "size-5_occupied.svg",
             "anchor": [
                 340,
                 353
@@ -122,7 +122,7 @@
             "cells": 5
         },
         "petting-zoo": {
-            "image": "petting-zoo.webp",
+            "image": "petting-zoo.svg",
             "anchor": [
                 136,
                 236
@@ -134,7 +134,7 @@
             "cells": 3
         },
         "reptile-house": {
-            "image": "reptile-house.webp",
+            "image": "reptile-house.svg",
             "anchor": [
                 340,
                 236
@@ -146,7 +146,7 @@
             "cells": 5
         },
         "large-bird-aviary": {
-            "image": "large-bird-aviary.webp",
+            "image": "large-bird-aviary.svg",
             "anchor": [
                 340,
                 235
@@ -158,7 +158,7 @@
             "cells": 5
         },
         "small-aquarium": {
-            "image": "small-aquarium.webp",
+            "image": "small-aquarium.svg",
             "anchor": [
                 136,
                 118
@@ -170,7 +170,7 @@
             "cells": 2
         },
         "large-aquarium": {
-            "image": "large-aquarium.webp",
+            "image": "large-aquarium.svg",
             "anchor": [
                 136,
                 471
@@ -182,7 +182,7 @@
             "cells": 5
         },
         "kiosk": {
-            "image": "kiosk.webp",
+            "image": "kiosk.svg",
             "anchor": [
                 136,
                 118
@@ -206,7 +206,7 @@
             "cells": 1
         },
         "victory": {
-            "image": "victory.webp",
+            "image": "victory.svg",
             "anchor": [
                 136,
                 118
@@ -218,7 +218,7 @@
             "cells": 1
         },
         "victory_mw": {
-            "image": "victory_mw.webp",
+            "image": "victory_mw.svg",
             "anchor": [
                 136,
                 118
@@ -230,7 +230,7 @@
             "cells": 1
         },
         "arcade": {
-            "image": "arcade.webp",
+            "image": "arcade.svg",
             "anchor": [
                 136,
                 118
@@ -242,7 +242,7 @@
             "cells": 1
         },
         "meerkat": {
-            "image": "meerkat.webp",
+            "image": "meerkat.svg",
             "anchor": [
                 340,
                 118
@@ -254,7 +254,7 @@
             "cells": 3
         },
         "penguin": {
-            "image": "penguin.webp",
+            "image": "penguin.svg",
             "anchor": [
                 340,
                 236
@@ -266,7 +266,7 @@
             "cells": 4
         },
         "polar-bear": {
-            "image": "polar-bear.webp",
+            "image": "polar-bear.svg",
             "anchor": [
                 340,
                 118
@@ -278,7 +278,7 @@
             "cells": 4
         },
         "owl": {
-            "image": "owl.webp",
+            "image": "owl.svg",
             "anchor": [
                 136,
                 354
@@ -290,7 +290,7 @@
             "cells": 3
         },
         "sea-turtle": {
-            "image": "sea-turtle.webp",
+            "image": "sea-turtle.svg",
             "anchor": [
                 340,
                 354
@@ -302,7 +302,7 @@
             "cells": 4
         },
         "okapi": {
-            "image": "okapi.webp",
+            "image": "okapi.svg",
             "anchor": [
                 544,
                 118
@@ -314,7 +314,7 @@
             "cells": 4
         },
         "water-playground": {
-            "image": "water-playground.webp",
+            "image": "water-playground.svg",
             "anchor": [
                 136,
                 118
@@ -326,7 +326,7 @@
             "cells": 2
         },
         "monkey": {
-            "image": "monkey.webp",
+            "image": "monkey.svg",
             "anchor": [
                 340,
                 235
@@ -338,7 +338,7 @@
             "cells": 4
         },
         "amazon": {
-            "image": "amazon.webp",
+            "image": "amazon.svg",
             "anchor": [
                 340,
                 353
@@ -350,7 +350,7 @@
             "cells": 5
         },
         "hyena": {
-            "image": "hyena.webp",
+            "image": "hyena.svg",
             "anchor": [
                 136,
                 235
@@ -362,7 +362,7 @@
             "cells": 4
         },
         "adventure": {
-            "image": "adventure.webp",
+            "image": "adventure.svg",
             "anchor": [
                 136,
                 118
@@ -374,7 +374,7 @@
             "cells": 2
         },
         "aquarium": {
-            "image": "aquarium.webp",
+            "image": "aquarium.svg",
             "anchor": [
                 340,
                 118
@@ -386,7 +386,7 @@
             "cells": 4
         },
         "baboon": {
-            "image": "baboon.webp",
+            "image": "baboon.svg",
             "anchor": [
                 340,
                 353
@@ -398,7 +398,7 @@
             "cells": 4
         },
         "cable": {
-            "image": "cable.webp",
+            "image": "cable.svg",
             "anchor": [
                 136,
                 354
@@ -410,7 +410,7 @@
             "cells": 4
         },
         "entrance": {
-            "image": "entrance.webp",
+            "image": "entrance.svg",
             "anchor": [
                 136,
                 118
@@ -422,7 +422,7 @@
             "cells": 2
         },
         "excavation": {
-            "image": "excavation.webp",
+            "image": "excavation.svg",
             "anchor": [
                 340,
                 354
@@ -434,7 +434,7 @@
             "cells": 5
         },
         "zoo-school": {
-            "image": "zoo-school.webp",
+            "image": "zoo-school.svg",
             "anchor": [
                 340,
                 118
@@ -446,7 +446,7 @@
             "cells": 3
         },
         "underwater-tunnel": {
-            "image": "underwater-tunnel.webp",
+            "image": "underwater-tunnel.svg",
             "anchor": [
                 136,
                 118

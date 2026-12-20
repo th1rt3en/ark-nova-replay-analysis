@@ -35,11 +35,15 @@ class FakeKeeper:
         self.pushed: list = []               # (table_id, role, payload), in order
         self.revoked: list = []              # (table_id, account_id) whose caster sockets were closed
         self.notices: list = []              # (table_id, message) pushed to every socket (`notify`, `rewind`)
+        self.daily: dict = {}                # day (YYYYMMDD) -> the last number of that day
         self._lock = threading.Lock()        # (the real object runs one thing at a time)
 
     # ---- the counter ----
-    def next_number(self) -> int:
+    def next_number(self, day: str | None = None) -> int:
         with self._lock:
+            if day:
+                self.daily[day] = self.daily.get(day, 0) + 1
+                return self.daily[day]
             self.counter += 1
             return self.counter
 

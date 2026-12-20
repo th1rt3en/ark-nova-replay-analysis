@@ -230,7 +230,7 @@ function boxPoint(seat) {                                          // the right 
     // for a moment (invisible, no frame is painted in between), the boxes of both seats are measured, and the pane is hidden again. Done once, not for every card (the log is a long list).
     const pane = document.getElementById('paneControl');
     if (pane && pane.hidden) {
-      const others = ['paneLog', 'paneChat'].map((id) => document.getElementById(id)).filter((n) => n && !n.hidden);
+      const others = ['paneLog'].map((id) => document.getElementById(id)).filter((n) => n && !n.hidden);
       others.forEach((n) => { n.hidden = true; }); pane.hidden = false;
       const keep = pane.style.visibility; pane.style.visibility = 'hidden';
       document.querySelectorAll('.pp[data-seat]').forEach((e) => {

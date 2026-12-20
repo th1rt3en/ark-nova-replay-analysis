@@ -122,7 +122,7 @@ export function slotGrid(root, { pattern = null, onChange = () => {} } = {}) {
   requestAnimationFrame(() => {                                                       // (opens at the earliest marked time of any day, else at 08:00)
     let first = PER_DAY;
     for (let i = 0; i < CELLS; i++) if (bits[i]) first = Math.min(first, i % PER_DAY);
-    scroller.scrollTop = Math.max(0, ((first < PER_DAY ? first : 8 * 4) - 2) * (cells[0].offsetHeight || 11));
+    scroller.scrollTop = Math.max(0, (first < PER_DAY ? Math.max(0, Math.floor(first / 4) * 4 - 4) : 8 * 4) * (cells[0].offsetHeight || 11));
   });
   return { root, get: () => toPattern(bits), set: (p) => { bits = toBits(p); paint(); }, empty: () => !hoursOf(bits) };
 }

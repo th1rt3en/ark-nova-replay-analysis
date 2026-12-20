@@ -238,6 +238,14 @@ describe("the Worker", () => {
         expect(await next()).toBe(1001);
     });
 
+    it("numbers the tables of each day from 1 on its own, and refuses a bad day", async () => {
+        const day = async (d: string) => fetchWorker("/internal/counter/next", await signed("POST", "/internal/counter/next", JSON.stringify({ day: d })));
+        expect((await (await day("261220")).json()).n).toBe(1);
+        expect((await (await day("261220")).json()).n).toBe(2);
+        expect((await (await day("261221")).json()).n).toBe(1);
+        expect((await day("2026-12-20")).status).toBe(422);
+    });
+
     it("answers /api without a Cloud Run URL, a plain GET on /ws and a bad table id", async () => {
         expect((await fetchWorker("/api/games/E1")).status).toBe(502);
         expect((await fetchWorker("/ws/E1")).status).toBe(426);
