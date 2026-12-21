@@ -982,7 +982,8 @@ export function resultsPanel(redraw = syncResults) {
     const e = eloAfter(i), chip = el('span', 'gselo');
     if (!e) { who.append(nm); h.append(who); return h; }
     const rgb = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(seatColor(i) || ''); if (rgb && Math.max(...[1, 2, 3].map((k) => parseInt(rgb[k], 16))) < 80) chip.classList.add('dk');   // a (nearly) black seat gets the solid grey chip
-    chip.append(el('b', '', String(e.elo)), el('span', 'gsd ' + (e.d > 0 ? 'up' : e.d < 0 ? 'down' : ''), (e.d > 0 ? '+' : e.d < 0 ? '\u2212' : '\u00b1') + Math.abs(e.d)));
+    const d = Math.round(e.d);                                                                            // (whole points only: a rated game here changes the Elo by e.g. 10.2)
+    chip.append(el('b', '', String(Math.round(e.elo))), el('span', 'gsd ' + (d > 0 ? 'up' : d < 0 ? 'down' : ''), (d > 0 ? '+' : d < 0 ? '\u2212' : '\u00b1') + Math.abs(d)));
     chip.title = 'Elo: New';
     who.append(nm, chip); h.append(who);                                                                  // (the chip hangs below the name, so the name itself is centred like the score)
     return h;

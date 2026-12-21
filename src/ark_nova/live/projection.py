@@ -18,6 +18,7 @@ from typing import Any
 from ark_nova.engine import ark960, gamestats
 from ark_nova.engine.game import legal_actions
 from ark_nova.engine.game import HAND_DEAL
+from ark_nova.engine.game import _FREE_ACTIONS
 from ark_nova.engine.state import GameState, Phase
 from ark_nova.replay import fork, from_record, mapstats
 from ark_nova.replay.options import step_options
@@ -133,6 +134,15 @@ def decision(state: GameState, seat: int) -> dict | None:
     return {"seat": seat, "prompt": state.prompt.kind if state.prompt else None, "options": step_options(state, seat), "actions": actions}
 
 
+def seats_to_act(decisions: dict) -> list:
+    """The seats that must decide now (their clock runs, the waiting bar names them): `decisions` = {seat: decision or None}. A seat whose only moves are free actions
+    (`game._FREE_ACTIONS`: a stored card back into the hand on map 11, the harbor sale, a notepad token ...) does not count: on map 11 a stored card can be taken back during
+    the other player's part of the break, which ran both clocks and named both players (p2612200003). Safeguard: when no seat has another move, every seat with a decision counts."""
+    have = [s for s in (0, 1) if decisions.get(s)]
+    real = [s for s in have if any(a.get("kind") not in _FREE_ACTIONS for a in decisions[s]["actions"])]
+    return real or have
+
+
 def views(state: GameState, labels: dict | None = None) -> dict:
     """The three views to store with a move: `{role: {"view": ..., "decision": ... (a seat that may act), "label": the text of the move as that viewer may read it}}`."""
     out: dict = {}
@@ -150,7 +160,7 @@ def views(state: GameState, labels: dict | None = None) -> dict:
         sd = local.seat_state(state, s, out[str(s)]["view"], out[str(s)].get("decision"))
         if sd is not None:
             out[str(s)]["seat_state"] = sd
-    to_act = [s for s in (0, 1) if "decision" in out[str(s)]]                # who has something to decide (both at once in the setup and in the discards of a break; one when only one has to discard)
+    to_act = seats_to_act({s: out[str(s)].get("decision") for s in (0, 1)})          # who has something to decide (not only free actions) (both at once in the setup and in the discards of a break; one when only one has to discard)
     for item in out.values():
         item["view"]["to_act"] = to_act
     return out

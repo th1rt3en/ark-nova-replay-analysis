@@ -252,7 +252,9 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
         for a in acts:
             if a.kind == "association_task":
                 tasks[a.args["task"]] = tasks.get(a.args["task"], 0) + 1
-        out["association"] = {"tasks": tasks, "strength": pr.args.get("strength"), "left": pr.args.get("left"), "done": len(pr.args.get("done") or [])}          # (done: the tasks already performed in this action; the bar says "must" before the first, "may" after it)
+        from ark_nova.engine import bonuses as _bonuses
+        out["association"] = {"tasks": tasks, "strength": pr.args.get("strength"), "left": pr.args.get("left"), "done": len(pr.args.get("done") or []),
+                              "level": pr.args.get("level"), "variant": pr.args.get("variant", 0), "free": len(_bonuses.worker_tokens(state.players[pr.player], "reserve"))}          # (the page: Hire Association II's worker counter, the Hire button of level I)          # (done: the tasks already performed in this action; the bar says "must" before the first, "may" after it)
         proj = pr.args.get("project")
         if proj and proj.get("step") == "slot":
             out["association"]["project"] = proj["key"]                 # the project whose slot is chosen ("Which slot of <project>?", its strip on the board can be clicked)

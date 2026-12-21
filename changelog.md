@@ -1,3 +1,48 @@
+## Association: all four tasks always shown, and the Hire Association II worker counter — 21 December 2026
+
+Owner 2026-12-21. Fork, sandbox, live play (the replay is unchanged).
+- **Task buttons** (`web/js/action-bar.js` `associationBar`, every Association action): Take 2 reputation, partner zoo, university and conservation project are always shown (+ Hire on the basic Hire Association), greyed out (`.abtn.deckbtn.off`, `parkposter.css`) when the engine offers no move for them now; before, a task that could not be done had no button. Shown only while a task can be done at all (the donation / end-of-action views are unchanged).
+- **Hire Association II worker counter**: the X token counter's look (`.xgroup`: blue -/+, the worker of Full-throated without its + as `/icons_256/worker_plain.webp`, the number on it). It says how many extra workers go on the NEXT task (each 2 strength less for that task, never below 0: the engine's per-task rule, `association._extra_options`, unchanged). From 0 to free workers - 1 (`options.association.free`). The task buttons, tiles (bar and association board, `association.js`) and projects play the engine's move with that `extra`; the raw "Association Task: ..., Extra n" menus are gone. Back to 0 after each task (`S.assocExtra` is kept per step). The action badge shows the strength left + 2 per worker of the counter.
+- **Options** (`replay/options.py`): `association` carries `level`, `variant` and `free` (the acting player's workers in the reserve).
+- **Log** (`live/bgalog.py` `_association`): a task done with extra workers starts with "X spends n worker(s) to reduce action strength (Hire Association)" (also the fork / sandbox log, which uses the same words).
+- Local: restart the server (Python), Ctrl+F5.
+
+Hand cursor on the counter's - and + (`parkposter.css`), and the Hire II counter now stretches to the height of the task buttons beside it: the worker (78 % of the counter's height) scales with it, the number keeps its 19 px (backup `_backup_before_counter_height_2026-12-21/`).
+
+## Hire Association: the worker icon with the reputation glow — 21 December 2026
+
+Owner 2026-12-21. Fork, sandbox, live play. `web/css/parkposter.css`: the worker icon of the Hire button (`.abtn.assochire > img.icon`) gets the same white glow and rim filter as the reputation icon of the Take 2 button (the selector was added to that rule), in place of the thin dark edge of the other task icons.
+
+## Hire Association: the Hire button — 21 December 2026
+
+Owner 2026-12-21. Fork, sandbox, live play. `web/js/action-bar.js` `associationBar`: the Hire Association task (variant 2, level I) was a text button "Hire a worker", lower than the icon buttons of the other tasks. It is now the worker icon of the Full-throated button (`ICON_IDS['bonus:Worker']`, 34 px like the task icons, so the button is as high as theirs) with the word "Hire" (class `assochire`). It stays outside the equal-width grid of the icon tasks (`.assoctasks`).
+
+## Animals action: unplayable display cards greyed out, and the whole hand when nothing can be played — 21 December 2026
+
+Owner 2026-12-21. Fork, live play, sandbox (the moves of the engine; the replay is unchanged).
+- **Display** (`web/js/shared.js` `renderShared`, `animalsOpen`): while the viewer's Animals action is open (prompt `animals_play`, the seat has moves), every display card the engine does not offer as `play_animal` with `from_display` is greyed out: sponsors and projects, animals out of the reputation range (all of them with Animals I), too expensive, a requirement not met, no fitting enclosure. An animal that needs the Ignore token is offered, so it stays lit.
+- **Hand** (`web/js/dock.js`): the unplayable cards were greyed out only when at least one card could be played; now during the Animals action a hand with nothing to play is greyed out completely.
+
+## Results table: the Elo change without decimals — 21 December 2026
+
+Owner 2026-12-21. Live play, the result page and the replay of a game played here (a fork shows no Elo). `web/js/results.js` (the Elo chip under each name): the change is rounded to a whole number (`+10.2` -> `+10`, `-10.6` -> `-11`; a change that rounds to 0 shows `±0` without the up / down colour), the new Elo too.
+
+## 960: Generate: the standard map no longer depends on the sandbox — 21 December 2026
+
+Owner 2026-12-21. Page `web/generate-960.html` (public on production).
+- **Bug**: on production the standard configuration showed "Could not load the map." The page loaded it from `/api/sandbox/map/<id>`, and production switches the sandbox off (`DISABLED_FEATURES` = `minigames sandbox casting`), so every `/api/sandbox` route answers "coming soon". The random Ark960 generation (`/api/ark960/layout`) was not affected.
+- **Fix**: new route `GET /api/ark960/map/{map_id}` (`api/main.py`, next to `/api/ark960/layout`): the same `sandbox.map_view` answer, only for the maps Ark960 can be played on (404 `no_map` otherwise). `web/js/generate960.js` loads the standard configuration from it. Test: `tests/test_features.py::test_the_generate_page_keeps_its_standard_map_with_the_sandbox_off`.
+- Temporary workaround on production (2026-12-20): `sandbox` was removed from `DISABLED_FEATURES` on Cloud Run (`ark-nova-replay-analysis`). Once this change is deployed, `sandbox` can go back in (`minigames sandbox casting`).
+- Deploy: Cloud Run and the Pages site. Local: restart the dev server, Ctrl+F5.
+
+## Live play: free actions no longer count as a decision — 21 December 2026
+
+Owner 2026-12-21. Live play (backend `live/projection.py`, `live/service.py`; page `web/js/play.js`).
+- **Bug** (table p2612200003, both players on map 11 with a stored card): during the break a stored card may be taken back by either player (`bonuses.unstore_window`), so the player whose part of the break it was not also had a decision. Both clocks ran for most of the break, the thinking time counted it and the waiting bar named both players ("X and Y must ...").
+- **Fix**: `projection.seats_to_act` decides who must act: a seat whose only moves are free actions (`game._FREE_ACTIONS`: unstore, harbor_sell, use_token, pay_venom, t1_discard) does not count; when no seat has another move, every seat with a decision counts (a game never waits with no clock running). Used by `projection.views` (`view.to_act`: clocks, thinking time, waiting bar, casters, the idle stop of the clock) and `LiveService._to_act` (clock start, stop / resume, `stopclock_idle`). The moves themselves are unchanged: the stored-card button stays for both players in the break. Also covers map 4 / 4a: the harbor sale kept the active player's clock running while the opponent answered a Pilfering or a scoring-card discard.
+- **Turn alert** (`play.js` `pushLive`, `FREE_KINDS` / `realMoves`): "It is your turn" ignores free actions, so the waiting player on map 11 no longer gets it when the break starts.
+- Deploy: Cloud Run and the Pages site. Local: restart the server, Ctrl+F5.
+
 ## Winter theme: a glacier teal tag for a selected card — 18 December 2026
 
 Owner 2026-12-18. `parkposter.css` (end of file): with the Winter theme on, a card selected with a click (`.marked`, the "Leaf tag": hand, tray, fan, display, endgame cards, action card draft) gets the same tag and check as before, in glacier teal `#3A93A0` instead of green `#3F9A4E`, and the tint over the card in the same colour (`rgba(58, 147, 160, .16)`). Only where the tag was green: the fork, the sandbox and live play keep their blue (`body.viewer:not(.forkpage)`). Theme off: nothing changes.

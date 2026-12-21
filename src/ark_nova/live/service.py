@@ -673,7 +673,7 @@ class LiveService:
     def _to_act(state: GameState) -> list:
         if state.study is not None and state.prompt is not None and state.prompt.kind == "study":      # (Ark960: the study time is not on the clocks)
             return []
-        return [s for s in (0, 1) if projection.decision(state, s) is not None]
+        return projection.seats_to_act({s: projection.decision(state, s) for s in (0, 1)})          # (free actions alone do not run a clock)
 
     @staticmethod
     def _turn_key(state: GameState) -> list | None:
