@@ -100,6 +100,15 @@ class RoleService:
         names = self.store.usernames(sorted({r["account_id"] for r in rows} | {r["granted_by"] for r in rows}))
         return [{**r, "username": names.get(r["account_id"], r["account_id"]), "granted_by_name": names.get(r["granted_by"], r["granted_by"])} for r in rows]
 
+    def directory(self, actor: Optional[Account], q: str, role: str, sort: str, descending: bool, page: int) -> dict:
+        self.require(actor, "admin")
+        if sort not in {"name", "elo", "signup", "lastOnline"} or role not in {"", "user", "caster", "admin"}:
+            raise AccountError(422, "bad_directory_filter", "Choose a valid role and sort order.")
+        result = self.store.directory_page(lookup_name(q)[:40], role, sort, descending, max(0, min(page, 100000)), 20)
+        for row in result["accounts"]:
+            row["roles"] = sorted((row["roles"] or "").split(",")) if row["roles"] else []
+        return result
+
     def search(self, actor: Optional[Account], q, limit: int = 10) -> list[dict]:
         """The accounts an admin can pick in the Roles tab as they type: {account_id, username, roles} (admins only; at least one character)."""
         self.require(actor, "admin")

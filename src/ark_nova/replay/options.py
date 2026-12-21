@@ -3,6 +3,7 @@
 The viewer builds the bar at the top of the page from this (instead of guessing from the log-built state). Only a summary is sent: the kinds
 of action with their counts, and for the choice of an action card the cards and the X tokens that can be spent on each.
 """
+import re
 from ark_nova.names import nice_name
 from ark_nova import data
 from ark_nova.engine.game import apply, free_buttons, legal_actions
@@ -111,6 +112,15 @@ def effect_name(e: dict) -> str | None:
     return f"{prefix} {n}" if isinstance(n, int) and n > 1 else prefix
 
 
+def _shown_name(state: GameState, e: dict) -> str | None:
+    """The effect's button name. A game played in the page (fork, sandbox, live): Digging counts down the digs that are left (Digging 4, 3, 2, 1:
+    the engine lowers `n` after each dig), owner 2026-12-21. Replays and the log keep the card's name."""
+    nm = effect_name(e)
+    if nm and e.get("kind") == "digging" and isinstance(e.get("n"), int) and played(state.config) and re.fullmatch(r"Digging \d+", nm):
+        return f"Digging {e['n']}"
+    return nm
+
+
 def _unusable_cards(state: GameState, acts: list) -> list:
     """The action cards that offer nothing to do when chosen (Association with no worker left, or nothing the workers could do): the bar greys them out."""
     out = []
@@ -125,7 +135,7 @@ def _unusable_cards(state: GameState, acts: list) -> list:
         except Exception:                                                # (not known to the engine: leave it usable)
             return out
         ends = new.prompt is None or new.prompt.kind != "association_tasks"
-        if not ends and kinds & {"association_task", "donate"}:
+        if not ends and kinds & {"association_task", "donate", "self_clever"}:          # (Self-clever Association I at strength 5 needs no worker: owner 2026-12-21)
             return out
         if ends and new.prompt is not None and new.prompt.kind != "choose_action_card":
             return out                                                   # (effects or another prompt follow: something to do)
@@ -252,7 +262,9 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
         for a in acts:
             if a.kind == "association_task":
                 tasks[a.args["task"]] = tasks.get(a.args["task"], 0) + 1
-        out["association"] = {"tasks": tasks, "strength": pr.args.get("strength"), "left": pr.args.get("left"), "done": len(pr.args.get("done") or [])}          # (done: the tasks already performed in this action; the bar says "must" before the first, "may" after it)
+        from ark_nova.engine import bonuses as _bonuses
+        out["association"] = {"tasks": tasks, "strength": pr.args.get("strength"), "left": pr.args.get("left"), "done": len(pr.args.get("done") or []),
+                              "level": pr.args.get("level"), "variant": pr.args.get("variant", 0), "free": len(_bonuses.worker_tokens(state.players[pr.player], "reserve"))}          # (the page: Hire Association II's worker counter, the Hire button of level I)          # (done: the tasks already performed in this action; the bar says "must" before the first, "may" after it)
         proj = pr.args.get("project")
         if proj and proj.get("step") == "slot":
             out["association"]["project"] = proj["key"]                 # the project whose slot is chosen ("Which slot of <project>?", its strip on the board can be clicked)
@@ -307,7 +319,7 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
         out["effects"] = [{**{k: e[k] for k in ("kind", "res", "n", "source", "optional", "type", "category", "tile", "filter", "label", "cost", "continent", "reef", "t", "snap", "x", "area", "focus", "revealed", "keep_hand", "tag") if k in e and isinstance(e[k], (str, int, bool))},
                            **({"also": {k: v for k, v in e["also"].items() if isinstance(v, int)}} if isinstance(e.get("also"), dict) else {}),          # (a second gain of the same effect: the Explorer's money, shown in its button as appeal | money; owner 2026-12-13)
                            **_revealed_cards(state, e),
-                           **({"name": effect_name(e)} if effect_name(e) else {}),
+                           **({"name": _shown_name(state, e)} if _shown_name(state, e) else {}),
                            **_bonus_entry(e), **_income_entry(state, e, who), **_place_entry(state, e, who),
                            **({"enabled": False} if e.get("cond") == "no_animals" and any(c.startswith("A") for c in state.players[who].hand) else {}),      # (Hunter Animals: not while the hand holds an animal)
                            "index": i}

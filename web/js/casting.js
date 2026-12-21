@@ -6,8 +6,6 @@ import { localTime } from './localtime.js';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const say = (text) => { $('msg').textContent = text || ''; };
-const STATE = { pending: 'waiting for approval', approved: 'approved', rejected: 'not accepted', withdrawn: 'withdrawn', revoked: 'withdrawn by an admin' };
-
 async function api(method, path, body) {
   const res = await fetch('/api' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
   const data = await res.json().catch(() => ({}));
@@ -15,79 +13,202 @@ async function api(method, path, body) {
   return data;
 }
 
-function showPhrase(r, phrase) {
-  const box = el('div', { className: 'banner' }, el('p', {}, `The passphrase for ${r.id} (shown only now: write it down or keep it in your password manager):`),
-    el('p', {}, el('code', { className: 'passphrase' }, phrase)),
-    el('p', { className: 'muted small' }, 'Type it on the table page in Caster mode. Never share it: it opens both players\' hands. A series keeps the same passphrase for every game.'));
-  const done = el('button', { type: 'button', className: 'go' }, 'I have it');
-  done.onclick = () => { box.remove(); };
-  box.append(done);
-  $('board').before(box);
+const iconPaths = {
+  approved:'M5 12l4 4L19 6',
+  pending:'M6 3h12M6 21h12M7 3v3c0 3 2 4 5 6-3 2-5 3-5 6v3m10-18v3c0 3-2 4-5 6 3 2 5 3 5 6v3',
+  denied:'M6 6l12 12M18 6 6 18',
+  key:'M12 10a5.5 5.5 0 1 1 0 4H9v2H6v-2H3v2H1v-5l1-1zM17.3 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z'
+};
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', iconPaths[name]);
+  if (name === 'key') path.setAttribute('transform', 'rotate(-38 12 12)');
+  svg.append(path);
+  return svg;
+}
+function caption(element, label) {
+  element.dataset.tip = label;
+  element.setAttribute('aria-label', label);
 }
 
-function passButton(r, mine) {
-  const again = !!mine.shown_at;
-  const b = el('button', { type: 'button', className: 'linkbtn' }, again ? 'Regenerate passphrase' : 'Show passphrase');
-  b.onclick = async () => {
-    if (again && !confirm('Make a new passphrase? The old one stops working (an open caster view stays open).')) return;
-    try {
-      const out = await api('POST', `/casting/registrations/${encodeURIComponent(mine.id)}/passphrase${again ? '/regenerate' : ''}`, {});
-      showPhrase(r, out.passphrase);
-      say('');
-    } catch (e) { say(e.message); }
-    load();
+const states = {
+  approved: ['approved', 'Approved'],
+  pending: ['pending', 'Awaiting approval'],
+  rejected: ['denied', 'Denied'],
+  withdrawn: ['denied', 'Withdrawn'],
+  revoked: ['denied', 'Withdrawn by an admin'],
+};
+let boardRequest = 0;
+let accountRequest = 0;
+let canCast = false;
+
+function action(label, className = '') {
+  return el('button', { type: 'button', className }, label);
+}
+
+function actionMenu(match, ...items) {
+  const trigger = el('summary', {}, '⋯');
+  trigger.setAttribute('aria-label', 'More actions for ' + match.players.join(' vs '));
+  const menu = el('details', {className:'action-menu'}, trigger,
+    el('div', {className:'action-menu-items'}, ...items));
+  for (const item of items) item.addEventListener('click', () => { menu.open = false; });
+  menu.onkeydown = event => {
+    if (event.key === 'Escape' && menu.open) {
+      menu.open = false;
+      trigger.focus();
+    }
   };
-  return again ? el('span', {}, `shown ${localTime(mine.shown_at)} · `, b) : b;
+  return menu;
+}
+document.addEventListener('click', event => {
+  for (const menu of document.querySelectorAll('.action-menu[open]')) {
+    if (!menu.contains(event.target)) menu.open = false;
+  }
+});
+
+const phraseDialog = $('phrase');
+phraseDialog.addEventListener('close', () => {
+  $('passphrase').textContent = '';
+  $('phrase-detail').textContent = '';
+});
+
+function passButton(row) {
+  const mine = row.mine;
+  const again = Boolean(mine.shown_at);
+  const button = action('', 'icon-button');
+  caption(button, again ? 'Regenerate passphrase' : 'Show passphrase');
+  button.append(icon('key'));
+  button.onclick = async () => {
+    if (again && !confirm('Make a new passphrase? The old one stops working (an open caster view stays open).')) return;
+    button.disabled = true;
+    const viewer = accountRequest;
+    try {
+      const result = await api('POST', '/casting/registrations/' + encodeURIComponent(mine.id)
+        + '/passphrase' + (again ? '/regenerate' : ''), {});
+      if (!canCast || viewer !== accountRequest) return;
+      $('phrase-detail').textContent = 'Save the passphrase for ' + row.id + '. It is shown only once.';
+      $('passphrase').textContent = result.passphrase;
+      phraseDialog.showModal();
+      say('');
+    } catch (error) {
+      if (viewer === accountRequest) say(error.message);
+    } finally {
+      button.disabled = false;
+      if (canCast && viewer === accountRequest) load();
+    }
+  };
+  return button;
 }
 
-function row(r, max) {
-  const acts = [];
-  const mine = r.mine;
-  if (r.plays) acts.push(el('span', { className: 'muted' }, 'you play'));
-  else if (mine && ['pending', 'approved'].includes(mine.status)) {
-    const w = el('button', { type: 'button', className: 'linkbtn' }, 'Withdraw');
-    w.onclick = async () => {
-      if (!confirm(`Withdraw from ${r.id}?`)) return;
-      try { await api('POST', `/casting/registrations/${encodeURIComponent(mine.id)}/withdraw`, {}); say(''); } catch (e) { say(e.message); }
-      load();
-    };
-    acts.push(w);
-    if (mine.status === 'approved' && r.started) acts.push(' ', passButton(r, mine));
-  } else {
-    const b = el('button', { type: 'button', className: 'go' }, r.kind === 'series' ? 'Cast this series' : 'Cast this match');
-    b.onclick = async () => {
-      try { await api('POST', '/casting/register', { [r.kind]: r.id }); say('Asked: an admin will decide.'); } catch (e) { say(e.message); }
-      load();
-    };
-    acts.push(b);
+function withdrawButton(row) {
+  const button = action('Withdraw', 'standalone');
+  button.onclick = () => {
+    if (!confirm('Withdraw from ' + row.id + '?')) return;
+    changeRegistration(button, '/casting/registrations/' + encodeURIComponent(row.mine.id) + '/withdraw', {}, '');
+  };
+  return button;
+}
+
+async function changeRegistration(button, path, body, message) {
+  button.disabled = true;
+  const viewer = accountRequest;
+  try {
+    await api('POST', path, body);
+    if (viewer === accountRequest) say(message);
+  } catch (error) {
+    if (viewer === accountRequest) say(error.message);
+  } finally {
+    button.disabled = false;
+    if (canCast && viewer === accountRequest) load();
   }
-  const link = r.kind === 'match' ? el('a', { href: '/match?id=' + encodeURIComponent(r.id) }, r.id) : el('span', {}, `${r.id} (${r.format})`);
-  if (r.game_id) acts.push(' ', el('a', { href: '/play.html?game=' + encodeURIComponent(r.game_id) }, 'Table'));
-  return el('tr', {}, el('td', {}, link), el('td', {}, r.tournament.name || r.tournament.id || ''), el('td', {}, r.players.join(' – ')), el('td', {}, r.label || ''),
-    el('td', {}, r.time ? localTime(r.time) : ''), el('td', { className: 'count' }, `${r.approved}/${max}`), el('td', {}, mine ? STATE[mine.status] || mine.status : ''), el('td', {}, ...acts));
+}
+
+function rowElement(row, max) {
+  const players = row.players.filter(Boolean).join(' vs ') || 'Players to be decided';
+  const id = row.kind === 'match'
+    ? el('a', {href:'/match?id=' + encodeURIComponent(row.id)}, 'Match ' + row.id)
+    : el('span', {}, 'Series ' + row.id);
+  const meta = el('small', {className:'meta'}, id);
+  for (const item of [row.label, row.format].filter(Boolean)) meta.append(' · ', item);
+  const identity = el('div', {className:'identity'}, el('div', {className:'name'}, players), meta);
+  const progress = el('div', {className:'progress'},
+    el('small', {}, row.approved + ' / ' + max + ' casters'));
+  const meter = el('meter', {min:0, max, value:row.approved});
+  meter.setAttribute('aria-label', 'Approved casters');
+  progress.append(meter);
+
+  const state = el('div', {className:'state-slot'});
+  const [tone, label] = states[row.mine?.status] || [];
+  if (tone) {
+    const indicator = el('span', {className:'status ' + tone, tabIndex:0});
+    indicator.setAttribute('role','img');
+    caption(indicator,label);
+    indicator.append(icon(tone));
+    state.append(indicator);
+  }
+
+  const controls = el('div', {className:'controls'});
+  const table = row.game_id ? el('a', {className:'table-button', href:'/play.html?game='
+    + encodeURIComponent(row.game_id)}, 'Open table') : null;
+  const registered = ['approved', 'pending'].includes(row.mine?.status);
+  if (table && registered) controls.append(table);
+  if (row.mine?.status === 'approved' && row.started) {
+    controls.append(passButton(row), actionMenu(row, withdrawButton(row)));
+  } else if (registered) {
+    if (table) controls.append(actionMenu(row, withdrawButton(row)));
+    else controls.append(withdrawButton(row));
+  } else {
+    const apply = action('Apply for casting', table ? 'primary' : 'primary standalone');
+    apply.onclick = () => changeRegistration(apply, '/casting/register', {[row.kind]:row.id},
+      'Application sent. An admin will review it.');
+    controls.append(apply);
+    if (table) controls.append(actionMenu(row, table));
+  }
+  return el('article', {className:'match'}, identity,
+    el('div', {className:'schedule'}, row.time ? localTime(row.time) : 'Time to be agreed'),
+    progress, state, controls);
 }
 
 async function load() {
+  const request = ++boardRequest;
   try {
-    const d = await api('GET', '/casting/board');
-    $('max').textContent = d.max;
-    if (!d.rows.length) { $('board').replaceChildren(el('p', { className: 'empty' }, 'No tournament match to cast right now.')); return; }
-    const t = el('table');
-    t.append(el('tr', {}, ...['Match', 'Tournament', 'Players', 'Label', 'Time', 'Casters', 'You', ''].map((h) => el('th', {}, h))));
-    for (const r of d.rows) t.append(row(r, d.max));
-    $('board').replaceChildren(t);
-  } catch (e) { $('board').textContent = e.message; }
+    const data = await api('GET', '/casting/board');
+    if (!canCast || request !== boardRequest) return;
+    $('max').textContent = data.max;
+    const groups = new Map();
+    for (const row of data.rows) {
+      if (row.plays) continue;
+      const title = row.tournament.name || row.tournament.id || 'Tournament';
+      const key = row.tournament.id || title;
+      if (!groups.has(key)) groups.set(key, el('section', {className:'tournament'}, el('h2', {}, title)));
+      groups.get(key).append(rowElement(row, data.max));
+    }
+    $('board').replaceChildren(...(groups.size ? groups.values()
+      : [el('p', {className:'empty'}, 'No tournament match to cast right now.')]));
+  } catch (error) {
+    if (canCast && request === boardRequest) $('board').textContent = error.message;
+  }
 }
 
 async function setAccount() {
-  const me = await fetch('/api/auth/me', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const acc = me && me.account;
-  const caster = !!(acc && (acc.roles || []).includes('caster'));
-  $('login').hidden = !!acc || !me;
-  $('denied').hidden = !acc || caster;
-  $('boardbox').hidden = !caster;
-  if (caster) load();
+  const request = ++accountRequest;
+  const me = await fetch('/api/auth/me', { cache: 'no-store' }).then(response => response.ok ? response.json() : null).catch(() => null);
+  if (request !== accountRequest) return;
+  const account = me?.account;
+  canCast = Boolean(account?.roles?.includes('caster'));
+  $('login').hidden = Boolean(account) || !me;
+  $('denied').hidden = !account || canCast;
+  $('boardbox').hidden = !canCast;
+  if (canCast) load();
+  else {
+    if (phraseDialog.open) phraseDialog.close();
+    $('board').textContent = 'Loading…';
+    say('');
+  }
 }
-$('loginbtn').onclick = () => { const b = document.querySelector('#acctbar button'); if (b) b.click(); };
+$('loginbtn').onclick = () => document.querySelector('#acctbar button')?.click();
 document.addEventListener('account-changed', setAccount);
 setAccount();

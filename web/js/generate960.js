@@ -111,7 +111,7 @@ async function init() {
         if (layout.problems?.length) throw new Error('Could not generate a valid layout. Please try again.');
         view = layout.view;
       } else {
-        view = standards.get(id) ?? await get('/api/sandbox/map/' + encoded, request.signal);
+        view = standards.get(id) ?? await get('/api/ark960/map/' + encoded, request.signal);
         standards.set(id, view);
       }
 

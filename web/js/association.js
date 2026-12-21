@@ -7,7 +7,7 @@ import { BONUS_HD } from './bonus_hd_data.js';
 import { adaptIcon, binderSvg, fitImageAttrs, marketingAttrs, shieldNumberTransform, upgradeAttrs, GROW, SHIELD_DY } from './bonusart.js';
 import { hdPentagonSvg } from './ctrack.js';
 import { FIT_DY, FIT_H, ICON_IDS, SLOT_ICON, SLOT_NUMBER, iconUrl, moneyTile, moneyTwo, pieceUrl, workerScale, workerUrl } from './icons.js';
-import { bindActs, forkActs } from './action-bar.js';
+import { assocExtra, bindActs, forkActs } from './action-bar.js';
 import { outlinedNumber } from './numoutline.js';
 import { playFork } from './fork.js';
 import { HANDSHAKE, UNIVERSITY, pentagon } from './handshake.js';
@@ -42,7 +42,7 @@ export function associationBoard(st) {
   };
   // the fork: a tile of the board that a legal association task takes can be clicked
   const pickable = (x, y, w, h, match, tip) => {
-    const acts = forkActs((a) => a.kind === 'association_task' && !a.args.supply && match(a));
+    const acts = forkActs((a) => a.kind === 'association_task' && !a.args.supply && match(a) && (a.args.extra || 0) === assocExtra());          // (Hire Association II: only the move with the workers of the counter)
     if (!acts.length) return;
     const r = svg('rect', { x, y, width: w, height: h, rx: 14, class: 'assocpick' });
     s.append(bindActs(r, acts));

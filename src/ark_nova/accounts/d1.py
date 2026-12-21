@@ -96,6 +96,10 @@ class D1AccountStore:
     def by_email(self, email_lower):
         return _account(self.c.call("acct.by_email", {"email_lower": email_lower}, retry=True)) if email_lower else None
 
+    def directory_page(self, q, role, sort, descending, page, size):
+        return self.c.call("acct.directory", dict(q=q, role=role, sort=sort, descending=descending,
+                                                 page=page, size=size), retry=True)
+
     def search_accounts(self, q, limit):
         return [_account(r) for r in self.c.call("acct.search", {"q": q, "limit": int(limit)}, retry=True)] if q else []
 

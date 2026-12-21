@@ -1,3 +1,4 @@
+import { editSettings } from '/js/admin_wizard.js';
 // [module] The admin page (web/admin.html, docs/casting_plan.md section 3): the holders of the account roles (admin, caster), grant / revoke, and the admins' audit log.
 // The casters' requests (section 5): GET /api/casting/requests, POST /api/casting/registrations/<id>/approve | reject | revoke.
 // The Games tab: GET /api/admin/games/<id> and its POSTs (see below). GET /api/admin/roles, GET /api/admin/accounts?q= (the account picker), POST /api/admin/roles {account, role, action: grant | revoke}, GET /api/admin/audit. Everything is drawn as text (never innerHTML): names come from users.
@@ -15,17 +16,19 @@ const say = (text) => { $('msg').textContent = text || ''; };
 const when = (iso) => timeCell(iso);                                // (the reader's local time, docs/tournament_revamp_plan.md section 8)
 
 function renderHolders(rows) {
+  holderRows = rows;
+  const start = updatePages(rows.length, 'holder-pages');
   if (!rows.length) { $('holders').replaceChildren(el('p', { className: 'empty' }, 'Nobody holds a role.')); return; }
   const t = el('table');
-  t.append(el('tr', {}, ...['Account', 'Id', 'Role', 'Granted', 'By', ''].map((h) => el('th', {}, h))));
-  for (const r of rows) {
-    const revoke = el('button', { type: 'button', className: 'linkbtn' }, 'Revoke');
+  t.append(el('tr', {}, ...['Account', 'Role', 'Granted by', 'Granted on', 'Actions'].map((h) => el('th', {}, h))));
+  for (const r of rows.slice(start, start + pageSizes['holder-pages'])) {
+    const revoke = el('button', { type: 'button', className: 'danger' }, 'Revoke');
     revoke.onclick = async () => {
       if (!confirm(`Take the role ${r.role} from ${r.username}?`)) return;
       say('');
-      try { await call('POST', '/roles', { account: r.account_id, role: r.role, action: 'revoke' }); await load(); } catch (e) { say(e.message); }
+      try { await call('POST', '/roles', { account: r.account_id, role: r.role, action: 'revoke' }); await Promise.all([load(), loadDirectory()]); $('msg').focus({preventScroll:true}); } catch (e) { say(e.message); }
     };
-    t.append(el('tr', {}, el('td', {}, r.username), el('td', { className: 'count' }, r.account_id), el('td', {}, r.role), el('td', {}, when(r.granted_at)), el('td', {}, r.granted_by_name), el('td', {}, revoke)));
+    t.append(el('tr', {}, el('td', {}, el('strong', {}, r.username), el('small', { className: 'account-id' }, r.account_id)), el('td', {}, badge(r.role)), el('td', {}, r.granted_by_name), el('td', {}, when(r.granted_at)), el('td', {}, revoke)));
   }
   $('holders').replaceChildren(t);
 }
@@ -35,7 +38,7 @@ function renderAudit(all) {
   renderGameAudit(all.filter((r) => String(r.action).startsWith('game_')));
   if (!rows.length) { $('audit').replaceChildren(el('p', { className: 'empty' }, 'Nothing yet.')); return; }
   const t = el('table');
-  t.append(el('tr', {}, ...['When (UTC)', 'Who', 'What', 'Account', 'Detail'].map((h) => el('th', {}, h))));
+  t.append(el('tr', {}, ...['Date', 'Who', 'What', 'Account', 'Detail'].map((h) => el('th', {}, h))));
   for (const r of rows) {
     const d = r.detail || {};
     t.append(el('tr', {}, el('td', {}, when(r.at)), el('td', {}, r.actor), el('td', {}, r.action), el('td', {}, d.username || r.target_id), el('td', {}, d.role || (d.registration ? `${d.registration} for ${d.for}` : ''))));
@@ -58,14 +61,24 @@ async function setAccount() {
   $('login').hidden = !!acc || !me;
   $('denied').hidden = !acc || admin;
   $('adminui').hidden = !admin;
-  if (admin) { showTab(); load(); loadTournaments(); loadRequests(); loadUnlocks(); }
+  if (!admin) {
+    directoryRequest++;
+    clearTimeout(directoryTimer);
+    $('wizard').close();
+    $('role-audit').close();
+    for (const id of ['holders', 'directory-users', 'audit']) $(id).replaceChildren();
+  }
+  if (admin) { showTab(); load(); loadDirectory(); loadTournaments(); loadRequests(); loadUnlocks(); }
 }
 
 // The tabs: Roles (roles + their audit log), Casting (requests + the unlock log), Tournaments, Games. The open tab is kept in the address's hash.
 const TABS = ['roles', 'casting', 'tournaments', 'games'];
 function showTab(name = location.hash.slice(1)) {
   const tab = TABS.includes(name) ? name : 'roles';
-  document.querySelectorAll('.admintabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  for (const link of document.querySelectorAll('.tabs a')) {
+    if (link.hash === '#' + tab) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
   document.querySelectorAll('.tabpanel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
 }
 document.querySelectorAll('.admintabs [data-tab]').forEach((b) => {
@@ -73,66 +86,160 @@ document.querySelectorAll('.admintabs [data-tab]').forEach((b) => {
 });
 addEventListener('hashchange', () => showTab());
 
-// The account picker: GET /api/admin/accounts?q= as the admin types (confirmed accounts only); Grant sends the id of the account pickedAcc from the list.
-let pickedAcc = null;                     // {account_id, username, roles} chosen from the list, or null
-let found = [];
-let foundAt = -1;
-let asked = 0;
-function showList(rows, text) {
-  found = rows;
-  foundAt = rows.length ? 0 : -1;
-  const list = $('wholist');
-  list.replaceChildren(...(rows.length ? rows.map((r, i) => {
-    const li = el('li', { role: 'option', id: 'who-' + i }, el('span', {}, r.username), el('span', { className: 'pid' }, r.account_id), el('span', { className: 'proles' }, (r.roles || []).join(', ')));
-    li.setAttribute('aria-selected', String(i === foundAt));
-    li.onmousedown = (e) => { e.preventDefault(); choose(i); };
-    return li;
-  }) : [el('li', { className: 'none' }, `No confirmed account found "${text}".`)]));
-  list.hidden = false;
-  $('who').setAttribute('aria-expanded', 'true');
-}
-function hideList() { $('wholist').hidden = true; $('who').setAttribute('aria-expanded', 'false'); }
-function mark() { [...$('wholist').children].forEach((li, i) => li.setAttribute('aria-selected', String(i === foundAt))); }
-function choose(i) {
-  pickedAcc = found[i] || null;
-  if (pickedAcc) $('who').value = pickedAcc.username;
-  hideList();
-}
-let timer = 0;
-$('who').addEventListener('input', () => {
-  pickedAcc = null;
-  clearTimeout(timer);
-  const text = $('who').value.trim();
-  if (!text) { hideList(); return; }
-  timer = setTimeout(async () => {
-    const n = ++asked;
-    try {
-      const out = await call('GET', '/accounts?limit=10&q=' + encodeURIComponent(text));
-      if (n === asked && $('who').value.trim() === text) showList(out.accounts, text);
-    } catch (e) { if (n === asked) say(e.message); }
-  }, 180);
-});
-$('who').addEventListener('keydown', (e) => {
-  if ($('wholist').hidden || !found.length) return;
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); foundAt = (foundAt + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length; mark(); }
-  else if (e.key === 'Enter') { e.preventDefault(); choose(foundAt); }
-  else if (e.key === 'Escape') hideList();
-});
-$('who').addEventListener('blur', () => setTimeout(hideList, 120));
+const pageSizes = {'holder-pages': 8, 'directory-pages': 20};
+const pages = {'holder-pages': 0, 'directory-pages': 0};
 
-$('grant').onsubmit = async (e) => {
-  e.preventDefault();
-  say('');
-  if (!pickedAcc) { say('Pick an account from the list.'); $('who').focus(); return; }
-  if (!confirm(`Give the role ${$('role').value} to ${pickedAcc.username} (${pickedAcc.account_id})?`)) return;
+function updatePages(total, id) {
+  const bar = $(id);
+  const size = pageSizes[id];
+  const last = Math.max(0, Math.ceil(total / size) - 1);
+  const page = pages[id] = Math.min(last, Math.max(0, pages[id]));
+  const start = page * size;
+  bar.hidden = last === 0;
+  bar.querySelector('[role=status]').textContent = total
+    ? (start + 1) + '–' + Math.min(total, start + size) + ' of ' + total.toLocaleString()
+    : '0 results';
+  bar.querySelector('[data-step="-1"]').disabled = page === 0;
+  bar.querySelector('[data-step="1"]').disabled = page === last;
+  const visible = new Set([0, last]);
+  const startPage = Math.max(0, Math.min(page - 1, last - 2));
+  for (let index = startPage; index <= Math.min(last, startPage + 2); index++) visible.add(index);
+  const numbers = [];
+  let previous = -1;
+  for (const index of [...visible].sort((a, b) => a - b)) {
+    if (index > previous + 1) {
+      const gap = el('span', {className:'page-gap'}, '…');
+      gap.setAttribute('aria-hidden', 'true');
+      numbers.push(gap);
+    }
+    const number = el('button', {className:'secondary'}, String(index + 1));
+    number.type = 'button';
+    number.dataset.page = index;
+    number.setAttribute('aria-label', 'Page ' + (index + 1));
+    if (index === page) number.setAttribute('aria-current', 'page');
+    numbers.push(number);
+    previous = index;
+  }
+  bar.querySelector('.page-numbers').replaceChildren(...numbers);
+  return start;
+}
+
+for (const id of Object.keys(pages)) {
+  $(id).addEventListener('click', async event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    pages[id] = button.hasAttribute('data-page') ? Number(button.dataset.page) : pages[id] + Number(button.dataset.step);
+    if (id === 'holder-pages') renderHolders(holderRows);
+    else await loadDirectory();
+    if (!button.isConnected || button.disabled) $(id).querySelector('[aria-current=page]')?.focus();
+  });
+}
+
+
+let holderRows = [];
+let directorySort = 'name';
+let descending = false;
+let directoryRequest = 0;
+let directoryTimer;
+const directoryHeaders = [...document.querySelectorAll('.directory-table [data-sort]')];
+const roleLabels = {admin: 'Admin', caster: 'Caster'};
+
+$('open-role-audit').onclick = () => $('role-audit').showModal();
+$('close-role-audit').onclick = () => $('role-audit').close();
+
+function directoryRow(account) {
+  const identity = el('td', {}, el('strong', {}, account.username),
+    el('small', {className: 'account-id'}, account.account_id));
+  const roles = account.roles.length ? account.roles.map(role => badge(role)) : [el('span', {className:'badge neutral'}, 'User')];
+  const available = Object.keys(roleLabels).filter(role => !account.roles.includes(role));
+  const action = el('td');
+  if (account.confirmed && available.length) {
+    const select = el('select', {className: 'grant-select'}, el('option', {value:''}, 'Grant role'),
+      ...available.map(role => el('option', {value:role}, roleLabels[role])));
+    select.setAttribute('aria-label', 'Grant a role to ' + account.username);
+    select.onchange = async () => {
+      const role = select.value;
+      select.value = '';
+      if (!role || !confirm(`Grant the ${roleLabels[role]} role to ${account.username} (${account.account_id})?`)) return;
+      select.disabled = true;
+      try {
+        const result = await call('POST', '/roles', {account: account.account_id, role, action:'grant'});
+        say(result.status === 'held' ? 'That account already holds the role.' : `Granted ${roleLabels[role]} to ${account.username}.`);
+        await Promise.all([load(), loadDirectory()]);
+      } catch (error) {
+        say(error.message);
+      } finally {
+        select.disabled = false;
+        $('msg').focus({preventScroll:true});
+      }
+    };
+    action.append(select);
+  } else if (!account.confirmed) {
+    action.append(el('small', {}, 'Email unconfirmed'));
+  }
+  return el('tr', {}, identity, el('td', {}, ...roles), el('td', {}, String(Math.round(account.rating))),
+    el('td', {}, when(account.created_at)), el('td', {}, account.last_login_at ? when(account.last_login_at) : '—'), action);
+}
+
+async function loadDirectory() {
+  clearTimeout(directoryTimer);
+  const request = ++directoryRequest;
+  const page = pages['directory-pages'];
+  const params = new URLSearchParams({
+    q: $('directory-search').value.trim(), role: $('directory-role').value,
+    sort: directorySort, descending: String(descending), page: String(page),
+  });
+  const body = $('directory-users');
+  body.setAttribute('aria-busy', 'true');
   try {
-    const out = await call('POST', '/roles', { account: pickedAcc.account_id, role: $('role').value, action: 'grant' });
-    say(out.status === 'held' ? 'That account holds the role already.' : '');
-    $('who').value = '';
-    pickedAcc = null;
-    await load();
-  } catch (err) { say(err.message); }
+    const result = await call('GET', '/accounts/directory?' + params);
+    if (request !== directoryRequest) return;
+    updatePages(result.total, 'directory-pages');
+    if (pages['directory-pages'] !== page) return loadDirectory();
+    $('directory-count').textContent = result.total.toLocaleString() + (result.total === 1 ? ' user' : ' users');
+    body.replaceChildren(...result.accounts.map(directoryRow));
+    if (!result.accounts.length) body.append(el('tr', {}, el('td', {colSpan:6}, 'No users match these filters.')));
+  } catch (error) {
+    if (request !== directoryRequest) return;
+    $('directory-pages').hidden = true;
+    $('directory-count').textContent = '';
+    body.replaceChildren(el('tr', {}, el('td', {colSpan:6}, error.message)));
+  } finally {
+    if (request === directoryRequest) body.removeAttribute('aria-busy');
+  }
+}
+
+function updateSort() {
+  for (const button of directoryHeaders) {
+    const active = button.dataset.sort === directorySort;
+    const heading = button.closest('th');
+    if (active) heading.setAttribute('aria-sort', descending ? 'descending' : 'ascending');
+    else heading.removeAttribute('aria-sort');
+    button.querySelector('span').textContent = active ? (descending ? '↓' : '↑') : '↕';
+  }
+}
+updateSort();
+for (const button of directoryHeaders) {
+  button.onclick = () => {
+    const key = button.dataset.sort;
+    descending = key === directorySort ? !descending : key !== 'name';
+    directorySort = key;
+    updateSort();
+    pages['directory-pages'] = 0;
+    loadDirectory();
+  };
+}
+$('directory-search').oninput = () => {
+  clearTimeout(directoryTimer);
+  directoryRequest++;
+  pages['directory-pages'] = 0;
+  directoryTimer = setTimeout(loadDirectory, 180);
 };
+$('directory-role').onchange = () => {
+  pages['directory-pages'] = 0;
+  loadDirectory();
+};
+
 // ---- the Games tab: an admin's tools for a tournament game (docs/admin_games_plan.md) -----------------------------------------------------------------------
 // GET /api/admin/games/<id> (status, players, clocks, pause, the moves as the spectators read them), POST .../pause {reason}, .../resume, .../clock {seats}, .../rewind {to_version, reason}.
 const gsay = (text) => { $('gmsg').textContent = text || ''; };
@@ -143,7 +250,7 @@ function renderGameAudit(rows) {
   if (!$('gaudit')) return;
   if (!rows.length) { $('gaudit').replaceChildren(el('p', { className: 'empty' }, 'Nothing yet.')); return; }
   const t = el('table');
-  t.append(el('tr', {}, ...['When (UTC)', 'Who', 'What', 'Game', 'Detail'].map((h) => el('th', {}, h))));
+  t.append(el('tr', {}, ...['Date', 'Who', 'What', 'Game', 'Detail'].map((h) => el('th', {}, h))));
   for (const r of rows) {
     const d = r.detail || {};
     const detail = r.action === 'game_rewind' ? `back to move ${d.to_version} (${(d.moves || []).length} taken back): ${d.reason || ''}` : r.action === 'game_clock_max' ? `seats ${(d.seats || []).map((s) => s + 1).join(' and ')}` : (d.reason || '');
@@ -158,14 +265,17 @@ async function gameDo(path, body, after) {
 function renderGame(g) {
   const box = $('gview');
   const names = g.names.map((n, i) => n || `Seat ${i + 1}`);
-  const head = el('div', { className: 'ghead' }, el('b', {}, g.game_id), el('span', {}, names.join(' vs ')), el('span', {}, 'status: ' + g.status), el('span', {}, 'move ' + g.version),
-    el('span', { className: 'muted' }, 'engine ' + g.engine_version + (g.engine_version !== g.engine_now ? ` (now ${g.engine_now})` : '')));
-  const parts = [head];
+  const head = el('header', { className: 'panel-head' }, el('div', { className: 'game-name' },
+    el('h2', {}, names.join(' vs ')), el('small', {}, g.game_id + ' · Move ' + g.version + ' · Engine ' + g.engine_version +
+      (g.engine_version !== g.engine_now ? ' (now ' + g.engine_now + ')' : ''))), badge(g.paused ? 'Paused' : g.status));
+  const controls = el('div', { className: 'game-controls' });
+  const overview = el('section', { className: 'panel' }, head);
+  const parts = [overview];
   const running = g.status === 'playing';
   if (g.paused) {
     const resume = el('button', { type: 'button', className: 'go', disabled: !running || g.paused.blocked }, 'Resume');
     resume.onclick = () => { if (confirm(`Resume ${g.game_id}? The clocks start again.`)) gameDo('/resume', {}, 'Resumed.'); };
-    parts.push(el('div', { className: 'gpaused' }, el('b', {}, `Paused by ${g.paused.by_name || 'an admin'}: `), g.paused.reason || '', g.paused.note ? el('div', { className: 'small' }, g.paused.note) : '',
+    controls.append(el('div', { className: 'gpaused' }, el('b', {}, `Paused by ${g.paused.by_name || 'an admin'}: `), g.paused.reason || '', g.paused.note ? el('div', { className: 'small' }, g.paused.note) : '',
       g.paused.blocked ? el('div', { className: 'small' }, 'A move is not legal under the rules now: take it back (below) before resuming.') : '', el('div', {}, resume)));
   } else if (running) {
     const reason = el('input', { type: 'search', placeholder: 'Why (the players see it)', maxLength: 200, autocomplete: 'off' });
@@ -174,7 +284,7 @@ function renderGame(g) {
       if (!reason.value.trim()) { gsay('Say why the game is paused: the players see it.'); reason.focus(); return; }
       if (confirm(`Pause ${g.game_id}? Both clocks stop and no move is accepted.`)) gameDo('/pause', { reason: reason.value }, 'Paused.');
     };
-    parts.push(el('div', { className: 'row' }, reason, pause));
+    controls.append(el('div', { className: 'row' }, reason, pause));
   }
   if (g.clock && running) {
     const max = (seats, label) => {
@@ -183,9 +293,11 @@ function renderGame(g) {
       return b;
     };
     const left = (s) => g.clock.remaining[s] - (g.clock.running[s] ? Math.max(0, g.clock.now - g.clock.at) : 0);
-    parts.push(el('div', { className: 'gclock' }, ...[0, 1].flatMap((s) => [el('span', {}, names[s] + ' '), el('b', {}, mmss(left(s)))]),
-      el('span', { className: 'muted small' }, `(max ${mmss(g.clock.start)})`), max([0], 'Max ' + names[0]), max([1], 'Max ' + names[1]), max([0, 1], 'Max both')));
+    overview.append(el('div', { className: 'game-clocks' }, ...[0, 1].map(s =>
+      el('div', { className: 'game-clock' }, el('span', {}, names[s]), el('strong', {}, mmss(left(s))), max([s], 'Reset clock')))));
+    controls.append(max([0, 1], 'Reset both to ' + mmss(g.clock.start)));
   }
+  if (controls.childElementCount) overview.append(controls);
   const t = el('table');
   t.append(el('tr', {}, ...['Move', 'Player', 'What happened', ''].map((h) => el('th', {}, h))));
   for (const m of [...g.moves].reverse()) {
@@ -201,7 +313,10 @@ function renderGame(g) {
     }
     t.append(el('tr', {}, el('td', { className: 'count' }, String(m.n)), el('td', {}, m.seat === 0 || m.seat === 1 ? names[m.seat] : ''), el('td', { className: 'lbl' }, m.label), el('td', {}, back)));
   }
-  parts.push(el('div', { className: 'gmoves' }, t));
+  parts.push(el('section', { className: 'panel', id: 'game-moves-panel' },
+    el('header', { className: 'panel-head' }, el('h2', {}, 'Move history')),
+    el('p', { className: 'panel-note' }, 'Taking back a move while paused deletes that move and all later moves.'),
+    el('div', { className: 'game-moves scroll' }, t)));
   box.replaceChildren(...parts);
 }
 async function openGame() {
@@ -424,13 +539,45 @@ async function drawAudit() {
 }
 
 let lastTour = null;
+const sections = [...document.querySelectorAll('[data-section]')];
+const sectionLinks = sections.map(section => {
+  const button = el('button', { type: 'button' }, section.dataset.section);
+  button.onclick = () => {
+    for (const item of sections) item.hidden = item !== section;
+    for (const link of sectionLinks) link.toggleAttribute('aria-current', link === button);
+    $('tour-heading').textContent = section.dataset.section;
+    if (section.contains($('map-options')) || section.contains($('game-options'))) section.append($('setform'));
+  };
+  return button;
+});
+$('tour-nav').append(...sectionLinks);
+sectionLinks[0].click();
+$('tsettings').onchange = () => {
+  try {
+    const settings = JSON.parse($('tsettings').value);
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw Error('Expected an object.');
+    editSettings(settings);
+    tsay('');
+  } catch (e) { tsay(e.message); }
+};
+
 async function loadTournament() {
-  $('tdetail').hidden = !picked;
-  if (!picked) { $('tlist').replaceChildren(); return; }
+  const requested = picked;
+  if (lastTour?.tournament.id !== picked) $('tdetail').hidden = true;
+
+  if (!picked) { $('tdetail').hidden = true; $('tour-summary').textContent = ''; $('tlist').replaceChildren(); return; }
   try {
     const d = await api('GET', '/tournaments/' + encodeURIComponent(picked));
+    if (picked !== requested) return;
+    if (lastTour?.tournament.id !== picked) sectionLinks[0].click();
     lastTour = d;
-    if (document.activeElement !== $('tsettings')) $('tsettings').value = JSON.stringify(d.tournament.settings || {}, null, 4);
+    $('tdetail').hidden = false;
+    $('tour-summary').textContent = d.tournament.name;
+    $('stats').replaceChildren(...Object.entries({
+      Tournament: d.tournament.name, Stages: d.stages.filter(s => !s.virtual).length,
+      Entrants: d.entrants.length, Series: d.series.length, 'Sign-up': d.registration.state
+    }).flatMap(([k,v]) => [el('dt', {}, k), el('dd', {}, String(v))]));
+    if (document.activeElement !== $('tsettings')) editSettings(structuredClone(d.tournament.settings || {}));
     drawRegistration(d); drawStages(d); drawEntrants(d); drawAudit(); drawOverdue();
     if (!seedInfo) loadSeedSources();
     const t = el('table');
@@ -606,16 +753,50 @@ $('newentrant').onsubmit = async (e) => {
 };
 // ---- the casters' requests (docs/casting_plan.md section 5)
 const csay = (text) => { $('cmsg').textContent = text || ''; };
+function badge(value) {
+  const tone = ['caster', 'approved', 'playing'].includes(value) ? 'caster' : '';
+  return el('span', { className: 'badge ' + tone }, value);
+}
+
+let selectedMatch;
 async function loadRequests() {
   try {
     const d = await api('GET', '/casting/requests');
-    if (!d.requests.length) { $('reqs').replaceChildren(el('p', { className: 'empty' }, 'No requests.')); return; }
-    const t = el('table');
-    t.append(el('tr', {}, ...['Caster', 'For', 'Players', 'Asked', 'State', 'Warnings', ''].map((h) => el('th', {}, h))));
+    if (!d.requests.length) { $('reqs').classList.remove('split-matches'); $('reqs').replaceChildren(el('p', { className: 'empty' }, 'No requests.')); return; }
+    $('reqs').classList.add('split-matches');
+    const groups = new Map();
     for (const r of d.requests) {
+      const key = r.kind + ':' + r.for;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(r);
+    }
+    const picker = el('div', { className: 'match-picker' });
+    const details = el('div', { className: 'match-card' });
+    for (const [key, rows] of groups) {
+      const first = rows[0];
+      const pending = rows.filter(r => r.status === 'pending').length;
+      const button = el('button', { type: 'button' }, el('strong', {}, first.players.join(' vs ')),
+        el('small', {}, first.for + ' · ' + first.kind), el('small', {}, pending + ' pending · ' + (rows.length - pending) + ' approved'));
+      button.onclick = () => {
+        selectedMatch = key;
+        for (const item of picker.children) item.setAttribute('aria-pressed', String(item === button));
+        showRequests(rows, details);
+      };
+      picker.append(button);
+      if (key === selectedMatch) button.setAttribute('aria-pressed', 'true');
+    }
+    $('reqs').replaceChildren(picker, details);
+    (picker.querySelector('[aria-pressed=true]') || picker.firstChild).click();
+  } catch (e) { $('reqs').textContent = e.message; }
+}
+
+function showRequests(rows, details) {
+    const t = el('table', { className: 'requests' });
+    t.append(el('tr', {}, ...['Caster', 'Asked', 'State', 'Warnings', 'Actions'].map(h => el('th', {}, h))));
+    for (const r of rows) {
       const acts = [];
       const btn = (label, what, ask) => {
-        const b = el('button', { type: 'button', className: 'linkbtn' }, label);
+        const b = el('button', { type: 'button', className: what === 'approve' ? 'primary' : 'danger' }, label);
         b.onclick = async () => {
           if (ask && !confirm(ask)) return;
           csay('');
@@ -627,12 +808,12 @@ async function loadRequests() {
       if (!r.can_decide) acts.push(el('span', { className: 'muted' }, 'another admin decides'));
       else if (r.status === 'pending') acts.push(btn('Approve', 'approve'), ' ', btn('Reject', 'reject'));
       else acts.push(btn('Revoke', 'revoke', `Take ${r.caster}'s approval for ${r.for} back? An open caster view is closed.`));
-      const target = el('a', { href: r.kind === 'match' ? '/match?id=' + encodeURIComponent(r.for) : '/api/series/' + encodeURIComponent(r.for) }, r.for);
-      t.append(el('tr', {}, el('td', {}, r.caster), el('td', {}, target, r.kind === 'series' ? ' (series)' : ''), el('td', {}, r.players.join(' – ')),
-        el('td', {}, when(r.requested_at)), el('td', {}, r.status), el('td', {}, r.warnings.join(' ')), el('td', {}, ...acts)));
+      t.append(el('tr', {}, el('td', {}, r.caster), el('td', {}, when(r.requested_at)),
+        el('td', {}, badge(r.status)), el('td', { className: 'warning' }, r.warnings.join(' ')), el('td', {}, ...acts)));
     }
-    $('reqs').replaceChildren(t);
-  } catch (e) { $('reqs').textContent = e.message; }
+    const r = rows[0];
+    const target = el('a', { href: (r.kind === 'match' ? '/match?id=' : '/api/series/') + encodeURIComponent(r.for) }, r.for);
+    details.replaceChildren(el('div', { className: 'match-card-head' }, el('strong', {}, r.players.join(' vs ')), target), el('div', { className: 'scroll' }, t));
 }
 // ---- the caster view's unlock attempts (docs/casting_plan.md section 6)
 async function loadUnlocks() {
@@ -640,7 +821,7 @@ async function loadUnlocks() {
     const d = await api('GET', '/casting/attempts');
     if (!d.rows.length) { $('unlocks').replaceChildren(el('p', { className: 'empty' }, 'Nothing yet.')); return; }
     const t = el('table');
-    t.append(el('tr', {}, ...['When (UTC)', 'Account', 'Table', 'What', 'Reason', 'Address', ''].map((h) => el('th', {}, h))));
+    t.append(el('tr', {}, ...['Date', 'Account', 'Table', 'What', 'Reason', 'Address', ''].map((h) => el('th', {}, h))));
     for (const r of d.rows) {
       const acts = [];
       if (r.outcome === 'locked' && r.account_id) {

@@ -18,6 +18,7 @@ from typing import Any
 from ark_nova.engine import ark960, gamestats
 from ark_nova.engine.game import legal_actions
 from ark_nova.engine.game import HAND_DEAL
+from ark_nova.engine.game import _FREE_ACTIONS
 from ark_nova.engine.state import GameState, Phase
 from ark_nova.replay import fork, from_record, mapstats
 from ark_nova.replay.options import step_options
@@ -131,6 +132,15 @@ def decision(state: GameState, seat: int) -> dict | None:
     return {"seat": seat, "prompt": state.prompt.kind if state.prompt else None, "options": step_options(state, seat), "actions": actions}
 
 
+def seats_to_act(decisions: dict) -> list:
+    """The seats that must decide now (their clock runs, the waiting bar names them): `decisions` = {seat: decision or None}. A seat whose only moves are free actions
+    (`game._FREE_ACTIONS`: a stored card back into the hand on map 11, the harbor sale, a notepad token ...) does not count: on map 11 a stored card can be taken back during
+    the other player's part of the break, which ran both clocks and named both players (p2612200003). Safeguard: when no seat has another move, every seat with a decision counts."""
+    have = [s for s in (0, 1) if decisions.get(s)]
+    real = [s for s in have if any(a.get("kind") not in _FREE_ACTIONS for a in decisions[s]["actions"])]
+    return real or have
+
+
 def views(state: GameState, labels: dict | None = None) -> dict:
     """The three views to store with a move: `{role: {"view": ..., "decision": ... (a seat that may act), "label": the text of the move as that viewer may read it}}`."""
     out: dict = {}
@@ -148,7 +158,7 @@ def views(state: GameState, labels: dict | None = None) -> dict:
         sd = local.seat_state(state, s, out[str(s)]["view"], out[str(s)].get("decision"))
         if sd is not None:
             out[str(s)]["seat_state"] = sd
-    to_act = [s for s in (0, 1) if "decision" in out[str(s)]]                # who has something to decide (both at once in the setup and in the discards of a break; one when only one has to discard)
+    to_act = seats_to_act({s: out[str(s)].get("decision") for s in (0, 1)})          # who has something to decide (not only free actions) (both at once in the setup and in the discards of a break; one when only one has to discard)
     for item in out.values():
         item["view"]["to_act"] = to_act
     return out
@@ -164,7 +174,42 @@ def caster_view(all_views: dict, label: str | None = None) -> dict:
     out: dict = {"seats": {r: {k: v for k, v in all_views[r].items() if k not in PLAYER_ONLY} for r in ("0", "1")}}
     if label:
         out["label"] = label
+    reveal = caster_reveal(all_views)
+    if reveal:
+        out["reveal"] = reveal
     return out
+
+
+REVEAL_KINDS = ("reveal", "scavenge")
+
+
+def caster_reveal(all_views: dict) -> dict | None:
+    """The cards a seat must choose from now, for the casters' lightbox (owner 2026-12-21): Hunter / Perception / Scuba Dive / Scavenging (the revealed cards),
+    Assertion (the base projects on offer), Adapt / Resistance (the endgame cards that can go), Horse Whisperer (the Petting Zoo animals of the discard pile). Only the
+    cards the seat itself sees in its choice, never its options or moves. The Table object makes the same (cloudflare/src/table.ts `casterReveal`)."""
+    for r in ("0", "1"):
+        d = (all_views.get(r) or {}).get("decision") or {}
+        acts = [a.get("args") or {} for a in d.get("actions") or [] if isinstance(a, dict) and a.get("kind") == "choose_effect"]
+        for e in (d.get("options") or {}).get("effects") or []:
+            if not isinstance(e, dict):
+                continue
+            k = e.get("kind")
+            if k in REVEAL_KINDS and isinstance(e.get("cards"), list) and e["cards"]:
+                return {"seat": int(r), "kind": k, "filter": e.get("filter"), "cards": list(e["cards"])}
+            mine = [x for x in acts if x.get("index") == e.get("index")]
+            if k == "assertion":
+                cards = list(dict.fromkeys(x["card"] for x in mine if isinstance(x.get("card"), str)))
+                if cards:
+                    return {"seat": int(r), "kind": "assertion", "cards": cards}
+            elif k == "adapt":
+                pool = list(dict.fromkeys(c for x in mine if isinstance(x.get("discard"), list) for c in x["discard"] if isinstance(c, str)))
+                if pool:
+                    return {"seat": int(r), "kind": "adapt", "cards": pool, "points": e.get("pts") if isinstance(e.get("pts"), dict) else None}
+            elif k == "search_discard":
+                cards = list(dict.fromkeys(x["card"] for x in mine if isinstance(x.get("card"), str)))
+                if cards:
+                    return {"seat": int(r), "kind": "horse", "cards": cards}
+    return None
 
 
 def legal_for(state: GameState, seat: int) -> list:

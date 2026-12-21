@@ -87,7 +87,9 @@ function handDim(seat) {
     const gated = sponsorGated();                                      // (owner 2026-12-11: a sponsor is played after the Play a sponsor button)
                                                                         // a card is to be played: the cards the engine does not let the player play (not an animal / a sponsor, a requirement, the price or an enclosure that cannot be met) are greyed out
     const ok = forkActs((a) => a.player === seat && a.args && a.args.card && !a.args.from_display && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength' && a.args.op !== 'discard_play' && !(a.kind === 'play_sponsor' && gated)).map((a) => a.args.card);
-    if (ok.length || gated) return (k) => !ok.includes(k);          // (the Sponsors choice before Play a sponsor: the sponsors are greyed out too)
+    const ao = S.replay.steps[S.step].options || {};
+    const animals = ao.prompt === 'animals_play' && ao.seat === seat && forkActs((a) => a.player === seat).length > 0;          // (the Animals action: with no animal to play the whole hand is greyed out too, owner 2026-12-21)
+    if (ok.length || gated || animals) return (k) => !ok.includes(k);          // (the Sponsors choice before Play a sponsor: the sponsors are greyed out too)
   }
   const reveal = revealDim(seat);
   if (reveal) return reveal;
@@ -185,6 +187,7 @@ export function renderDock(st) {
   if (SANDBOX && S.replay.setup) { dock.replaceChildren(); return; }                // (nothing to show before the game: the seat and the maps are chosen first)
   if (PLAY && st && st.prompt && st.prompt.kind === 'study') { dock.replaceChildren(); document.body.style.paddingBottom = ''; return; }      // (Ark960: nobody has a hand to show while the map is studied)
   if (MINIGAME && S.pov === null) { dock.replaceChildren(); document.body.style.paddingBottom = ''; return; }      // (both hands are under the zoos, zoo.js)
+  if (PLAY && S.play.seat === null && !(S.cast && S.cast.on) && playedMode() !== 'tray') { dock.replaceChildren(); document.body.style.paddingBottom = ''; return; }      // (a spectator sees no hand: the cards are hidden anyway and the count is in the info box; casters keep it; owner 2026-12-21)      // (both hands are under the zoos, zoo.js)
   autoEndgame();
   autoSeat(st);
   if (S.dockSel && S.dockSel.kind === 'played' && playedMode() !== 'tray') S.dockSel = { seat: S.dockSel.seat, kind: 'hand' };         // (the setting "Played cards" was changed away from the tray)

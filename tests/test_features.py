@@ -64,3 +64,14 @@ def test_nothing_is_switched_off_by_default():
     if c is None:
         return
     assert c.get("/api/sandbox/maps").status_code == 200
+
+
+def test_the_generate_page_keeps_its_standard_map_with_the_sandbox_off():
+    # generate-960 is public on production while the sandbox is switched off: its standard map has its own route, not /api/sandbox/map
+    c = TestClient(create_app(Settings(cache_dir="off", disabled_features=frozenset({"minigames", "sandbox", "casting"})), Idx(), Logs({})))
+    assert c.get("/api/sandbox/map/1a").json()["status"] == "coming_soon"
+    r = c.get("/api/ark960/map/1a")
+    assert r.status_code == 200 and r.json()["id"] == "1a"
+    assert c.get("/api/ark960/map/nope").status_code == 404
+    for m in c.get("/api/ark960/layout").json()["maps"]:                                 # every map the page lists
+        assert c.get("/api/ark960/map/" + m["id"]).status_code == 200, m["id"]

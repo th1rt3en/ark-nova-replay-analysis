@@ -111,7 +111,9 @@ def audit(seed: int, mode: str = "random-mirrored", mw: bool = True, maxmoves: i
             leak = keys_of({k: v for k, v in stored[r].items() if k not in ("decision", "seat_state")}) & secret_for(new, seat) - was_public - (own(st, seat) if seat is not None else set())
             if leak:
                 flag(f"{r} view shows a hidden card", [step, a["kind"], sorted(leak)[:5]])
-        leak = keys_of(cast) & (piles(new) - public(new) - was_public - own(st, 0) - own(st, 1))
+        from ark_nova.live.projection import caster_reveal
+        shown = keys_of(caster_reveal(stored) or {})                                     # (the cards a seat chooses from: the casters see them like the player, projection.caster_reveal)
+        leak = keys_of(cast) & (piles(new) - public(new) - was_public - own(st, 0) - own(st, 1) - shown)
         if leak:
             flag("caster view shows a card of a pile", [step, a["kind"], sorted(leak)[:5]])
         for t, role, payload in keeper.pushed[pushed_from:]:

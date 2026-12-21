@@ -48,6 +48,7 @@ function clockText(seat) {
   return (ms < 0 && s > 0 ? '-' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 export function tickClocks() {
+  updateLive();                                                              // (first: it puts the viewer's own clock on the left, livecontrols.js)
   for (const n of document.querySelectorAll('.livetime[data-seat]')) {
     const seat = +n.dataset.seat, ms = clockLeft(seat);
     n.textContent = clockText(seat);
@@ -56,7 +57,6 @@ export function tickClocks() {
   }
   for (const n of document.querySelectorAll('.studyclock')) n.textContent = studyText();
   studyExpiry();
-  updateLive();
   autoFlag();
 }
 // ---- Ark960: the study time of the map before the draft ------------------------------------------------------------------------------------
@@ -213,6 +213,8 @@ function restoreChoice(c) {
   for (const m of c.draft) draftMarks.add(m);
   for (const [k, v] of c.keep) keepSel.set(k, v);
 }
+const FREE_KINDS = new Set(['harbor_sell', 'unstore', 'use_token', 'pay_venom', 't1_discard']);          // (engine/game.py `_FREE_ACTIONS`: moves beside any prompt, never a turn of their own)
+const realMoves = (acts) => (acts || []).some((a) => !FREE_KINDS.has(a.kind));
 export function pushLive(p) {
   if (p.version <= P.version) return;
   if (P.filling) { fillGap(p); return; }                                    // (a log is being read: this view waits for it)
@@ -224,7 +226,7 @@ export function pushLive(p) {
   if (p.status) P.status = p.status;
   if (p.view && p.view.clock) setClock(p.view.clock);
   stopPass();                                                                // (a move that arrives while the last one's lines are still being shown: the page goes on to the new one, it never stays behind: live play has no way back to a step, playback.js `openClamp`)
-  const hadMove = S.replay.steps.some((st) => (st.actions || []).length > 0);
+  const hadMove = S.replay.steps.some((st) => realMoves(st.actions));          // (free actions alone, e.g. a stored card of map 11 in the other player's break, are no turn)
   const prev = S.replay.steps[S.replay.steps.length - 1], prevActs = prev.actions || [], choice = saveChoice();          // (before the old steps lose their moves)
   for (const st of S.replay.steps) st.actions = [];                          // (only the latest position can be played)
   const lastState = S.replay.steps[S.replay.steps.length - 1].state;
@@ -250,7 +252,7 @@ export function pushLive(p) {
   if (shown) { /* the show goes to the last step itself */ } else if (batch.length > 1 && mapSteps.length === 1) goFree(firstNew, 0, true); else if (keep) { go(S.replay.steps.length - 1); restoreChoice(choice); render(); } else { go(S.replay.steps.length - 1); passSteps(p.passFrom ?? firstNew, S.replay.steps.length - 1); }          // (every move's lines go through the bar, the player's own too, as before changelog 175; owner 2026-12-20. `passFrom`: a gap filled from the log starts at its first line, `fillGap`)          // (live play always follows the newest move: nobody can step back, so nobody is ever left on an older step; owner 2026-12-03, develop's `wasLast` is gone)
   if (end) { if (!shown) showGameEnd(end); }
   else playEndCheck();
-  if (!hadMove && next.actions.length) turnAlert('It is your turn');                  // the turn has just passed to this player (not after the player's own move)
+  if (!hadMove && realMoves(next.actions)) turnAlert('It is your turn');                  // the turn has just passed to this player (not after the player's own move)
 }
 // ---- an admin's pause of a tournament game (docs/admin_games_plan.md) ------------------------------------------------------------------------------------------
 // The server refuses every move while it lasts and the clocks stand still (their `running` is off); `#pausebox` says who paused and why. A force undo makes the page load again.

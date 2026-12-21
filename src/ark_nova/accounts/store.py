@@ -124,6 +124,8 @@ class AccountStore(Protocol):
     # ---- email and other ways to log in (docs/email_sso_plan.md, migration 0009)
     def by_email(self, email_lower: str) -> Optional[Account]: ...
 
+    def directory_page(self, q: str, role: str, sort: str, descending: bool, page: int, size: int) -> dict: ...
+
     def search_accounts(self, q: str, limit: int) -> list[Account]:
         """The confirmed, not deleted accounts whose username holds `q` (already `lookup_name`d) or whose id starts with it: the exact match first, then the
         usernames that start with it, then the rest, by username; at most `limit` (the admin page's account picker)."""
@@ -324,6 +326,31 @@ class MemoryStore:
     def by_email(self, email_lower):
         with self._lock:
             return next((a for a in self._accounts.values() if email_lower and a.email_lower == email_lower), None)
+
+    def directory_page(self, q, role, sort, descending, page, size):
+        with self._lock:
+            rows = []
+            held = {}
+            for (account_id, name), row in self._roles.items():
+                if not row["revoked_at"]:
+                    held.setdefault(account_id, []).append(name)
+            for account in self._accounts.values():
+                if account.deleted_at or (q not in account.username_lower and q not in account.id.lower()):
+                    continue
+                roles = sorted(held.get(account.id, []))
+                if role and role not in (roles or ["user"]):
+                    continue
+                rows.append(dict(account_id=account.id, username=account.username, rating=account.rating,
+                                 created_at=account.created_at, last_login_at=account.last_login_at,
+                                 confirmed=bool(account.email_confirmed_at), roles=",".join(roles)))
+        rows.sort(key=lambda row: (row["username"].lower(), row["account_id"]))
+        field = {"name": "username", "elo": "rating", "signup": "created_at", "lastOnline": "last_login_at"}[sort]
+        known = [row for row in rows if row[field] != ""]
+        unknown = [row for row in rows if row[field] == ""]
+        known.sort(key=lambda row: row[field].lower() if sort == "name" else row[field], reverse=descending)
+        ordered = known + unknown
+        start = page * size
+        return {"accounts": ordered[start:start + size], "total": len(rows)}
 
     def search_accounts(self, q, limit):
         if not q:
@@ -655,6 +682,25 @@ class SqliteStore:
         with self._lock:
             r = self._db.execute("SELECT * FROM accounts WHERE email_lower = ?", (email_lower,)).fetchone()
         return self._acc(r) if r else None
+
+    def directory_page(self, q, role, sort, descending, page, size):
+        column = {"name": "a.username_lower", "elo": "a.rating", "signup": "a.created_at",
+                  "lastOnline": "a.last_login_at"}[sort]
+        direction = "DESC" if descending else "ASC"
+        where = """FROM accounts a WHERE a.deleted_at = ''
+    AND (instr(a.username_lower, ?1) > 0 OR instr(lower(a.id), ?1) > 0)
+    AND (?2 = '' OR EXISTS (SELECT 1 FROM account_roles r WHERE r.account_id = a.id AND r.revoked_at = '' AND r.role = ?2)
+         OR (?2 = 'user' AND NOT EXISTS (SELECT 1 FROM account_roles r WHERE r.account_id = a.id AND r.revoked_at = '')))"""
+        with self._lock:
+            total = self._db.execute("SELECT COUNT(*) " + where, (q, role)).fetchone()[0]
+            rows = self._db.execute(
+                """SELECT a.id AS account_id, a.username, a.rating, a.created_at, a.last_login_at,
+    a.email_confirmed_at != '' AS confirmed,
+    (SELECT group_concat(r.role) FROM account_roles r WHERE r.account_id = a.id AND r.revoked_at = '') AS roles """ + where
+                + f" ORDER BY ({column} = ''), {column} {direction}, a.username_lower, a.id LIMIT ?3 OFFSET ?4",
+                (q, role, size, page * size),
+            ).fetchall()
+        return {"accounts": [dict(row) for row in rows], "total": total}
 
     def search_accounts(self, q, limit):
         if not q:

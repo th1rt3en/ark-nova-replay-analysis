@@ -53,3 +53,14 @@ async function start() {
 }
 
 start().catch(error => { message.textContent = error.message || 'The game statistics could not be loaded.'; });
+
+// The chat of the table, the same window as the play page: it goes on after the end and is kept for good (live/chat.py). A player of a game without accounts still has the seat token.
+if (/^(E\d+|p\d{10,})$/.test(game) && document.querySelector('#chatroot')) {
+  Promise.all([import('./chat.js'), import('./chatwin.js')]).then(([{ mountChat }, { chatWindow }]) => {
+    let token = null;
+    try { token = localStorage.getItem('playToken.' + game); } catch (e) { /* private window */ }
+    let chat = null;
+    const onUnread = chatWindow(() => chat);
+    chat = mountChat(document.querySelector('#chatroot'), { kind: 'tables', id: game, token, onUnread });
+  });
+}
