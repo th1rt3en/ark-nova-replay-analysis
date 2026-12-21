@@ -393,7 +393,7 @@ class LiveService:
             seat = self._seat_of(Cached(s["version"], None, [x["token_hash"] for x in s["seats"]], s["status"], []), token)
         ark = (s["config"].get("options") or {}).get("game_mode") == ark960.MODE
         hidden = ark and s["status"] == "waiting"                                # (Ark960: nobody sees the map before the game starts)
-        no_projects = hidden or (ark and s["status"] == "playing" and ark960.pre_draft(self._load(game_id).state))      # (nor the base projects before the end of the action card draft)
+        no_projects = hidden                                                     # (the base projects are shown from the start, the action card draft included: owner 2026-12-21)
         shown = lifecolors.colors_for(s["config"], seat) if (s["config"].get("colors_0") or s["config"].get("colors_1")) else [c or d for c, d in zip((v.get("colors") or [None, None]), lifecolors.DEFAULTS)]          # (a viewer's own primary colour is always theirs: live/colors.py)
         elos = self._elos(s["config"])                                          # (the zoo tabs show "name (elo)" for a seat with an account: lobby, rated and tournament games)
         study = {"seconds": ark960.study_seconds(), "started_at": s["config"].get("study_started_at"), "now": int(time.time() * 1000)} if ark else None

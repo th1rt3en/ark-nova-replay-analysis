@@ -8251,3 +8251,6 @@ An account with the caster role can ask to cast any running game that is not a t
 
 ## 228. Assertion after a hidden Hunter / Perception lightbox
 "Hide Selection" of a Hunter / Perception / Scuba Dive / Scavenging lightbox set `S.revealHidden` and left the class `lbhide` on the lightbox; nothing cleared them, and the Assertion lightbox has no Hide / Show button, so a later Assertion opened hidden with no way to show it (live game p2612210002). Now `forkReveal` removes `lbhide` for Assertion, and `S.revealHidden` goes back to false when the step changes (playback.js, with the other choice modes).
+
+## 229. Ark960: base projects and 5 / 8 / 16 rewards shown during the study and the draft
+The live projection (`live/projection.py`, `pre_draft`) and the play page header (`service.skeleton`, `base_projects`) no longer empty the base projects and the track rewards (`conservation_options`) before the end of the action card draft: they are known from the start by the rules (owner 2026-12-21; the page side has drawn them since 6 Nov). The dealt hands stay face down until the draft is over.

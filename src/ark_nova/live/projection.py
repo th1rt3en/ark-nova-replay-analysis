@@ -67,13 +67,11 @@ def project(state: GameState, role: str) -> dict:
             p["endgame_cards"] = None                                       # (the points of the hidden endgame cards would give them away)
             p["initial_offer"] = []
             p["under"] = _mask_deep(p.get("under") or {})
-    if ark960.pre_draft(state):                                             # Ark960, before the end of the action card draft: the cards that were dealt, the base projects and the track rewards are not known yet
-        for p in v["players"]:
+    if ark960.pre_draft(state):                                             # Ark960, before the end of the action card draft: the cards that were dealt are not known yet (the base projects and the
+        for p in v["players"]:                                              # 5 / 8 / 16 track rewards are: they are known from the start by the rules, owner 2026-12-21)
             for k in ("hand", "endgame_hand", "initial_offer"):
                 p[k] = _mask(p.get(k) or [])
             p["endgame_cards"] = None
-        v["base_projects"] = []
-        v["conservation_options"] = {}
     pr = v.get("prompt")
     if pr:
         v["prompt"] = {"kind": pr["kind"], "player": pr["player"]}

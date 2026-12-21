@@ -85,15 +85,15 @@ def test_the_starting_hand_the_base_projects_and_the_track_rewards_are_revealed_
         v, setup = secret(p)
         mine = v["players"][0]
         assert mine["hand"] and set(mine["hand"]) == {"?"} and set(mine["endgame_hand"]) == {"?"}                     # the starting hand is dealt but face down: also for its owner
-        assert v["base_projects"] == [] and v["conservation_options"] == {} and setup["base_projects"] == []          # the base projects and the track rewards are not known either
+        assert len(v["base_projects"]) == 3 and v["conservation_options"] and setup["base_projects"] == v["base_projects"]     # the base projects and the track rewards are known from the start
     spectator = client.get(f"/api/games/{game_id}/state").json()["view"]
-    assert spectator["base_projects"] == [] and spectator["conservation_options"] == {}
+    assert len(spectator["base_projects"]) == 3 and spectator["conservation_options"]
     for p in players:
         v = p.state()
         assert p.move(v["version"], next(a for a in v["decision"]["actions"] if a["kind"] == "study_ready")).status_code == 200
     v = players[0].state()
     assert v["view"]["prompt"]["kind"] == "draft" and set(v["view"]["players"][0]["hand"]) == {"?"}               # (the draft: still hidden)
-    assert v["view"]["base_projects"] == [] and v["view"]["conservation_options"] == {}
+    assert len(v["view"]["base_projects"]) == 3 and v["view"]["conservation_options"]          # (the draft: shown)
     label = keeper.view(game_id, "spectator").get("label") or ""
     assert "ready" not in label.lower()                                                                         # (saying ready is no step of the log)
     for _ in range(80):                                                                                         # the draft: both players pick the first thing they may
