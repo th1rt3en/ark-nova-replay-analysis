@@ -8257,3 +8257,6 @@ The live projection (`live/projection.py`, `pre_draft`) and the play page header
 
 ## 230. Live log: the animal Waza Special Assignment takes from the deck
 `live/bgalog.py` (kind `waza`): after "X focuses on small / large animals ..." a second line "X draws <animal> from the deck (Waza Special Assignment)" for every viewer (public, as on BGA). Test `test_bgalog.py`.
+
+## 231. Site statistics: people online as stacked bars
+`web/site-stats.html` `timeline`: the jagged stacked area is now stacked bars, one per slot (15 min for 6 h, 1 h for 24 h, 3 h for 3 days, 12 h for 14 days, so 24-28 bars), each the busiest sample of its slot split by page (2-px gaps between segments, rounded tops, a hover band and tooltip per bar: the slot, the busiest total and its time, each page). The hourly rows of 3 / 14 days keep each page's busiest count of the hour on its own, so their sum can pass the busiest total: the bar is the total, its segments scaled to it, the tooltip shows the counts.

@@ -104,53 +104,66 @@
   const el = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; };
   const fmt = (t, withDay) => new Date(t).toLocaleString([], withDay ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
 
-  // the timeline: stacked by page type; a time with no sample is a time when nobody was there (the Worker stops sampling then), so it is drawn as zero
+  // the timeline: stacked bars, one per slot (SLOT: 15 min for 6 h, 1 h for 24 h, 3 h for 3 days, 12 h for 14 days), each the busiest sample of its slot split by page type.
+  // A time with no sample is a time when nobody was there (the Worker stops sampling then): an empty slot.
+  const SLOT = { 6: 15 * 60e3, 24: 3600e3, 72: 3 * 3600e3, 336: 12 * 3600e3 };
+  const slotName = (ms) => (ms < 3600e3 ? Math.round(ms / 60e3) + ' minutes' : ms === 3600e3 ? 'hour' : Math.round(ms / 3600e3) + ' hours');
   function timeline(d) {
-    const step = d.step_ms, end = d.now, start = Math.floor((end - hours * 3600e3) / step) * step;
-    const by = new Map(d.samples.map((s) => [s.at, s]));
-    const pts = [];
-    for (let t = start; t <= end; t += step) { const s = by.get(t); pts.push({ t, ...Object.fromEntries(PAGES.map(([k]) => [k, s ? s[k] : 0])), users: s ? s.users : 0 }); }
-    pts.push({ t: end, ...Object.fromEntries(PAGES.map(([k]) => [k, d.by_page[k] || 0])), users: d.online });         // (the last point is the count now)
+    const slot = SLOT[hours] || 3600e3, end = d.now, first = Math.floor((end - hours * 3600e3) / slot) * slot + slot;
+    const samples = d.samples.map((s) => ({ ...s })).concat([{ at: end, users: d.online, ...d.by_page }]);          // (the last one is the count now)
+    const bars = [];
+    for (let t = first - slot; t < end; t += slot) bars.push({ t, users: 0, ...Object.fromEntries(PAGES.map(([k]) => [k, 0])), at: null });
+    for (const s of samples) {
+      const i = Math.floor((s.at - (first - slot)) / slot);
+      if (i < 0 || i >= bars.length) continue;
+      const total = s.users || PAGES.reduce((n, [k]) => n + (s[k] || 0), 0);
+      if (total > bars[i].users) bars[i] = { t: bars[i].t, users: total, at: s.at, ...Object.fromEntries(PAGES.map(([k]) => [k, s[k] || 0])) };
+    }
     const W = 720, H = 250, ml = 34, mr = 8, mt = 8, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
-    const top = Math.max(1, ...pts.map((p) => p.users)), niceTop = top <= 4 ? 4 : Math.ceil(top / 4) * 4;
-    const x = (t) => ml + ((t - start) / (end - start || 1)) * pw, y = (v) => mt + ph - (v / niceTop) * ph;
-    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'People online over time' });
+    const top = Math.max(1, ...bars.map((p) => p.users)), niceTop = top <= 4 ? 4 : Math.ceil(top / 4) * 4;
+    const bw = pw / bars.length, gap = Math.min(4, bw * 0.25), y = (v) => mt + ph - (v / niceTop) * ph;
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'People online over time, busiest moment of each ' + slotName(slot) + ', by page' });
     for (let i = 0; i <= 4; i += 1) {
       const v = (niceTop / 4) * i;
       svg.append(el('line', { x1: ml, x2: W - mr, y1: y(v), y2: y(v), stroke: '#38402f', 'stroke-width': 1 }), el('text', { x: ml - 6, y: y(v) + 4, 'text-anchor': 'end' }, String(Math.round(v))));
     }
-    const ticks = 5;
-    for (let i = 0; i <= ticks; i += 1) { const t = start + ((end - start) / ticks) * i; svg.append(el('text', { x: x(t), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === ticks ? 'end' : 'middle' }, fmt(t, hours > 24))); }
-    let base = pts.map(() => 0);
-    for (const [k, color] of PAGES) {
-      const upper = pts.map((p, i) => base[i] + p[k]);
-      if (upper.some((v, i) => v !== base[i])) {
-        const d1 = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(upper[i]).toFixed(1)}`).join('');
-        const d2 = pts.map((p, i) => `L${x(pts[pts.length - 1 - i].t).toFixed(1)},${y(base[pts.length - 1 - i]).toFixed(1)}`).join('');
-        svg.append(el('path', { d: d1 + d2 + 'Z', fill: color, 'fill-opacity': .78, stroke: color, 'stroke-width': 1 }));
-      }
-      base = upper;
-    }
-    const cursor = el('line', { y1: mt, y2: mt + ph, stroke: '#e8e6d8', 'stroke-width': 1, 'stroke-dasharray': '3 3', visibility: 'hidden' });
+    const every = Math.ceil(bars.length / 6);
+    bars.forEach((p, i) => { if (i % every === 0) svg.append(el('text', { x: ml + i * bw + bw / 2, y: H - 6, 'text-anchor': 'middle' }, fmt(p.t, hours > 24))); });
+    const R = 3;
+    bars.forEach((p, i) => {
+      const x0 = ml + i * bw + gap / 2, w = bw - gap;
+      const parts = PAGES.filter(([k]) => p[k] > 0), sum = parts.reduce((n, [k]) => n + p[k], 0), f = sum > p.users ? p.users / sum : 1;          // (the hourly rows of 3 / 14 days keep each page's busiest count of the hour on its own: their sum can pass the busiest total, the bar is the total)
+      let base = 0;
+      parts.forEach(([k, color], j) => {
+        const yb = y(base) - (j ? 1 : 0), yt = y(base + p[k] * f) + (j < parts.length - 1 ? 1 : 0);                 // (a 2-px gap between the segments)
+        if (j === parts.length - 1 && yb - yt > R) svg.append(el('path', { d: `M${x0},${yb}V${yt + R}Q${x0},${yt} ${x0 + R},${yt}H${x0 + w - R}Q${x0 + w},${yt} ${x0 + w},${yt + R}V${yb}Z`, fill: color }));
+        else svg.append(el('rect', { x: x0, y: yt, width: w, height: Math.max(0.5, yb - yt), fill: color }));
+        base += p[k] * f;
+      });
+    });
+    const band = el('rect', { y: mt, height: ph, width: bw, fill: '#e8e6d8', 'fill-opacity': 0.06, visibility: 'hidden' });
     const hit = el('rect', { x: ml, y: mt, width: pw, height: ph, fill: 'transparent' });
-    svg.append(cursor, hit);
+    svg.insertBefore(band, svg.firstChild);
+    svg.append(hit);
     const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true;
     const move = (e) => {
       const r = svg.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W;
-      const t = start + ((px - ml) / pw) * (end - start);
-      const p = pts.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
-      cursor.setAttribute('x1', x(p.t)); cursor.setAttribute('x2', x(p.t)); cursor.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<div class="dim">${fmt(p.t, true)}${hours > 48 ? ' (busiest sample of the hour)' : ''}</div><b>${p.users}</b> online` + PAGES.filter(([k]) => p[k]).map(([k, c]) => `<div><i style="display:inline-block;width:8px;height:8px;background:${c};border-radius:2px;margin-right:5px"></i>${k} ${p[k]}</div>`).join('');
+      const i = Math.max(0, Math.min(bars.length - 1, Math.floor((px - ml) / bw))), p = bars[i];
+      band.setAttribute('x', ml + i * bw); band.setAttribute('visibility', 'visible');
+      tip.innerHTML = `<div class="dim">${fmt(p.t, true)} - ${fmt(Math.min(p.t + slot, end), hours > 24)}</div>` + (p.users
+        ? `<b>${p.users}</b> online at the busiest moment${p.at ? ' (' + fmt(p.at, false) + ')' : ''}` + PAGES.filter(([k]) => p[k]).map(([k, c]) => `<div><i style="display:inline-block;width:8px;height:8px;background:${c};border-radius:2px;margin-right:5px"></i>${k} ${p[k]}</div>`).join('')
+          + (hours > 48 ? '<div class="dim">(each page: its busiest moment of the hour)</div>' : '')
+        : 'nobody online');
       tip.hidden = false;
-      const cw = $('chart').clientWidth, left = (x(p.t) / W) * cw;
-      tip.style.left = Math.min(Math.max(left, 70), cw - 70) + 'px';
+      const cw = $('chart').clientWidth, left = ((ml + i * bw + bw / 2) / W) * cw;
+      tip.style.left = Math.min(Math.max(left, 90), cw - 90) + 'px';
     };
     hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
-    hit.addEventListener('pointerleave', () => { tip.hidden = true; cursor.setAttribute('visibility', 'hidden'); });
+    hit.addEventListener('pointerleave', () => { tip.hidden = true; band.setAttribute('visibility', 'hidden'); });
     $('chart').replaceChildren(svg, tip);
     $('legend').replaceChildren(...PAGES.map(([k, c]) => { const s = document.createElement('span'); s.innerHTML = `<i style="background:${c}"></i>${k}`; return s; }));
-    const busiest = pts.reduce((a, b) => (b.users > a.users ? b : a), pts[0]);
-    $('chartnote').textContent = `Busiest in this range: ${busiest.users} at ${fmt(busiest.t, true)}. ` + (hours > 48 ? 'Each point is the busiest 5-minute sample of an hour.' : 'Each point is a 5-minute sample; flat zero means nobody was on the site.');
+    const busiest = bars.reduce((a, b) => (b.users > a.users ? b : a), bars[0]);
+    $('chartnote').textContent = (busiest.users ? `Busiest in this range: ${busiest.users} at ${fmt(busiest.at || busiest.t, true)}. ` : '') + `Each bar is the busiest moment of its ${slotName(slot)} (5-minute samples), split by page; an empty slot means nobody was on the site.`;
   }
 
   function draw(d) {
