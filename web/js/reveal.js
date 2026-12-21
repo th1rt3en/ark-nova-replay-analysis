@@ -475,5 +475,6 @@ export function forkReveal(o, acts, play, cancel) {
   refresh();
   open(pop, e.cards.length);
   if (effect !== 'assertion') hideButton('Selection', () => { refreshBar(); renderDock(curState()); });      // (owner 2026-12-19: hidden, the cards are chosen in the hand, Confirm / Cancel in the move bar)
+  else layer().classList.remove('lbhide');                                  // (Assertion has no Hide button: a Hunter / Perception lightbox hidden before must not hide it, 2026-12-21)
   return true;
 }
