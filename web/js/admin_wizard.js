@@ -18,7 +18,7 @@ const STEPS = [
   ['Start', 'Name the tournament and start from scratch or from a past one.'],
   ['Stages', 'The stages in the order they are played. A playoff, a determination or a tiebreak takes its players from a stage before it.'],
   ['Formats', 'How long each series is. A head start (the better place starts 1-0) is only for a Grand Final or a determination match.'],
-  ['Maps', 'How the maps of each series are chosen and who is White. White bans or offers first and plays first in game 1.'],
+  ['Maps', 'Choose the map pool and the selection procedure for each stage.'],
   ['Rules', 'The defaults of every game. Every tournament game is rated; a stage or a series can still get settings of its own later.'],
   ['Sign-up', 'Let the players sign up on the tournament page, or add the entrants yourself.'],
   ['Review', 'What the tournament makes for the players you expect. Nothing is created until you press Create.'],
@@ -179,8 +179,19 @@ function stepFormats() {
   });
 }
 
+function mapOptions(s) {
+  const mo = () => (s.map_options = s.map_options || {});
+  return [field('Maps of a game', pick(MODES, () => s.game_mode || 'random-mirrored', (v) => { if (v === 'random-mirrored') delete s.game_mode; else s.game_mode = v; })),
+    group('Map pool',
+      el('div', { className: 'wztiles' }, tile('Map Pack 1', 'maps 9 and 10', () => (s.map_options || {}).pack1, (v) => { mo().pack1 = v; }),
+        tile('Map Pack 2', 'maps 11-14 and T1', () => (s.map_options || {}).pack2, (v) => { mo().pack2 = v; }),
+        tile('Board Design Workshop', 'BDW1-BDW4', () => (s.map_options || {}).bdw, (v) => { mo().bdw = v; })),
+      line('Alternative maps', pills({ '': 'Not used', include: 'Added', replace: 'Instead of 1-8' }, () => (s.map_options || {}).alt || '', (v) => { if (v) mo().alt = v; else delete mo().alt; }, null, true))),
+  ];
+}
+
 function stepMaps() {
-  return W.stages.map((st, i) => {
+  return mapOptions(W.settings).concat(W.stages.map((st, i) => {
     const c = cfgOf(st), m = c.maps;
     if (m && typeof m === 'object' && !m.type) return card(i, stageName(st, i), null, el('div', { className: 'wznote' }, `One procedure per part (${Object.keys(m).join(', ')}), as the template says.`));
     const p = m || {};
@@ -188,8 +199,6 @@ function stepMaps() {
     const fields = [field('Maps', pick(PROCS, () => p.type || '', (v) => { if (v) c.maps = { ...(c.maps || {}), type: v }; else delete c.maps; }, draw), null, true)];
     const parts = [grid(...fields)];
     if (p.type) {
-      parts.push(line('White', pills(WHITE, () => p.white || 'random', (v) => set('white', v), draw, true)));
-      if (p.white === 'balanced' && !TABLE_TYPES.includes(st.type)) parts.push(el('div', { className: 'wzwarn' }, 'Balanced only means something in a league or a round robin: here it is player A.'));
       const more = [];
       if (p.type === 'fixed') more.push(field('Map', text(() => p.map, (v) => set('map', v), { placeholder: '4a' })));
       if (!['fixed', 'admin'].includes(p.type)) more.push(field('Maps left out', text(() => (p.exclude || []).join(' '), (v) => set('exclude', v ? v.split(/[\s,]+/).filter(Boolean) : undefined), { placeholder: '9 10' })));
@@ -200,29 +209,35 @@ function stepMaps() {
       if (more.length) parts.push(grid(...more));
     }
     return card(i, stageName(st, i), (TYPES[st.type] || [])[0], el('div', { className: 'wzcardbody' }, ...parts));
-  });
+  }));
 }
 
 function stepRules() {
-  const s = W.settings, mo = () => (s.map_options = s.map_options || {}), pol = () => (s.policies = s.policies || {}), rules = () => (s.rules = s.rules || {});
+  const parts = gameOptions(W, draw);
+  W.stages.forEach((st, i) => {
+    const p = cfgOf(st).maps;
+    if (!p?.type) return;
+    const set = (key, value) => { p[key] = value; };
+      parts.push(line(stageName(st, i) + ' · White', pills(WHITE, () => p.white || 'random', (v) => set('white', v), draw, true)));
+      if (p.white === 'balanced' && !TABLE_TYPES.includes(st.type)) parts.push(el('div', { className: 'wzwarn' }, 'Balanced only means something in a league or a round robin: here it is player A.'));
+  });
+  return parts;
+}
+
+function gameOptions(state, refresh) {
+  const s = state.settings, pol = () => (s.policies = s.policies || {}), rules = () => (s.rules = s.rules || {});
   const cards = (v) => v.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
   const tcNow = s.time_control === 'none' ? 'none' : (s.time_control && s.time_control.speed) || 'normal';
-  if (W._house === undefined) W._house = !!(s.rules && (s.rules.upgrade_order || s.rules.no_upgrade));      // (open when the template has some)
-  const house = [el('div', { className: 'wztiles' }, tile('House rules', 'optional: limits on upgrading the action cards', () => W._house, (v) => { W._house = v; if (!v) delete s.rules; }, draw))];
-  if (W._house) house.push(grid(field('Upgrade first', text(() => ((s.rules || {}).upgrade_order || []).join(' '), (v) => { if (cards(v).length) rules().upgrade_order = cards(v); else delete rules().upgrade_order; }, { placeholder: 'build' }), 'action cards, in order'),
+  if (state._house === undefined) state._house = !!(s.rules && (s.rules.upgrade_order || s.rules.no_upgrade));      // (open when the template has some)
+  const house = [el('div', { className: 'wztiles' }, tile('House rules', 'optional: limits on upgrading the action cards', () => state._house, (v) => { state._house = v; if (!v) delete s.rules; }, refresh))];
+  if (state._house) house.push(grid(field('Upgrade first', text(() => ((s.rules || {}).upgrade_order || []).join(' '), (v) => { if (cards(v).length) rules().upgrade_order = cards(v); else delete rules().upgrade_order; }, { placeholder: 'build' }), 'action cards, in order'),
     field('Never upgraded', text(() => ((s.rules || {}).no_upgrade || []).join(' '), (v) => { if (cards(v).length) rules().no_upgrade = cards(v); else delete rules().no_upgrade; }, { placeholder: 'sponsors' }), 'animals, build, cards, sponsors, association')));
   return [
     group('Games',
-      grid(field('Maps of a game', pick(MODES, () => s.game_mode || 'random-mirrored', (v) => { if (v === 'random-mirrored') delete s.game_mode; else s.game_mode = v; })),
-        field('First player of game 1', pick({ random: 'By chance', player_a: 'The player listed first', white: 'White' }, () => s.first_player || 'random', (v) => { s.first_player = v; }))),
+      grid(field('First player of game 1', pick({ random: 'By chance', player_a: 'The player listed first', white: 'White' }, () => s.first_player || 'random', (v) => { s.first_player = v; }))),
       line('Clock', pills(CLOCKS, () => tcNow, (v) => { if (v === 'normal') delete s.time_control; else s.time_control = v === 'none' ? 'none' : { speed: v }; }, null, true)),
       el('div', { className: 'wztiles' }, tile('Marine Worlds', 'the expansion\'s cards, maps and projects', () => s.marine_worlds, (v) => { s.marine_worlds = v; }),
         tile('Peaceful mode', 'hostile animals use their peaceful effects', () => s.peaceful, (v) => { if (v) s.peaceful = true; else delete s.peaceful; }))),
-    group('Map pool',
-      el('div', { className: 'wztiles' }, tile('Map Pack 1', 'maps 9 and 10', () => (s.map_options || {}).pack1, (v) => { mo().pack1 = v; }),
-        tile('Map Pack 2', 'maps 11-14 and T1', () => (s.map_options || {}).pack2, (v) => { mo().pack2 = v; }),
-        tile('Board Design Workshop', 'BDW1-BDW4', () => (s.map_options || {}).bdw, (v) => { mo().bdw = v; })),
-      line('Alternative maps', pills({ '': 'Not used', include: 'Added', replace: 'Instead of 1-8' }, () => (s.map_options || {}).alt || '', (v) => { if (v) mo().alt = v; else delete mo().alt; }, null, true))),
     group('Policies',
       line('A true tie', pills({ second: ['Second player wins', 'the player who went second'], draw: ['A draw', 'half a point each'] },
         () => (s.policies || {}).true_tie || 'second', (v) => { if (v === 'second') delete pol().true_tie; else pol().true_tie = v; })),
@@ -308,6 +323,7 @@ async function go(i) {
 
 function draw() {
   const box = $('wizard');
+  box.scrollTop = 0;
   const [title, hint] = STEPS[step];
   const last = step === STEPS.length - 1;
   const back = el('button', { type: 'button', disabled: !step }, '← Back');
@@ -320,7 +336,7 @@ function draw() {
       try {
         const t = await api('POST', '/tournaments/build', payload());
         document.dispatchEvent(new CustomEvent('tournament-created', { detail: t.id }));
-        W = fresh(); step = 0; reached = 0; draw(); say(`${t.name} (${t.id}) is created and picked below. Its public page: /tournament?id=${t.id}`, true);
+        W = fresh(); step = 0; reached = 0; say(''); box.close();
       } catch (e) { next.disabled = false; say(e.message); }
       return;
     }
@@ -332,7 +348,7 @@ function draw() {
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('d', 'M3.5 3.5l9 9M12.5 3.5l-9 9');
   svg.append(path); close.append(svg);
-  close.onclick = () => { box.hidden = true; $('wzopen').hidden = false; };
+  close.onclick = () => { box.close(); };
   const m = el('div', { id: 'wzmsg', className: 'wzmsg' + (msg.ok ? ' ok' : ''), role: 'status' }, msg.text);
   m.hidden = !msg.text;
   box.replaceChildren(el('div', { className: 'wzhead' }, el('h3', {}, 'New tournament'), close), tracker(),
@@ -346,8 +362,24 @@ export function mountWizard() {
   open.onclick = async () => {
     if (!W) W = fresh();
     if (!templates.length) templates = (await api('GET', '/tournaments/templates').catch(() => ({ templates: [] }))).templates || [];
-    open.hidden = true; $('wizard').hidden = false; draw();
-    $('wizard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if ($('adminui').hidden || $('wizard').open) return;
+    draw(); $('wizard').showModal();
+    $('wizard').scrollTop = 0;
   };
 }
 mountWizard();
+
+export function editSettings(settings) {
+  const state = { settings };
+  const sync = () => { $('tsettings').value = JSON.stringify(settings, null, 4); };
+  const refresh = () => {
+    $('game-options').replaceChildren(...gameOptions(state, refresh));
+    $('map-options').replaceChildren(...mapOptions(settings));
+    sync();
+  };
+  refresh();
+  for (const id of ['game-options', 'map-options']) {
+    $(id).oninput = sync;
+    $(id).onchange = sync;
+  }
+}

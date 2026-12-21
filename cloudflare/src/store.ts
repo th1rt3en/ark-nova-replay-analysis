@@ -135,6 +135,29 @@ const OPS: Record<string, Op> = {
     // ---- email and other ways to log in (migrations/0009_email_identities.sql)
     "acct.by_email": (db, a) => first(db, "SELECT * FROM accounts WHERE email_lower = ? AND email_lower != ''", str(a.email_lower)),
     // the admin page's account picker (the same query as SEARCH_SQL in src/ark_nova/accounts/store.py): ?1 = the text, ?2 = its length, ?3 = the limit
+    "acct.directory": async (db, a) => {
+        const sort = str(a.sort);
+        const column = new Map([
+            ["name", "a.username_lower"], ["elo", "a.rating"],
+            ["signup", "a.created_at"], ["lastOnline", "a.last_login_at"],
+        ]).get(sort);
+        if (!column) throw new Error("Unknown directory sort");
+        const direction = a.descending === true ? "DESC" : "ASC";
+        const where = `FROM accounts a WHERE a.deleted_at = ''
+    AND (instr(a.username_lower, ?1) > 0 OR instr(lower(a.id), ?1) > 0)
+    AND (?2 = '' OR EXISTS (SELECT 1 FROM account_roles r WHERE r.account_id = a.id AND r.revoked_at = '' AND r.role = ?2)
+         OR (?2 = 'user' AND NOT EXISTS (SELECT 1 FROM account_roles r WHERE r.account_id = a.id AND r.revoked_at = '')))`;
+        const q = str(a.q), role = str(a.role);
+        const [count, rows] = await db.batch([
+            db.prepare("SELECT COUNT(*) AS total " + where).bind(q, role),
+            db.prepare(`SELECT a.id AS account_id, a.username, a.rating, a.created_at, a.last_login_at,
+    a.email_confirmed_at != '' AS confirmed,
+    (SELECT group_concat(r.role) FROM account_roles r WHERE r.account_id = a.id AND r.revoked_at = '') AS roles ${where}
+                ORDER BY (${column} = ''), ${column} ${direction}, a.username_lower, a.id LIMIT ?3 OFFSET ?4`)
+                .bind(q, role, num(a.size), num(a.page) * num(a.size)),
+        ]);
+        return { total: count.results[0].total, accounts: rows.results };
+    },
     "acct.search": async (db, a) => {
         const q = str(a.q);
         if (!q) return [];

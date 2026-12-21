@@ -1,7 +1,7 @@
 """The time control of a live game: one clock per seat, set when the table is made.
 
-A clock starts at `start` seconds, which is also the most it can hold. At the start of each turn (after the opponent has confirmed theirs) the player whose turn it is gets
-`increment` seconds, up to the maximum. While a player has something to decide their clock runs; when both have (the setup, the discards of a break or of the endgame) both
+A clock starts at `start` seconds and has no maximum: time that is not used stays. At the start of each turn (after the opponent has confirmed theirs) the player whose turn it is gets
+`increment` seconds on top of what is left (9:50 + 30 s = 10:20). While a player has something to decide their clock runs; when both have (the setup, the discards of a break or of the endgame) both
 clocks run. A clock can go below zero and the increment brings it back up; while a player's clock is not above zero the opponent may end the game and win on overtime
 (`LiveService.timeout`, a button of the game menu).
 
@@ -71,7 +71,7 @@ def advance(clock: dict, now: int, to_act: list, turn_key: list | None, over: bo
         return c
     if turn_key is not None and turn_key != c.get("turn_key"):
         seat = turn_key[1]
-        c["remaining"][seat] = min(c["start"], c["remaining"][seat] + c["increment"])
+        c["remaining"][seat] += c["increment"]
         c["turn_key"] = list(turn_key)
     c["running"] = [False, False] if c.get("halted") else [s in to_act for s in (0, 1)]          # (stopped by the players: nothing runs, the moves go on)
     return c
@@ -106,7 +106,7 @@ def resume(clock: dict, now: int, to_act: list) -> dict:
 
 
 def set_max(clock: dict, now: int, seats: list) -> dict:
-    """The clocks of `seats` are set to the most they can hold (the starting time), the others keep theirs."""
+    """The clocks of `seats` are set back to the starting time (an admin's reset), the others keep theirs."""
     c = settle(clock, now)
     for seat in seats:
         c["remaining"][seat] = c["start"]

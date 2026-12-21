@@ -50,7 +50,9 @@ export function updateLive() {
   row.hidden = !timed;
   const halted = !!(P.clock && P.clock.halted);
   row.classList.toggle('halted', halted);
-  row.querySelectorAll('.livetime').forEach((n) => {
+  const times = row.querySelectorAll('.livetime');
+  if (times.length === 2) { const first = S.orient === 1 ? 1 : 0; times[0].dataset.seat = String(first); times[1].dataset.seat = String(1 - first); }          // (the player's own clock on the left, like their map, draft side and info box: S.orient; owner 2026-12-21)
+  times.forEach((n) => {
     const seat = +n.dataset.seat, col = seatColor(seat);
     n.style.setProperty('--c', col);
     n.style.setProperty('--ct', onColour(col));

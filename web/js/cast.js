@@ -40,6 +40,11 @@ function merged(seats, pov) {
   if (!mine || !mine.view) return null;
   const v = clone(mine.view);
   if (theirs && theirs.view && Array.isArray(theirs.view.players) && Array.isArray(v.players) && theirs.view.players[1 - pov]) v.players[1 - pov] = clone(theirs.view.players[1 - pov]);
+  const other = 1 - pov, td = theirs && theirs.view && theirs.view.draft, tm = theirs && theirs.view && theirs.view.map_select;
+  if (v.draft && td && v.draft.stage !== 'done') {                          // (the action card draft: each seat's view has only its own offers, picks and choice; the casters see both, whatever side is chosen; owner 2026-12-21)
+    for (const k of ['offers', 'picked', 'kept', 'choice', 'chosen']) if (Array.isArray(v.draft[k]) && Array.isArray(td[k])) v.draft[k][other] = clone(td[k][other]);
+  }
+  if (v.map_select && tm && Array.isArray(v.map_select.offers) && Array.isArray(tm.offers)) v.map_select.offers[other] = clone(tm.offers[other]);          // (the map offers, the same way)
   return v;
 }
 
@@ -61,7 +66,25 @@ function item(m, pov) {
 function stepsOf(m, pov, index) {
   const p = item(m, pov), full = merged(m.seats, pov);
   if (!p.view || !full) return [];
-  return liveLineSteps(p, playStep({ ...p, view: full }, index)).map((st) => ({ ...st, actions: [], options: null }));
+  const out = liveLineSteps(p, playStep({ ...p, view: full }, index)).map((st) => ({ ...st, actions: [], options: null }));
+  if (out.length) out[out.length - 1].castReveal = revealOf(m);
+  return out;
+}
+// The cards a seat has revealed and must choose from (Hunter / Perception / Scuba Dive / Scavenging, `reveal` of the caster state, live/projection.py `caster_reveal`): the lightbox of the
+// replay without its Back / Next (action-bar.js), owner 2026-12-21.
+function revealOf(m) {
+  const r = m && m.reveal;
+  if (!r || !Array.isArray(r.cards) || !r.cards.length || (r.seat !== 0 && r.seat !== 1)) return null;
+  const seat = r.seat, view = m.seats && m.seats[String(seat)] && m.seats[String(seat)].view;
+  if (r.kind === 'assertion') return { seat, effect: 'assertion', cards: r.cards.slice(), kept: null };
+  if (r.kind === 'adapt') {                                                 // (Adapt / Resistance: the endgame cards held, then the ones just drawn, as on the player's page)
+    const held = ((view && view.players && view.players[seat] && view.players[seat].endgame_hand) || []).filter((k) => typeof k === 'string' && k !== '?');
+    const cards = held.concat(r.cards.filter((k) => !held.includes(k)));
+    return { seat, effect: 'adapt', cards, fresh: cards.filter((k) => !held.includes(k)), out: null, points: r.points || null };
+  }
+  if (r.kind === 'horse') return { seat, effect: 'horse', cards: r.cards.slice().reverse(), pile: (view && view.main_discard) || [], kept: null, held: [] };
+  const effect = r.kind === 'scavenge' ? 'scavenging' : r.filter === 'animal' ? 'hunter' : r.filter === 'sponsor' ? 'scuba dive' : 'perception';
+  return { seat, effect, cards: r.cards.slice(), kept: null };
 }
 // Every step again, for the chosen side, up to the version `upTo`: the moves the page saw with their boards, the others as text steps on the board of now (as a page
 // opened in the middle of a game shows them). The page stays on the move it showed, or goes to the end when it was there.
@@ -115,7 +138,7 @@ async function castPushNow(m) {
   }
   pushLive(item(m, C.pov));
   const full = merged(m.seats, C.pov), last = S.replay.steps[S.replay.steps.length - 1];
-  if (full && last && last.version === m.version) { last.state = { ...full, main_deck_known: 0 }; render(); }
+  if (full && last && last.version === m.version) { last.state = { ...full, main_deck_known: 0 }; last.castReveal = revealOf(m); render(); }
   paintCursor(cursors[C.pov]);                                              // (the page was drawn again: outline the target again)
 }
 function castPush(m) { queue = queue.then(() => castPushNow(m)).catch(() => {}); return queue; }

@@ -519,6 +519,7 @@ export function actionBar(st, kind = frameKind(), bar = $('actionbar')) {
     const r = revealAt(S.step);
     if (r) { showReveal(r, draftNav); bar.hidden = true; return; }
   }
+  if (PLAY && S.cast && S.cast.on && bar === $('actionbar') && cur.castReveal) showReveal(cur.castReveal, () => el('span'));          // (the caster view: the cards a seat revealed, to look at only; cast.js `revealOf`, owner 2026-12-21)
   if (FORK && bar === $('actionbar') && o) forkReveal(o, cur.actions || [], (a) => { if (!S.forkBusy) playFork(a); }, () => { const ax = (o.effects || []).find((x) => x.kind === 'assertion'); if (ax) S.lbClosed = S.step + ':' + ax.index; S.assertOpen = null; clearReveal(); refreshBar(); });       // fork / live game: choose the cards to keep in the lightbox
   // The action card draft (a Marine Worlds mechanism) has its own frame in the replay, 'draft': the bar alone, without step text, with the cards on offer and what each
   // player picked / kept so far (point of view: only the viewer's own offers). The fork shows it together with the step text, like every bar.
@@ -681,22 +682,32 @@ function actionBadge(st) {
   const b = el('span', 'acbadge');                                 // (not a button: the action icon and the strength icon of the log, as on BGA)
   const o = (FORK && S.replay.steps[S.step].options) || {};          // (live / fork: what is left to spend in a Build action, in place of the card's strength)
   const left = o.sponsors && typeof o.sponsors.strength === 'number' ? o.sponsors.strength          // (Sponsors: the card's strength, never the engine's budget `left`, which is strength + 1 on side II; owner 2026-12-11)
-    : o.build && typeof o.build.remaining === 'number' ? o.build.remaining : ca.strength;
+    : o.build && typeof o.build.remaining === 'number' ? o.build.remaining
+    : o.association && typeof o.association.left === 'number' && hire2(o) ? o.association.left + 2 * assocExtra() : ca.strength;          // (Hire Association II: the strength left plus 2 per worker of the counter, owner 2026-12-21)
   if (!type) return document.createTextNode('');                  // (a build from a bonus / effect has no action card: no empty chip)
   b.append(pic(ACTION_ICON[type], 36), amountIcon('STRENGTH', left) || el('b', '', left));
   return b;
 }
-// the Association action: one button per kind of task that can be done now (not one per partner zoo / university)
+// Hire Association II (variant 2, side II): extra workers lower the strength a task needs by 2 each (engine `association._extra_options`, one move per number: `extra`).
+// The counter of the bar (like the X token counter) says how many go on the next task: the task buttons, tiles and projects play the move with that number; back to 0
+// after each task (a new step). At most one worker less than the free ones (owner 2026-12-21).
+const hire2 = (o) => !!(o && o.association && o.association.variant === 2 && o.association.level >= 2);
+export function assocExtra() {
+  const o = (FORK && S.replay.steps[S.step] && S.replay.steps[S.step].options) || {};
+  return hire2(o) && S.assocExtra && S.assocExtra.step === S.step ? S.assocExtra.n : 0;
+}
+const withExtra = (a) => (a.args.extra || 0) === assocExtra();
+// the Association action: one button per kind of task (fork, sandbox, live: all four always, greyed out when not possible now; owner 2026-12-21)
 const TASK_TEXT = { partner: 'Take a partner zoo', university: 'Take a university', conservation: 'Support a conservation project', hire: 'Hire a worker' };
 // A blank university was clicked: the species that nobody has taken yet (a button each), or null. This view has no Undo / Restart (up to six species and longer names need the room, owner 2026-12-10).
 function speciesChoice() {
-  const chosen = FORK && S.assocMode && forkActs((a) => a.kind === 'association_task' && a.args.task === S.assocMode);
+  const chosen = FORK && S.assocMode && forkActs((a) => a.kind === 'association_task' && a.args.task === S.assocMode && withExtra(a));
   const list = FORK && S.assocMode === 'university' && S.assocSpecies !== null && chosen && chosen.filter((a) => a.args.category && (a.args.kind + (a.args.supply ? ':supply' : '')) === S.assocSpecies);
   return list && list.length ? list : null;
 }
 export const speciesChoiceOpen = () => !!speciesChoice();
 function associationBar(bar, o) {
-  const chosen = FORK && S.assocMode && forkActs((a) => a.kind === 'association_task' && a.args.task === S.assocMode);
+  const chosen = FORK && S.assocMode && forkActs((a) => a.kind === 'association_task' && a.args.task === S.assocMode && withExtra(a));
   const species = speciesChoice();
   if (species) {
     bar.append(el('b', '', ' must choose a university'));                  // (the same words as the choice between the kinds of university)
@@ -757,27 +768,46 @@ function associationBar(bar, o) {
   }
   const ak = o.kinds || {}, tasks = Object.keys(o.association.tasks).length;          // (what is offered: a task, a donation, ending the action)
   bar.append(!tasks && ak.donate ? donateWords(o) : el('b', '', tasks ? ((o.association.done !== undefined ? o.association.done > 0 : ak.finish_association) ? ' may choose an association task to perform' : ' must choose an association task to perform')
-    : ' must end the Association action'));
+    : ak.self_clever ? ' may do nothing and take another action' : ' must end the Association action'));          // (Self-clever Association I without a task: owner 2026-12-21)
   const taskBtns = [], taskWrap = FORK ? el('span', 'assoctasks') : bar;          // (fork: the four icon task buttons sit in one grid whose columns are equal, so they are as wide as the widest by CSS alone; a text task like Hire a Worker stays outside it; owner 2026-12-09)
   const ICON_TASKS = ['reputation', 'partner', 'university', 'conservation'];
   if (FORK) bar.append(taskWrap);
-  for (const task of Object.keys(o.association.tasks)) {
+  const ALL = FORK && tasks ? ['reputation', 'partner', 'university', 'conservation', ...(o.association.variant === 2 && o.association.level === 1 ? ['hire'] : [])] : Object.keys(o.association.tasks);
+  for (const task of ALL) {
     const b = el('span', 'abtn deckbtn');
+    const can = !FORK || forkActs((a) => a.kind === 'association_task' && a.args.task === task && withExtra(a)).length > 0;
     const tile = (id, tip) => { const i = el('img', 'icon'); i.decoding = 'sync'; i.src = iconUrl(id); i.alt = tip; i.height = 34; return i; };
     if (FORK && task === 'reputation') { b.classList.add('assocrep'); b.append(amountIcon('reputation', 2) || el('b', '', 'Take 2')); }                      // (owner 2026-12-09: just the icon with its 2, no "Take 2")
     else if (task === 'reputation') b.append(el('b', '', 'Take 2'), pic('reputation', 26));
     else if (FORK && task === 'conservation') { const i = pic('place-cube', 34); i.classList.add('assocproj'); i.alt = TASK_TEXT.conservation; b.append(i); }          // (the cube-into-project icon of Migration Recording / Veterinarian, sheet cell r7c4 "place-cube"; owner 2026-12-09: no "Support a Conservation Project")
     else if (FORK && task === 'partner') { b.append(tile(ICON_IDS['bonus:Partner-Zoo'], TASK_TEXT.partner)); }
     else if (FORK && task === 'university') { b.append(tile(ICON_IDS['bonus:Fac'], TASK_TEXT.university)); }
+    else if (FORK && task === 'hire') {                                  // Hire Association: the worker icon of Full-throated (34 px like the task icons, so the button is as high as theirs) and "Hire" (owner 2026-12-21)
+      const i = el('img', 'icon'); i.decoding = 'sync'; i.src = iconUrl(ICON_IDS['bonus:Worker']); i.alt = ''; i.height = 34;          // (the worker icon of Full-throated's button)
+      b.classList.add('assochire'); b.append(i, el('b', '', 'Hire'));
+    }
     else b.append(el('b', '', TASK_TEXT[task] || task));
     if (FORK && task === 'conservation') for (const a of forkActs((x) => x.kind === 'association_task' && x.args.task === task)) S.forkClaimed.add(a);          // (the projects are chosen after the button was clicked)
-    if (FORK && (task === 'partner' || task === 'university' || task === 'conservation')) {
+    if (FORK && !can) { b.classList.add('off'); for (const a of forkActs((x) => x.kind === 'association_task' && x.args.task === task)) S.forkClaimed.add(a); }          // (not possible with this many workers: greyed, its moves stay off the bar)
+    else if (FORK && (task === 'partner' || task === 'university' || task === 'conservation')) {
       b.classList.add('choosable');
       b.onclick = () => { S.assocMode = task; refreshBar(); };
-    } else bindActs(b, forkActs((a) => a.kind === 'association_task' && a.args.task === task));
+      for (const a of forkActs((x) => x.kind === 'association_task' && x.args.task === task && !withExtra(x))) S.forkClaimed.add(a);
+    } else { for (const a of forkActs((x) => x.kind === 'association_task' && x.args.task === task && !withExtra(x))) S.forkClaimed.add(a); bindActs(b, forkActs((a) => a.kind === 'association_task' && a.args.task === task && withExtra(a))); }
     if (ICON_TASKS.includes(task)) { taskWrap.append(b); taskBtns.push(b); } else bar.append(b);
   }
+  if (FORK && !ALL.includes('hire')) for (const a of forkActs((x) => x.kind === 'association_task' && x.args.task === 'hire')) S.forkClaimed.add(a);          // (Hire Association II has no Hire button: the counter replaces it)
   if (FORK && !taskBtns.length) taskWrap.remove();
+  if (FORK && tasks && hire2(o)) {                                      // Hire Association II: the worker counter (the X token counter's look, the worker of Full-throated without its +)
+    const n = assocExtra(), most = Math.max(0, (o.association.free || 0) - 1);
+    const step = (sign, label, off, d) => { const s = el('button', 'xstep', sign); s.type = 'button'; s.disabled = off; s.setAttribute('aria-label', label); s.onclick = () => { S.assocExtra = { step: S.step, n: n + d }; S.assocMode = null; render(); }; return s; };
+    const w = el('span', 'abtn xbtn wbtn');
+    const i = el('img', 'icon'); i.decoding = 'sync'; i.src = '/icons_256/worker_plain.webp'; i.alt = ''; i.height = 28;
+    w.append(el('b', '', n), i);
+    const g = el('span', 'xgroup');
+    g.append(step('\u2212', 'One extra worker less', n === 0, -1), w, step('+', 'One more extra worker: 2 strength less for the next task', n >= most, 1));
+    bar.append(g);
+  }
   for (const kind of Object.keys(o.kinds)) {
     if (kind === 'association_task') continue;
     const b = el('span', 'abtn gen');

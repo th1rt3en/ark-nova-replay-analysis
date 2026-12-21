@@ -41,6 +41,28 @@ export const SEAT_PROTOCOL_PREFIX = "seat.";
 const CAST_HELLO_MS = 5000;                                                      // a caster socket must show its ticket within this
 
 // The live cursor's fixed shape (security review S6): x / y in the 1920-px layout, a target from a fixed list of kinds with a short id.
+// The cards a seat must choose from now, for the casters' lightbox: Hunter / Perception / Scuba Dive / Scavenging (the revealed cards), Assertion (the base projects on offer),
+// Adapt / Resistance (the endgame cards that can go), Horse Whisperer (the Petting Zoo animals of the discard pile). Only the cards the seat itself sees in its choice, never its
+// options or moves (the twin of live/projection.py `caster_reveal`, owner 2026-12-21).
+export function casterReveal(payloads: any[]): Record<string, unknown> | null {
+    const uniq = (xs: unknown[]) => [...new Set(xs.filter((x): x is string => typeof x === "string"))];
+    for (let r = 0; r < payloads.length; r++) {
+        const d = payloads[r]?.decision;
+        const effects = d?.options?.effects;
+        if (!Array.isArray(effects)) continue;
+        const acts: any[] = (Array.isArray(d?.actions) ? d.actions : []).filter((a: any) => a && a.kind === "choose_effect").map((a: any) => a.args || {});
+        for (const e of effects) {
+            if (!e) continue;
+            if ((e.kind === "reveal" || e.kind === "scavenge") && Array.isArray(e.cards) && e.cards.length) return { seat: r, kind: e.kind, filter: e.filter ?? null, cards: [...e.cards] };
+            const mine = acts.filter((x) => x.index === e.index);
+            if (e.kind === "assertion") { const cards = uniq(mine.map((x) => x.card)); if (cards.length) return { seat: r, kind: "assertion", cards }; }
+            else if (e.kind === "adapt") { const cards = uniq(mine.flatMap((x) => (Array.isArray(x.discard) ? x.discard : []))); if (cards.length) return { seat: r, kind: "adapt", cards, points: e.pts && typeof e.pts === "object" ? e.pts : null }; }
+            else if (e.kind === "search_discard") { const cards = uniq(mine.map((x) => x.card)); if (cards.length) return { seat: r, kind: "horse", cards }; }
+        }
+    }
+    return null;
+}
+
 export const CURSOR_KINDS = ["hand", "display", "card", "action", "building"];
 const CURSOR_W = 1920, CURSOR_H = 8000, CURSOR_PER_SECOND = 5, CURSOR_BYTES = 1024, CURSOR_BATCH = 5;
 const CURSOR_ID = /^[A-Za-z0-9_|.,:#-]{1,32}$/;
@@ -361,8 +383,10 @@ export class Table extends DurableObject<Env> {
         const rows = new Map(this.sql.exec("SELECT role, version, payload FROM views WHERE role IN ('0', '1')").toArray().map((r) => [r.role as string, r]));
         const r0 = rows.get("0"), r1 = rows.get("1");
         if (g.status === "waiting" || !r0 || !r1) return JSON.stringify({ type: "waiting", status: g.status, names: [g.name_0, g.name_1] });
-        const seat = (r: Record<string, unknown>) => { const { decision: _, seat_state: _s, ...rest } = JSON.parse(r.payload as string); return rest; };
-        return JSON.stringify({ type: "state", version: r0.version, status: g.status, seats: { "0": seat(r0), "1": seat(r1) } });
+        const p0 = JSON.parse(r0.payload as string), p1 = JSON.parse(r1.payload as string);
+        const seat = (p: Record<string, unknown>) => { const { decision: _, seat_state: _s, ...rest } = p; return rest; };
+        const reveal = casterReveal([p0, p1]);
+        return JSON.stringify({ type: "state", version: r0.version, status: g.status, seats: { "0": seat(p0), "1": seat(p1) }, ...(reveal ? { reveal } : {}) });
     }
 
     private broadcast() {

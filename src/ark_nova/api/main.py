@@ -848,6 +848,14 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         cells = [(e["x"], e["y"]) for e in layout if not ark960.is_h(e)]
         return JSONResponse({"seed": seed, "view": _map_view(map, layout, extras), "extras": extras, "problems": ark960.check_layout(map, layout), "measure": ark960.measure(map, cells)})
 
+    @app.get("/api/ark960/map/{map_id}")
+    async def ark960_map(map_id: str):
+        """The standard configuration of an Ark960 map for `web/generate-960.html`. Its own route (not /api/sandbox/map), so the page keeps working when the sandbox is switched off (DISABLED_FEATURES)."""
+        from ark_nova.engine import ark960
+        if map_id not in {m["id"] for m in sandbox.available_maps(True, {"pack1": True, "pack2": True, "bdw": True, "alt": "include"}) if ark960.applicable(m["id"])}:
+            return _error(404, "no_map", "Ark960 cannot be played on that map.")
+        return JSONResponse(sandbox.map_view(map_id))
+
     @app.get("/api/sandbox/map/{map_id}")
     async def sandbox_map(map_id: str):
         if map_id not in {m["id"] for m in sandbox.available_maps(True, {"pack1": True, "pack2": True, "bdw": True, "alt": "include"})} | {"0", "A"}:       # (any map can be shown, whatever the options of the game)

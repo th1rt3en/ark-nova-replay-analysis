@@ -6,6 +6,15 @@ import { onPush, pushReady } from './push.js';
 const POLL_MS = 3000, SAFETY_MS = 30000;                          // (asked every 3 s without a push socket; with one the hub says when there is a message and the page asks only as a safety net)
 const hhmm = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+async function openLogin() {                                        // the account widget's Log in (a page without the widget, the replay and the result page, loads it now)
+  let a = document.querySelector('#acctbar button');
+  if (!a) {
+    try { await import('./account.js'); } catch (e) { return; }
+    for (let i = 0; i < 40 && !(a = document.querySelector('#acctbar button')); i++) await new Promise((r) => setTimeout(r, 50));
+  }
+  if (a) a.click();
+}
+
 export function mountChat(root, { kind, id, token = null, onUnread = () => {} }) {
   const list = el('div', { className: 'chatlist', role: 'log', 'aria-live': 'polite' });
   const note = el('p', { className: 'chatnote', hidden: true });
@@ -20,7 +29,7 @@ export function mountChat(root, { kind, id, token = null, onUnread = () => {} })
 
   function say(text, login = false) {
     note.hidden = !text; note.replaceChildren(text || '');
-    if (login) { const b = el('button', { type: 'button', className: 'linkbtn' }, 'Log in'); b.onclick = () => { const a = document.querySelector('#acctbar button'); if (a) a.click(); }; note.append(' ', b); }
+    if (login) { const b = el('button', { type: 'button', className: 'linkbtn' }, 'Log in'); b.onclick = openLogin; note.append(' ', b); }
   }
   function add(m) {
     const row = el('div', { className: 'chatmsg ' + m.kind + (m.seat !== null ? ' seat' + m.seat : '') });

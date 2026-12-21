@@ -1,8 +1,428 @@
-## Winter theme: a glacier teal tag for a selected card — 18 December 2026
+## Caster view: both draft sides, revealed cards; live play: own clock on the left — 21 December 2026
+
+- Caster view (`web/js/cast.js` `merged`): the action card draft (offers, picks, kept, choice) and the map offers of both seats are merged into the view, so both halves of the draft lightbox are face up whichever side (eye) is chosen. Before, only the chosen side's cards were there and a side switch could leave the other side's cards missing.
+- Caster view, revealed cards: the caster state carries `reveal` = the cards a seat revealed and must choose from (Hunter / Perception / Scuba Dive / Scavenging), only those cards, never the seat's options or moves (`live/projection.py` `caster_reveal`, the Worker's twin `casterReveal` in `cloudflare/src/table.ts`: deploy the Worker before Cloud Run). The page shows them in the replay's reveal lightbox, to look at only (`cast.js` `revealOf`, `action-bar.js`). `scripts/cast_audit.py` counts those cards as shown to the casters. Also Assertion (the base projects on offer), Adapt / Resistance (the endgame cards held and drawn) and Horse Whisperer (the Petting Zoo animals): `caster_reveal` takes their cards from the seat's own choices, `revealOf` feeds the replay's `showAdapt` / `showHorse` / Assertion lightboxes. `cast_audit.py` counts what `caster_reveal` shows as shown to the casters.
+- Live play control box (`web/js/livecontrols.js` `updateLive`): the two clocks follow `S.orient`, so the player's own clock is on the left like their map, draft side and info box (seat 1 had theirs on the right). `play.js` `tickClocks` orders them before writing the times.
+
+## Sync with develop (Thong, 21 Dec 07:49-12:27) — 21 December 2026
+
+- Ten commits of develop after 6704ed0 merged in (develop's sections 223-232 appended at the end). Marketing Sponsors upgraded: develop's bar (`mk_discard` / `mk_play`) replaces the local one (`dp_discard` / `dp_play`, removed). Chat after the end: develop's Chat DO version replaces the local `live/chat.py` that saved ended chats to the bucket; the chat windows of the replay / result pages stay and use the same route. The animal greying (hand and display, Animals action) is kept on top of develop's lines in `dock.js` / `shared.js`. Backup `_backup_before_thong_sync3_2026-12-21/`.
+
+## Live play: no hand for spectators — 21 December 2026
+
+- `web/js/dock.js` `renderDock`: a spectator of a live game (no seat, not in the caster view) gets no hand / endgame dock: the cards were face down anyway and the count is in the player's info box. Casters keep the dock; a spectator who set "Played cards" to the tray keeps the dock for those.
+
+## Digging counts down — 21 December 2026
+
+- Fork, Live Play, Sandbox: the Digging button showed the card's number ("Digging 4") through every dig. `replay/options.py` `_shown_name` now names it by the digs that are left (the engine's `n`, lowered after each dig): Digging 4, 3, 2, 1, for every Digging number. Pass stays offered at every dig and gives up the rest (engine unchanged). Replays and the game log keep the card's name.
+
+## Self-clever Association without a worker — 21 December 2026
+
+- The Association card on the basic side of variant 4 (Self-clever) at strength 5 could not be chosen when the player had no worker left: `replay/options.py` `_unusable_cards` greyed the card out because it only counted tasks and the donation as something to do. Self-clever now counts too, so the card stays usable (the engine always allowed it).
+- Inside that action with no task possible, the bar (`web/js/action-bar.js` `associationBar`) read "must end the Association action"; with Self-clever on offer it now reads "may do nothing and take another action".
+- All modes where cards are chosen: Fork, Live Play, Sandbox.
+
+## Winter theme: live play in dark green, no hills under the night skies — 21 December 2026
+
+Owner 2026-12-21. `web/css/parkposter.css`, winter theme only.
+- Live play: the terracotta aurora night is now dark green like the page's Nightfall palette (sky `#041716` -> `#082C2C` -> `#0D4240`, mint stars, emerald / teal / deep green / mint curtains; same blur, mask and drift).
+- Replay, fork, sandbox and live play: the hills at the foot of the page (`#app::before`) are hidden in winter (the mini games, library and map editor are untouched). The old winter hill rules (sandbox amber, live terracotta) stay but no longer show.
+- Backup `_backup_before_winter_live_green_2026-12-21/`. Local: Ctrl+F5.
+
+## Sponsors variant 4 level II: discard a card to play a sponsor — 21 December 2026
+
+Owner 2026-12-21 (a playtester could only play a sponsor or break, the upgraded effect had no way in). Fork, sandbox, live play (the replay is unchanged).
+- After the break the bar shows "Discard a card to play a sponsor" (`web/js/fork.js`, next to the variant 1 / 3 / level I blocks): Confirm the card to discard (`S.snapMode = 'dp_discard'`, any card of the hand lights up), then the sponsor to play (`'dp_play'`: only the sponsors the engine offers for that discard, i.e. level paid in money, requirements met) with Confirm, "Discard only" (BGA lets the card go without a sponsor) and Cancel. The engine is unchanged (`sponsor_variants.legal`, op `discard_play`, offered only after the break).
+- `dock.js` greys the other hand cards in both steps, `shared.js` keeps the display unclickable, and hand clicks never take `discard_play` directly any more (`fork.js` / `dock.js` filters).
+- Backup `_backup_before_sponsor4_level2_2026-12-21/`. Local: Ctrl+F5 only.
+
+## Association: all four tasks always shown, and the Hire Association II worker counter — 21 December 2026
+
+Owner 2026-12-21. Fork, sandbox, live play (the replay is unchanged).
+- **Task buttons** (`web/js/action-bar.js` `associationBar`, every Association action): Take 2 reputation, partner zoo, university and conservation project are always shown (+ Hire on the basic Hire Association), greyed out (`.abtn.deckbtn.off`, `parkposter.css`) when the engine offers no move for them now; before, a task that could not be done had no button. Shown only while a task can be done at all (the donation / end-of-action views are unchanged).
+- **Hire Association II worker counter**: the X token counter's look (`.xgroup`: blue -/+, the worker of Full-throated without its + as `/icons_256/worker_plain.webp`, the number on it). It says how many extra workers go on the NEXT task (each 2 strength less for that task, never below 0: the engine's per-task rule, `association._extra_options`, unchanged). From 0 to free workers - 1 (`options.association.free`). The task buttons, tiles (bar and association board, `association.js`) and projects play the engine's move with that `extra`; the raw "Association Task: ..., Extra n" menus are gone. Back to 0 after each task (`S.assocExtra` is kept per step). The action badge shows the strength left + 2 per worker of the counter.
+- **Options** (`replay/options.py`): `association` carries `level`, `variant` and `free` (the acting player's workers in the reserve).
+- **Log** (`live/bgalog.py` `_association`): a task done with extra workers starts with "X spends n worker(s) to reduce action strength (Hire Association)" (also the fork / sandbox log, which uses the same words).
+- Local: restart the server (Python), Ctrl+F5.
+
+Hand cursor on the counter's - and + (`parkposter.css`), and the Hire II counter now stretches to the height of the task buttons beside it: the worker (78 % of the counter's height) scales with it, the number keeps its 19 px (backup `_backup_before_counter_height_2026-12-21/`).
+
+## Hire Association: the worker icon with the reputation glow — 21 December 2026
+
+Owner 2026-12-21. Fork, sandbox, live play. `web/css/parkposter.css`: the worker icon of the Hire button (`.abtn.assochire > img.icon`) gets the same white glow and rim filter as the reputation icon of the Take 2 button (the selector was added to that rule), in place of the thin dark edge of the other task icons.
+
+## Hire Association: the Hire button — 21 December 2026
+
+Owner 2026-12-21. Fork, sandbox, live play. `web/js/action-bar.js` `associationBar`: the Hire Association task (variant 2, level I) was a text button "Hire a worker", lower than the icon buttons of the other tasks. It is now the worker icon of the Full-throated button (`ICON_IDS['bonus:Worker']`, 34 px like the task icons, so the button is as high as theirs) with the word "Hire" (class `assochire`). It stays outside the equal-width grid of the icon tasks (`.assoctasks`).
+
+## Animals action: unplayable display cards greyed out, and the whole hand when nothing can be played — 21 December 2026
+
+Owner 2026-12-21. Fork, live play, sandbox (the moves of the engine; the replay is unchanged).
+- **Display** (`web/js/shared.js` `renderShared`, `animalsOpen`): while the viewer's Animals action is open (prompt `animals_play`, the seat has moves), every display card the engine does not offer as `play_animal` with `from_display` is greyed out: sponsors and projects, animals out of the reputation range (all of them with Animals I), too expensive, a requirement not met, no fitting enclosure. An animal that needs the Ignore token is offered, so it stays lit.
+- **Hand** (`web/js/dock.js`): the unplayable cards were greyed out only when at least one card could be played; now during the Animals action a hand with nothing to play is greyed out completely.
+
+## Results table: the Elo change without decimals — 21 December 2026
+
+Owner 2026-12-21. Live play, the result page and the replay of a game played here (a fork shows no Elo). `web/js/results.js` (the Elo chip under each name): the change is rounded to a whole number (`+10.2` -> `+10`, `-10.6` -> `-11`; a change that rounds to 0 shows `±0` without the up / down colour), the new Elo too.
+
+## 960: Generate: the standard map no longer depends on the sandbox — 21 December 2026
+
+Owner 2026-12-21. Page `web/generate-960.html` (public on production).
+- **Bug**: on production the standard configuration showed "Could not load the map." The page loaded it from `/api/sandbox/map/<id>`, and production switches the sandbox off (`DISABLED_FEATURES` = `minigames sandbox casting`), so every `/api/sandbox` route answers "coming soon". The random Ark960 generation (`/api/ark960/layout`) was not affected.
+- **Fix**: new route `GET /api/ark960/map/{map_id}` (`api/main.py`, next to `/api/ark960/layout`): the same `sandbox.map_view` answer, only for the maps Ark960 can be played on (404 `no_map` otherwise). `web/js/generate960.js` loads the standard configuration from it. Test: `tests/test_features.py::test_the_generate_page_keeps_its_standard_map_with_the_sandbox_off`.
+- Temporary workaround on production (2026-12-20): `sandbox` was removed from `DISABLED_FEATURES` on Cloud Run (`ark-nova-replay-analysis`). Once this change is deployed, `sandbox` can go back in (`minigames sandbox casting`).
+- Deploy: Cloud Run and the Pages site. Local: restart the dev server, Ctrl+F5.
+
+## Live play: the chat of a table goes on after the end and is kept for good — 21 December 2026
+
+Owner 2026-12-21. Live play, the result page and the replay of a game played on the site (backend `live/chat.py`; pages `web/end.html`, `web/observation-tower.html`, `web/js/chat.js`, `main.js`, `match-results.js`).
+- **Bug**: the wrap-up deletes the table right after the end, and the chat looked the table up for every read and post, so after the end it neither loaded nor sent.
+- **Saved chat** (`ChatService`, owner's option A): when a table ends (`_on_table_end`, a `LiveService.end_hooks` hook, before the table is deleted) its room's messages and the names / accounts of its two seats are saved in the record bucket as `live/chat/<table id>.json.gz` (`{game_id, messages, last, seats}`, the room's message shape; no seat token or hash). From the end on, reads and posts of that table use this file (kept in memory once read, at most 2000 messages, 800 ms between a sender's messages): it is kept for good. Who writes after the end: the seat token while the table still exists, else the seat's account (a player, with the seat's name and colour), any other logged-in account as a spectator; not logged in = 401 `login_needed`. A table gone without a saved file falls back to the registry (`player_names`, the accounts of a rated game). Without an archive the Worker's room stays in use (as before).
+- **Result page** (`end.html` + `match-results.js`) and **replay** of an `E` / `p` table (`observation-tower.html` + `main.js` `replayChat`): the same chat window as the play page (the `#chatwin` markup of `play.html`, `chat.css`, `chatwin.js`, `chat.js`), the same conversation; writing there needs a login (a player is recognised by the account). The result page also sends the seat token kept in localStorage (`playToken.<id>`).
+- `chat.js` `openLogin`: the note's Log in button loads `account.js` on a page that does not have the account widget yet (the replay, the result page) and opens its dialog.
+- Deploy: Cloud Run (writes `live/chat/` in `LIVE_GCS_BUCKET`, the bucket of the records) and the Pages site. Local: restart the dev server, Ctrl+F5 (the dev server keeps records and saved chats in memory).
+
+## Live play: free actions no longer count as a decision — 21 December 2026
+
+Owner 2026-12-21. Live play (backend `live/projection.py`, `live/service.py`; page `web/js/play.js`).
+- **Bug** (table p2612200003, both players on map 11 with a stored card): during the break a stored card may be taken back by either player (`bonuses.unstore_window`), so the player whose part of the break it was not also had a decision. Both clocks ran for most of the break, the thinking time counted it and the waiting bar named both players ("X and Y must ...").
+- **Fix**: `projection.seats_to_act` decides who must act: a seat whose only moves are free actions (`game._FREE_ACTIONS`: unstore, harbor_sell, use_token, pay_venom, t1_discard) does not count; when no seat has another move, every seat with a decision counts (a game never waits with no clock running). Used by `projection.views` (`view.to_act`: clocks, thinking time, waiting bar, casters, the idle stop of the clock) and `LiveService._to_act` (clock start, stop / resume, `stopclock_idle`). The moves themselves are unchanged: the stored-card button stays for both players in the break. Also covers map 4 / 4a: the harbor sale kept the active player's clock running while the opponent answered a Pilfering or a scoring-card discard.
+- **Turn alert** (`play.js` `pushLive`, `FREE_KINDS` / `realMoves`): "It is your turn" ignores free actions, so the waiting player on map 11 no longer gets it when the break starts.
+- Deploy: Cloud Run and the Pages site. Local: restart the server, Ctrl+F5.
+
+## Live play: the clock has no maximum — 20 December 2026
+
+Owner 2026-12-20. Live play (backend: `live/clock.py`; no page change, the page only shows the clock it is sent).
+- **Increment** (`advance`): the increment was added with `min(start, remaining + increment)`, so a player who moved fast could never go above the starting time (10:00 + 30 s, 9:50 left -> 10:00). It is now `remaining + increment` (9:50 -> 10:20): unused time is banked without a limit.
+- The admin's "set clock to its maximum" (`set_max`) still sets a clock to the starting time; only its wording changed.
+- Takes effect for games that move after Cloud Run runs the new code (a running table's stored clock keeps its values).
+
+## Live play: the table chat works for the new table ids — 20 December 2026
+
+Owner 2026-12-20. Live play (the Worker only; no page or Python change).
+- **Chat route** (`cloudflare/src/index.ts`): `/internal/chat/<room>/post|list` took only `E12`, `L3`, `TS7` rooms, so a table named `p2612200003` got a 404 from the Worker and Cloud Run answered the page's POST with 502 "The message could not be sent". The room pattern now also takes `p<digits>` (the same shape as `TABLE_ID`).
+- **Push topics** (`cloudflare/src/lobbies.ts`, the subscribe filter and the notify check): `chat:p2612200003` is accepted as a topic, so a new message reaches the other page at once and not only on the next poll.
+- Needs `npx wrangler deploy` of the Worker (dev: the dev config); Cloud Run needs no deploy. Local: restart `wrangler dev`.
+
+## Live play: the same step texts for both players — 20 December 2026
+
+Owner 2026-12-20. Live play.
+- **Waiting bar** (`web/js/play.js`, `playWaitingBar` / `waitingNodes`, replaces `doingLine` and the `DOING` words): no more "X is choosing an action card…" plus a repeat of their last log line. The other player reads the first words of the active player's own bar with the name in its colour: "panda must choose an action card", "must build", "must draw cards", "must break or play sponsors", "must choose an effect", "must choose 4 cards to keep" (5 on map 14), … (`MUST`; the other seat's prompt comes without its arguments, so the words follow its kind). At the end of a turn (Confirm / Undo / Restart) it shows the last line of that turn (`frames.js stepText`), as the replay does. The `.waitlast` element is no longer drawn.
+- **"You" for your own lines** (`web/js/log-labels.js`, `youNodes`, `baseVerb`): in live play a seat reads its own lines as "You draw …", "You play …", "Your …" (the verb without its -s; has → have, is → are, carries → carry), "You" in the seat's colour like the names. Done when the text is drawn (move bar and log), so every reader of the labels (card motion, the log's icons, groups, filters) still gets the server's third person. The opponent and spectators keep the names and the -s.
+- **Sponsors action card variant 2** (`src/ark_nova/live/bgalog.py`, `_s2_bonus` / `_s2_line`): the extra money of the action's first gain was logged as a second gain of the sponsor ("gains 3 money (Herpetologist)" twice, game p2612200002); it is now its own line "gains 3 money (SponsorsI)" ("SponsorsII" at level II). The money was always right. The gains of the sponsors that pay at once (Herpetologist, Primatologist, …) and this line now stand before "places action card … (finishing action)" (`_before_finish`).
+- Grammar: "You gains" -> "You gain" (three seat lines), "{name} reposition" -> "repositions".
+Python + browser: restart the server, then Ctrl+F5.
+
+## Live play: F5 no longer fails with "Cannot read properties of null (reading 'clockLeft')" — 20 December 2026
+
+`web/js/livecontrols.js`: the clocks start ticking (and the setup's stop-clock state arrives) before `initLive` has run, so `autoFlag` / `setStop` used the empty context. They now wait for it (`autoFlag` returns, `setStop` skips `setClock` / the alert until `initLive`). Browser only (Pages). Ctrl+F5.
+
+## Player colours: primary and secondary, set in the profile — 20 December 2026
+
+Live games and the sandbox only. An account sets a primary and a secondary colour on its own profile page (`web/profile.html`, "Player colours": ten round swatches, the exact BGA colours; saved at once when both are chosen; `GET / POST /api/me/colors`, an account document of the kind `colors`, no migration). The rules are in `src/ark_nova/live/colors.py`: you always see your own primary colour as yours; if the opponent has the same primary, the opponent shows in their secondary (from each player's own point of view); spectators and casters see the first player in their primary and, when both primaries are the same, the second player in their secondary. In a series the first player of game 1 (`tournament.series_first`, written by `MatchService._start`) stays the first player for spectators and casters in every game. The two colours are frozen into the game config (`colors_0` / `colors_1`) when a seat is taken, so a later change in the profile does not recolour a running game or a series. `LiveService.skeleton` gives every viewer their own `players[].color`; the replay record keeps the spectator colours. The sandbox gives the controller their primary colour and the bot the other one. The page needed no change: it already draws `players[].color`, and spectators / casters already see the first player on the left / at the top. Seats without an account keep red / blue. Tests: `tests/test_player_colors.py`. Restart the server to see it, then F5.
+
+## Live play: control box with clocks, stop, Concede and Abandon — 20 December 2026
+
+Live play only. The control box (`web/play.html`, `parkposter.css`): the replay's row of buttons is replaced by both clocks (`#livetop`, one pill per seat in the seat's colour) around a round stop-the-clock button (`#stopclock`); the move number and the fork button are replaced by Concede (`#concede`, soft red, flag) and Abandon (`#abandon`, grey, slashed circle) in their two slots, same box size and row heights as the replay. The time is gone from the player boxes (`clockBadge` removed from `side-panel.js` / `play.js`, with the old `.clock` and game-menu CSS). New modules `web/js/livecontrols.js` (state, buttons, the windows' logic) and `web/js/livewin.js` (the confirm windows, the look of the other `irr-live` windows). `gameMenu`, `alertToggle`, `abandonButton`, `#abandonbox` are gone.
+
+Rules: Concede is disabled until the opponent has 40 points (`CONCEDE_MIN_POINTS`, the server refuses it too; the test suite sets it to 0 in `tests/conftest.py`). Abandon: confirm window, then the other player gets a window and must confirm; abandoned tables keep their id and rows but `LiveService.my_games` leaves them out of the history. Stop the clock: both players type STOP and confirm (`/stopclock/open|confirm|cancel`), either resumes alone after a confirm window (`/resume`), and a player who waits while the other has not moved for two minutes stops it alone (`/idle`); the clock keeps `halted` and no move is accepted while it is stopped (`LiveService._move` answers 423 `paused`; the page says "The clock is stopped: resume it to move."; conceding and abandoning stay possible) (`live/clock.py` `halt` / `unhalt`, `LiveService.stopclock_*`, pushed as `{type: "stopclock"}` by `keeper.notify`: no Worker change). A clock that runs out ends the game at once: the page of each player asks `/timeout` (either seat may; the server flags the seat whose clock is at zero), the move bar says "X lost on time" (`view.end.reason == "overtime"`), the log line reads "X lost on time". Tests `tests/test_stopclock.py`. Deploy: Cloud Run only. Not covered: the tournament policy "ask for a replay on a time-out" has no button any more.
+
+## Lobby: bench contrast, "Standard rules" — 20 December 2026
+
+The bench of the empty Open tables panel (`lobbies.js` `emptyOpen`) is outlined and its legs drawn in a light blue-grey (`#A9BDD0`) instead of the dark ink, which vanished on the dark blue panel. The Normal mode's line reads "Standard rules" (was "The standard game"). Ctrl+F5.
+
+## Lobby tiles: no line under Map Pack 1 / 2 — 20 December 2026
+
+The small text "Maps 9–10" / "Maps 11–14, T1" under the titles of the Map Pack tiles (shown when the pack is on) is removed: `SUBS` and the `<small>` line in `lobbies.js` `tileHtml`, and the `.thd small` rules in `playground.css`. Ctrl+F5.
+
+## Playground: no scroll in Open tables, no Slow clock, 1a–8a by default — 20 December 2026
+
+- `playground.css`: the empty state of Open tables (`.empty`, `height: 100%` plus padding) was 24 px taller than its panel and made the list scroll; it is `box-sizing: border-box` now.
+- The Slow clock is gone from the lobby page (`lobbies.js` tile and fallback, `lobby.js` `PRESET_CLOCKS`), and `LobbyService` refuses `{"speed": "slow"}` for a new lobby (`bad_time_control`). The preset itself stays in `live/clock.py`: tournaments and the live service still use it.
+- Alternate maps start on `1a–8a` and Map Pack 1 and 2 start enabled (`alt: 'replace', p1: 'on', p2: 'on'` in `lobbies.js`). The backend (lobby routes, service, store) is unchanged; the lobby tests pass.
+- Ctrl+F5 for the page; restart the server for the clock check.
+
+## Live play: no Game chip, settings that live play does not allow, Alert sound — 20 December 2026
+
+- The Game chip (the dropdown at the top right of the top bar) is gone from live play: `side-panel.js` no longer draws `gameMenu()`, so the top bar is the fork's (the sandbox never had it). `gameMenu`, `alertToggle`, `abandonButton` and the `.gamemenu*` CSS are still in `play.js` / `parkposter.css` but nothing calls them: **Concede, Propose to abandon, End the game on overtime and the Alerts toggle have no button now** until they get a new home.
+- Settings in live play (`settings.js`, `PLAY`): Control loses "Timeline in the control panel" and "Autoplay speed" (the timeline is never shown, `applyTimeline`); "Endgame live count" and "Map placement preview" are forced off, greyed out and unreachable (`lock`, `.setrow.off`; `S.endgameLive` / `S.previewBuilding` are false at every place that reads them). A live game never writes these forced values over the stored ones (`keepForLive`), so the replay and the fork keep the player's choice.
+- Sound: new switch "Alert sound" above "Animation sounds" (live play only, default off, stored as `alertSound`): the beep of `turnAlert` (your turn, an admin's pause, an abandon proposal) plays only with it; the flashing tab title and the notification are unchanged (`alertsOn`, which now only the unused Game menu toggles). Switching it on plays the sound once and asks for notification permission.
+- Ctrl+F5.
+
+## Action card draft: "Waiting…" on the button — 20 December 2026
+
+Live play (`action-bar.js`, the simultaneous draft): once the viewer has confirmed, the button reads just "Waiting…" (it no longer names the opponent). The checks next to the names stay as before (lit as soon as a card is selected; a short-lived change to confirmed-only was taken back). Ctrl+F5.
+
+## The loading chip no longer changes size — 20 December 2026
+
+The page's zoom (window width / 1920) was set on `<body>` by `fitScale` only once `main.js` had loaded, so the "Loading ..." chip showed small and then jumped to its zoomed size. New classic script `web/js/prescale.js` sets the same zoom first (`window.preScale()`; by itself on `observation-tower.html` and `fork.html`, whose chip is visible from the start; called by `play-page.js` and `reconstruction.html` when they show the chip; their lobbies stay unzoomed). Ctrl+F5.
+
+## Live play: the control panel is back — 20 December 2026
+
+`parkposter.css` no longer hides `#paneControl > header.bar` on `body.playpage`, and `play.html`'s panel is now the replay's panel exactly: the two buttons it lacked, `#extra` (the "?", keyboard shortcuts) and `#fork` (the Fork button), are added at the places they have in `observation-tower.html` (row: move box, settings, ?, full screen, Fork). Only the "Live game" box (`#forkinfo`) stays hidden. The panel is wired by `main.js` as in the replay: what each button does in a live game (the Fork button especially) is not decided yet. Also: the chat window's edge is a fainter grey. Ctrl+F5.
+
+## Slimmer chat window with an edge — 20 December 2026
+
+`.chatwin` (`parkposter.css`): same width as before (380 px), header 32 px high (was 46) with a 16 px font, the list 280 px high (was 340); a thin light edge (2 px, white at 30 %) and a darker shadow above it for contrast. Ctrl+F5.
+
+## Turn glow no longer cut off in the sidebar — 20 December 2026
+
+The light ring and glow of the player box whose turn it is (`.pp.active`) was cut at the top of the first box and at the bottom of the last one by the scrolling pane `#paneControl` (it had no padding there). In the tabbed sidebar the pane now has 16 px above and 22 px below as padding, the top one cancelled by negative margins (`margin-top: -16px`) at the top, so nothing moves; below, the pane's content ends 12 px higher (the sidebar clips at its own bottom); the tabs sit above (`z-index: 2`). Same CSS for replay, fork, sandbox and live play. The log-below layout keeps the old edges. Ctrl+F5.
+
+## Chat window left of the sidebar — 20 December 2026
+
+`.chatwin` (`parkposter.css`) sits at `right: calc(var(--sidebar-w) + 26px)`, at the bottom of the window next to the sidebar instead of over it. Ctrl+F5.
+
+## Study time shown after both players chose their map — 20 December 2026
+
+In an Ark960 game where each player chooses their own map, the study bar showed "Time left:" with no time: the page took the maps from `/setup` after the second lock-in but not the study start. `play.js` now calls `setStudy` there too. Ctrl+F5.
+
+## Table ids p<YYMMDD><number of the day> — 20 December 2026
+
+A live table is now named by its day (UTC) and its number of that day, `p2612200001` for the first table of 20 Dec 2026, `p2612200002` for the second, and so on; from the 10,000th table of a day the number just gets a digit (`p26122010000`). The id is the one in the URLs (`/play?game=`, `/end?game=`, `/observation-tower?table=`), in the match history and the profile's tables, in the record file `live/<yyyy>/<mm>/<id>.json.gz` (`game_id` inside, as before) and in the registry rows (`table_id`). Old `E12` ids stay valid everywhere.
+
+- `cloudflare/src/counter.ts`: new table `daily (day, n)` and `nextOfDay(day)`; `POST /internal/counter/next` takes an optional `{day: "YYMMDD"}` (no body = the old counter). `TABLE_ID` in `index.ts` and `TABLE` in `presence.ts` accept `p` + 12 or more digits.
+- `live/keeper.py`, `live/fake.py`: `next_number(day=None)`. `live/service.py` `create` builds `p{day}{n:04d}` (UTC day).
+- Checks that take both forms: `api/chat.py`, `api/live.py` (`GAME_ID`; the replay route `/api/tables/p{n}/replay` next to `E{n}`), `api/main.py` `/api/lookup` (also `P...`), `tournaments/bgaplay.py`; web: `main.js`, `play-page.js`, `play.js`, `presence.js`, `results.js`, `end.html`.
+- Deploy: the Worker first (new route behaviour and ids), then Cloud Run; Ctrl+F5 on the pages.
+
+## Ark960 "Choose": each player picks their own map — 20 December 2026
+
+Live play (the Adventure Playground lobby, Ark960 + Map selection Choose). It used to be the host picking one map for both. Now, once both players have joined, each picks a map from the pool (map pack and expansion toggles of the lobby) and locks it in; the other player's choice stays secret until both are in. The zoos can differ, each with the layout of its own map (same map = same layout, as before). The study time of the maps begins when both have locked in; the action card draft follows as before. Ark960 "Random" is unchanged.
+
+- Engine: `GameConfig.ark_choose` (option `ark_choose` of `new_game`, Ark960 only); `engine/map_select.py` `begin` offers the Ark960 pool like free-select, `_finish` gives every seat the layout / association draw of its own map.
+- Live: `LiveService.create(ark_choose=)`; the lobby keeps `ark_map: "choose"` (no Worker change; `live/lobbies.py` `CHOOSE`) and starts the table with it; the study start time is stored with the move that completes the choice (`study_started_at` in the move's `config_patch`); the clocks run during the choice like in free-select. Old lobbies that hold one chosen map still start with that map.
+- Page: the lobby form has no map picker any more (the tile says "Each player picks"); in the game the existing map bar offers "Lock in map X", the preview shows the terrain without bonuses (they come at random after the choice); the page learns the study start from /setup after the choice (`play.js`).
+- Tests: `test_each_player_chooses_their_own_map_and_the_study_starts_when_both_have_locked_in` (`tests/test_ark960_live.py`); the ready-label test now expects the silent ready step. Deploy Cloud Run (no Worker change); Ctrl+F5.
+
+## Starting hand: no more cards than allowed can be selected — 20 December 2026
+
+Live play, fork and sandbox (the viewers that let you choose). At the initial selection a click on another card, with the allowed number already selected (4, 5 on map 14), un-selects the earliest selection, as the Sunbathing choice does. Each seat's hand counts for itself (a fork has both seats choosing). `initKeep(zone)` in `web/js/action-bar.js`, used by the click handler in `web/js/cards.js`. Ctrl+F5.
+
+## Live play: the chat is a window at the bottom right — 20 December 2026
+
+Live play only (`play.html`); replay, fork and sandbox never had a chat and still have none.
+
+- The Chat tab and its pane are gone from the sidebar, which is Control | Log again: `web/js/sidebar.js` lost every chat branch (`chatTab`, the `'chat'` tab, the underline on Chat, the remembered tab; a loaded game always starts on Control), `web/js/state.js` (`sbTab` is `control` | `log`), `action-motion.js` / `card-motion.js` (no `paneChat`), `web/css/chat.css` (no tab badge).
+- New `#chatwin` in `web/play.html` + `web/js/chatwin.js` (`chatWindow`, given to `mountChat` as `onUnread`): a 380 px window at the bottom right, over the foot of the sidebar (`right: 16px`, z-index 36, under the lightboxes). Closed it is its 46 px header "Chat at this table" with a chevron; a new message turns the header green and shows a count (orange, `9+`); opening clears it, scrolls to the newest message and focuses the field. Open or closed is kept per browser (`chatWin` in localStorage); it never opens by itself. Styles: the chat block of `web/css/parkposter.css` (`.chatwin`, `.chathead`, `.chatbadge`, `.chatwrap` 340 px high). `chatroot` and the chat itself (`chat.js`, the casters' warning in `cast.js`) are unchanged.
+- Ctrl+F5 on the play page (static files only).
+
+## Ark960: distance rules for maps 2, 4 and 6 — 20 December 2026
+
+New `far` rule in `map_special` (`engine/ark960.py` `far_rule`, checked by `check_layout`, searched by `_cost`): 2 / 2a the partner zoo bonus is at least 2 hexes from every hex next to the gate; 4 / 4a the x2 (Multiplier) bonus at least 8 from the harbor; 6 / 6a the university bonus at least 8 from the research institute. The bonus counts for every other rule. Backend only; new layouts only (running games keep theirs); needs the Cloud Run deploy.
+
+## Live time control presets — 20 December 2026
+
+Fast 5 min + 20 s, Normal 10 min + 30 s, Slow 15 min + 40 s (were 3+46, 4+74, 6+118): `PRESETS` in `live/clock.py` (the table's clock; the lobby reads them from `/api/live/options`), the fallbacks and the default custom values in `web/js/lobbies.js`, the labels in `web/js/lobby.js`. Games already running keep the clock they were made with.
+
+## Park front page: new colours for Adventure Playground and Drawing Board — 20 December 2026
+
+The Adventure Playground sign and circle take the playground's new green (`c` #2B8574, dark #105451, from the page's nightfall palette); the Drawing Board takes the orange the playground had (`c` #E9662A, dark #B44A19), so the two no longer share a green. `web/js/landing.js` (places list), `--custom` / `--editor` in `web/css/landing.css`; cache strings bumped in `web/index.html`. Buildings unchanged.
+
+## Live play: the move bar passes every move's lines again; instant moves always on — 20 December 2026
+
+Owner 2026-12-20.
+- `web/js/play.js` `pushLive`: the player's own moves (played in the page, `local`, or answered by the server, `own`) go through the move bar line by line again, as before changelog 175 (`passSteps` for every move; 175 had skipped them, so the gains the page takes by itself, money, X tokens, incomes, were only in the log).
+- `fillGap` (a view that skips versions: the missing moves are read from the log): the bar now passes the filled-in lines too, from the first missing move to the newest (`passFrom`), not only the newest move's lines.
+- `web/js/localplay.js`: instant moves are always on (`localOn = true`, the localStorage key `playLocal` is no longer read); the game menu's "⚡ Instant moves on / off" item is gone (`localToggle` removed).
+Browser only (Pages). Ctrl+F5.
+
+## Ark960: "ready" in the map study is not logged and not shown to the other player — 19 December 2026
+
+Saying "I'm ready" / "Not ready" is no line of the game log any more (`live/bgalog.py`: `quiet`, the step is silent like a notepad token, pov.js `silentStep`; the record keeps it silent too). The study bar of the page (`play.js studyBar`) shows only the viewer's own state ("You are ready.") and the waiting bar no longer says who the game waits for; the other seat's `study.ready` is still in the view data, the page just does not show it. Test `tests/test_ark960_live.py`. Cloud Run + Pages; restart, Ctrl+F5. Games already in the log keep their old lines.
+
+## Ark960: no hand while the map is studied — 19 December 2026
+
+`web/js/dock.js renderDock`: in a live game the dock (the hand with its face-down placeholder cards and the card counters) is not drawn while the prompt is `study`; it appears with the draft / the first move as before. Browser only, Ctrl+F5.
+
+## Map 12: the binder of a set has no pentagon — 19 December 2026
+
+The binder is not a placement bonus, so the binder that the 2nd partner zoo + 2nd university pair covers (normal upgrades of an Ark960 game) is drawn as the plain binder icon: on the set's line of the association strip (`web/js/association.js`, no `bonusHex` pentagon any more) and in the set rows of the bar under the open drawer (`setBonusTag`, `assocbar.js`). The binders on a single 2nd university / 2nd partner zoo space were already bare.
+The binder is as high as the pentagon of the upgrade icon (118 on the strip, 80 in the bar tag), so on the strip it cuts into the map a little.
+Browser only (Pages / the local server). Ctrl+F5.
+
+## Ark960: wider spacing on maps 7, 8, 10 and a rule for map 11 — 19 December 2026
+
+Rules of `data/ark960.json` (`map_special`, read by `engine/ark960.py`):
+- Maps 7 / 7a: the kiosk bonuses are at least 3 hexes apart (was 2).
+- Maps 8 / 8a: the H hexes are at least 3 hexes apart (was 2).
+- Map 10: the rescue bonuses are at least 4 hexes apart (was 3); they still count for the neighbour rule.
+- Map 11 (new entry): the 3 store bonuses are at least 3 hexes apart (they count for the neighbour rule, `neighbour_rule`), and at least one of the hexes (3, 2), (4, 3), (3, 4) (the triangle next to the middle of the map, where the printed map has the store and the Extra Shift) holds a placement bonus of any kind: the new rule `must_hold` {cells, min} (`check_layout`, the search cost `_cost`, `must_hold()`).
+Tests in `tests/test_ark960_rules.py` and `tests/test_ark960.py` (300 seeds of each of these maps are valid). Cloud Run only; restart the server. A game already running keeps its layout.
+
+## A concession ends the game at once, nothing is scored — 19 December 2026
+
+The engine already ended a conceded game on the scores of the position (`game._concede`), but the viewers still played the final scoring show for it and counted the endgame cards as scored.
+- `web/js/endshow.js`: `engineBlock` (live games, forks, replays of live games) and `finalBlock` return null when the end state's `result.conceded` is set, so no show plays and live play goes straight to the results table.
+- `web/js/results.js`: `outcome()` reads who conceded from the state's result (a live game's record has no `playerConcedeGame` log); a conceded game shows no endgame points (hourglass) under the scores.
+- `replay/view.py`: `endgame_unscored` of a conceded game is the whole hand (the cards were never scored), in `_state_view_of` and in the replay's `_endgame_unscored`.
+- Replays of BGA logs of conceded games were already right (the log has no `finalScoring`); the replay of a live game that was conceded now behaves the same.
+Test `tests/test_live_results.py`. Deploy: Cloud Run and Pages (JS). Restart the server, Ctrl+F5.
+
+## Live play: the replay's results table at the end of the game — 19 December 2026
+
+The old end screen of live games (`web/js/endstats.js`, `web/css/endstats.css`, `#endbar` / `#endstats` in play.html, the body classes `gameover` / `showstats`, the `.pp .endstats` rule of poster-content.css) is gone (moved to `_to_delete/`). A live game now ends on the same results table as a replay (`web/js/results.js`: the switch Final board | Game stats in the move bar, Compare | Graph, the map rows):
+- the last view's `end` carries `post_stats` and `map_stats` (live/projection.py, the shapes of `replay/from_record.post_stats` / `mapstats.from_engine`) and `think` (seconds per seat); `play.js showGameEnd` puts them on `S.replay` and opens the table (`S.results`); results.js now serves PLAY (`resultsAvailable`, `loadStats`, `syncResults`); ↑ / ↓ switch Compare / Graph there too.
+- Thinking time: every live game measures it, with or without a time control (`live/clock.py think_advance`: the time each seat had a decision to make, kept in the keeper's config `think` and advanced with every move like the clocks; the Ark960 study does not count). It goes into the record (`archive.build_record`: `think`, `accounts`, `rated`) and from there into the replay of the game (`from_record`: `players[].thinking_time`).
+- Elo: the accounts' ratings on this site. `GET /api/games/{id}/elo` (`LiveService.end_elos`): a rated game's new rating and its change (asked again while `pending`, the wrap-up writes them a moment after the last move), a friendly game the account's rating with ±0, a seat without an account nothing. The replay of a live game gets the same (`recorded_replay` adds `elo_after` / `elo_change`). The local placeholder Elo (130 / 116) is never shown for a live game or its replay.
+- `web/end.html` (where a page lands once the table is gone) opens the replay of the game, which has the same table; an abandoned game says so. The move bar of an abandoned game says "The game was abandoned: no winner."
+- Forks already had the table (their last step's `post_stats`); the sandbox has none.
+Deploy: Cloud Run only (the Worker merges `config_patch` as before). Restart the server, Ctrl+F5.
+
+## Live play: you are always left / top — 19 December 2026
+
+`web/js/play.js` sets `S.orient` to the viewer's own seat as soon as the setup answer says which seat it is (`S.orient = P.seat === 1 ? 1 : 0`; before it was always 0, so the second seat saw the opponent first). Everything that draws by seat already follows `seatOrder()` (pov.js): the map on the left (side by side) or on top (stacked), the tabbed layout opens on your own map, the info boxes (yours above), the hand tray order, the move list rows, the action card draft (your cards on the left), the results screen and the end show. A spectator or caster (no seat) keeps seat 0 first. Ctrl+F5, no server restart.
+
+## Generate 960 test page — 19 December 2026
+
+`web/generate-960.html` (/generate-960, not linked; lists 1a-8a, 9-14, T1 in that order): pick a map, press Generate, see the Ark960 layout (terrain hexes, bonus circles, H hexes, map 13's quarter bonuses), the seed (type one + Enter to repeat it), the rule check (`check_layout`), the measures and the drawn association extras. Shows the map as the viewer draws it (zooBoard, bonusPanel, associationStrip, `web/js/generate960.js`). Backed by `GET /api/ark960/layout?map=&seed=` in `api/main.py` (no map = the list of maps). Restart the server; Ctrl+F5. The zoo is narrowed so the whole map fits the window's height.
+
+## Ark960 rules batch and Choose a map — 19 December 2026
+
+Engine (Ark960): maps 3 / 3a keep their "money 2" bonuses at the printed hexes (neighbour rule on; they are exempt from it and from the 40% rock / water shares, which count the other bonuses only); maps 7 / 7a keep kiosks at least 2 hexes apart; maps 1 / 1a have no bonus on the hexes next to the observation tower (`map_special.keep_clear`, read by `candidates`); two bonuses of the same type are never neighbours on any map (`same_type_neighbours`; map 3's fixed money among itself excepted); map 10's rescue bonuses (`Digging`) are at least 3 hexes apart and keep the neighbour rule (`apart.neighbour_rule`); map 13 puts the X tokens, appeal, money and mark bonuses in their own quarter (clever and card draw anywhere but the X-token quarter) and the four quarter bonuses are shuffled across quarters. Association: 3/4 normal upgrades, 1/4 split (map 11: upgrade / Extra Shift on pzoo or uni, or split with upgrade first; map 12: its fourth binder is drawn with the upgrades: normal = on the second pair (`sets["2"] = "binder"`: 2nd partner zoo and 2nd university both taken), split = on the 2nd university or the 2nd partner zoo, 50/50; effect kind `binder` in the assoc record, counted by `map_rules.conceal_markers`, drawn by association.js as a slot or a set bonus); the conservation points of last university / partner zoo / worker are drawn from the seven triples (map 11: 0 for the 3rd university, pairs 2/0, 0/2, 1/1). Drawn in `PlayerState.ark960` (`engine/ark960.py extras_for`, same for both players); `map_view` gets `assoc`. Frontend: `web/js/association.js` `assocPlan(map)` draws the strip from the plan (slots, set lines).
+Lobby: Ark960 Map selection tile is free: Random or Choose. Choose shows a map picker (`web/js/lobbies.js` `mapPicker`, filtered by the Alternate / Pack 1 / Pack 2 tiles and Marine Worlds), sent as `ark_map`; kept by the lobby (`lobbies.py`, `lobbies.ts`), validated by `_ark_map`, the game is made with `maps=[m, m]`. `/api/live/options` has `ark960_maps`. Deploy order: Worker, then Cloud Run. Restart the server for Python changes, Ctrl+F5 for JS/CSS.
+
+## Adventure Playground: tooltip on Normal, free clock for Ark960 — 19 December 2026
+
+The one tooltip the owner asked for: the disabled Normal card says "Normal games are not available right now." (`web/js/lobbies.js`, the card is `aria-disabled` + class `off`, not `disabled`, so the browser shows the title). Ark960 no longer fixes the clock: `LobbyService.start` passes `keep_time_control=True` to `LiveService.create` (a lobby game keeps its chosen clock; without a choice, the default speed), the form's Clock tile is free in Ark960 (`ARK960_FIXED_CLOCK = false` in lobbies.js brings the lock back). Other ways of making an Ark960 game (`POST /api/games`) are unchanged.
+
+## Adventure Playground: less empty space at the sides — 19 December 2026
+
+`web/css/playground.css` `.pgmain`: side padding 58 px -> 28 px, columns 8fr / 5fr (was 7fr / 5fr), gap 24 px: Create a game is wider and the side margins are smaller.
+
+## Adventure Playground: Normal switched off, Spectate a game, wider panels — 19 December 2026
+
+`web/js/lobbies.js`: the Normal game mode card is disabled and Ark960 is the default (`NORMAL_ENABLED = false` brings it back); the "960" text is gone from the Ark960 picture. "Games in progress" is now "Spectate a game" (`web/adventure-playground.html`): always shown (an empty line when nothing is live), three rows high, more scroll (`#games` in `web/css/playground.css`), button "Spectate" ("Your game" for a player), the average Elo in the row. The panels fill the 1920 px layout (`.pgmain` has no max-width: the zoom made them smaller than before).
+Backend: `LobbyService.list_open` ranks the games by average rating, highest first (`_rank_games`: `elos`, `elo` per game; the account ids are used and not passed on); the Worker's `list` games carry `player_ids` (`cloudflare/src/lobbies.ts`). Deploy order: Worker, then Cloud Run (without the new Worker the games just have no Elo and keep the newest-first order).
+
+## Adventure Playground: steady zoom — 19 December 2026
+
+The page's width changed whenever its content got long enough for a scrollbar (the window width the zoom is computed from lost the scrollbar's width, and no resize event came), so everything rescaled by a few percent. `web/css/playground.css`: `html:has(body.pgx) { overflow-y: scroll }` (the scrollbar is always there). `web/js/lobbies.js` `fitPage`: the zoom is rounded to 4 decimals and also recomputed by a ResizeObserver on the root element.
+
+## Adventure Playground: the whole page is zoomed to the window like the play page — 19 December 2026
+
+Replaces the band-only zoom of the entry below. `web/js/lobbies.js` `fitPage`: the page is laid out at 1920 px and `document.body.style.zoom` = window width / 1920 (from 980 px up; below, unzoomed single column); `--vh1` = one percent of the window height in layout pixels (used by the body's min-height, as `--vh` in layout.js). `web/css/playground.css`: `.pgbar` has no zoom of its own any more.
+
+## Adventure Playground: the header band is zoomed like the play page's — 19 December 2026
+
+The play page is laid out at 1920 px and zoomed to the window, so its band looks smaller than 80 px on most screens; the playground's band was at full size. `web/js/lobbies.js` `fitBand` sets `--bark` = window width / 1920 (1 below 900 px) and `web/css/playground.css` `.pgbar { zoom: var(--bark) }`: same height, logo and ticket size as the play page at every window size.
+
+## Adventure Playground: slim tile strips, steady mode cards, "Ranking" — 19 December 2026
+
+`web/css/playground.css`: the strip under each picture tile is a 1 px line with a 2 px square-ended marker and 12 px text, equal-width choices (it had inherited rounded corners from the global button style); the Normal / Ark960 cards no longer lift on hover (no transform, no transition; the chosen card keeps its fixed raise). `web/js/lobbies.js`: the Rated / Friendly tile is called "Ranking".
+
+## Adventure Playground: Classic, Join, clock kept by the lobby, BDW hidden (not removed) — 19 December 2026
+
+`web/js/lobbies.js`: Map selection "Draft" is now "Classic" (still the engine mode `original`; Random stays the default); the table button says "Join" ("View" when full); the clock shows in the table rows. `web/js/lobby.js` shows the clock as a tag.
+Clock: the lobby now keeps `time_control` ({speed} or {start, increment} in seconds): `live/lobbies.py` (`_clock_spec` checks it with `live/clock.py` and answers 422 `bad_time_control`; the row, `begin_start` and `LobbyService.start` -> `LiveService.create(time_control=)`), `cloudflare/src/lobbies.ts` (same fields, `timeControl`). Ark960 keeps its fixed clock. Tests `tests/test_lobbies.py`, `cloudflare/test/lobbies.test.ts`. Deploy order: Worker, then Cloud Run (an old Worker just drops the field: the game gets the default clock).
+BDW: back in `web/js/mapopts.js` and the playground form, but only drawn when `SHOW_BDW` (mapopts.js) is true; it is false, so nobody sees a BDW tile; the engine and the lobbies still handle `bdw`.
+
+## Adventure Playground: new design, Create a game with picture tiles, no BDW option, a clock choice — 19 December 2026
+
+Pages: `web/adventure-playground.html` (new markup), `web/css/playground.css` (new, only this page: `body.pgx`), `web/js/lobbies.js` (rewritten), `web/js/mapopts.js`, `web/js/account.js` (one selector). The lobby page (`lobby.html`) is untouched.
+
+- The page has the header band of the play page (80 px, `#57260F`, 4 px gold line, logo 60 px left, "Adventure Playground" in Bowlby One in the middle, the account ticket right: `account.js` puts the ticket into `.pgbar` like it does into the play page's `.movebar`). No more cream chips: three panels with a colour each (Open tables teal, Games in progress plum, Create a game ink), a darker title strip with a round icon, the terracotta rays and hills of the live game behind.
+- Create a game is the LEFT column (7fr), Open tables and Games in progress the right one (5fr). Game mode cards Normal / Ark960 (hex picture, the picked one orange), then eight picture tiles, each with its own colour, the choice in force in big letters and every choice as a strip below it (the picked one underlined in the tile's colour). Row 1: Game mode (Rated | Friendly, Rated default), Expansion (Base game | Marine Worlds), Clock (Fast | Normal | Slow | Custom, Custom shows two sliders: start in minutes, added each turn in seconds, limits from `/api/live/options`), Peaceful (Disabled | Enabled). Row 2: Map selection (Random | Choose | Draft), Alternate maps (1-8 | 1a-8a | Both), Map Pack 1, Map Pack 2 (Disabled | Enabled).
+- What the tiles send: Normal + Random / Choose / Draft = `game_mode` random-mirrored / free-select / original (the old "Normal" mode, each player is dealt two maps and keeps one, is now Draft), Ark960 = ark960 (its map layout and its clock are its own: the Map selection and Clock tiles are locked and say so), `map_options` {pack1, pack2, alt}, `rated`, `peaceful`, `marine_worlds`, and `time_control` ({speed} or {start, increment} in seconds, like POST /api/games). The lobby backend does not read `time_control` yet (LobbyService.create / start, the Lobbies object): the Clock tile has no effect on the game until that is added.
+- "Include BDW map pack" is gone from the map options controls (`mapopts.js`, so also from the sandbox's and the old play page's lobby forms) and from the tags of a lobby; the Playground sends no `bdw`.
+- Lists: a row per table (initial in a coloured circle, host, mode, the options as one line, seat dots, Open / View), a row per game (Watch / Your game); an empty list has its own picture. No tooltips, no "?" marks.
+- Reload with Ctrl+F5 (the new CSS file is not cached yet, the JS is served with no-cache).
+
+## Dev sync fixes: profile Game column, chip tooltip, changelog numbers — 19 December 2026
+
+Thong's two commits of 19 December (synced from develop) had three faults, fixed here:
+
+- `web/profile.html`: `g.append(a);` sat inside the `//` comment after the result link, so the Game column of "Last rated games" was empty. The comment now follows the statement.
+- `web/js/tournament.js`: the entrant chip had `title: 'Highlight their matches'`, a tooltip. Removed (no tooltips).
+- Thong's two sections at the bottom carried the numbers 181 and 221, which were already taken (Winter). They are now 233 and 234.
+
+After the change: Ctrl+F5.
+
+## Pilfering: the old "Give a card" pick removed; a card pick can always be selected — 19 December 2026
+
+Owner, bug: live table E37 (dev, 18 December, before changelog 176) froze on a Pilfering. The engine then offered the victim one move per hand card (`give`); the bar's "Give a card" opened a card pick, but no hand card could be selected, so no Confirm appeared and the game could only be conceded. Cause: `forkCardChoosable` (`web/js/action-bar.js`) keeps its own list of the move arguments that name a card (`card, cards, keep, take, play, display, hand, discard, store`), which did not have `give`, while `pickCardOf` (what the pick itself reads) did. Changelog 176 made the engine offer only `give_random` (and `pay`) in a game played in the page, so that path was dead but still in the code.
+- `forkCardChoosable` also adds the card of `pickCardOf(a)` for every `choose_effect`: a card that a card pick names can always be clicked, so the two lists can no longer disagree.
+- Removed the named-card Pilfering UI: `'pilfer'` left `GATED_PICKS`, the `give` branch left `pickCardOf`, `forkBar` (`fork.js`) no longer has the Pilfering card pick (its prompt, bar clearing and Cancel), `bpickBar` no longer has the "Give a card" button.
+- `bpickBar` pilfer prompt: "must give 5 money or a random card", "must give a random card" (less than 5 money), "must give N money" (no cards: 5, or all the money when less); the Give button shows that amount.
+- Fork, sandbox and live play (replays have no bar). The engine is unchanged (a named `give` is refused there already, `fork.is_legal`); replays of BGA logs still use `give`.
+- Backup: `_backup_before_pilfer_cleanup_2026-12-19/`.
+
+## 232. Vector icons: partner zoos, universities, Map 9 continents and the badges (owner 2026-12-19)
+
+Owner 2026-12-19: another artist redrew these sprites as vector pictures (folder `icon-collection-hd`); they replace the old pixel sprites. Same canvas sizes, so no layout changed.
+- Masters: `assets_src/icons_vector/` (PartnerZoos, Universities, Map9, Badges/Original; not deployed). `scripts/build_vector_icons.py` renders them in headless Chromium (needs Pillow + playwright).
+- The 15 association tiles (partner zoos r1c2..r1c6, universities r7c14, r7c15, r8c1..r8c8) are HD pictures now: `web/icons_hd/tile-partner-*.webp` / `tile-university-*.webp` (4x, WebP 95), the 256 px copies in `web/icons_256/`, the lossless 4x in `assets_src/icons_hd_lossless/`. `icons.js` `HD_ICON` points the ids there (`HD_VERSION` hd20261219a), `icons.json` keeps size / position (aspect) and names the HD file. The partner zoo buttons (`action-bar.js tilePic`) take the `_plain` copy (`tile-partner-<name>_plain.webp`, outline 4.1 instead of 6.1, as the old `r1cN_plain` sprites).
+- `web/continents/<name>.png` (Map 9 markers, board.js, library.js): 4x, same aspect. `web/badges/<name>.webp` (16 badges: 5 continents, 6 species, Bear, Bear2, Pet, Species, Continents): 3x (888 px), the layout of BGA's cell with its background as before. Do not run `build_badges.py` over these 16 any more.
+- Removed: the old sprites `web/icons/r1c2..6(_plain)`, `r7c14`, `r7c15`, `r8c1..8`, `scripts/thicken_partner_outline.py` (the new outline is drawn thick; `build_icons.py` no longer calls it and does not cut these ids), the folder `icon-collection-hd` (PNG previews, Transparent badge variants, compare page, index).
+- Cache: `/badges/*` and `/continents/*` are kept 30 days by the Pages headers and their URLs have no `?v=`: on production a returning visitor sees the old art until it expires or the files are purged.
+- The soft shadow of the old sprites is drawn by CSS now (`parkposter.css`, end of file: `drop-shadow` on every `tile-partner-*` / `tile-university-*` image, bigger for the strip's SVG images than for the small `<img>` buttons), so the vector edge stays crisp.
+- Backup: `_backup_before_vector_icons_2026-12-19/`.
+
+## 231. Fork, live play, sandbox: the revealed cards of Perception / Hunter / Scuba Dive / Scavenging in the hand, greyed by level, chosen in the hand (owner 2026-12-19)
+
+Owner 2026-12-19: entry 230 for the gameplay modes too, and the cards can be chosen right in the hand.
+- `reveal.js`: `forkRevealInfo(o, acts)` = the pending reveal / scavenge choice of the seat that has the moves (cards, `n`, the cards the effect can take, the moves, the shared selection `S.revealSel`); `revealPick` selects / unselects (beyond `n` the earliest choice goes); the lightbox of these four effects now has the Hide Selection button (`hideButton(what, after)`), a click in the lightbox redraws the hand with the same selection. `revealBar` (called by `fork.js forkBarDraw`): while the lightbox is hidden, the move bar shows Confirm once the selection is a legal keep ("Keep nothing" when the effect can take none), Cancel once something is selected (it clears the selection), and the Skip of an optional effect.
+- `dock.js`: `revealHand` covers the gameplay modes (not past / history steps, never the other seat's hidden cards): the revealed cards are added after the hand of the choosing seat, the three levels of entry 230, the hand cannot be folded; a card the effect can take is `choosable`, a click selects it (the same selection as the lightbox), the selected ones are `marked`. Body class `revealpick` + `--rvicon` (the effect's icon).
+- `parkposter.css`: `.revealpick .card.marked::after` = the orange seal with the effect's icon (the orange frame is the fork's usual pick frame).
+- JS and CSS only: Ctrl+F5 once.
+
+## 230. Replay: the cards of Perception / Scavenging / Hunter / Scuba Dive are in the hand while the lightbox is open, greyed by level (owner 2026-12-19)
+
+Owner 2026-12-19 (mock "Hand greying mock"; players asked to see the revealed cards in the hand). Replay only (fork, sandbox and live play are unchanged).
+- `frames.js`: the reveal frames of Perception, Scavenging, Hunter and Scuba Dive no longer take the drawn cards out of the hand (the hand and its counter show them at once, as the data counts them). Resistance, Adapt, Horse Whisperer and Assertion keep their cards out as before.
+- `dock.js`: `renderDock` draws the replay's hand from the frame on show (`povState(frameState())`) whoever asks for the redraw. Before, the settings, the dock buttons, the H key, the fold button and a card dragged in the hand redrew it from the raw step state, which put the cards of all seven reveal lightboxes (incl. Resistance / Adapt / Horse Whisperer) into the hand too early.
+- `dock.js` `revealDim` / `revealHand`: during such a reveal the hand has three levels: cards not part of the draw are grey (`rvdim`), drawn cards the effect cannot take (sponsors for Hunter, animals for Scuba Dive) are grey and lifted (`rvgrey rvlift`), the ones it can take are lifted (`rvlift`); on the keep step the kept cards are lifted. The levels stay while the lightbox is hidden (Hide Selection). The hand cannot be folded meanwhile: the tray is unfolded and its fold button hidden, the fan stands up (the saved fold state is untouched and comes back after the reveal). The old label-based Hunter / Scuba Dive greying stays for forks / the sandbox (`labelDim`).
+- `cards.js` `cardRow`: a `dimmed` callback may return class names instead of true.
+- `parkposter.css`: `.card.rvdim` (grayscale, brightness .36), `.card.rvgrey` (grayscale, brightness .62), `.card.rvlift` (`translate` 34 px up x the hand size, before the fan's rotation, so fanned cards rise straight up).
+- JS and CSS only: Ctrl+F5 once.
+
+## 229. Winter theme: the aurora and nebula layers cover the whole window, no more line (owner 2026-12-19)
+
+Owner 2026-12-19 (mock "Aurora edge mock", option "Cover the window"): in the Winter theme a hard horizontal line crossed the night sky. Cause: the body is zoomed to the window width (`layout.js`), and the curtain layer was `100vw x 100vh` inside that zoomed body, so in a window narrower than 1920 px it covered only that share of the window (80 % at 1536 px) and its lower edge showed.
+- `parkposter.css`: the winter `body.viewer::before` layer (replay; the sandbox and live game use its size) and the fork's `body.viewer.m-fork::before` are `calc(100 * var(--vw, 1vw))` x `calc(100 * var(--vh, 1vh))`, the same units the rest of the viewer uses (`--vw` / `--vh` are set by `layout.js`, the fallback is plain vw / vh where nothing is zoomed). Colours, blur, mask and drift are unchanged; at 1920 px nothing looks different.
+- CSS only (served without cache): Ctrl+F5 once.
+
+## 228. Winter theme: icons on the project cards are no longer tinted (owner 2026-12-19)
+
+Owner 2026-12-19 (seen in a stream: base project Herbivores in the replay): the herbivore icons were tinted blue / violet. Only the card may move, never an icon. Cause: the project recolour in `scripts/build_ice_cards.py` took every green of hue 36-88; the card's own green is hue 51-62, the teal of the herbivore plate and corner icon is 77-80, so it was shifted by +36 into blue / violet.
+- `build_ice_cards.py` (projects): the recolour now takes hue 36-72 only (a soft edge from 66 to 72), the icons' teal stays as drawn. All project pictures were built again (44 cards, 44 large cards, 40 strips); the ones that changed are the projects with that icon: P111 Herbivores, P120 Bamboo Forest, P126 Herbivore Breeding Program, P137 Herbivore Management Plan, and a few pixels on P101, P107, P112, P129. Band, body, shields and corner tab keep the turquoise of before.
+- `winter.js`: `WINTER_CARD_V` = `?v=ice20261219a` (Ctrl+F5 once).
+
+## 227. Winter theme: the large winter picture of Bavarian Forest National Park (P113) was empty (owner 2026-12-18)
+
+Owner 2026-12-18: in the Winter theme the hover preview of P113 did not load. `web/cards_large/ice/P113.webp` was a 0-byte file left by an interrupted run of `scripts/build_ice_cards.py` (09:09 today); the script skips every file newer than itself, so later runs never redid it. Checked: every card (329 in `cards/`, 329 in `cards_large/`) has its winter picture, every winter card and strip picture opens, no other empty picture in `web/`.
+- `web/cards_large/ice/P113.webp` built again (`build_ice_cards.py --only P113 --force`; the small picture and the strip came out byte-identical).
+- `build_ice_cards.py`: writes each picture as `<name>.tmp` and renames it when it is complete, and never skips an empty file, so an interrupted run cannot leave a broken picture again.
+- `winter.js`: `WINTER_CARD_V` = `?v=ice20261218d` (Ctrl+F5 once).
+
+## 226. Winter theme: the upscaled vector buildings (owner 2026-12-18)
+
+Owner 2026-12-18: the winter buildings were upscaled (`assets_src/winter_buildings_hd/`, made by `generate.cjs`): every sprite is the winter cut at 2x (embedded WebP) clipped to its hex tiles, the sponsor buildings from `victory` on also carry a traced dark outline, the kiosk is redrawn as plain vector (its glow is rounder and its base plate narrower than the cut). Logical size, anchor and cells are unchanged (checked: 38 sprites, equal to the regular `sprites.json`), so `setWinterEnclosures` accepts them as they are and the replay, fork, sandbox and live play all get them through `encUrl`.
+- `web/enclosures/winter/`: 37 `<key>.svg` added beside the webps (the webps stay: they are the source of `generate.cjs` and the fallback); `sprites.json` points at the SVGs (the pavilion already did). The folder grows from 1.4 MB to 4.4 MB, a winter board loads about 3 MB more than before.
+- `winter.js`: `WINTER_V` = `?v=winter20261218d` (Ctrl+F5 once).
+- `scripts/build_enclosure_sprites.py --theme winter` keeps an existing `<key>.svg` as the image; `generate.cjs` reads the webp of a key whose image is an SVG, so it can be run again. With the theme off nothing changes.
+
+## Dead blue selection rules removed — 18 December 2026
+
+Owner 2026-12-18. The fork, the sandbox and live play have no blue selection: a selected card there is drawn by the `body.viewer.forkpage` rules of `parkposter.css` (orange frame and orange seal, the icon seals of the picks, the star seal of the draft, no tag while discarding). Old blue rules that every page overrode, and that made the code read as if those modes had a blue tag, are removed. `parkposter.css`: the `--mk` / `--mkt` blue of `.forkpage .card.marked` and the duplicate `.forkpage` selectors of the tag's `::after` (the `body.viewer` ones match the same cards). `replay.css`: the `.forkpage` blue outlines, glows and check of `.card.marked`, `.folder .card.marked`, `.draftcard.marked`, `.draftcard.picked.marked` and `.markable:hover`. Kept: the sandbox setup's base project pick (`.sbproject.marked`, still blue) and the sandbox's map / tool buttons. The comment of the winter tag rule and the 18 December winter entry now say that the teal tag is the replay's only. Nothing looks different on any page. F5 is enough (Ctrl+F5 if old stylesheets are cached).
+
+## 225. Winter theme: the aurora curtains in amber for the sandbox and in terracotta for live play (owner 2026-12-18)
+
+Owner 2026-12-18 (mock "Winter aurora per mode", the replay's curtains recoloured). `parkposter.css` (after `@keyframes pp-aurora`): with the Winter theme on, the sandbox (`m-sand`) and the live game page (`m-custom`) keep the replay's aurora (stars, four blurred curtains, mask, 70 s drift) in their own colours. Sandbox: a warm amber night (`#140C05` / `#2A1A0B` / `#43290F`, warm white stars) with gold, orange and rose curtains. Live play: a deep terracotta night (`#160806` / `#2D100A` / `#4A1B10`) with ember, red and magenta curtains. The sandbox's hills at the foot of the page are amber in winter (`#5E420E` / `#47320B`, drawn like the live game's terracotta ones; they were the replay's teal). The bands behind the top row are not changed. The replay (teal aurora) and the fork (nebula) are unchanged; the regular theme is unchanged. F5 is enough (Ctrl+F5 if the old stylesheet is cached).
+
+## 224. Winter theme in every mode: the fork, the sandbox and live play like the replay (owner 2026-12-18)
+
+Owner 2026-12-18: the Winter theme applies equally to the replay, the fork, the sandbox and live play. Pictures, pieces, maps, cards, tracks and colours were already shared (one boot path, `main.js`); three things were limited to the replay and now are not:
+- `parkposter.css`: the aurora night (section 208) is also behind the sandbox (`m-sand`) and the live game page (`m-custom`, `play.html`); the fork keeps its own nebula night (209). The hills and the band behind the top row keep each mode's colour. The poster pages of the playground (not `body.viewer`) are unchanged.
+- `parkposter.css`: the glacier teal tag rule no longer has `:not(.forkpage)`. (Correction, later the same day: this changes nothing outside the replay. Only the replay has that tag; the fork, the sandbox and live play draw a selected card with the orange frame and seal of their own rules, and had no blue tag.)
+- `winternotice.js`: the one-time pop-up (217) can open on the first visit to any of the four pages (not the mini games or the map editor); still once per browser and still not over the point of view choice, a lightbox, another pop-up or the final scoring show.
+Regular theme unchanged. F5 is enough (Ctrl+F5 if the old stylesheet is cached).
+
+## 223. Winter theme: a glacier teal tag for a selected card (owner 2026-12-18)
 
 Owner 2026-12-18. `parkposter.css` (end of file): with the Winter theme on, a card selected with a click (`.marked`, the "Leaf tag": hand, tray, fan, display, endgame cards, action card draft) gets the same tag and check as before, in glacier teal `#3A93A0` instead of green `#3F9A4E`, and the tint over the card in the same colour (`rgba(58, 147, 160, .16)`). Only where the tag was green: the fork, the sandbox and live play keep their blue (`body.viewer:not(.forkpage)`). Theme off: nothing changes.
 
-## Winter theme pop-up: not during the point of view choice or a lightbox — 18 December 2026
+## 222. Winter theme pop-up: not during the point of view choice or a lightbox (owner 2026-12-18)
 
 Owner 2026-12-18. `winternotice.js`: the one-time pop-up of the replay no longer opens at once over the "Choose which player to spectate" window (where Settings could not even be reached) or the action card draft. `maybeWinterNotice` now waits: every 0.8 s it checks that neither the point of view choice (`#povChoice`), the lightbox (`#draftbox`: draft, reveals), another pop-up (`.modal`, `.modalback`) nor the final scoring show (`.egshow`) is open, and shows the pop-up once that has held for two checks in a row. Turning the theme on meanwhile cancels it. Still the replay only, still once per browser.
 
@@ -14,7 +434,7 @@ Owner 2026-12-18. `winternotice.js`: the one-time pop-up of the replay no longer
 - The colleague's "When you can play" (tournament scheduler, `timeslots.js` `mountTimesEditor`) was added to the own profile; the own profile is public only since 18 December, so it is on `account-settings.html` instead (section `#timesbox`, `settings-page.js`).
 - account.js: the colleague's BGA-id signup; its "(rating 0)" reads "(rating 100)" (a new account starts at 100). tests/test_rated_games.py: an early concession is rated now, the loser stays at the floor 100.
 
-## Winter theme: the first switch-on also turns on Snowfall — 18 December 2026
+## 221. Winter theme: the first switch-on also turns on Snowfall (owner 2026-12-18)
 
 Owner 2026-12-18. `settings.js` `winterAmbience()`: the first time a browser turns the Winter theme on (Settings -> Board; every mode, they share the settings), the Ambience becomes Snowfall and the Ambience volume becomes the higher of its current value and 50 % (the master Volume is left alone, so a muted page stays silent). Once only: `localStorage` key `winterAmbienceSet` (blocked storage: nothing changes). The drop-down follows through `fillMusic` on `wintertheme`, the slider is moved by `mvolSlider`. Browsers that already had the theme on before this get it the next time they switch it on. To see it again: `localStorage.removeItem('winterAmbienceSet')`.
 
@@ -8182,20 +8602,20 @@ Scope: `web/css/parkposter.css` (end of file). Table and Graph views: every oran
 Scope: `web/css/parkposter.css` (end of file). The two move-bar buttons of a finished replay (`.rsflap.rsgo`): Game stats `#2F7D50` green -> ocean teal `#247D8F` (hover `#35A0B3`), Final board `#3F4FA0` indigo -> steel blue `#2F5E9E` (hover `#4277BC`), text frost white. F5 is enough.
 
 ## 213. Winter theme: the two project card icons (owner 2026-12-18)
-Scope: `web/js/icons.js` (`hdUrl`), new `web/icons_hd/winter/r11c5.svg` + `r11c6.svg` (copies of the regular vectors with the colours swapped: the green card / shield turquoise `#3F8E93` family like the winter project strips, the orange-gold card pale ice blue `#D3F0F8` / `#7FC2D8`, the blue foot unchanged). They are the icons of the projects-in-play and base-projects panels of the association area; the same picture is also the Assertion / project bonus and the reveal icon, so those follow. Used only while `S.winterTheme` is on (cache tag `...w`); the regular files are untouched. F5 is enough (toggling the theme re-reads the icons when the page redraws).
+Scope: `web/js/icons.js` (`hdUrl`), new `web/icons_hd/winter/r11c5.svg` + `r11c6.svg` (copies of the regular vectors with the colours swapped: the green card / shield turquoise `#3F8E93` family like the winter project strips, the orange-gold card pale ice blue `#D3F0F8` / `#7FC2D8`, the blue foot unchanged). They are the icons of the projects-in-play and base-projects panels of the association area; the same picture is also the Assertion / project bonus and the reveal icon, so those follow. Used only while `S.winterTheme` is on (cache tag `?v=hd20261218aw`: `HD_VERSION` + `w`); the regular files are untouched. F5 is enough (toggling the theme re-reads the icons when the page redraws).
 
 ## 214. Winter: conservation shield icon and endgame cards
 
-- `web/icons_256/winter/conservation.webp`: the conservation shield icon (id `r3c15`, `conservation.webp`) with its greens moved to turquoise (hue +36, like the project strips). `hdUrl` in `web/js/icons.js` serves it while `S.winterTheme` is on (cache tag `...w`), so the info box, chips, log, bonus tiles and the final scoring chips all get it. The conservation track keeps its own art (`assets/winter/conservation_track.webp`) and is untouched; `map_text.js` (standalone map legend) is not switched.
+- `web/icons_256/winter/conservation.webp`: the conservation shield icon (id `r3c15`, `conservation.webp`) with its greens moved to turquoise (hue +36, like the project strips). `hdUrl` in `web/js/icons.js` serves it while `S.winterTheme` is on (cache tag `?v=hd20261218aw`: `HD_VERSION` + `w`), so the info box, chips, log, bonus tiles and the final scoring chips all get it. The conservation track keeps its own art (`assets/winter/conservation_track.webp`) and is untouched; `map_text.js` (standalone map legend) is not switched.
 - `scripts/build_ice_cards.py`: endgame cards (`F###`, `_MW`) are now part of the ice set (terracotta header / body / corner tab -> pale lavender slate, olive score cells -> turquoise sage), and animals, sponsors and endgame cards get a shield pass (greens below the photo -> turquoise, so the shield printed in the card text and score row matches the icon). The script resumes by file time: a file newer than the script is done; `--force` redoes all. `web/js/winter.js` `ICE_CARD` now matches `F` keys; `WINTER_CARD_V` = `ice20261218b`.
 
 ## 215. Winter: the shield inside the yellow pentagons
 
-`web/js/bonusart.js` `hd()` (the HD pictures drawn into the bonus pentagons: the reputation-track and 5 / 8 / 16 bonuses, the association bonus spaces, the move bar's bonus buttons) points the `conservation` picture at `icons_256/winter/conservation.webp` while `S.winterTheme` is on (cache tag `...w`). Regular theme unchanged.
+`web/js/bonusart.js` `hd()` (the HD pictures drawn into the bonus pentagons: the reputation-track and 5 / 8 / 16 bonuses, the association bonus spaces, the move bar's bonus buttons) points the `conservation` picture at `icons_256/winter/conservation.webp` while `S.winterTheme` is on (cache tag `?v=hd20261218aw`: `HD_VERSION` + `w`). Regular theme unchanged.
 
 ## 216. Winter: the logo is a snow globe
 
-`web/brand/logo-winter.svg` (120 x 140; the crowned emu with a red scarf in a glass globe on a wooden base, a dusk sky, a snow mound, ~30 flakes falling by SMIL `animate`, which plays inside an `<img>`). `parkposter.css` (end): `html[data-theme="winter"] body.viewer .brand` drops the round border and becomes 53 x 62 (first version 62 x 72 let the base run over the bar's lower line), and its `img` gets `content: url(/brand/logo-winter.svg)`. The regular logo, its hover / active lift (the same `filter: drop-shadow`) and the link stay as they are; the start page's own `.brand` header is not touched (the rules are scoped to `body.viewer`).
+`web/brand/logo-winter.svg` (120 x 140; the crowned emu with a red scarf in a glass globe on a wooden base, a dusk sky, a snow mound, ~30 flakes falling by SMIL `animate`, which plays inside an `<img>`). `parkposter.css` (end; the picture's address carries `?v=w20261218a`): `html[data-theme="winter"] body.viewer .brand` drops the round border and becomes 53 x 62 (first version 62 x 72 let the base run over the bar's lower line), and its `img` gets `content: url(/brand/logo-winter.svg)`. The regular logo, its hover / active lift (the same `filter: drop-shadow`) and the link stay as they are; the start page's own `.brand` header is not touched (the rules are scoped to `body.viewer`).
 
 ## 217. The one-time Winter theme pop-up
 
@@ -8203,7 +8623,7 @@ Scope: `web/js/icons.js` (`hdUrl`), new `web/icons_hd/winter/r11c5.svg` + `r11c6
 
 ## 218. Winter: frosted gold pentagons, frost indigo project income
 
-- Yellow bonus pentagons (placement bonuses, conservation / reputation track bonuses, association bonus spaces, the move bar's bonus buttons, project bonuses) become frosted gold: a paler, slightly less saturated yellow (hue 52, saturation x .62 of the regular one). Vector pentagons: `ctrack.js` `SHARED.hexFill` is a getter (`#F2E381` with the Winter theme, `#F2E23D` otherwise). Picture pentagons: `icons_256/winter/pentagon.webp`, `pentagon-slim.webp` and the eight `tile-bonus-*.webp` (the yellow pixels recoloured, the icons inside untouched), served by `hdUrl` (`icons.js` `WINTER_WEBP`, with the shield from 214); `action-bar.js` uses `hdUrl` for the slim pentagon.
+- Yellow bonus pentagons (placement bonuses, conservation / reputation track bonuses, association bonus spaces, the move bar's bonus buttons, project bonuses) become frosted gold: a paler, slightly less saturated yellow (hue 52, saturation x .62 of the regular one). Vector pentagons: `ctrack.js` `SHARED.hexFill` is a getter (`#F2E381` with the Winter theme, `#F2E23D` otherwise). Picture pentagons: `icons_256/winter/pentagon.webp`, `pentagon-slim.webp` and the eight `tile-bonus-*.webp` (the yellow pixels recoloured, the icons inside untouched), served by `hdUrl` (`icons.js` `WINTER_WEBP`, with the shield from 214; cache tag `?v=hd20261218aw`); `action-bar.js` uses `hdUrl` for the slim pentagon.
 - The purple income square of the association bonus spaces (`association.js` `slotGlyph`, `instant_income`; the column left of the zoo map and the bar under the zoo) is frost indigo: fill `#6B69B8`, edge `#3E3E75` (regular `#9a4ba7` / `#5e2a6b`).
 - Regular theme unchanged; the theme switch redraws them (`wintertheme` event). Not changed: the standalone map legend (`map_text.js`).
 
@@ -8215,21 +8635,45 @@ Scope: `web/js/icons.js` (`hdUrl`), new `web/icons_hd/winter/r11c5.svg` + `r11c6
 
 - The lavender of the endgame (F) cards in the Winter theme is calmer: saturation x.43 (was x.62), value x1.05 (`scripts/build_ice_cards.py`, F branch); the turquoise cells are unchanged. All 46 F pictures regenerated; `WINTER_CARD_V` is `ice20261218c` so browsers fetch them again.
 
-## 181. Tournament page: one player's matches, a foldable entrant list, a table that fits
+## 233. Tournament page: one player's matches, a foldable entrant list, a table that fits
 Owner 2026-12-19.
 - A click (or Enter) on an entrant's chip highlights that player's series (outlined in rust), bracket lines and table row, fades the others, opens the folded rounds that have one, and writes "Highlighting the matches of X. Clear" under the list; the same chip again (or Clear) turns it off (`focus`, `applyFocus` in `web/js/tournament.js`; the elements carry `data-p` = the player ids, the chips `data-id`). `el()` there now takes `dataset` and `role`.
 - The Entrants heading has Hide / Show; the choice is kept in localStorage `tournament.entrantsHidden`.
 - `table.standings`: the headers wrap (a long one such as "Sonneborn-Berger (games)" widened the table past its box and made it scroll), cell padding .55rem.
 - The rules line of a league without a number of opponents (an archived edition) says "N round(s)" (it said "each player meets undefined different opponents").
 
-## 221. Game links: the result page for a game played here, the replay only when a log exists
+## 234. Game links: the result page for a game played here, the replay only when a log exists
 Owner 2026-12-19.
 - The profile's "Last rated games" links a game to its result page `/end?game=E37` (scores, the statistics table, the rating changes, and "Watch the replay"), not to the replay.
 - Tournament page and match page: a game played here shows "Result" (to `/end?game=`) before "Replay". The view adds `result_url` (`BgaPlay._game_links` in `tournaments/bgaplay.py`, applied by `MatchService.view` / `series_view` / `of_tournament`; the stored result and the `/results` export keep their shape).
 - A BGA table (archived editions, games reported from BGA) keeps its "Replay" link only when its log is collected; "BGA table" stays. One batch lookup per page (`logged_tables` = `bgaplay.logged_from(index, contributions)`: `BigQueryIndex.logged_among`, one query on the log mapping table for the tables not cached, 24 h for a logged table, 1 h for one without; then `Contributions.kept_among` for the uploads). If the lookup fails the links stay.
 - `end.html`: the note of a rated game without rating changes no longer says the game ended too early (every concession is rated since 2026-12-18).
 
-## 222. Signup: the BGA Elo with its peak and the starting Elo
+## 235. Account dialog in the Adventure Playground look (owner 2026-12-20)
+- `web/css/playground.css` (end of file): the Log in / Sign up / Forgot password dialog (`dialog#acctdlg`, built by `web/js/account.js`, unchanged) gets the dark-blue Playground look of the mock `Playground-Account-Forms.html`: a card with a sticky header, teal pill buttons, dark inputs. All selectors start with `body.pgx`, so it only applies on pages with that body class (the Adventure Playground); other pages keep their dialog. The mock's `--auth-width` / `--auth-height` (set by the mock's script) became `width: min(540px, calc(100vw - 28px))` and `max-height: calc(100dvh - 28px)`; the mock's preview label is not part of it.
+- `web/js/account.js` (signup, BGA id step): the text now reads "Enter your BGA player id to take over your starting Elo: your current BGA Elo or your peak Elo minus 100, whichever is higher. Without an id you start at the default rating of 100." NOTE for the backend: `accounts/seeds.py` `by_id` still copies only the latest `post_match_elo`; the "peak minus 100" rule is not built there yet.
+
+## 236. Invitation popups in the Playground look (owner 2026-12-20)
+- `web/css/playground.css` (end of file): the popups of `web/js/notify.js` (`#arknotify .toast`, the invitation with Accept / Decline and the notices) get the dark-blue card, Playground heading font and teal / dark buttons of the account dialog (section 235), under `body.pgx` only; other pages keep the yellow / cream popups. `notify.js` is unchanged.
+
+## 237. Live play control box: tooltips on Concede / Abandon, the disabled Concede keeps its 3D shadow (owner 2026-12-20)
+- `web/js/livecontrols.js` (`updateLive`): Abandon has the tooltip "Abandon"; Concede has "Concede" while it can be used and "Concede" + a line break + "(only possible after the opponent reaches N points)" (N = `P.concedeMin`, 40) while it is disabled. Explicit owner request, so these two keep their `title` (buttons are not stripped by `notips.js`).
+- `web/css/parkposter.css`: `.slotbtn:disabled` no longer sets `box-shadow: none`, so the greyed-out Concede keeps the same 3 px shadow under it as the other buttons.
+
+## 238. Simultaneous action card draft (live play): the chosen card has the lightbox frame (owner 2026-12-20)
+- `web/css/parkposter.css`: `body.viewer .draftpop.simul .draftcard.sel` (the card picked this round, outline in the player's colour `--pk`) and `.kept` (the card kept from round one) used the old fork frame (9 px ink ring + hard 12 px ink shadow, which looked like a black border and a black block under the card). They now use the same frame as `.draftpop .draftcard.picked` of the other lightboxes: 6 px coloured outline (offset 0), a 4 px ink ring and the soft shadow `0 14px 22px rgba(0,0,0,.5)`. The star seal is unchanged.
+- `web/js/livecontrols.js`: the tooltip of a disabled Concede is now "Concede (only possible" / "after the opponent" / "reaches 40 points)" on three lines.
+
+## 239. Live play windows with a green header (owner 2026-12-20)
+- `web/css/parkposter.css`: `.irrback.irr-live` (the confirm windows of live play: Abandon, Concede, the stop-the-clock window, the "cannot be undone" warning) uses a green header `#2F9A55` and a light green body `#EEF8F0` instead of orange `#E9662A` / `#FBEFE9`, to match the green Adventure Playground. The sandbox (amber) and fork (blue) windows are unchanged.
+
+## 240. Live play: long window titles fit, the clock row is centred in the control box (owner 2026-12-20)
+- `web/css/parkposter.css` (end of file): `.irrback.livewin .modalbox` is `width: max-content` (min 520 px, max 94vw) and its title may wrap, so "The other player wants to abandon the game" is no longer cut off. `body.playpage .sidebar .livetop` gets `margin: 6px 0 -6px` so the clocks and the stop button sit midway between the top edge of the control box and the dashed rule (before: about 12 px above, 24 px below); the panel's height is unchanged.
+
+## 241. Live play: no teal hills at the foot of the page (owner 2026-12-20)
+- `web/css/parkposter.css` (end of file): `#app::before` (the two hills of the replay's poster) is switched off on the live play page in the normal theme (`html:not([data-theme="winter"]) body.viewer.playpage.m-custom`), like the Adventure Playground, which has none. Winter and the other pages are unchanged.
+
+## 242. Signup: the BGA Elo with its peak and the starting Elo
 - `web/js/account.js` `lookUp` (the BGA player id of the signup form): the facts line after the name is now `Elo 500 · peak 750 · 80 games · you start at 650 (BGA games up to <date>)`: `peak_elo` only when it is above the current Elo, `start_elo` = the current Elo or the peak minus 100, whichever is higher (the rule the form's text already gave, now applied by the server), `as_of` = when the BGA copy was built (every day). The date of the player's last game is gone (`last_game_at` is empty now): the copy no longer reads it.
 
 ## 223. Marketing Sponsors (Sponsors variant 4, level II): the play after the break option

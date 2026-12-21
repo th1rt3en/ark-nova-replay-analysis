@@ -108,6 +108,13 @@ def add_routes(app: FastAPI, accounts: AccountService, roles: RoleService, allow
             return JSONResponse(status_code=422, content={"status": "bad_action", "message": "The action must be grant or revoke."})
         return JSONResponse(out, headers=NO_STORE)
 
+    @app.get("/api/admin/accounts/directory")
+    async def account_directory(request: Request, q: str = "", role: str = "", sort: str = "name",
+                                descending: bool = False, page: int = 0):
+        acc = await run_in_threadpool(who, request)
+        result = await run_in_threadpool(roles.directory, acc, q, role, sort, descending, page)
+        return JSONResponse(result, headers=NO_STORE)
+
     @app.get("/api/admin/accounts")
     async def search_accounts(request: Request, q: str = "", limit: int = 10):
         acc = await run_in_threadpool(who, request)

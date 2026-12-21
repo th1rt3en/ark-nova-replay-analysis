@@ -669,6 +669,9 @@ def _association(old: GameState, act: Action, new: GameState, L: Lines, who: str
         n = lambda s: sum(1 for t in s.players[act.player].tokens if t.type == "worker" and not t.location.startswith("supply_"))
         return n(new) - n(old)
     ordinal = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}
+    extra = int(a.get("extra") or 0)
+    if extra:                                                            # Hire Association II: the extra workers placed on the task (owner 2026-12-21)
+        L.add(f"{who} spends {extra} worker{'s' if extra != 1 else ''} to reduce action strength (Hire Association)")
     if task == "partner":
         L.add(f"{who} takes a new partner zoo" + (f" ({a['continent']})" if a.get("continent") else ""))
         if hired() > 0:                                                  # the 3rd partner zoo brings a worker

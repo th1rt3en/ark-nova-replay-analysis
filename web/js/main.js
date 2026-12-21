@@ -27,6 +27,8 @@ import { initSandbox, renderSandboxTools } from './sandbox.js';
 import { forkBar, initFork, startAutoPlace, initForkReplay, renderForkMoves } from './fork.js';
 import { forkLink, moveAddress } from './forksave.js';
 import { initPlay } from './play.js';
+import { mountChat } from './chat.js';
+import { chatWindow } from './chatwin.js';
 import './thin-numbers.js';
 import './bpreview.js';
 import { frameKind, frameState, frameText, shortDraw, syncTurnRing } from './frames.js';
@@ -194,6 +196,15 @@ function renderBoards(picking) {
 
 const fitJump = () => { const j = $('jump'), n = Math.max(1, String(j.value).length); j.style.width = n + 'ch'; j.parentNode.dataset.len = Math.min(n, 3); };      // (the move box: the input is as wide as its digits; `data-len` lets the CSS nudge the "#" + number pair left)
 
+// The replay of a game played on the site has the chat of its table, the same window as the play page; it goes on after the end and is kept for good (live/chat.py)
+let replayChatOn = false;
+function replayChat() {
+  if (replayChatOn || FORK || PLAY || SANDBOX || MINIGAME || !/^(E\d+|p\d{10,})$/.test(table || '') || !$('chatroot')) return;
+  replayChatOn = true;
+  let chat = null;
+  const onUnread = chatWindow(() => chat);
+  chat = mountChat($('chatroot'), { kind: 'tables', id: table, onUnread });
+}
 function init() {
   initFullscreen($('fullscreen'));
   buildMoveList();
@@ -333,6 +344,7 @@ function boot() {
       data = await fetchFullReplay();
     }
     S.replay = stageBreaks(data);
+    replayChat();
     if (loadProgress) loadProgress.stage('Preparing the board');
     return Promise.all([
       fetch('/enclosures/sprites.json').then((r) => r.json()).catch(() => ({ sprites: {} })),
