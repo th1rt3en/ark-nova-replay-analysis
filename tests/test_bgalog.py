@@ -235,3 +235,25 @@ def test_paying_for_venom_is_logged_whether_the_button_or_the_end_of_the_turn_pa
         said += [line for line in bgalog.texts(st, a, new, NAMES)["full"].split("\n") if "Venom" in line]
         st = new
     assert said == [f"{NAMES[seat]} pays 2 money for Venom"], said
+
+
+def test_the_animal_waza_special_assignment_takes_from_the_deck_is_logged_for_everybody():
+    """Owner 2026-12-21: the first animal of the chosen size comes from the deck and is public (BGA logs it), so every viewer reads its name."""
+    from ark_nova import data
+    from ark_nova.engine.actions import Action
+    from ark_nova.engine.game import apply
+    from ark_nova.engine.sponsor_extras import size_class
+    from ark_nova.engine.state import Prompt
+    from ark_nova.live import bgalog
+    from tests.test_engine_turn import _animals_state
+    s = _animals_state(level=2, slot=5)
+    s.prompt = Prompt(kind="effects", player=0, args={"pending": [{"kind": "waza", "source": "S227", "optional": False}], "resume": {"kind": "end", "seat": 0}})
+    want = next(k for k in s.main_deck if k.startswith("A") and size_class(data.cards_by_key()[k]) == "large")
+    act = Action(0, "choose_effect", {"index": 0, "waza": "large"})
+    new = apply(s, act)
+    assert want in new.players[0].hand
+    t = bgalog.texts(s, act, new, ["A", "B"])
+    name = data.cards_by_key()[want]["name"]
+    for role in ("full", "0", "1", "spectator"):
+        text = t[role] if role in t else t["full"]
+        assert "focuses on large animals" in text.replace("You focus", "focuses") and name.lower() in text.lower() and "(Waza Special Assignment)" in text, (role, text)

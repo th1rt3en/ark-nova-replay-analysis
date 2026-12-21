@@ -8254,3 +8254,6 @@ An account with the caster role can ask to cast any running game that is not a t
 
 ## 229. Ark960: base projects and 5 / 8 / 16 rewards shown during the study and the draft
 The live projection (`live/projection.py`, `pre_draft`) and the play page header (`service.skeleton`, `base_projects`) no longer empty the base projects and the track rewards (`conservation_options`) before the end of the action card draft: they are known from the start by the rules (owner 2026-12-21; the page side has drawn them since 6 Nov). The dealt hands stay face down until the draft is over.
+
+## 230. Live log: the animal Waza Special Assignment takes from the deck
+`live/bgalog.py` (kind `waza`): after "X focuses on small / large animals ..." a second line "X draws <animal> from the deck (Waza Special Assignment)" for every viewer (public, as on BGA). Test `test_bgalog.py`.

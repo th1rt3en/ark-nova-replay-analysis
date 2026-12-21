@@ -723,6 +723,8 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
     elif kind == "waza" and a.get("waza"):
         size = "small" if a["waza"] == "small" else "large"
         L.add(f"{who} focuses on {size} animals and can no longer play the other type", None, f"You focus on {size} animals and can no longer play the other type")
+        got = _hand_change(old, new, seat)[0]                                 # the first animal of that kind in the deck (public, as BGA's "(Waza Special Assignement)" draw)
+        L.add(f"{who} draws {names_of(got) if got else 'no card'} from the deck (Waza Special Assignment)", None, f"You draw {names_of(got) if got else 'no card'} from the deck (Waza Special Assignment)")
     elif kind == "ability" and e.get("name"):
         L.add(f"{who} activated {e['name']}" + (f" {e['value']}" if e.get("value") and str(e["value"]) not in str(e["name"]) else ""), None,
               f"You activated {e['name']}" + (f" {e['value']}" if e.get("value") and str(e["value"]) not in str(e["name"]) else ""))
