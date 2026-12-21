@@ -56,7 +56,7 @@ export const S = {
   incomeMenu: false,                                                        // the break: the All income button's list is open (action-bar.js `allIncomeButton`)
   incomeAllRun: false,                                                      // the All income button is taking the money incomes one by one
   pickOpen: null,                                        // the Digging effect (its index) whose card choice is open: it opens when the player clicks the Digging button
-  snapMode: null,                                        // Sponsors variant 4: null | 'discard' (choose the sponsor to discard) | 'snap' (choose the sponsor of the display)
+  snapMode: null,                                        // Sponsors variant 4: null | 'discard' (choose the sponsor to discard) | 'snap' (choose the sponsor of the display); level II after the break: 'mk_discard' (the card to discard) | 'mk_play' (the sponsor to play)
   snapCard: null,
   forkError: '',
   forkDockStep: -1,   // fork: the legal actions the controls of the bar stand for / the choices of a button with several / the last error

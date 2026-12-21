@@ -697,6 +697,38 @@ function forkBarDraw() {
       bar.append(sb);
     }
   }
+  const mkActs = acts.filter((a) => a.kind === 'sponsor_side' && a.args.op === 'discard_play');
+  if (sideOpen.variant === 4 && sideOpen.level >= 2 && mkActs.length) {                  // Sponsors variant 4 (level II, Marketing Sponsors): after the break option, discard any card of the hand to play a sponsor of the hand for money equal to its level
+    for (const a of mkActs) S.forkClaimed.add(a);
+    const withPlay = mkActs.filter((a) => a.args.play);                                  // (the discard without a sponsor played is legal on BGA but pointless: no button)
+    const who7 = el('span', 'who', seatName(seat));
+    who7.style.color = seatText(seat);
+    const clear = () => { for (const m of [...cardMarks]) if (/:hand#|^display#/.test(m)) cardMarks.delete(m); };
+    const back = () => { const b = el('button', 'forkmove passbtn skipcancel', 'Cancel'); b.type = 'button'; b.onclick = () => { S.snapMode = null; S.snapCard = null; clear(); render(); }; return b; };
+    if (S.snapMode === 'mk_discard') {
+      bar.replaceChildren();
+      const picked = marked(seat + ':hand', st.players[seat].hand).filter((k) => withPlay.some((a) => a.args.card === k));
+      const ok = el('button', 'forkmove forkconfirm', 'Confirm');
+      ok.type = 'button'; ok.disabled = !picked.length || S.forkBusy;
+      ok.onclick = () => { S.snapCard = picked[0]; S.snapMode = 'mk_play'; clear(); render(); };
+      bar.append(who7, el('b', '', ' must choose a card to discard' + (picked.length ? ': ' + cardName(picked[0]) : '')), ok, back());
+    } else if (S.snapMode === 'mk_play') {
+      bar.replaceChildren();
+      const mine = withPlay.filter((a) => a.args.card === S.snapCard);
+      const picked = marked(seat + ':hand', st.players[seat].hand).filter((k) => mine.some((a) => a.args.play === k));
+      const match = picked.length ? mine.find((a) => a.args.play === picked[0]) : null;
+      const ok = el('button', 'forkmove forkconfirm', 'Confirm');
+      ok.type = 'button'; ok.disabled = !match || S.forkBusy;
+      ok.onclick = () => { if (match) playFork(match); };
+      bar.append(who7, el('b', '', ' must choose a sponsor to play (discarding ' + cardName(S.snapCard) + ')' + (picked.length ? ': ' + cardName(picked[0]) : '')), ok, back());
+    } else {
+      const mb = el('button', 'forkmove', 'Discard a card to play a sponsor');
+      mb.type = 'button'; mb.disabled = !withPlay.length || S.forkBusy;
+      mb.style.setProperty('--pc', seatColor(seat));
+      mb.onclick = () => { S.snapMode = 'mk_discard'; S.snapCard = null; clear(); render(); };
+      bar.append(mb);
+    }
+  }
   const sunActs = acts.filter((a) => a.kind === 'sponsor_side' && (a.args.op === 'discard_money' || a.args.op === 'discard_strength'));
   if (sideOpen.variant === 3 && !sideOpen.side_used) {                                    // Sponsors variant 3 (Sunbathing): discard a card of the hand for 4 money (level I: a sponsor) or, level II, for 2 action strength; before or after the sponsors are played
     for (const a of sunActs) S.forkClaimed.add(a);
@@ -774,7 +806,7 @@ function forkBarDraw() {
   }
   const spGated = sponsorGated();                                                  // (the Sponsors choice: a sponsor is chosen after Play a sponsor; until then its moves are claimed but not offered)
   if (spGated) for (const a of acts) if (a.kind === 'play_sponsor') S.forkClaimed.add(a);
-  const handActs = acts.filter((a) => a.args && a.args.card && !a.args.from_display && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength' && !(spGated && a.kind === 'play_sponsor'));
+  const handActs = acts.filter((a) => a.args && a.args.card && !a.args.from_display && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength' && a.args.op !== 'discard_play' && !(spGated && a.kind === 'play_sponsor'));
   const dispActs = acts.filter((a) => a.args && a.args.card && (a.args.from_display || (a.kind === 'take_cards' && a.args.mode !== 'deck')) && takeAllowed(a) && !(spGated && a.kind === 'play_sponsor'));          // (the break's income bar: only the take that was opened)
   const discardActs = acts.filter((a) => a.kind === 'discard_cards');
   const marketActs = acts.filter((a) => a.kind === 'choose_effect' && typeof a.args.card === 'string' && ((cur.options && cur.options.effects) || []).some((e) => e.index === a.args.index && e.kind === 'marketing'));

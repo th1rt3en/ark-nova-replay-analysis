@@ -74,6 +74,10 @@ function handDim(seat) {
     const keys = forkActs((a) => a.player === seat && a.kind === 'sponsor_side' && a.args.op === op).map((a) => a.args.card);
     return (k) => !keys.includes(k);
   }
+  if (FORK && (S.snapMode === 'mk_discard' || S.snapMode === 'mk_play')) {         // Sponsors variant 4 level II: the cards that can be discarded (with a sponsor left to play), then the sponsors that can be played with that discard
+    const keys = forkActs((a) => a.player === seat && a.kind === 'sponsor_side' && a.args.op === 'discard_play' && a.args.play && (S.snapMode === 'mk_discard' || a.args.card === S.snapCard)).map((a) => (S.snapMode === 'mk_discard' ? a.args.card : a.args.play));
+    return (k) => !keys.includes(k);
+  }
   if (FORK && S.snapMode) {                                             // Sponsors variant 4: first the sponsor to discard (the other cards of the hand are greyed out), then the one of the display (the whole hand is)
     if (S.snapMode === 'snap') return () => true;
     const keys = forkActs((a) => a.player === seat && a.kind === 'sponsor_side' && a.args.op === 'discard_snap').map((a) => a.args.card);
@@ -82,7 +86,7 @@ function handDim(seat) {
   if (FORK) {
     const gated = sponsorGated();                                      // (owner 2026-12-11: a sponsor is played after the Play a sponsor button)
                                                                         // a card is to be played: the cards the engine does not let the player play (not an animal / a sponsor, a requirement, the price or an enclosure that cannot be met) are greyed out
-    const ok = forkActs((a) => a.player === seat && a.args && a.args.card && !a.args.from_display && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength' && !(a.kind === 'play_sponsor' && gated)).map((a) => a.args.card);
+    const ok = forkActs((a) => a.player === seat && a.args && a.args.card && !a.args.from_display && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength' && a.args.op !== 'discard_play' && !(a.kind === 'play_sponsor' && gated)).map((a) => a.args.card);
     if (ok.length || gated) return (k) => !ok.includes(k);          // (the Sponsors choice before Play a sponsor: the sponsors are greyed out too)
   }
   const reveal = revealDim(seat);

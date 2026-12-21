@@ -138,6 +138,11 @@ export function forkCardChoosable(key) {
     if (a.kind === 't1_discard' && !S.t1Mode) continue;          // (map T1: the hand card for +1 strength is clickable only once the discard button opened the pick, `t1Bar`)
     if (!takeAllowed(a)) continue;                                              // (the break's income bar: a card take counts once its button opened it)
     if (a.kind === 'sponsor_side' && /^discard_/.test(g.op || '') && !S.snapMode) continue;
+    if (a.kind === 'sponsor_side' && g.op === 'discard_play') {                  // (Sponsors variant 4 level II: the card to discard, then the sponsor to play)
+      if (S.snapMode === 'mk_discard' && g.play) keys.add(g.card);
+      else if (S.snapMode === 'mk_play' && g.play && g.card === S.snapCard) keys.add(g.play);
+      continue;
+    }
     if (a.kind === 'play_sponsor' && sponsorGated()) continue;                    // (the Sponsors choice: a sponsor is clickable once Play a sponsor opened the pick)
     if (a.kind === 'choose_effect' && (CARD_PICKS.has(effectKindOf(a)) || GATED_PICKS.has(effectKindOf(a))) && S.pickOpen !== g.index) continue;
     for (const f of ['card', 'cards', 'keep', 'take', 'play', 'display', 'hand', 'discard', 'store']) {
@@ -152,7 +157,7 @@ export function forkCardChoosable(key) {
 // Sunbathing (Commercial Harbor's sale: 1 card; the Sponsors action card variant 3: 1 card; the Sunbathing ability of an animal / sponsor / project: up to its X, e.g. 2 for the Sea Turtle Tank):
 // the most cards the open choice takes, or null. With that many selected, a click on another card deselects the earliest selection (cards.js).
 export const markLimit = () => {
-  if (S.t1Mode || S.harborMode !== null || S.snapMode === 'sun_money' || S.snapMode === 'sun_strength') return 1;
+  if (S.t1Mode || S.harborMode !== null || S.snapMode === 'sun_money' || S.snapMode === 'sun_strength' || S.snapMode === 'mk_discard' || S.snapMode === 'mk_play') return 1;
   const sell = forkActs((a) => a.kind === 'choose_effect' && Array.isArray(a.args.cards) && a.args.index === S.pickOpen && effectKindOf(a) === 'sell');
   return sell.length ? Math.max(...sell.map((a) => a.args.cards.length)) : null;
 };
