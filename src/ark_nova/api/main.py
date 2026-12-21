@@ -46,7 +46,15 @@ from ark_nova.storage.logs import ByteLru, CachedLogStore, LogNotFound, LogStore
 from ark_nova.storage.contributions import Contributions
 from ark_nova.storage.requests import request_log
 
-build_replay_view = heavy.gated(_build_replay_view)          # (every replay build of the server: at most heavy.SLOTS at a time, the memory given back after; api/heavy.py)
+_gated_build = heavy.gated(_build_replay_view)               # (every full replay build of the server: at most heavy.SLOTS at a time, the memory given back after; api/heavy.py)
+
+
+def build_replay_view(raw_log, record, *args, quick: bool = False, **kwargs):
+    """A replay build. The quick view (the draft: 5-25 MB, under a second) is not held up behind the full builds in the gate: it is what the page shows first, and
+    in the logs of 2026-12-14..21 it waited up to 25 s for a slot while two full builds ran."""
+    if quick:
+        return _build_replay_view(raw_log, record, *args, quick=True, **kwargs)
+    return _gated_build(raw_log, record, *args, **kwargs)
 
 ROOT = Path(__file__).resolve().parents[3]
 WEB_DIR = Path(os.environ.get("WEB_DIR") or ROOT / "web")       # the Docker image installs the package into site-packages, so it sets WEB_DIR
@@ -539,6 +547,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
             return _error(502, "log_missing", "The log is indexed but could not be found in storage.", table_id=table_id)
         return Response(content=body, media_type="application/json", headers={"ETag": tag, "Cache-Control": CACHE_CONTROL})
 
+    def _build_packed(raw: dict, rec: TableRecord) -> bytes:
+        return gzip.compress(JSONResponse(build_replay_view(raw, rec)).body, compresslevel=6, mtime=0)
+
     def _replay(table_id: int, rec: TableRecord, raw: dict, quick: bool = False) -> JSONResponse:
         try:
             return JSONResponse(build_replay_view(raw, rec, quick=quick))
@@ -613,7 +624,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     def _replay_name(rec: TableRecord, table_id: int) -> tuple[str, str]:
         """(digest of what the replay is built from, its name in the replay caches without the extension)."""
         digest = hashlib.sha1(json.dumps([rec.player_maps, rec.marine_worlds, rec.same_map, rec.elos, rec.elos_after, rec.elo_changes, rec.base_projects, rec.peaceful], sort_keys=True).encode()).hexdigest()[:10]
-        return digest, f"{REPLAY_VERSION}/{table_id}-{digest}-{hashlib.sha1(rec.gcs_path.encode()).hexdigest()[:8]}"
+        return digest, f"{REPLAY_VERSION}/{table_id}-{digest}-{hashlib.sha1((rec.gcs_path or "").encode()).hexdigest()[:8]}"
 
     def _stored(file: str) -> bytes | None:
         """A file of the replay caches: memory (or this server's files), then the replay store in GCS (about 100 KB read)."""
@@ -1105,7 +1116,8 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         the copy kept in GCS (409 `not_kept` when there is none: the page then sends the log)."""
         timer = _Timer()
         try:
-            body = _json_object(await _body(request))               # (gzip or plain)
+            body_bytes = await _body(request)                          # (gzip or plain)
+            body = _json_object(body_bytes)
             kept = bool(body.get("kept"))
             raw = None if kept else body["log"]
             index_info = body.get("index")
@@ -1128,15 +1140,28 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         timer.mark("index")
         if rec is None:
             return _error(422, "invalid", "The table info is about another table.", table_id=table_id)
+        built = None if quick else f"{REPLAY_VERSION}/upload/{table_id}-{hashlib.sha1(body_bytes).hexdigest()[:16]}-{_replay_name(rec, table_id)[0]}.json.gz"
+        if built is not None and (packed := app.state.replays.get(built)) is not None:          # (the same log and table info again: a reload, a second tab; 55% of the uploads
+            timer.mark("cached")                                                                  # of 2026-12-14..21 were of a table uploaded before)
+            return timer.put(_gzipped_json(request, packed, {"Cache-Control": "no-store"}))
         if not quick:                                          # (kept for the project on a thread of its own, while the replay is built: the player does not wait for it)
             def keep_data():
                 view = build_replay_view(raw, rec, quick=True)
                 return view["base_projects"], {"maps": rec.player_maps, "elos": rec.elos, "elos_after": rec.elos_after, "elo_changes": rec.elo_changes,
                                                "same_map": rec.same_map, "marine_worlds": bool(view["marine_worlds"]), "peaceful": rec.peaceful}
             app.state.contributions.submit(table_id, None if kept else raw, keep_data)       # (a log that is kept already: only a row with the maps is added, when there is none)
-        res = await run_in_threadpool(_replay, table_id, rec, raw, quick)
+        if built is None:
+            res = await run_in_threadpool(_replay, table_id, rec, raw, quick)
+            timer.mark("build")
+            return timer.put(res)
+        try:
+            packed = await run_in_threadpool(_build_packed, raw, rec)
+        except Exception as e:  # noqa: BLE001 - a log the replay builder cannot handle must not become a 500 page
+            log.exception("replay build failed for table %s", table_id)
+            return timer.put(_error(500, "replay_failed", f"The replay could not be built ({type(e).__name__}).", table_id=table_id))
+        app.state.replays.put(built, packed)
         timer.mark("build")
-        return timer.put(res)
+        return timer.put(_gzipped_json(request, packed, {"Cache-Control": "no-store"}))
 
     @app.post("/api/tables/{table_id}/verify")
     async def verify(table_id: int, request: Request):

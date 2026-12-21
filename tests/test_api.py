@@ -423,3 +423,40 @@ def test_the_elo_source_of_the_mini_games_reads_the_index_rows():
     elos = BigQueryElos("stats", idx)
     assert elos.get(5) == {"1": 1500} and elos.get(5) == {"1": 1500}
     assert calls == [("`stats`", 5)]
+
+
+def test_the_same_upload_again_is_not_built_again(monkeypatch):
+    import ark_nova.api.main as main
+    path, raw = sample_log()
+    table_id = int(path.stem)
+    builds = []
+    real = main._gated_build
+    monkeypatch.setattr(main, "_gated_build", lambda *a, **k: builds.append(1) or real(*a, **k))
+    c = TestClient(create_app(Settings(cache_dir="off"), Idx(), Logs()))               # (no files: another run's build would be found there)
+    body = json.dumps({"log": raw}).encode()
+    first = c.post(f"/api/tables/{table_id}/upload", content=body)
+    again = c.post(f"/api/tables/{table_id}/upload", content=body)
+    assert first.status_code == again.status_code == 200 and first.json() == again.json()
+    assert len(builds) == 1                                                             # (a reload of the page: the built replay is kept)
+    other = dict(raw)
+    other["data"] = dict(raw["data"])                                                    # (another body: built again)
+    c.post(f"/api/tables/{table_id}/upload", content=json.dumps({"log": other, "index": None}).encode())
+    assert len(builds) == 2
+
+
+def test_a_quick_upload_does_not_wait_for_the_full_builds():
+    import threading
+    from ark_nova.api import heavy
+    path, raw = sample_log()
+    c = client()
+    for _ in range(heavy.SLOTS):
+        heavy._gate.acquire()                                                           # (every slot taken by full builds)
+    try:
+        out = []
+        t = threading.Thread(target=lambda: out.append(c.post(f"/api/tables/{int(path.stem)}/upload", content=json.dumps({"log": raw, "quick": True}).encode())))
+        t.start()
+        t.join(60)
+        assert out and out[0].status_code == 200 and out[0].json()["partial"]
+    finally:
+        for _ in range(heavy.SLOTS):
+            heavy._gate.release()

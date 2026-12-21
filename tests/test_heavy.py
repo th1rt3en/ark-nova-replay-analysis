@@ -37,5 +37,5 @@ def test_at_most_the_slots_run_at_once_and_a_failure_frees_its_slot():
 
 
 def test_every_replay_build_of_the_server_goes_through_the_gate():
-    assert getattr(main.build_replay_view, "__wrapped__", None) is not None
+    assert getattr(main._gated_build, "__wrapped__", None) is not None              # (the full builds; the quick view goes round the gate, api/main.py build_replay_view)
     heavy.trim()                                                           # (a no-op where there is no glibc, never raises)
