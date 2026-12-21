@@ -1728,7 +1728,12 @@ function effectButton(e) {
   } else {
     b.append(el('b', '', plainName(e.name) || (e.kind === 'take_tile' && e.tile ? (e.tile === 'partner' ? 'Partner zoo' : 'University') : EFFECT_TEXT[e.kind]) || e.kind.replace(/_/g, ' ')));
   }
-  if (FORK && e.kind === 'multiplier' && forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && typeof a.args.multiplier === 'string').length) {
+  const pilferStart = FORK && e.kind === 'pilfer' ? forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && a.args.start)[0] : null;
+  if (pilferStart) {                                                   // live play: the player of the animal starts the Pilfering (the server warns that it cannot be taken back), then waits for the victim (owner 2026-12-21)
+    b.classList.add('choosable');
+    b.replaceChildren(...[...b.childNodes].filter((n) => n.tagName === 'IMG'), el('b', '', 'Start Pilfering'));
+    b.onclick = () => { if (!S.forkBusy) playFork(pilferStart); };
+  } else if (FORK && e.kind === 'multiplier' && forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && typeof a.args.multiplier === 'string').length) {
     b.classList.add('choosable');                                      // (click it: the action cards to put the token on, see forkBar)
     b.onclick = () => { S.multiplierMode = e.index; refreshBar(); };
   } else if (FORK && (MAP_PICKS.has(e.kind) || (e.kind === 'expedition' && e.option === 'send')) && forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && effectOption(a, e)).length) {

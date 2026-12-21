@@ -390,6 +390,8 @@ def _decides(state: GameState, acts: list[Action]) -> bool:
     pr = state.prompt
     if pr is None or pr.kind != "effects":
         return True
+    if any(e.get("kind") == "pilfer" and e.get("started") for e in pr.args.get("pending") or []):
+        return True                                                         # (a started Pilfering: the victim decides, the turn's player waits)
     return any(a.player == pr.player and a.kind not in _FREE_ACTIONS and a.kind not in turns.FREE_KINDS for a in acts)
 
 
@@ -401,6 +403,9 @@ def _revealed_first(state: GameState, acts: list[Action]) -> list[Action]:
     if not state.config.confirm_turns or pr is None or pr.kind != "effects":
         return acts
     open_ = {i: e.get("player", pr.player) for i, e in enumerate(pr.args.get("pending") or []) if e.get("kind") == "reveal" and e.get("revealed")}
+    waiting = {e["to"] for e in pr.args.get("pending") or [] if e.get("kind") == "pilfer" and e.get("started")}
+    if waiting:                                                             # (a started Pilfering: the player of the animal resolves nothing more until the victim has answered, owner 2026-12-21)
+        acts = [a for a in acts if a.player not in waiting]
     if not open_:
         return acts
     seats = set(open_.values())

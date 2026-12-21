@@ -317,6 +317,8 @@ def legal(state, e: dict, i: int, seat: int) -> list:
     if k == "magnet":
         return [Action(seat, "choose_effect", {"index": i, "apply": "magnet"})]
     if k == "pilfer":
+        if waits_to_start(state, e):                               # live play: the player of the animal starts it (a move that cannot be taken back), then only the victim decides
+            return [Action(e["to"], "choose_effect", {"index": i, "start": True})]
         out = []
         if not pilfer_hits(state, e):                              # the victim is not behind (any more): nothing happens
             return [Action(seat, "choose_effect", {"index": i, "nothing": True})]
@@ -330,6 +332,17 @@ def legal(state, e: dict, i: int, seat: int) -> list:
             out.append(Action(seat, "choose_effect", {"index": i, "nothing": True}))
         return out
     return []
+
+
+def waits_to_start(state, e: dict) -> bool:
+    """Live play: a Pilfering waits for its animal's player to start it (owner 2026-12-21). Until then the victim has nothing to do; once it is started the victim's
+    answer is the only move of the game (game._revealed_first). Replays, forks and the sandbox resolve it as before."""
+    return e.get("kind") == "pilfer" and bool(state.config.confirm_turns) and not e.get("started")
+
+
+def pilfer_owner(state, e: dict) -> int:
+    """The seat whose move the Pilfering is now: the animal's player until it is started, then the victim."""
+    return e["to"] if waits_to_start(state, e) else e.get("player", state.prompt.player)
 
 
 def pilfer_hits(state, e: dict) -> bool:
@@ -581,7 +594,14 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         t.location = "reserve"
     elif k == "pilfer":
         to = state.players[e["to"]]
-        if a.get("give_random") and p.hand:
+        if waits_to_start(state, e) or a.get("start"):
+            if not (a.get("start") and waits_to_start(state, e)):
+                raise fx.IllegalEffect("the Pilfering is started by the player of the animal first")
+            victim = state.players[e["player"]]
+            if pilfer_hits(state, e) and (victim.hand or victim.money > 0):
+                e["started"] = True                                      # (the victim answers next; nothing is taken before)
+                return
+        elif a.get("give_random") and p.hand:
             rng = Rng(state.rng)
             c = p.hand[rng.randbelow(len(p.hand))]
             state.rng = rng.state

@@ -518,7 +518,7 @@ def resolve_choice(state, action: Action) -> None:
         raise IllegalEffect("no such pending effect")
     e = state.prompt.args["pending"][i]
     k = e["kind"]
-    if e.get("player", state.prompt.player) != action.player:
+    if (animal_abilities.pilfer_owner(state, e) if k == "pilfer" else e.get("player", state.prompt.player)) != action.player:
         raise IllegalEffect("this effect belongs to the other player")
     if k in SHOWN_FIRST and played(state.config):
         if action.args.get("reveal"):

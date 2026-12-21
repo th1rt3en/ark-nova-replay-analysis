@@ -925,6 +925,14 @@ def test_pilfering_in_a_game_played_in_the_page_gives_a_random_card_and_asks_the
     s.players[1].appeal, s.players[1].money, s.players[1].hand = 50, 9, ["A402", "A403", "A404"]
     s = _play(_start(s), "A456")
     i = next(j for j, e in enumerate(s.prompt.args["pending"]) if e["kind"] == "pilfer")
+    assert not [a for a in legal_actions(s) if a.player == 1]                                   # (owner 2026-12-21: the player of the animal starts the Pilfering first)
+    start = next(a for a in legal_actions(s) if a.player == 0 and a.kind == "choose_effect" and a.args.get("start"))
+    started = apply(s, start)
+    w = local.warnings(s, start, started)
+    assert w["irreversible"] and "Pilfering" in w["reason"]
+    assert "starts the Pilfering" in bgalog.texts(s, start, started, ["Ann", "Bob"])["spectator"]
+    assert not [a for a in legal_actions(started) if a.player == 0 and a.kind not in ("undo_last", "restart_turn")]          # (then they wait for the victim)
+    s = started
     acts = [a for a in legal_actions(s) if a.kind == "choose_effect" and a.player == 1]
     assert sorted(tuple(sorted(a.args)) for a in acts) == [("give_random", "index"), ("index", "pay")]
     rnd = next(a for a in acts if a.args.get("give_random"))
@@ -938,3 +946,21 @@ def test_pilfering_in_a_game_played_in_the_page_gives_a_random_card_and_asks_the
     assert name in lines["1"].lower() and name in lines["0"].lower() and name not in lines["spectator"].lower()          # (the victim and the player who gets it read the card, spectators a count)
     from ark_nova.replay import fork
     assert not fork.is_legal(s, Action(1, "choose_effect", {"index": i, "give": "A402"}))          # (choosing the card is not a move of a game played in the page; a stored older one still applies)
+    assert [a for a in legal_actions(new) if a.player == 0]                                          # (the answer gives the player of the animal the game again)
+
+
+def test_a_pilfering_that_does_not_hit_ends_with_its_start_move():
+    """Live play: the victim behind (or with nothing to give) is not asked anything: the start move resolves it, and it can be taken back (nothing is learned)."""
+    import dataclasses
+    from ark_nova.live import bgalog
+    from ark_nova.engine import turns
+    s = _zoo("A456")
+    s.config = dataclasses.replace(s.config, confirm_turns=True)
+    s.players[1].appeal, s.players[1].money, s.players[1].hand = 0, 9, ["A402"]
+    s = _play(_start(s), "A456")
+    start = next(a for a in legal_actions(s) if a.player == 0 and a.kind == "choose_effect" and a.args.get("start"))
+    new = apply(s, start)
+    assert not any(e["kind"] == "pilfer" for e in (new.prompt.args.get("pending") or []) if new.prompt is not None and new.prompt.kind == "effects")
+    assert new.players[1].hand == ["A402"] and new.players[1].money == 9
+    assert turns.irreversible(s, start, new) == ""
+    assert "You are not affected" in bgalog.texts(s, start, new, ["Ann", "Bob"])["1"]

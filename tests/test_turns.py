@@ -355,7 +355,8 @@ def test_the_turns_player_never_takes_back_the_other_players_choice_or_a_peek_at
                 before_cp = [e for e in (GameState.from_dict(cp["state"]).prompt.args.get("pending") or []) if e.get("revealed")] if GameState.from_dict(cp["state"]).prompt is not None and GameState.from_dict(cp["state"]).prompt.kind == "effects" else []
                 shown_now = [e for e in ((st.prompt.args.get("pending") or []) if st.prompt is not None and st.prompt.kind == "effects" else []) if e.get("kind") in turns.SHOWING_EFFECTS and e.get("revealed")]
                 assert len(shown_now) <= len([e for e in before_cp if e.get("kind") in turns.SHOWING_EFFECTS]), shown_now          # an Adapt / search whose cards are shown: the reveal is not behind the take-back point
-                assert not [e for e in born if e.get("player") is not None and e.get("player") != owner], born
+                assert not [e for e in born if e.get("player") is not None and e.get("player") != owner
+                            and not (e.get("kind") == "pilfer" and not e.get("started"))], born          # (a Pilfering not started yet is the turn player's move to make: owner 2026-12-21)
             pend = (st.prompt.args.get("pending") or []) if st.prompt is not None and st.prompt.kind == "effects" else []
             seen["other"] += any(e.get("player") not in (None, st.active_player) for e in pend)
             seen["showing"] += any(e.get("kind") in turns.SHOWING_EFFECTS for e in pend)

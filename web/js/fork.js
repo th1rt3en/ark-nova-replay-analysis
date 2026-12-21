@@ -1652,9 +1652,10 @@ function bpickBar(bar, bp, cur, acts) {
       extra.push(b);
     }
   } else if (bp.kind === 'pilfer') {                                               // what the victim sees: pay 5 money or give a random card of the hand (the rules: the card is drawn at random, never chosen)
-    const pay = bp.acts.find((a) => a.args.pay), nothing = bp.acts.find((a) => a.args.nothing), random = bp.acts.find((a) => a.args.give_random);
+    const pay = bp.acts.find((a) => a.args.pay), nothing = bp.acts.find((a) => a.args.nothing), random = bp.acts.find((a) => a.args.give_random), start = bp.acts.find((a) => a.args.start);
     const money = Math.min(5, ((st.players[p0] || {}).money) || 0);          // (no cards and less than 5 money: all the money there is)
-    prompt = pay && random ? ' must give 5 money or a random card' : random ? ' must give a random card' : pay ? ' must give ' + money + ' money' : ' is not affected';
+    prompt = start ? ' must start the Pilfering effect' : pay && random ? ' must give 5 money or a random card' : random ? ' must give a random card' : pay ? ' must give ' + money + ' money' : ' is not affected';
+    if (start) extra.push(choice('Start Pilfering', () => playFork(start)));          // (live play: the player of the animal starts it, then the victim answers; owner 2026-12-21)
     if (pay) { const b = choice('Give', () => playFork(pay)); b.append(amountIcon('money', money) || money + ' money'); extra.push(b); }
     if (random) extra.push(choice('Give a random card', () => playFork(random)));          // (a game played in the page: the card is drawn at random from the hand, owner 2026-12-18)
     if (nothing) extra.push(choice('Nothing happens', () => playFork(nothing)));
@@ -1729,6 +1730,7 @@ function bpickBar(bar, bp, cur, acts) {
       extra.push(b);
     }
   }
+  if (seatName(p0) === 'You') prompt = prompt.replace(/^ is /, ' are ').replace(/^ has /, ' have ');          // ("You are not affected", not "You is"; owner 2026-12-21)
   const promptB = el('b', '', prompt);
   if (promptIcon) { promptB.append(' '); promptB.append(promptIcon); }
   bar.append(who, promptB, ...extra);

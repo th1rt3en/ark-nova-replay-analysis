@@ -31,7 +31,10 @@ def irreversible(before: GameState, action: Action, after: GameState) -> str:
         i = action.args.get("index", -1)
         e = pending[i] if isinstance(i, int) and 0 <= i < len(pending) else {}
         if e.get("kind") == "reveal" and action.args.get("reveal"):
-            return "cards are revealed from the deck"                                  # (Hunter / Perception / Scuba Dive: the player learns the cards)
+            return "cards are revealed from the deck"
+        if e.get("kind") == "pilfer" and action.args.get("start"):
+            started = any(x.get("kind") == "pilfer" and x.get("started") for x in ((after.prompt.args.get("pending") or []) if after.prompt is not None else []))
+            return "the other player has to answer the Pilfering now" if started else ""          # (not hit: nothing is learned, it can be taken back)                                  # (Hunter / Perception / Scuba Dive: the player learns the cards)
         if e.get("kind") == "reveal" and e.get("revealed") and before.rng == after.rng:
             return ""                                                                  # (the choice among the revealed cards: nothing new is learned, it can be taken back)
         if e.get("kind") in SHOWN_CHOICES and action.args.get("reveal"):               # Adapt / Resistance, Horse Whisperer, Scavenging, Assertion: the move that shows the cards (effects.py `SHOWN_FIRST`)
@@ -59,7 +62,7 @@ def irreversible(before: GameState, action: Action, after: GameState) -> str:
     owner = before.checkpoint.get("seat", before.active_player)                    # (the player whose moves can be taken back: the turn's, or in a break the one whose income it is)
     if action.player != owner:
         return "it is the other player's choice"                                     # (the scoring card discard, a Pilfering: the player whose turn it is never takes it back)
-    if any(e.get("player") is not None and e.get("player") != owner for e in born):
+    if any(e.get("player") is not None and e.get("player") != owner and not (e.get("kind") == "pilfer" and before.config.confirm_turns) for e in born):          # (live play: a Pilfering waits for its own start move)
         return "the other player has to decide now"                                  # (the scoring card discard of both players, a Pilfering: a choice that is not the turn's player's to undo)
     return ""
 

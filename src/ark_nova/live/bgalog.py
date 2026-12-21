@@ -745,6 +745,14 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
             L.add(f"{who} gains {' and '.join(_gain_words(delta))} (continent marker)")
     elif kind == "hypnosis":
         L.quiet = True                                                      # (the extra action says it all: "X hypnotize Y and use ...")
+    elif kind == "pilfer" and a.get("start"):
+        victim = e.get("player")
+        vname = L.names[victim] if isinstance(victim, int) and 0 <= victim < len(L.names) else "the other player"
+        if any(x.get("kind") == "pilfer" and x.get("started") for x in ((new.prompt.args.get("pending") or []) if new.prompt is not None else [])):
+            L.add(f"{who} starts the Pilfering effect: {vname} must give 5 money or a card", None, f"You start the Pilfering effect: {vname} must give 5 money or a card",
+                  other=f"{who} starts the Pilfering effect: you must give 5 money or a card")
+        else:
+            L.add(f"{vname} is not affected by the Pilfering effect", None, f"{vname} is not affected by the Pilfering effect", other="You are not affected by the Pilfering effect")
     elif kind == "pilfer" and not a.get("nothing"):
         what = "5 money" if a.get("pay") else "1 card"
         paid = max(-delta["money"], 0)
