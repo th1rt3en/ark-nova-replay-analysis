@@ -301,9 +301,21 @@ export async function playConnect() {
     const ws = P.token ? new WebSocket(base + '/ws/' + P.id, ['arknova', 'seat.' + P.token]) : new WebSocket(base + '/ws/' + P.id);   // (the seat token as a subprotocol, never in the URL: security audit F7)
     P.socket = ws;
     let ping = null;
-    ws.onopen = () => { P.backoff = 1000; ping = setInterval(() => { try { ws.send('ping'); } catch (e) { /* closed */ } }, 25000); };
+    ws.onopen = () => {
+      P.backoff = 1000; ping = setInterval(() => { try { ws.send('ping'); } catch (e) { /* closed */ } }, 25000);
+      catchUp();                                                            // (what was pushed before the socket was open is asked once: a Resume of the clock in the second the page loaded was lost, p2612210001 02:45)
+    };
     ws.onmessage = (e) => { if (e.data === 'pong') return; try { playMessage(JSON.parse(e.data)); } catch (err) { /* not for us */ } };
     ws.onclose = () => { clearInterval(ping); if (P.status === 'playing' || P.status === 'waiting') setTimeout(open, P.backoff = Math.min(P.backoff * 2, 15000)); };
+  };
+  const catchUp = async () => {
+    if (P.status !== 'playing') return;
+    const r = await playApi('/state').catch(() => null);
+    if (r && r.ok && r.body.version > P.version) pushLive(r.body);
+    const sc = await playApi('/stopclock').catch(() => null);
+    if (sc && sc.ok && P.status === 'playing') setStop(sc.body, false);
+    const ab = await playApi('/abandon').catch(() => null);
+    if (ab && ab.ok && P.status === 'playing' && !(ab.body.status && ab.body.status !== P.status)) setAbandon(ab.body, false);
   };
   if (base) { open(); return; }
   P.poll = setInterval(async () => {                                      // (no socket server configured: ask every 2 seconds)
