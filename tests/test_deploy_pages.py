@@ -16,7 +16,7 @@ def _deploy():
 
 def test_production_shows_only_the_replay_and_the_import_page(tmp_path):
     d = _deploy()
-    assert d.ONLY_REPLAY and d.FORK_PUBLIC and d.PUBLIC_PAGES == {"observation-tower.html", "replay.html", "import.html", "site-stats.html", "online.html", "fork.html"} | d.PLAYGROUND_PAGES      # (fork on again: owner 2026-12-11)      # (the statistics page needs the admin secret)
+    assert d.ONLY_REPLAY and d.FORK_PUBLIC and d.PUBLIC_PAGES == {"observation-tower.html", "replay.html", "import.html", "site-stats.html", "online.html", "fork.html"} | d.PLAYGROUND_PAGES | d.TOURNAMENT_PAGES      # (fork on again: owner 2026-12-11)      # (the statistics page needs the admin secret)
     site = tmp_path / "site"
     for name in [p.relative_to(ROOT / "web").as_posix() for p in (ROOT / "web").rglob("*.html")]:
         (site / name).parent.mkdir(parents=True, exist_ok=True)
@@ -37,5 +37,7 @@ def test_production_shows_only_the_replay_and_the_import_page(tmp_path):
     assert "location.replace('/observation-tower'" in (site / "replay.html").read_text(encoding="utf-8")
     assert (site / "index.html").read_text(encoding="utf-8") == hidden
     assert "play.html" in d.PLAYGROUND_PAGES and "generate-960.html" in d.PLAYGROUND_PAGES               # (owner 2026-12-20: the accounts and the playground are open)
-    for name in ("park", "arcade", "library", "science-library", "tournament", "casting", "match", "reconstruction", "drawing-board", "admin"):          # (the park's short addresses and the other features stay hidden on production)
+    for name in ("tournament", "match", "casting", "admin"):                                        # (owner 2026-12-21: the tournaments, the casting and the admin pages are open)
+        assert (site / (name + ".html")).read_text(encoding="utf-8") != hidden, name
+    for name in ("park", "arcade", "library", "science-library", "reconstruction", "drawing-board"):          # (the park's short addresses and the other features stay hidden on production)
         assert (site / (name + ".html")).read_text(encoding="utf-8") == hidden, name

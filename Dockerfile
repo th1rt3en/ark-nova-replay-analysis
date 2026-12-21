@@ -1,6 +1,8 @@
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 WEB_DIR=/app/web
+# Two malloc arenas instead of 8 per core: with the replay builds of several threads glibc otherwise keeps far more memory than is in use (api/heavy.py, 2026-12-21).
+ENV MALLOC_ARENA_MAX=2
 WORKDIR /app
 
 COPY pyproject.toml ./

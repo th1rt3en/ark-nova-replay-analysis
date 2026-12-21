@@ -37,12 +37,16 @@ from ark_nova.replay import fork as forking
 from ark_nova.replay import fork_export, from_record
 from ark_nova.replay import preview as building_preview
 from ark_nova.replay import sandbox
-from ark_nova.replay.view import build_replay_view
+from ark_nova.api import heavy
+from ark_nova.replay.view import build_replay_view as _build_replay_view
+
 from ark_nova.storage.index import NotConfiguredIndex, TableIndex, TableRecord
 from ark_nova.storage.tableinfo import elo_changes_from_tableinfo, elos_after_from_tableinfo, elos_from_tableinfo, is_known_map, maps_from_tableinfo, marine_worlds_of, peaceful_of, same_map_of
 from ark_nova.storage.logs import ByteLru, CachedLogStore, LogNotFound, LogStore, NotConfiguredLogStore, default_cache_dir
 from ark_nova.storage.contributions import Contributions
 from ark_nova.storage.requests import request_log
+
+build_replay_view = heavy.gated(_build_replay_view)          # (every replay build of the server: at most heavy.SLOTS at a time, the memory given back after; api/heavy.py)
 
 ROOT = Path(__file__).resolve().parents[3]
 WEB_DIR = Path(os.environ.get("WEB_DIR") or ROOT / "web")       # the Docker image installs the package into site-packages, so it sets WEB_DIR

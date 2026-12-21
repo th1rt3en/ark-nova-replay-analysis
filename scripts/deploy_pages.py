@@ -83,7 +83,9 @@ FORK_OFF_STYLE = '<style>#fork, .forkbtn { opacity: .45; pointer-events: none; }
 # the sandbox, the mini games, the map editor and the library stay hidden. The pages of that way in: the playground and its lobby, the play page and the result page, the accounts.
 PLAYGROUND_PAGES = {"adventure-playground.html", "lobbies.html", "playground.html", "lobby.html", "play.html", "end.html", "generate-960.html", "profile.html", "ratings.html", "terms.html",
                     "match-history.html", "account-confirm.html", "account-reset.html", "account-settings.html", "account-welcome.html"}      # (lobbies.html / playground.html: old addresses that send to the playground)
-PUBLIC_PAGES = {"observation-tower.html", "replay.html", "import.html", "site-stats.html", "online.html"} | ({"fork.html"} if FORK_PUBLIC else set()) | PLAYGROUND_PAGES      # (fork.html: only while FORK_PUBLIC; site-stats.html: the site statistics, moved from stats.html on 2026-12-15 so that emufriends.pet/stats can redirect to the stats dashboard, owner 2026-12-01; it shows nothing without the admin secret, INTERNAL_SECRET; online.html sends there)
+# Owner 2026-12-21: the tournaments, the casting and the admin pages open on production too (DISABLED_FEATURES without "casting").
+TOURNAMENT_PAGES = {"tournament.html", "match.html", "casting.html", "admin.html"}
+PUBLIC_PAGES = {"observation-tower.html", "replay.html", "import.html", "site-stats.html", "online.html"} | ({"fork.html"} if FORK_PUBLIC else set()) | PLAYGROUND_PAGES | TOURNAMENT_PAGES      # (fork.html: only while FORK_PUBLIC; site-stats.html: the site statistics, moved from stats.html on 2026-12-15 so that emufriends.pet/stats can redirect to the stats dashboard, owner 2026-12-01; it shows nothing without the admin secret, INTERNAL_SECRET; online.html sends there)
 
 
 def only_replay(site: Path) -> None:
