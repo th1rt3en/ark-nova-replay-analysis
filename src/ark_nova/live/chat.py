@@ -7,6 +7,7 @@ characters, one sender writes at most one message every `MIN_GAP_MS`.
 The messages are kept by the `Chat` Durable Object of the Cloudflare Worker (`cloudflare/src/chat.ts`, one object per room, the last 300 messages, deleted a day after the last one);
 `HttpChat` reaches it with signed internal calls, `MemoryChat` is its twin in memory for tests and the dev server (keep the two the same). `ChatService` decides who may do what.
 """
+import hashlib
 import json
 import re
 import threading
@@ -14,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 
-from ark_nova.live.keeper import USER_AGENT, Forbidden, LiveError, sign
+from ark_nova.live.keeper import USER_AGENT, Forbidden, LiveError, NoSuchTable, sign
 from ark_nova import workerhttp
 
 MAX_TEXT = 500
@@ -43,7 +44,17 @@ class MemoryChat:
             box = self._rooms.setdefault(room, {"seq": 0, "messages": []})
             if op == "list":
                 since = int(args.get("since") or 0)
-                return {"messages": [m for m in box["messages"] if m["seq"] > since][:200], "last": box["seq"]}
+                return {"messages": [m for m in box["messages"] if m["seq"] > since][:200], "last": box["seq"], **({"ended": True} if box.get("seats") else {})}
+            if op == "seal":                                               # (the game of a table has ended: its seats can still write, `cloudflare/src/chat.ts` seal)
+                seats = box.setdefault("seats", {})
+                for i, s in enumerate((args.get("seats") or [])[:2]):
+                    if isinstance(s, dict) and isinstance(s.get("hash"), str) and s["hash"] and isinstance(s.get("name"), str):
+                        seats[i] = {"hash": s["hash"], "name": s["name"][:40]}
+                return {"ended": True}
+            if op == "who":
+                h = args.get("hash") if isinstance(args.get("hash"), str) else ""
+                seat = next((i for i, s in (box.get("seats") or {}).items() if h and s["hash"] == h), None)
+                return {"ended": bool(box.get("seats")), "seat": seat, "name": box["seats"][seat]["name"] if seat is not None else None}
             text = _CONTROL.sub(" ", str(args.get("text") or "")).strip()
             name = str(args.get("name") or "")[:40]
             if not text or len(text) > MAX_TEXT or not name or args.get("kind") not in ("player", "spectator", "admin"):
@@ -90,6 +101,9 @@ class ChatService:
     def __init__(self, live, lobbies, store=None):
         self.live, self.lobbies = live, lobbies
         self.store = store or MemoryChat()
+        hooks = getattr(live, "end_hooks", None)
+        if isinstance(hooks, list):
+            hooks.append(self.seal_table)                                  # (the room keeps the seats when the game ends: the chat goes on after the table is deleted)
         self.series_access = None                                          # (series id, account) -> {"name", "kind": player | admin} or raises: `MatchService.chat_access`
 
     @staticmethod
@@ -108,15 +122,36 @@ class ChatService:
             sk = self.live.skeleton(game_id, None)
         return sk, sk.get("seat")
 
+    def seal_table(self, game_id: str, kept: dict, status: str = "", state=None) -> None:
+        """An end hook of the live service (`LiveService.end_hooks`, run at every wrap-up, before the keeper deletes the table): the room keeps the two seats, the hash of
+        each seat token and its name, so the players can still write after the game ("gg") and anybody can still read it."""
+        seats = [{"hash": s.get("token_hash") or "", "name": s.get("name") or f"Player {i + 1}"} for i, s in enumerate((kept or {}).get("seats") or [])]
+        if seats:
+            self.store.call(game_id, "seal", seats=seats)
+    seal_table.needs_state = False                                         # (`LiveService._run_end_hooks` calls it without loading the final state)
+
     def read_table(self, game_id: str, since: int) -> dict:
-        self.live.lobby(game_id)                                           # (a table that is gone has no chat to read: NoSuchTable)
+        try:
+            self.live.lobby(game_id)                                       # (a table that is gone has no chat to read: NoSuchTable)
+        except NoSuchTable:
+            out = self.store.call(game_id, "list", since=since)
+            if not out.get("ended"):                                        # (unless its game ended: the room was sealed)
+                raise
+            return out
         return self.store.call(game_id, "list", since=since)
 
     def post_table(self, game_id: str, token: str | None, account, text) -> dict:
         text = self._clean(text)
-        sk, seat = self._seat(game_id, token)
+        try:
+            sk, seat = self._seat(game_id, token)
+            name = sk["players"][seat]["name"] if seat is not None else None
+        except NoSuchTable:                                                # the game has ended and the table is deleted: the sealed room knows the seats
+            info = self.store.call(game_id, "who", hash=hashlib.sha256((token or "").encode()).hexdigest() if token else "")
+            if not info.get("ended"):
+                raise
+            seat, name = info.get("seat"), info.get("name")
         if seat is not None:
-            who = {"sender": f"seat{seat}", "name": sk["players"][seat]["name"], "kind": "player", "seat": seat}
+            who = {"sender": f"seat{seat}", "name": name, "kind": "player", "seat": seat}
         elif account is not None:
             who = {"sender": f"acct{account.id}", "name": account.username, "kind": "spectator", "seat": None}
         else:

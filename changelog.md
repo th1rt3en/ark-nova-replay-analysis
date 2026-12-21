@@ -8239,3 +8239,9 @@ Owner 2026-12-19.
 
 ## 224. Live play: what was pushed before the socket opened is asked once
 - `play.js` `catchUp` (called by `ws.onopen`, also after a reconnect): `/state` (a newer version goes through `pushLive`), `/stopclock` (`setStop`, with the clock) and `/abandon` (`setAbandon`). A page that loaded in the second the other player resumed the clock missed the push and kept showing the clock stopped (p2612210001, 2026-12-21 02:45: its Resume two minutes later was refused with "the clock is not stopped").
+
+## 225. The table chat after the end of the game
+- The keeper deletes an ended table, so `/api/chat/tables/{id}` answered "No such game." to the players' "gg". Now the chat room is sealed at the wrap-up (`ChatService.seal_table`, an end hook that needs no final state): the Chat Durable Object keeps the two seats (the SHA-256 of each seat token and the name; ops `seal` / `who`, `cloudflare/src/chat.ts`, twin `MemoryChat`). A table that is gone: reading works when the room is sealed (`list` gives `ended: true`), a seat token writes as its player, a logged-in account as a spectator. The room lives at least a day after the end. Nothing changes in `web/js/chat.js`.
+
+## 226. Waza Small Animal Program and Mark Animals together
+- After only small animals, Waza's snap (small animals only) and the Mark of Mark Animals (any animal of the display) are open at once. `shared.js` greyed out every card that one of them could not use, so a big animal could not be marked. `takePickDim`: with a take and a card pick open together, a card stays lit when either can use it (a big animal to mark, a small one to snap).

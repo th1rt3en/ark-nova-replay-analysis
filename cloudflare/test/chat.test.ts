@@ -72,4 +72,14 @@ describe("the chat rooms", () => {
         expect(got.last).toBe(305);
         expect(got.messages[0].seq).toBe(6);                                                      // (seq 1-5 are gone, the list is capped at 200 per call)
     }, 60000);
+    it("keeps the seats of a table whose game has ended (seal) and says which seat a token hash is (who)", async () => {
+        const room = "p2612210077";
+        expect((await call(room, "who", { hash: "h0" })).body.result).toEqual({ ended: false, seat: null, name: null });
+        expect((await call(room, "list", {})).body.result.ended).toBeUndefined();
+        expect((await call(room, "seal", { seats: [{ hash: "h0", name: "Ann" }, { hash: "h1", name: "Bob" }] })).body.result).toEqual({ ended: true });
+        expect((await call(room, "who", { hash: "h1" })).body.result).toEqual({ ended: true, seat: 1, name: "Bob" });
+        expect((await call(room, "who", { hash: "nope" })).body.result).toEqual({ ended: true, seat: null, name: null });
+        expect((await call(room, "who", {})).body.result.seat).toBeNull();
+        expect((await call(room, "list", {})).body.result).toEqual({ messages: [], last: 0, ended: true });
+    });
 });

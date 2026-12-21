@@ -1049,12 +1049,20 @@ class LiveService:
     def _run_end_hooks(self, game_id: str, kept: dict, status: str) -> None:
         if not self.end_hooks:
             return
+        for hook in [h for h in self.end_hooks if not getattr(h, "needs_state", True)]:          # (a hook without the final state, the chat's seal: it runs even when the state cannot be read)
+            try:
+                hook(game_id, kept, status, None)
+            except Exception:                                # noqa: BLE001
+                log.exception("an end hook of %s failed", game_id)
+        hooks = [h for h in self.end_hooks if getattr(h, "needs_state", True)]
+        if not hooks:
+            return
         try:
             state = self._load(game_id, fresh=True).state
         except Exception:                                    # noqa: BLE001
             log.exception("the final state of %s could not be read for the end hooks", game_id)
             return
-        for hook in self.end_hooks:
+        for hook in hooks:
             try:
                 hook(game_id, kept, status, state)
             except Exception:                                # noqa: BLE001 (a hook that fails does not hold the wrap-up back; it runs again with the next try)

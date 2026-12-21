@@ -19,6 +19,7 @@ export class Chat extends DurableObject<Env> {
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, seat INTEGER, text TEXT NOT NULL)");
+        ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS seats (seat INTEGER PRIMARY KEY, hash TEXT NOT NULL, name TEXT NOT NULL)");      // (a table's room after the game: `seal`)
     }
 
     private now(): number { return Date.now() + this.clockOffset; }
@@ -27,8 +28,10 @@ export class Chat extends DurableObject<Env> {
     async fetch(request: Request): Promise<Response> {
         const op = new URL(request.url).pathname.replace(/^\//, "");
         const body = (await request.json<Record<string, any>>().catch(() => null)) ?? {};
-        if (request.method !== "POST" || (op !== "post" && op !== "list")) return Response.json({ error: { status: 404, code: "no_op", message: "no such operation" } }, { status: 404 });
+        if (request.method !== "POST" || !["post", "list", "seal", "who"].includes(op)) return Response.json({ error: { status: 404, code: "no_op", message: "no such operation" } }, { status: 404 });
         if (op === "list") return Response.json({ result: this.list(Number(body.since) || 0) });
+        if (op === "seal") return Response.json({ result: await this.seal(body.seats) });
+        if (op === "who") return Response.json({ result: this.who(typeof body.hash === "string" ? body.hash : "") });
         const text = typeof body.text === "string" ? body.text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim() : "";
         const name = typeof body.name === "string" ? body.name.slice(0, 40) : "";
         if (!text || text.length > MAX_TEXT || !name || !["player", "spectator", "admin"].includes(body.kind) || typeof body.sender !== "string")
@@ -45,10 +48,28 @@ export class Chat extends DurableObject<Env> {
         return Response.json({ result: { message: { seq, at: now, name, kind: body.kind, seat, text } } });
     }
 
-    private list(since: number): { messages: Message[]; last: number } {
+    private list(since: number): { messages: Message[]; last: number; ended?: true } {
         const rows = this.ctx.storage.sql.exec<Message>("SELECT seq, at, name, kind, seat, text FROM messages WHERE seq > ? ORDER BY seq LIMIT 200", since).toArray();
         const last = this.ctx.storage.sql.exec<{ m: number | null }>("SELECT MAX(seq) AS m FROM messages").one().m ?? 0;
-        return { messages: rows, last };
+        return { messages: rows, last, ...(this.sealed() ? { ended: true as const } : {}) };
+    }
+
+    // The game of a table's room has ended and the table is deleted: Cloud Run hands over the two seats (the hash of each seat token and the name) so the players can still
+    // write ("gg") with their seat token; the room lives at least a day from now. `who` answers which seat a token hash is.
+    private sealed(): boolean { return this.ctx.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM seats").one().n > 0; }
+    private async seal(seats: unknown): Promise<{ ended: true }> {
+        if (Array.isArray(seats))
+            seats.slice(0, 2).forEach((s: any, i: number) => {
+                if (s && typeof s.hash === "string" && s.hash && typeof s.name === "string")
+                    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO seats (seat, hash, name) VALUES (?, ?, ?)", i, s.hash, s.name.slice(0, 40));
+            });
+        const until = Date.now() + ROOM_TTL_MS, alarm = await this.ctx.storage.getAlarm();
+        if (alarm === null || alarm < until) await this.ctx.storage.setAlarm(until);
+        return { ended: true };
+    }
+    private who(hash: string): { ended: boolean; seat: number | null; name: string | null } {
+        const row = hash ? this.ctx.storage.sql.exec<{ seat: number; name: string }>("SELECT seat, name FROM seats WHERE hash = ?", hash).toArray()[0] : undefined;
+        return { ended: this.sealed(), seat: row ? row.seat : null, name: row ? row.name : null };
     }
 
     async alarm(): Promise<void> { await this.ctx.storage.deleteAll(); }

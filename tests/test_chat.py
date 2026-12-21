@@ -84,3 +84,26 @@ def test_a_lobby_chat_is_for_the_players_and_the_visitors_of_the_lobby():
     assert (visitor["name"], visitor["kind"], visitor["seat"]) == ("Carol", "spectator", None)
     assert [m["text"] for m in alice.get(url).json()["messages"]] == ["welcome", "thanks", "can I watch?"]
     assert alice.get("/api/chat/lobbies/L99999").status_code == 404
+
+
+def test_the_players_can_still_write_after_the_game_has_ended_and_the_table_is_gone():
+    """The keeper deletes an ended table (wrap-up); the room was sealed with the two seats before, so "gg" still goes in with the seat token (p2612210001, 2026-12-21)."""
+    import pytest
+    from ark_nova.live.keeper import NoSuchTable
+    w = World()
+    gid, tokens = _table(w)
+    anon = w.browser()
+    assert anon.post(f"/api/chat/tables/{gid}", headers={"X-Seat-Token": tokens[0]}, json={"text": "good luck"}).status_code == 200
+    assert w.browser().post(f"/api/games/{gid}/concede", headers={"X-Seat-Token": tokens[1]}, json={}).status_code == 200
+    with pytest.raises(NoSuchTable):
+        w.keeper.state(gid)                                                                         # (the table is gone)
+    bob = w.browser().post(f"/api/chat/tables/{gid}", headers={"X-Seat-Token": tokens[1]}, json={"text": "gg"})
+    assert bob.status_code == 200, bob.text
+    assert (bob.json()["message"]["name"], bob.json()["message"]["seat"], bob.json()["message"]["kind"]) == ("Bob", 1, "player")
+    got = anon.get(f"/api/chat/tables/{gid}").json()
+    assert [m["text"] for m in got["messages"]] == ["good luck", "gg"] and got["ended"] is True
+    assert anon.post(f"/api/chat/tables/{gid}", json={"text": "who am i"}).status_code == 401                # (no seat, not logged in)
+    msg = w.browser("Carol").post(f"/api/chat/tables/{gid}", json={"text": "well played"}).json()["message"]
+    assert (msg["name"], msg["kind"]) == ("Carol", "spectator")
+    assert anon.get("/api/chat/tables/p2612299999").status_code == 404                             # (a table that never existed: no room to read)
+    assert anon.post("/api/chat/tables/p2612299999", headers={"X-Seat-Token": tokens[0]}, json={"text": "x"}).status_code == 404
