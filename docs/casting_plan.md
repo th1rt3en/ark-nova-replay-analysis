@@ -415,6 +415,9 @@ views to everyone, as a BGA replay does, follows the existing replay rules; noth
 sessions end with the table (the object deletes itself after the archive). `cast_audit` and the registrations stay in
 D1. The rating change shows on `end.html` as for any rated game.
 
+## 8b. Casting any table (owner 2026-12-21)
+A caster may also cast a running game that is not a tournament game, with the players' consent instead of a registration and a passphrase. The caster asks (`POST /api/cast/{game}/request`: login, caster role, not seated, the game playing and not a tournament game, at most `CAST_TABLE_MAX` = 4 per table, a declined request waits `CAST_RETRY_MS` = 10 min); both seats answer (`POST /api/games/{game}/casters/{account}/accept|decline`, seat token; `GET /api/games/{game}/casters` lists the open and accepted requests, seats only); when both accepted, `POST /api/cast/{game}/open` gives the cast session and ticket (`CastService._allowed` lets a table grant through, `LiveService.cast_granted`; `unlock` refuses it: no passphrase). The grant lasts as long as the game is being played; either player ends it (`.../end`, the caster's sockets close at once and the session's ticket refresh fails). Requests live in the keeper's config `cast_requests` (account -> name, at, answers, status pending / accepted / declined / ended); changes are pushed as `{type: "castreq"}` without names. Every request / open is in `cast_audit`. No shared cursor outside tournament games. Tests `tests/test_cast_tables.py`.
+
 ## 9. Production
 
 Live games and accounts are off on production today (`DISABLED_FEATURES` has `live accounts`), so casting works on

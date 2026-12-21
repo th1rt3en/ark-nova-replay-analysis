@@ -19,7 +19,7 @@ import { chatWindow } from './chatwin.js';
 import { expandLagoonDeal, personStep } from './lagoon-deal.js';
 import { expandMapReveal, mapRevealLabels } from './map-reveal.js';
 import { showEngineEnd } from './endshow.js';
-import { castBoot, castersPushed } from './cast.js';
+import { castBoot, castersPushed, castRequestsPushed } from './cast.js';
 import { autoFlag, initLive, setAbandon, setStop, updateLive } from './livecontrols.js';
 import { drained, enqueue, flushOnLeave, localOn, localReady, pending, predict, startEngine } from './localplay.js';
 
@@ -282,6 +282,7 @@ function playMessage(m) {
   else if (m.type === 'state') pushLive(m);
   else if (m.type === 'lobby') { (m.names || []).forEach((n, i) => { if (n) S.replay.players[i].name = n; }); if (m.status) P.status = m.status; playHeadline(); render(); if (P.status === 'playing') onStarted(); refreshElos(); }
   else if (m.type === 'status') { P.status = m.status; render(); playEndCheck(); if (P.status === 'playing') onStarted(); }
+  else if (m.type === 'castreq') castRequestsPushed();                  // (a caster asks to cast this table / an answer: cast.js)
   else if (m.type === 'casters') castersPushed(m.names, m.watch);                  // (a tournament game: who is in the caster view now, cast.js)
 }
 // The Elo of each seat with an account (shown in the zoo tabs as "name (elo)"): in the skeleton, and from the lobby view when a player joins later (the pushed lobby message has only the names).

@@ -147,7 +147,9 @@ class CastService:
         if not self.m.roles.has(acc, "caster"):
             return "role", None, None
         g = self._game(game_id)
-        if g is None:
+        if g is None:                                                      # not a tournament game being played: both seats may have let this caster in (casting any table)
+            if self.m.live is not None and isinstance(game_id, str) and game_id and self.m.live.cast_granted(game_id, acc.id):
+                return None, None, None
             return "game", None, None
         cfg, match = g
         reg = self._registration(acc, match)
@@ -158,9 +160,46 @@ class CastService:
         return None, reg, match
 
     def status(self, acc, game_id) -> dict:
-        """Whether the spectator page shows the Caster mode button (only to an account that would pass every check before the passphrase)."""
+        """Whether the spectator page shows the Caster mode button (only to an account that would pass every check before the passphrase), and for a caster on a
+        table that is not a tournament game, the state of its request to the players (`table`: none / pending / accepted / declined / ended, can_request)."""
+        why, reg, match = self._allowed(acc, game_id)
+        out = {"can_unlock": why is None and reg is not None, "passphrase_shown": bool(reg and reg.get("pass_hash")) if why is None else False}
+        if acc is not None and self.m.roles.has(acc, "caster") and match is None and self.m.live is not None and isinstance(game_id, str) and game_id:
+            t = self.m.live.cast_table_status(game_id, acc.id)
+            if t["playing"]:
+                out["table"] = {"status": t["status"], "answers": t["answers"], "can_request": t["can_request"], "can_open": why is None and reg is None}
+        return out
+
+    # ---- casting any table (owner 2026-12-21): the players accept, then the caster view opens at once ---------------------------------------
+    def table_request(self, acc, game_id) -> dict:
+        if acc is None:
+            raise TournamentError(401, "login_needed", "Log in first.")
+        if not self.m.roles.has(acc, "caster"):
+            raise FORBIDDEN
+        if self.m.live is None or not isinstance(game_id, str) or not game_id:
+            raise FORBIDDEN
+        from ark_nova.live.service import CastRefused, NoSuchTable
+        try:
+            out = self.m.live.cast_request(game_id, acc.id, acc.username)
+        except CastRefused as e:
+            raise TournamentError(e.status or 409, "cast", str(e)) from None
+        except NoSuchTable:
+            raise TournamentError(404, "no_game", "No such game.") from None
+        self._audit(acc, game_id, "", "request", out.get("status", ""))
+        return {"status": out.get("status")}
+
+    def table_open(self, acc, game_id, addr: str) -> dict:
+        """Both players have accepted: a cast session and a ticket, as `unlock` gives them after the passphrase."""
+        ah = self.addr_hash(addr)
         why, reg, _ = self._allowed(acc, game_id)
-        return {"can_unlock": why is None, "passphrase_shown": bool(reg and reg.get("pass_hash")) if why is None else False}
+        if why is not None or reg is not None:
+            self._audit(acc, str(game_id), ah, "fail", why or "tournament")
+            raise FORBIDDEN
+        token = secrets.token_urlsafe(32)
+        self.store.add_session(hashlib.sha256(token.encode()).hexdigest(), acc.id, game_id, "table", self._now().isoformat())
+        self._audit(acc, game_id, ah, "ok", "table")
+        ticket, exp = make_cast_ticket(self.secret, acc.id, acc.username, game_id, self.m.clock())
+        return {"session": token, "ticket": ticket, "expires": exp}
 
     # ---- Show / Regenerate -------------------------------------------------------------------------------------------------------------------
     def _started(self, reg: dict) -> bool:
@@ -210,6 +249,8 @@ class CastService:
         if self.store.count(since, "fail", addr_hash=ah) >= ADDR_FAILS or self.store.count(since, "fail", game_id=str(game_id)) >= GAME_FAILS:
             raise TournamentError(429, "busy", "Too many attempts: wait a few minutes.")
         why, reg, match = self._allowed(acc, game_id)
+        if why is None and reg is None:                                    # (a table the players let this caster into: no passphrase, `table_open`)
+            why = "table"
         if why is not None:
             self._audit(acc, str(game_id), ah, "fail", why)
             raise FORBIDDEN

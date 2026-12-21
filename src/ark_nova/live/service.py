@@ -40,6 +40,8 @@ from ark_nova.replay.view import PICTURE_OF, map_view, view_memo
 
 SNAPSHOT_EVERY = 25
 CONCEDE_MIN_POINTS = int(os.environ.get("CONCEDE_MIN_POINTS", "40"))          # a player may concede only once the opponent has this many points (owner 2026-12-20; 0 = always, the test suite sets it)
+CAST_TABLE_MAX = 4                                                             # casters let into one table at once
+CAST_RETRY_MS = 600_000                                                        # a caster whose request was declined may ask again after this long
 STOP_IDLE_MS = 120_000                                                         # the player who waits may stop the clock alone when the other has not moved for this long
 ABANDON_COOLDOWN = int(os.environ.get("ABANDON_COOLDOWN_SECONDS", "600"))      # after a rejected proposal to abandon the proposer waits this long (10 minutes)
 log = logging.getLogger(__name__)
@@ -66,6 +68,10 @@ class NotYourSeat(Forbidden):
 
 class AbandonRefused(LiveError):
     """A proposal to abandon that cannot be made or answered now (the cooldown after a rejection, nothing to answer, a game that is not running)."""
+
+
+class CastRefused(LiveError):
+    """A request to cast a table that cannot be made or answered now (not running, a tournament game, a seated account, the cap, the wait after a refusal)."""
 
 
 class EngineStopped(LiveError):
@@ -183,6 +189,7 @@ class LiveService:
         self.registry, self.archive = registry, archive            # (None: the registry rows stay in the table's keeper; nothing is exported or deleted)
         self._cache: OrderedDict[str, Cached] = OrderedDict()
         self._lock = threading.Lock()
+        self._cast_lock = threading.Lock()                                  # (the two seats answer a cast request at once: one config write at a time)
         self._replays: dict = {}                                    # gcs path -> the replay built from that record (a record never changes)
         self._stat_cache: dict = {}                                 # gcs path -> the statistics of that record
         self._wrap_tried: dict = {}                                 # game id -> when a failed wrap-up was last tried again (see `_retry_wrap_up`)
@@ -789,6 +796,105 @@ class LiveService:
         a["proposal"] = None
         a["cooldown"][str(prop["by"])] = int(time.time() * 1000) + ABANDON_COOLDOWN * 1000
         return {"status": "playing", **self._abandon_store(game_id, a)}
+
+    # ---- casting any table (owner 2026-12-21) ---------------------------------------------------------------------------------------------
+    # An account with the caster role asks to cast a running table that is not a tournament game; both seats are asked (pushed {type: "castreq"}) and must accept, then the
+    # caster opens the caster view at once (no passphrase: `tournaments/cast.py` `table_open`). Either seat can end it at any time (the caster's sockets close). The requests
+    # live in the keeper's config (`cast_requests`: account id -> {name, at, answers [seat 0, seat 1] (None / True / False), status pending / accepted / declined / ended}).
+    def _cast_store(self, game_id: str, reqs: dict) -> list:
+        self.keeper.update_config(game_id, {"cast_requests": reqs})
+        view = self.cast_requests_view(reqs)
+        try:
+            self.keeper.notify(game_id, {"type": "castreq"})               # (goes to every socket, spectators too: no names; a seat page reads the list, the caster's page its status)
+        except Exception:                                                   # noqa: BLE001 (the pages also read the list when they load)
+            log.exception("the cast request push of %s failed", game_id)
+        return view
+
+    @staticmethod
+    def cast_requests_view(reqs: dict) -> list:
+        return [{"account": a, "name": r.get("name"), "at": r.get("at"), "status": r.get("status"), "answers": list(r.get("answers") or [None, None])}
+                for a, r in sorted((reqs or {}).items(), key=lambda kv: kv[1].get("at") or 0) if r.get("status") in ("pending", "accepted")]
+
+    def cast_request(self, game_id: str, account_id: str, name: str) -> dict:
+        with self._cast_lock:
+            s = self.keeper.state(game_id)
+            cfg = s["config"]
+            if s["status"] != "playing":
+                raise CastRefused("only a game that is being played can be cast", 409)
+            if cfg.get("tournament"):
+                raise CastRefused("a tournament game is cast with a registration on the casting page", 409)
+            if account_id in (cfg.get("account_0"), cfg.get("account_1")):
+                raise CastRefused("you play in this game", 403)
+            reqs = dict(cfg.get("cast_requests") or {})
+            mine = reqs.get(account_id)
+            if mine and mine.get("status") in ("pending", "accepted"):
+                return {"status": mine["status"], "requests": self.cast_requests_view(reqs)}
+            now = int(time.time() * 1000)
+            if mine and mine.get("status") == "declined" and now - int(mine.get("decided_at") or 0) < CAST_RETRY_MS:
+                raise CastRefused(f"the players declined: you can ask again in {-(-(CAST_RETRY_MS - now + int(mine.get('decided_at') or 0)) // 60000)} minute(s)", 429)
+            if sum(1 for r in reqs.values() if r.get("status") == "accepted") >= CAST_TABLE_MAX:
+                raise CastRefused(f"this game has {CAST_TABLE_MAX} casters already", 409)
+            reqs[account_id] = {"name": str(name or "")[:40], "at": now, "answers": [None, None], "status": "pending"}
+            return {"status": "pending", "requests": self._cast_store(game_id, reqs)}
+
+    def cast_requests(self, game_id: str, token: str | None) -> dict:
+        """The open requests and the casters let in, for the page of a seat (spectators are not told who casts)."""
+        self._seat_of(self._load(game_id), token)
+        s = self.keeper.state(game_id)
+        return {"requests": self.cast_requests_view(s["config"].get("cast_requests") or {})}
+
+    def cast_answer(self, game_id: str, token: str, account_id: str, accept: bool) -> dict:
+        with self._cast_lock:
+            c = self._load(game_id, fresh=True)
+            seat = self._seat_of(c, token)
+            reqs = dict(self.keeper.state(game_id)["config"].get("cast_requests") or {})
+            r = reqs.get(account_id)
+            if not r or r.get("status") != "pending":
+                raise CastRefused("that request is not open", 409)
+            r = {**r, "answers": list(r.get("answers") or [None, None])}
+            r["answers"][seat] = bool(accept)
+            if not accept:
+                r.update(status="declined", decided_at=int(time.time() * 1000))
+            elif all(x is True for x in r["answers"]):
+                r.update(status="accepted", decided_at=int(time.time() * 1000))
+            reqs[account_id] = r
+            return {"status": r["status"], "requests": self._cast_store(game_id, reqs)}
+
+    def cast_end(self, game_id: str, token: str, account_id: str) -> dict:
+        """A seat takes the caster view back (or withdraws its yes to an open request): the caster's sockets close."""
+        with self._cast_lock:
+            c = self._load(game_id, fresh=True)
+            self._seat_of(c, token)
+            reqs = dict(self.keeper.state(game_id)["config"].get("cast_requests") or {})
+            r = reqs.get(account_id)
+            if not r or r.get("status") not in ("pending", "accepted"):
+                raise CastRefused("that caster is not in this game", 409)
+            reqs[account_id] = {**r, "status": "ended", "decided_at": int(time.time() * 1000)}
+            view = self._cast_store(game_id, reqs)
+        try:
+            self.cast_revoke(game_id, account_id)
+        except Exception:                                                   # noqa: BLE001 (the caster's ticket refresh fails anyway, within 10 minutes)
+            log.exception("closing the caster sockets of %s failed", game_id)
+        return {"status": "ended", "requests": view}
+
+    def cast_table_status(self, game_id: str, account_id: str) -> dict:
+        """What a caster may do on a table that is not a tournament game: {status: none / pending / accepted / declined / ended, can_request, seated, playing}."""
+        try:
+            s = self.keeper.state(game_id)
+        except NoSuchTable:
+            return {"status": "none", "can_request": False, "seated": False, "playing": False}
+        cfg = s["config"]
+        seated = account_id in (cfg.get("account_0"), cfg.get("account_1"))
+        r = (cfg.get("cast_requests") or {}).get(account_id) or {}
+        status = r.get("status") or "none"
+        playing = s["status"] == "playing" and not cfg.get("tournament")
+        return {"status": status, "answers": list(r.get("answers") or [None, None]) if r else None, "seated": seated, "playing": playing,
+                "can_request": playing and not seated and status not in ("pending", "accepted")}
+
+    def cast_granted(self, game_id: str, account_id: str) -> bool:
+        """Both seats have let this account into the caster view of this running table (and it does not play in it)."""
+        st = self.cast_table_status(game_id, account_id)
+        return st["playing"] and not st["seated"] and st["status"] == "accepted"
 
     # ---- stopping the clock (owner 2026-12-20) --------------------------------------------------------------------------------------------
     # Both players type STOP and confirm: then no clock runs until either of them resumes (the moves are not refused). A player who waits while the other has not moved for

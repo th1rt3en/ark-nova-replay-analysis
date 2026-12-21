@@ -7,7 +7,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ark_nova.live import bundle
 from ark_nova.live.keeper import AlreadyExists, Forbidden, LiveError, NoSuchTable, StaleVersion, TableEnded
-from ark_nova.live.service import AbandonRefused, EngineStopped, GameCancelled, IllegalMove, LiveService, NotReplayable, NotStarted, Paused, RatedRefused
+from ark_nova.live.service import AbandonRefused, CastRefused, EngineStopped, GameCancelled, IllegalMove, LiveService, NotReplayable, NotStarted, Paused, RatedRefused
 
 MAX_BODY = 20_000
 GAME_ID = r"^(E\d{1,9}|p\d{10,})$"
@@ -41,6 +41,8 @@ def _map(e: Exception) -> JSONResponse:
         if e.status == 413:                                       # (the body was too large: that is not an illegal move)
             return _error(413, "too_large", str(e))
         return _error(422, "illegal", str(e))                    # (other statuses some refusals carry, e.g. 409, stay 422: the play page reads a 409 as "another move got in first")
+    if isinstance(e, CastRefused):
+        return _error(e.status or 409, "cast", str(e))
     if isinstance(e, AbandonRefused):
         return _error(e.status or 409, "abandon", str(e), **e.body)
     if isinstance(e, EngineStopped):
@@ -265,6 +267,26 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
                 return await run(getattr(service, fn_name), game_id, token_of(request, body) or "")
             return handler
         app.post("/api/games/{game_id}/stopclock/" + _name)(_make(_fn))
+
+    # ---- the casters a seat lets in (casting any table, owner 2026-12-21; the caster's side: /api/cast/{id}/request and /open, api/tournaments.py)
+    @app.get("/api/games/{game_id}/casters")
+    async def cast_requests(game_id: str, request: Request):
+        return game_or_404(game_id) or await run(service.cast_requests, game_id, token_of(request))
+
+    @app.post("/api/games/{game_id}/casters/{account_id}/{what}")
+    async def cast_answer(game_id: str, account_id: str, what: str, request: Request):
+        if (bad := game_or_404(game_id)):
+            return bad
+        if what not in ("accept", "decline", "end") or not 0 < len(account_id) <= 40:
+            return _error(404, "no_route", "No such route.")
+        try:
+            body = await body_of(request)
+        except LiveError as e:
+            return _map(e)
+        token = token_of(request, body) or ""
+        if what == "end":
+            return await run(service.cast_end, game_id, token, account_id)
+        return await run(service.cast_answer, game_id, token, account_id, what == "accept")
 
     @app.post("/api/games/{game_id}/concede")
     async def concede(game_id: str, request: Request):

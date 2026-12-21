@@ -233,7 +233,9 @@ function renderGames(games) {                                                   
   const elo = (g) => (g.elo == null ? '' : ' · Elo ' + g.elo);
   $('games').replaceChildren(...games.map((g) => {
     const what = [g.mode_label, g.marine_worlds ? 'Marine Worlds' : 'Base game', g.rated ? 'Rated' : 'Friendly'].join(' · ') + elo(g);
-    return el('div', { className: 'tr' }, avatar(g.players[0] || '?'), el('div', {}, el('div', { className: 'who' }, g.players.join(' vs ')), el('div', { className: 'what' }, what)), el('span'),
+    const cast = !g.mine && account && Array.isArray(account.roles) && account.roles.includes('caster')        // (a caster asks both players to let them in: cast.js, `?castreq=1`)
+      ? el('a', { href: '/play.html?game=' + encodeURIComponent(g.game_id) + '&castreq=1', className: 'btn', title: 'Both players are asked; the caster view opens once both accept' }, 'Request to cast') : el('span');
+    return el('div', { className: 'tr' }, avatar(g.players[0] || '?'), el('div', {}, el('div', { className: 'who' }, g.players.join(' vs ')), el('div', { className: 'what' }, what)), cast,
       el('a', { href: '/play.html?game=' + encodeURIComponent(g.game_id), className: 'btn' }, g.mine ? 'Your game' : 'Spectate'));
   }));
 }

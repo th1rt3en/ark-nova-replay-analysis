@@ -366,6 +366,17 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
         acc = await who(request)
         return JSONResponse(await run_in_threadpool(cast.unlock, acc, game_id, body.get("passphrase"), client_key(request)), headers=NO_STORE)
 
+    @app.post("/api/cast/{game_id}/request")
+    async def cast_table_request(request: Request, game_id: str):             # (casting any table: both seats are asked, api/live.py `/api/games/{id}/casters/...`)
+        await json_body(request, allowed_origins)
+        return JSONResponse(await run_in_threadpool(cast.table_request, await who(request), game_id), headers=NO_STORE)
+
+    @app.post("/api/cast/{game_id}/open")
+    async def cast_table_open(request: Request, game_id: str):
+        await json_body(request, allowed_origins)
+        acc = await who(request)
+        return JSONResponse(await run_in_threadpool(cast.table_open, acc, game_id, client_key(request)), headers=NO_STORE)
+
     @app.post("/api/cast/{game_id}/ticket")
     async def cast_ticket(request: Request, game_id: str):
         await json_body(request, allowed_origins)

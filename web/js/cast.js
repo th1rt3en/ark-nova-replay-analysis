@@ -18,6 +18,7 @@ import { stageBreaks } from './break-stages.js';
 import { cardName } from './cards.js';
 import { buildMoveList, go } from './playback.js';
 import { settingsChip } from './settings.js';
+import { closeWin, confirmWin } from './livewin.js';
 
 const C = S.cast, P = S.play;
 const RENEW_MS = 8 * 60 * 1000;                                              // (a cast ticket lasts 10 minutes)
@@ -349,10 +350,86 @@ function drawBar() {
     cur.append(settingsChip('cursor'), el('span', 'setlabel', "Player's cursor"), sw);
     const out = button('Leave caster view', () => leave(''));
     out.style.marginLeft = 'auto';
-    rows.push(cur, row('cast', 'Sides: the eyes by the names', out));
+    if (P.tournament) rows.push(cur);                                       // (the players' cursors are shared only in a tournament game)
+    rows.push(row('cast', 'Sides: the eyes by the names', out));
   }
+  if (!P.tournament) rows.push(...tableRows());
   box.replaceChildren(...rows);
   box.hidden = !rows.length;
+}
+
+// ---- casting any table (owner 2026-12-21; docs/casting_plan.md 9): a caster asks from the spectator page (or the Playground list's link, `?castreq=1`), both seats
+// are asked in a popup, and once both have accepted the caster's page opens the caster view at once (POST /api/cast/<id>/open, no passphrase). Either player ends it in the
+// Control tab of the settings. The requests travel as {type: "castreq", requests} pushes to every socket and GET /api/games/<id>/casters for a seat page that loads.
+const T = { status: null, reqs: [], poll: null, asked: new Set() };
+const seatHeaders = () => ({ 'Content-Type': 'application/json', 'X-Seat-Token': P.token || '' });
+
+async function tableStatus() {
+  const r = await api('/status').catch(() => null);
+  const t = r && r.ok ? r.body.table : null;
+  T.status = t || null;
+  if (t && t.status === 'accepted' && t.can_open && !C.on) {
+    const o = await api('/open', 'POST', {}, null).catch(() => null);
+    if (o && o.ok && (await enter(o.body.session))) { stopPoll(); return; }
+  }
+  if (t && t.status === 'pending') startPoll(); else stopPoll();
+  drawBar();
+}
+function startPoll() { if (!T.poll) T.poll = setInterval(tableStatus, 4000); }
+function stopPoll() { clearInterval(T.poll); T.poll = null; }
+
+async function requestCast() {
+  const r = await api('/request', 'POST', {}, null).catch(() => null);
+  if (r && !r.ok) alert(r.body.message || 'The request was refused.');
+  await tableStatus();
+}
+
+async function answer(acc, what) {
+  const r = await fetch('/api/games/' + encodeURIComponent(P.id) + '/casters/' + encodeURIComponent(acc) + '/' + what, { method: 'POST', headers: seatHeaders(), body: '{}', cache: 'no-store' }).catch(() => null);
+  if (r && r.ok) { const b = await r.json().catch(() => null); if (b && Array.isArray(b.requests)) castRequests(b.requests); }
+}
+
+// A seat page: the requests now (pushed or read). A popup for each one this seat has not answered; a popup whose request was answered elsewhere closes.
+async function readRequests() {
+  const r = await fetch('/api/games/' + encodeURIComponent(P.id) + '/casters', { headers: seatHeaders(), cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  if (r) castRequests(r.requests);
+}
+function castRequests(list) {
+  T.reqs = Array.isArray(list) ? list.filter((q) => q && typeof q.account === 'string') : [];
+  const open = new Set();
+  for (const q of T.reqs) {
+    if (q.status !== 'pending' || q.answers[P.seat] !== null) continue;
+    open.add(q.account);
+    if (T.asked.has(q.account)) continue;
+    T.asked.add(q.account);
+    confirmWin('castreq-' + q.account, (q.name || 'A caster') + ' asks to cast this game', 'Accept',
+      { text: 'A caster sees both hands and every hidden card, live, until the end of the game. Both players must accept; either of you can end it at any time in the settings (Control).', no: 'Decline' })
+      .then((yes) => { T.asked.delete(q.account); if (T.reqs.some((x) => x.account === q.account && x.status === 'pending' && x.answers[P.seat] === null)) answer(q.account, yes ? 'accept' : 'decline'); });
+  }
+  for (const acc of [...T.asked]) if (!open.has(acc)) { T.asked.delete(acc); closeWin('castreq-' + acc); }
+  drawBar();
+}
+
+function tableRows() {
+  const rows = [];
+  if (P.seat !== null) {
+    for (const q of T.reqs) {
+      if (q.status === 'accepted') {
+        const end = button('End', () => answer(q.account, 'end'));
+        end.style.marginLeft = 'auto';
+        rows.push(row('cast', 'Caster: ' + (q.name || q.account), end));
+      } else rows.push(row('cast', 'Caster: ' + (q.name || q.account), value(q.answers[P.seat] === true ? 'Waiting for your opponent' : 'Asked')));
+    }
+    return rows;
+  }
+  const t = T.status;
+  if (!t || C.on) return rows;
+  if (t.status === 'pending') rows.push(row('cast', 'Caster view', value('Waiting for the players (' + t.answers.filter((a) => a === true).length + '/2 accepted)')));
+  else if (t.can_request) {
+    if (t.status === 'declined') rows.push(row('cast', 'Caster view', value('A player declined')));
+    rows.push(row('cast', 'Caster view', button('Request to cast', requestCast)));
+  }
+  return rows;
 }
 
 // The play page calls this once it has booted: a seat only learns who casts (pushed `casters`), a spectator may be a caster.
@@ -363,6 +440,7 @@ export async function castBoot() {
   P.tieToSecond = !!(lobby && lobby.tie_to_second);                         // (the tournament's true-tie policy: the second player's win, or a draw)
   if (P.seat !== null) {
     if (P.tournament) startSending();
+    else await readRequests();
     drawBar();
     return;
   }
@@ -371,7 +449,24 @@ export async function castBoot() {
   if (stored && (await enter(stored))) return;
   const r = await api('/status').catch(() => null);
   C.can = !!(r && r.ok && r.body.can_unlock);
+  T.status = (r && r.ok && r.body.table) || null;
+  if (T.status && T.status.status === 'accepted' && T.status.can_open) { await tableStatus(); if (C.on) return; }
+  if (T.status && T.status.status === 'pending') startPoll();
+  let ask = false;
+  try { ask = new URLSearchParams(location.search).get('castreq') === '1'; } catch (e) { /* none */ }
+  if (ask && T.status && T.status.can_request && ['none', 'ended'].includes(T.status.status)) {
+    try { const u = new URL(location.href); u.searchParams.delete('castreq'); history.replaceState(history.state, '', u); } catch (e) { /* keep it */ }
+    await requestCast();
+    return;
+  }
   drawBar();
+}
+
+// A request or an answer changed (pushed {type: "castreq"} without names): a seat reads the list, a caster who asked reads its status.
+export function castRequestsPushed() {
+  if (P.tournament || C.on) return;
+  if (P.seat !== null) readRequests();
+  else if (T.status) tableStatus();
 }
 
 export function castersPushed(names, watch) { setCasters(names, watch); }
