@@ -94,6 +94,18 @@ def test_email_links_never_point_to_a_site_named_only_by_the_host_header():
     assert svc.mailer.last().link.startswith("https://emufriends.pet/")
 
 
+def test_a_forwarded_host_cannot_point_a_reset_link_to_another_site():
+    c, svc = client()
+    svc.public_url = "https://emufriends.pet"
+    signup(c, "Alice")
+    evil = {"Origin": "https://evil.example", "X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "https"}
+    r = TestClient(c.app).post("/api/auth/forgot", json={"username": "alice"}, headers=evil)
+    assert r.status_code == 403                                                            # not the site: refused before any email
+    r = TestClient(c.app).post("/api/auth/forgot", json={"username": "alice"}, headers={"X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "https"})
+    assert r.status_code == 200                                                            # no Origin (not a browser): the email goes out...
+    assert svc.mailer.last("alice@example.test").link.startswith("https://emufriends.pet/account-reset#token=")   # ...with a link to the site
+
+
 def test_forgot_and_reset_over_http():
     c, svc = client()
     signup(c, "Alice")

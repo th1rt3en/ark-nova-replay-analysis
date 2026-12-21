@@ -1,8 +1,9 @@
 """The routes of the accounts (docs/accounts_plan.md "API and pages", docs/email_sso_plan.md): `/api/auth/*`. They only translate HTTP to `AccountService` and `oidc.py`.
 
 The session is a cookie (`ark_session`, HttpOnly, SameSite=Lax, 30 days); the site and the API share an origin through the Pages proxy, so the browser sends it by itself.
-The links in the emails and Google's redirect address are on the site the player is on: the request's Origin when it is one of ALLOWED_ORIGINS (or the request's own host),
-else PUBLIC_URL. A Host header alone is never trusted for them.
+The links in the emails are on the site the player is on: the request's Origin when it is one of ALLOWED_ORIGINS, else PUBLIC_URL (else the first of ALLOWED_ORIGINS;
+the request's own host only for a local server). X-Forwarded-Host is never read: anybody can send it to Cloud Run's own address, and a reset link that points to
+another site hands that site the token.
 """
 import json
 import re
@@ -34,7 +35,7 @@ def client_ip(request: Request) -> str:
 
 
 def own_origin(request: Request) -> str:
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    host = request.headers.get("host") or ""
     scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
     return f"{scheme}://{host}" if host else ""
 
@@ -44,16 +45,22 @@ def same_origin(request: Request, allowed: list[str]) -> bool:
     origin = request.headers.get("origin")
     if not origin:
         return True
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    host = request.headers.get("host") or ""
     return urlsplit(origin).netloc == host or origin.rstrip("/") in allowed
 
 
 def site_of(request: Request, allowed: list[str], fallback: str) -> str:
-    """The site address for the links of an email: the page's own site when it is a known one."""
+    """The site address for the links of an email: the page's own site when it is a configured one. Never a site that only the request's headers name
+    (Host, X-Forwarded-Host): the token in the link would go to it. The request's own host counts only for a server on this machine (the dev server)."""
     origin = (request.headers.get("origin") or "").rstrip("/")
-    if origin and (origin in allowed or origin == own_origin(request)):
+    if origin and origin in allowed:
         return origin
-    return fallback or own_origin(request)
+    if fallback:
+        return fallback
+    own = own_origin(request)
+    if own and urlsplit(own).hostname in ("localhost", "127.0.0.1", "::1", "testserver"):
+        return own
+    return allowed[0] if allowed else ""
 
 
 def session_token(request: Request) -> Optional[str]:
