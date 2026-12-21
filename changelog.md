@@ -8260,3 +8260,6 @@ The live projection (`live/projection.py`, `pre_draft`) and the play page header
 
 ## 231. Site statistics: people online as stacked bars
 `web/site-stats.html` `timeline`: the jagged stacked area is now stacked bars, one per slot (15 min for 6 h, 1 h for 24 h, 3 h for 3 days, 12 h for 14 days, so 24-28 bars), each the busiest sample of its slot split by page (2-px gaps between segments, rounded tops, a hover band and tooltip per bar: the slot, the busiest total and its time, each page). The hourly rows of 3 / 14 days keep each page's busiest count of the hour on its own, so their sum can pass the busiest total: the bar is the total, its segments scaled to it, the tooltip shows the counts.
+
+## 232. The live cursor for a caster the players let in
+`cast.js`: a player's cursor goes to the casters also on a table that is not a tournament game once the players have accepted a caster (`castLetIn`, the accepted requests); the seat page always listens (`startSending`, it sends only while a caster follows the seat), its Control tab says "Your cursor: Shared with the casters", the caster gets the "Player's cursor" switch, and the accept popup says the cursor is seen too.

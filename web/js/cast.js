@@ -131,7 +131,8 @@ function targetOf(node) {
 }
 
 let pending = null, last = null, batch = [], timer = null, offSent = true;
-const sending = () => P.seat !== null && P.tournament && !!P.watch[P.seat] && P.socket && P.socket.readyState === 1;
+const castLetIn = () => T.reqs.some((q) => q.status === 'accepted');          // (a table that is not a tournament game: the players let a caster in, its cursor goes too; owner 2026-12-21)
+const sending = () => P.seat !== null && (P.tournament || castLetIn()) && !!P.watch[P.seat] && P.socket && P.socket.readyState === 1;
 function send(m) { try { P.socket.send(JSON.stringify({ type: 'cursor', ...m })); } catch (e) { /* closing */ } }
 const sameTarget = (a, b) => (!a && !b) || (a && b && a.k === b.k && a.id === b.id);
 // Every SAMPLE_MS: the newest position joins the batch if it moved enough; a full batch, or one that has waited BATCH steps, is sent.
@@ -331,7 +332,7 @@ function drawBar() {
   if (!box) return;
   if (box.querySelector('.castunlock input') === document.activeElement) return;      // (someone is typing the passphrase: the rows stay)
   const rows = [];
-  if (P.seat !== null && P.tournament) rows.push(row('cursor', 'Your cursor', value('Shared with the casters')));
+  if (P.seat !== null && (P.tournament || castLetIn())) rows.push(row('cursor', 'Your cursor', value('Shared with the casters')));
   if (P.casters.length && (P.seat !== null || C.on)) rows.push(row('cast', 'Casting now', value(P.casters.join(', '))));
   if (C.can && !C.on) rows.push(...unlockRows());
   if (C.on) {
@@ -350,7 +351,7 @@ function drawBar() {
     cur.append(settingsChip('cursor'), el('span', 'setlabel', "Player's cursor"), sw);
     const out = button('Leave caster view', () => leave(''));
     out.style.marginLeft = 'auto';
-    if (P.tournament) rows.push(cur);                                       // (the players' cursors are shared only in a tournament game)
+    rows.push(cur);
     rows.push(row('cast', 'Sides: the eyes by the names', out));
   }
   if (!P.tournament) rows.push(...tableRows());
@@ -403,7 +404,7 @@ function castRequests(list) {
     if (T.asked.has(q.account)) continue;
     T.asked.add(q.account);
     confirmWin('castreq-' + q.account, (q.name || 'A caster') + ' asks to cast this game', 'Accept',
-      { text: 'A caster sees both hands and every hidden card, live, until the end of the game. Both players must accept; either of you can end it at any time in the settings (Control).', no: 'Decline' })
+      { text: 'A caster sees both hands and every hidden card, and your cursor, live, until the end of the game. Both players must accept; either of you can end it at any time in the settings (Control).', no: 'Decline' })
       .then((yes) => { T.asked.delete(q.account); if (T.reqs.some((x) => x.account === q.account && x.status === 'pending' && x.answers[P.seat] === null)) answer(q.account, yes ? 'accept' : 'decline'); });
   }
   for (const acc of [...T.asked]) if (!open.has(acc)) { T.asked.delete(acc); closeWin('castreq-' + acc); }
@@ -439,8 +440,8 @@ export async function castBoot() {
   P.tournament = !!(lobby && lobby.tournament);                             // (a tournament game: a player's cursor goes to the casters)
   P.tieToSecond = !!(lobby && lobby.tie_to_second);                         // (the tournament's true-tie policy: the second player's win, or a draw)
   if (P.seat !== null) {
-    if (P.tournament) startSending();
-    else await readRequests();
+    startSending();                                                         // (sent only while a caster follows this seat: a tournament game, or a caster both players let in)
+    if (!P.tournament) await readRequests();
     drawBar();
     return;
   }
