@@ -388,19 +388,19 @@ def test_time_control_presets_custom_limits_and_the_increment(monkeypatch):
             tc.create(bad)
     c = tc.create({"start": 180, "increment": 46})
     c = tc.advance(c, 1000, [0, 1], None, False)                          # the setup: both clocks run
-    c = tc.advance(c, 11_000, [0], [0, 0], False)                          # 10 s later; seat 0's turn begins: +46 s but capped at the start
-    assert c["remaining"] == [180_000, 170_000] and c["running"] == [True, False]
+    c = tc.advance(c, 11_000, [0], [0, 0], False)                          # 10 s later; seat 0's turn begins: +46 s, no maximum (PR #25, 2026-12-21: time not used stays)
+    assert c["remaining"] == [216_000, 170_000] and c["running"] == [True, False]
     c = tc.advance(c, 21_000, [1], [1, 1], False)
-    assert c["remaining"] == [170_000, 180_000] and c["turn_key"] == [1, 1]
+    assert c["remaining"] == [206_000, 216_000] and c["turn_key"] == [1, 1]
     c = tc.advance(c, 31_000, [1], [1, 1], False)                          # same turn: no second increment
-    assert c["remaining"][1] == 170_000
-    assert tc.overtime(c, 31_000 + 171_000, 1) and not tc.overtime(c, 31_000 + 171_000, 0) and not tc.overtime(c, 31_000 + 100_000, 1)
-    c = tc.advance(c, 31_000 + 200_000, [1], [1, 1], False)                  # 200 s on a 170 s clock: -30 s, and it runs on
-    assert c["remaining"][1] == -30_000
-    c = tc.advance(c, 31_000 + 200_000, [0], [2, 0], False)                  # seat 0's turn: its increment; seat 1's clock stays negative
-    assert c["remaining"] == [180_000, -30_000]
-    c = tc.advance(c, 31_000 + 200_000, [1], [3, 1], False)                  # seat 1's turn: the increment brings the negative clock back up
-    assert c["remaining"][1] == 16_000 and not tc.overtime(c, 31_000 + 200_000, 1)
+    assert c["remaining"][1] == 206_000
+    assert tc.overtime(c, 31_000 + 207_000, 1) and not tc.overtime(c, 31_000 + 207_000, 0) and not tc.overtime(c, 31_000 + 100_000, 1)
+    c = tc.advance(c, 31_000 + 240_000, [1], [1, 1], False)                  # 240 s on a 206 s clock: -34 s, and it runs on
+    assert c["remaining"][1] == -34_000
+    c = tc.advance(c, 31_000 + 240_000, [0], [2, 0], False)                  # seat 0's turn: its increment; seat 1's clock stays negative
+    assert c["remaining"] == [252_000, -34_000]
+    c = tc.advance(c, 31_000 + 240_000, [1], [3, 1], False)                  # seat 1's turn: the increment brings the negative clock back up
+    assert c["remaining"][1] == 12_000 and not tc.overtime(c, 31_000 + 240_000, 1)
 
 
 def test_a_game_with_a_clock_flags_the_player_who_runs_out_of_time():

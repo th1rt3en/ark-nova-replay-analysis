@@ -156,7 +156,7 @@ const OPS: Record<string, Op> = {
                 ORDER BY (${column} = ''), ${column} ${direction}, a.username_lower, a.id LIMIT ?3 OFFSET ?4`)
                 .bind(q, role, num(a.size), num(a.page) * num(a.size)),
         ]);
-        return { total: count.results[0].total, accounts: rows.results };
+        return { total: (count.results[0] as { total: number } | undefined)?.total ?? 0, accounts: rows.results };
     },
     "acct.search": async (db, a) => {
         const q = str(a.q);

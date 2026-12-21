@@ -8676,39 +8676,39 @@ Owner 2026-12-19.
 ## 242. Signup: the BGA Elo with its peak and the starting Elo
 - `web/js/account.js` `lookUp` (the BGA player id of the signup form): the facts line after the name is now `Elo 500 · peak 750 · 80 games · you start at 650 (BGA games up to <date>)`: `peak_elo` only when it is above the current Elo, `start_elo` = the current Elo or the peak minus 100, whichever is higher (the rule the form's text already gave, now applied by the server), `as_of` = when the BGA copy was built (every day). The date of the player's last game is gone (`last_game_at` is empty now): the copy no longer reads it.
 
-## 223. Marketing Sponsors (Sponsors variant 4, level II): the play after the break option
+## 243. Marketing Sponsors (Sponsors variant 4, level II): the play after the break option
 - After the break option of the upgraded Marketing Sponsors card the engine offers `sponsor_side` `{op: "discard_play", card, play}` (discard any card of the hand, play a sponsor of the hand for money equal to its level). The page had no way to it: the generic "Sponsors side action" label is removed from the fork bar, and `forkCardChoosable` skips the `discard_*` side actions while no `S.snapMode` is open, so no hand card could be clicked.
 - `fork.js`: a bar of its own, like level I's snap: the button "Discard a card to play a sponsor" -> `S.snapMode = 'mk_discard'` ("must choose a card to discard", Confirm / Cancel) -> `'mk_play'` with `S.snapCard` = the discarded card ("must choose a sponsor to play (discarding X)", Confirm plays the move). The discard without a sponsor (`play: null`, legal, as on BGA) has no button. `discard_play` is left out of the generic hand moves (`handActs`, the dimming list of `dock.js`).
 - `dock.js`: in the two modes only the cards that can be discarded (with a sponsor left to play), then the sponsors that can be played with that discard, stay lit; `action-bar.js` `forkCardChoosable` makes only those clickable, `markLimit` is 1; `shared.js`: the display is greyed out in both modes.
 
-## 224. Live play: what was pushed before the socket opened is asked once
+## 244. Live play: what was pushed before the socket opened is asked once
 - `play.js` `catchUp` (called by `ws.onopen`, also after a reconnect): `/state` (a newer version goes through `pushLive`), `/stopclock` (`setStop`, with the clock) and `/abandon` (`setAbandon`). A page that loaded in the second the other player resumed the clock missed the push and kept showing the clock stopped (p2612210001, 2026-12-21 02:45: its Resume two minutes later was refused with "the clock is not stopped").
 
-## 225. The table chat after the end of the game
+## 245. The table chat after the end of the game
 - The keeper deletes an ended table, so `/api/chat/tables/{id}` answered "No such game." to the players' "gg". Now the chat room is sealed at the wrap-up (`ChatService.seal_table`, an end hook that needs no final state): the Chat Durable Object keeps the two seats (the SHA-256 of each seat token and the name; ops `seal` / `who`, `cloudflare/src/chat.ts`, twin `MemoryChat`). A table that is gone: reading works when the room is sealed (`list` gives `ended: true`), a seat token writes as its player, a logged-in account as a spectator. The room lives at least a day after the end. Nothing changes in `web/js/chat.js`.
 
-## 226. Waza Small Animal Program and Mark Animals together
+## 246. Waza Small Animal Program and Mark Animals together
 - After only small animals, Waza's snap (small animals only) and the Mark of Mark Animals (any animal of the display) are open at once. `shared.js` greyed out every card that one of them could not use, so a big animal could not be marked. `takePickDim`: with a take and a card pick open together, a card stays lit when either can use it (a big animal to mark, a small one to snap).
 
-## 227. Casting any table (owner 2026-12-21)
+## 247. Casting any table (owner 2026-12-21)
 An account with the caster role can ask to cast any running game that is not a tournament game: "Request to cast" in the Control tab of the settings on the spectator page, or the "Request to cast" link of the Adventure Playground's live games list (`play.html?game=ID&castreq=1`, the page sends the request by itself). Both seats get a popup ("Dave asks to cast this game", Accept / Decline; `confirmWin('castreq-<account>')`, closed when the request is answered elsewhere). Once both have accepted, the caster's page opens the caster view at once (POST `/api/cast/<id>/open`: a cast session and ticket as after a passphrase), for this game only. A player lists the casters in the Control tab with an End button (POST `/api/games/<id>/casters/<account>/end`, the caster's sockets close). A declined request can be asked again after 10 minutes; at most 4 casters per table. The requests are `cast_requests` in the keeper's config; a change is pushed as `{type: "castreq"}` (no names, it goes to the spectators too): a seat page reads `GET /api/games/<id>/casters` (seat token), the caster's page its `/api/cast/<id>/status` (`table`: status / answers / can_request / can_open; also polled every 4 s while pending). The players' cursors are not shared outside tournament games (the caster's cursor switch is hidden there). Code: `cast.js` (casting any table section), `play.js` (`castreq`), `lobbies.js` (`renderGames`).
 
-## 228. Assertion after a hidden Hunter / Perception lightbox
+## 248. Assertion after a hidden Hunter / Perception lightbox
 "Hide Selection" of a Hunter / Perception / Scuba Dive / Scavenging lightbox set `S.revealHidden` and left the class `lbhide` on the lightbox; nothing cleared them, and the Assertion lightbox has no Hide / Show button, so a later Assertion opened hidden with no way to show it (live game p2612210002). Now `forkReveal` removes `lbhide` for Assertion, and `S.revealHidden` goes back to false when the step changes (playback.js, with the other choice modes).
 
-## 229. Ark960: base projects and 5 / 8 / 16 rewards shown during the study and the draft
+## 249. Ark960: base projects and 5 / 8 / 16 rewards shown during the study and the draft
 The live projection (`live/projection.py`, `pre_draft`) and the play page header (`service.skeleton`, `base_projects`) no longer empty the base projects and the track rewards (`conservation_options`) before the end of the action card draft: they are known from the start by the rules (owner 2026-12-21; the page side has drawn them since 6 Nov). The dealt hands stay face down until the draft is over.
 
-## 230. Live log: the animal Waza Special Assignment takes from the deck
+## 250. Live log: the animal Waza Special Assignment takes from the deck
 `live/bgalog.py` (kind `waza`): after "X focuses on small / large animals ..." a second line "X draws <animal> from the deck (Waza Special Assignment)" for every viewer (public, as on BGA). Test `test_bgalog.py`.
 
-## 231. Site statistics: people online as stacked bars
+## 251. Site statistics: people online as stacked bars
 `web/site-stats.html` `timeline`: the jagged stacked area is now stacked bars, one per slot (15 min for 6 h, 1 h for 24 h, 3 h for 3 days, 12 h for 14 days, so 24-28 bars), each the busiest sample of its slot split by page (2-px gaps between segments, rounded tops, a hover band and tooltip per bar: the slot, the busiest total and its time, each page). The hourly rows of 3 / 14 days keep each page's busiest count of the hour on its own, so their sum can pass the busiest total: the bar is the total, its segments scaled to it, the tooltip shows the counts.
 
-## 232. The live cursor for a caster the players let in
+## 252. The live cursor for a caster the players let in
 `cast.js`: a player's cursor goes to the casters also on a table that is not a tournament game once the players have accepted a caster (`castLetIn`, the accepted requests); the seat page always listens (`startSending`, it sends only while a caster follows the seat), its Control tab says "Your cursor: Shared with the casters", the caster gets the "Player's cursor" switch, and the accept popup says the cursor is seen too.
 
-## 233. Live play: Pilfering is started by the player of the animal; "You are not affected"
+## 253. Live play: Pilfering is started by the player of the animal; "You are not affected"
 - Engine (live games only, `GameConfig.confirm_turns`): a Pilfering waits for a move of the animal's player, `choose_effect {index, start: true}` (`animal_abilities.waits_to_start` / `pilfer_owner`). The victim has nothing to do before it. The start cannot be taken back ("the other player has to answer the Pilfering now", `turns.irreversible`); after it the animal's player has no move (`game._revealed_first`, `_decides`) until the victim gives the money or the random card. A Pilfering that does not hit (victim behind, protected, or with nothing to give) is resolved by the start move itself, and that move can be taken back. Playing the animal itself no longer ends the undo for the Pilfering. Replays, forks and the sandbox are unchanged.
 - Log (`bgalog.py`): "X starts the Pilfering effect: Y must give 5 money or a card" / "Y is not affected by the Pilfering effect" ("You are not affected ..." for the victim).
 - Page: the Pilfer effect button of the animal's player reads "Start Pilfering" and plays the start at once (`action-bar.js` `pilferStart`; the page asks the irreversible warning first); the pilfer bar (`fork.js`) has the same button. Bar prompts after "You" use "are" / "have" ("You are not affected", not "You is").
