@@ -293,7 +293,7 @@ function openClamp(n, phase) {
 }
 export function goFree(n, phase = 0, animateCards = false) { navFree = true; try { go(n, phase, animateCards); } finally { navFree = false; } }
 function goBack(n, phase = 0, animateCards = false) { navBack = true; try { go(n, phase, animateCards); } finally { navBack = false; } }
-export function go(n, phase = 0, animateCards = false) {
+export function go(n, phase = 0, animateCards = false, prep = null) {          // (prep: called after the step's choices were cleared, right before the one render: play.js `pushLive` puts a viewer's open choice back there)
   S.cardMotionForward = animateCards;
   const before = S.step;
   S.results = false;                                                     // (going to any step, the last one included, leaves the results)
@@ -307,6 +307,7 @@ export function go(n, phase = 0, animateCards = false) {
   stepSounds(animateCards);                                              // (an animal that entered a zoo plays its call: one step forward only, animal-sounds.js)
   syncHomeTitle();
   if (S.step !== before) { S.takeOpen = null; S.thresholdMode = null; S.marketMode = null; S.harborMode = null; S.t1Mode = false; S.unstoreMode = null; S.multiplierMode = null; S.slot1Mode = null; S.assertOpen = null; S.revealHidden = false; S.bpick = null; S.animalsMode = null; S.assocSpecies = null; S.assocMode = null; S.slotPick = null; S.forkMenu = null; S.tradeMode = false; S.snapMode = null; S.snapCard = null; S.pickOpen = null; S.forkError = ''; draftMarks.clear(); cardMarks.clear(); keepSel.clear(); S.forkSpend = S.keepSpend || 0; S.keepSpend = 0; S.skipMode = false; S.animalEnc = null; S.placement = null;  restoreParked(); }          // (the decision a free action was played from comes back: park.js)
+  if (prep) prep();
   render();
 }
 // BGA's move numbers (the log's `move_id`): a step that joins several BGA moves has `move_from` (its first move) and `move_id` (its last); steps without one (a fork, the sandbox, a live

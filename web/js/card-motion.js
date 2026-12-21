@@ -46,6 +46,7 @@ const zoneKind = () => document.getElementById('dock')?.dataset.motionKind || ''
 const visibleZone = () => ['hand', 'endgame'].includes(zoneKind()) && (!S.dockHidden || S.handMode === 'tray') && !MINIGAME;          // (the cards of the hand / the endgame cards lie in the dock: open, or in the folded tray, where only their top strip shows above the window's edge and the flights are cut there like the cards)
 const visibleHand = () => document.getElementById('dock')?.dataset.motionKind === 'hand' && (!S.dockHidden || S.handMode === 'tray') && !MINIGAME;          // (the same: a folded tray keeps its cards, the flights play exactly as in the open tray)
 const dockSettling = () => { const d = document.getElementById('dock'); return !!d && d.getAnimations({ subtree: true }).some((a) => typeof CSSTransition !== 'undefined' && a instanceof CSSTransition && a.playState === 'running'); };          // (the hand is still sliding into its place: a flight measured now would start from the middle of that slide)
+export const flightsBusy = () => animations.size > 0 || (!!tabVisit && !tabVisit.hold);          // (cards in the air or a board visit on its way back; not a lightbox: play.js `pushLive` holds a spectator's next move for these only)
 export const cardAnimationsBusy = () => animations.size > 0 || (!!tabVisit && !tabVisit.hold) || dockSettling() || !!document.querySelector('#draftbox.lbopen');
 const scale = () => S.scaled ? S.scale : 1;
 function geometry(node) {
@@ -313,8 +314,10 @@ export function afterRender(st) {
   const targets = cards(), seat = shownSeat();
   const back = backCapture; backCapture = null;
   if (back && !blocked && !reduced.matches) runBack(back, st);
+  const spectator = PLAY && S.play && S.play.seat === null && !(S.cast && S.cast.on);          // (casters see both hands: the followed seat keeps the dock's plan, the other its backs)
   let ownPlan = null;
-  if (old && !blocked && !reduced.matches && visibleHand()) ownPlan = standard(movementPlan(old.state, st, seat, ownText(), pilferMoves()), plainPlan);
+  if (spectator) { /* no hand on show: both seats are played below as backs */ }
+  else if (old && !blocked && !reduced.matches && visibleHand()) ownPlan = standard(movementPlan(old.state, st, seat, ownText(), pilferMoves()), plainPlan);
   else if (old && !blocked && !reduced.matches && visibleZone() && zoneKind() === 'endgame') ownPlan = endgamePlan(old.state, st, seat);
   const action = actionCapture; actionCapture = null;
   if (action && !blocked && !reduced.matches) runActionMotion(action, { animate, finish, hide, show, element, deckPoint, scale });
@@ -322,10 +325,10 @@ export function afterRender(st) {
   const assoc = assocCapture; assocCapture = null;
   const assocGo = assoc && !blocked && !reduced.matches ? runAssoc(assoc, { animate, finish, hide, show, element, deckPoint, scale, glideEase, projectLanding: (key) => landings.get(key) || 0 }) : null;
   const tabOld = tabPrev; tabPrev = null;
-  const tabs = tabOld && !blocked && !reduced.matches && Number.isInteger(seat) && !hides(seat) ? tabPlans(tabOld, st, seat) : null;     // (the zones of the followed player that are not on show: their cards fly to the zone's tab, which blinks)
+  const tabs = tabOld && !spectator && !blocked && !reduced.matches && Number.isInteger(seat) && !hides(seat) ? tabPlans(tabOld, st, seat) : null;     // (the zones of the followed player that are not on show: their cards fly to the zone's tab, which blinks)
   const tabShots = displayCapture ? displayCapture.display : [];
   const old2 = capture2; capture2 = null;
-  const otherP = old2 && !blocked && !reduced.matches && Number.isInteger(seat) ? standard(otherPlan(old2.state, st, seat, pilferMoves(), fullText(), names()[1 - seat], adaptCounts(old2.state, st, 1 - seat)), plainOther) : null;
+  const otherP = old2 && !spectator && !blocked && !reduced.matches && Number.isInteger(seat) ? standard(otherPlan(old2.state, st, seat, pilferMoves(), fullText(), names()[1 - seat], adaptCounts(old2.state, st, 1 - seat)), plainOther) : null;
   // what a player's part takes (ms at speed 1, counted from the step's start); `by` = when it starts. The followed player's part is its row in the dock (`run`, the same for an open
   // and a folded tray) and then the zones that are not on show (`tabFlights`: the endgame cards dealt with the starting hand come after the cards).
   const doOwn = (by) => {
@@ -342,7 +345,11 @@ export function afterRender(st) {
   const otherN = otherP ? otherP.deck + otherP.discard + (otherP.egDeck || 0) + (otherP.egDiscard || 0) : 0;
   const split = otherP && old2 ? openingSplit(old2.state, st, seat) : null;
   let handsEnd = 0;
-  if (split) {
+  if (spectator) {                                                          // a spectator of a live game sees no hand: both seats' cards fly as backs to and from their info boxes (audit 2026-12-21, cause D: seat 0's never flew)
+    const plan = (s) => (old2 && !blocked && !reduced.matches ? standard(otherPlan(old2.state, st, 1 - s, pilferMoves(), fullText(), names()[s], adaptCounts(old2.state, st, s)), plainOther) : null);
+    const runFor = (by, s, pl) => (pl ? by + sequenced(by, () => runOther(pl, old2, 1 - s, fullText(), names()[s])) : by);
+    handsEnd = runFor(runFor(0, 0, plan(0)), 1, plan(1));
+  } else if (split) {
     const items = split.map((x) => ({ step: x.step, seat: 1 - seat, go: (by) => doOther(by, x.plan) }));
     if (ownN || ownPlan) items.push({ step: ownStep(old2.state, seat), seat, go: doOwn });
     items.sort((a, b) => a.step - b.step || a.seat - b.seat);

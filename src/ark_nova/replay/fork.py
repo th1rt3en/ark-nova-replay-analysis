@@ -357,8 +357,11 @@ _LINE_TAGS = (("search", re.compile(r"\bdraws\b.*(?:with the <SEARCH-|\(Map 8 ef
               ("refill", re.compile(r"\bdisplay is replenished\b")), ("build", re.compile(r"\bpays \d+ for building\b|\badds an? [\w-]+(?: enclosure)? for free\b")),
               ("xspend", re.compile(r"\bpays \d+ xtoken\b")), ("assoc", re.compile(r"\btakes a new (?:partner zoo|university)\b|\btakes <UNI")),
               ("sponsor", re.compile(r"\bpays \d+ to buy\b|^(?!.*\band places it\b).*\b(?:plays|buys)\b")), ("upgrade", re.compile(r"\bupgrades\b")),
-              ("animal", re.compile(r"\b(?:plays|buys) .* and places it\b")), ("worker", re.compile(r"\bgets a worker\b")),
+              ("animal", re.compile(r"\b(?:plays|buys) .* and places it\b")), ("worker", re.compile(r"\bgets a worker\b|\bgains a new Association worker\b")),
               ("marker", re.compile(r"\bremoved a marker\b")), ("wave_out", re.compile(r"\bis removed from the display by the wave\b")),
+              ("break_tokens", re.compile(r"^All tokens are removed from player cards$")), ("break_assoc", re.compile(r"^Replenishing partner zoos and universities$")),
+              ("break_out", re.compile(r"^Removing first two cards from the display\b")), ("break_end", re.compile(r"^End of the break$")),
+              ("break_discard", re.compile(r"\bdiscards\b.*\bduring break$")),          # (the break's own boards, engine/breaks.py)
               ("discard", re.compile(r"\bdiscards (?!.*\b(?:during break|for the \w+ ability)\b)")), ("adapt", re.compile(r"\bdraws .* for the Adapt ability\b")), ("take", re.compile(r"\bsnaps .* from the display\b|\btakes .* (?:in reputation range from the display|from reputation range)\b|\bdraws .* from the deck$")),
               ("gain", re.compile(r"\bgains\b|\bdonates\b|\bspends? \d+ money to gain\b")))          # (a donation's board: the conservation point it gains, association.py `make_donation`)
 

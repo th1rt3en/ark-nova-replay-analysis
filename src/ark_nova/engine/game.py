@@ -1509,12 +1509,12 @@ def _refill_display(state: GameState) -> None:
         if waves:
             state.display = list(cards)                                  # (the display with the Wave card, for the recorder: the final display is set just below)
             recorder.mark(state, "refill")  # (fork / sandbox: a board per log line, recorder.py)
-            for gone in cards[:waves]:
-                marks.discard(state, gone)
-            cards = cards[waves:]
+            for _ in range(waves):                                           # (one card after the other, each with its board: "X is removed from the display by the wave" is a line per card)
+                marks.discard(state, cards[0])
+                cards = cards[1:]
+                state.display = cards + [None] * (DISPLAY_SIZE - len(cards))
+                recorder.mark(state, "wave_out")  # (fork / sandbox: a board per log line, recorder.py)
         state.display = cards + [None] * (DISPLAY_SIZE - len(cards))
-        if waves:
-            recorder.mark(state, "wave_out")  # (fork / sandbox: a board per log line, recorder.py)
         if not waves:
             state.display = cards
             recorder.mark(state, "refill")                     # (fork / sandbox: a board per log line, recorder.py)

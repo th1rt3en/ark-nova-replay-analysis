@@ -12,8 +12,8 @@
 import { $, el, title } from './util.js';
 import { S } from './state.js';
 import { render } from './main.js';
-import { playStep, pushLive } from './play.js';
-import { liveLineSteps, logLines } from './live-lines.js';
+import { dropLiveQueue, liveVersion, playStep, pushLive } from './play.js';
+import { applyPatch, liveLineSteps, logLines } from './live-lines.js';
 import { stageBreaks } from './break-stages.js';
 import { cardName } from './cards.js';
 import { buildMoveList, go } from './playback.js';
@@ -62,12 +62,26 @@ function item(m, pov) {
   const s = (m.seats && m.seats[String(pov)]) || {};
   return { version: m.version, status: m.status, label: s.label || '', view: s.view, subs: s.subs, sub_label: s.sub_label };
 }
-// A move the page saw: its lines on the seat's own boards, then the move's own step on the board with both hands.
-function stepsOf(m, pov, index) {
+// What the caster page draws for a move: the chosen seat's lines, every board with both hands (the move's own view merged, and each line's board merged with the other
+// seat's board of the same line), and the revealed cards on the last step. It all goes into the steps before they are drawn: drawing the last step again afterwards (as
+// before 2026-12-21) cancelled every card flight of the move (card-motion.js `beforeRender`), and the other hand flipped between hidden (the lines) and open (the last step).
+function castItem(m, pov) {
   const p = item(m, pov), full = merged(m.seats, pov);
-  if (!p.view || !full) return [];
-  const out = liveLineSteps(p, playStep({ ...p, view: full }, index)).map((st) => ({ ...st, actions: [], options: null }));
-  if (out.length) out[out.length - 1].castReveal = revealOf(m);
+  if (!p.view || !full) return null;
+  const other = (m.seats && m.seats[String(1 - pov)]) || {}, mine = Array.isArray(p.subs) ? p.subs : [], theirs = Array.isArray(other.subs) && other.view && other.subs.length === mine.length ? other.subs : null;
+  const subs = mine.map((x, k) => {
+    const board = applyPatch(p.view, x.patch), seats = { [String(pov)]: { view: board } };
+    if (theirs) seats[String(1 - pov)] = { view: applyPatch(other.view, theirs[k].patch) };          // (the same line on the other seat's page: its own hand is open there)
+    return { label: x.label, patch: { '=': merged(seats, pov) || board } };
+  });
+  return { ...p, view: full, subs, castReveal: revealOf(m) };
+}
+// A move the page saw (for `rebuild`): the same steps as when it was pushed.
+function stepsOf(m, pov, index) {
+  const p = castItem(m, pov);
+  if (!p) return [];
+  const out = liveLineSteps(p, playStep(p, index)).map((st) => ({ ...st, actions: [], options: null }));
+  if (out.length) out[out.length - 1].castReveal = p.castReveal;
   return out;
 }
 // The cards a seat has revealed and must choose from (Hunter / Perception / Scuba Dive / Scavenging, `reveal` of the caster state, live/projection.py `caster_reveal`): the lightbox of the
@@ -118,7 +132,10 @@ function redraw() {
   S.pov = C.pov;
   S.dockSel = { seat: C.pov, kind: 'hand' };
   S.dockHidden = false;
-  rebuild(P.version);
+  const upTo = liveVersion();
+  dropLiveQueue();                                                           // (a switch of side: the waiting moves are built again for the new side)
+  rebuild(upTo);
+  P.version = upTo;
   render();
   drawBar();
   paintCursor(cursors[C.pov]);
@@ -129,16 +146,16 @@ function redraw() {
 async function castPushNow(m) {
   if (!m || !m.seats || typeof m.version !== 'number') return;
   seen.set(m.version, m);
-  if (m.version <= P.version) return;
+  if (m.version <= liveVersion()) return;                                  // (moves waiting to be shown count as taken in: play.js `pushLive`)
   C.latest = m;
-  if (m.version > P.version + 1) {
+  if (m.version > liveVersion() + 1) {
+    dropLiveQueue();                                                         // (the waiting moves are in `seen`: the rebuild makes their steps)
     await loadLog();
     rebuild(m.version - 1);
     P.version = m.version - 1;
   }
-  pushLive(item(m, C.pov));
-  const full = merged(m.seats, C.pov), last = S.replay.steps[S.replay.steps.length - 1];
-  if (full && last && last.version === m.version) { last.state = { ...full, main_deck_known: 0 }; last.castReveal = revealOf(m); render(); }
+  const it = castItem(m, C.pov);
+  if (it) pushLive(it);
   paintCursor(cursors[C.pov]);                                              // (the page was drawn again: outline the target again)
 }
 function castPush(m) { queue = queue.then(() => castPushNow(m)).catch(() => {}); return queue; }
@@ -253,7 +270,7 @@ async function connect() {
     C.refresh = setInterval(async () => {
       const r = await api('/view');
       if (!r.ok) { if (r.status === 403) leave('The caster view was taken back.'); return; }
-      if (r.body.version > P.version) castPush(r.body);
+      if (r.body.version > liveVersion()) castPush(r.body);
     }, 2000);
     return;
   }

@@ -14,7 +14,7 @@ Decisions (the hand limit discard, cards taken as income) are pending effects of
 from itertools import combinations
 
 from ark_nova import data
-from ark_nova.engine import association, bonuses, endgame, gamestats, marks, tracks
+from ark_nova.engine import association, bonuses, endgame, gamestats, marks, recorder, tracks
 from ark_nova.engine.actions import Action
 from ark_nova.engine.board import neighbours
 from ark_nova.engine.build_action import SIZES, footprint
@@ -54,8 +54,10 @@ def run(state, initiator: int, step: str) -> None:
     g = _g()
     if step == "board":
         _action_card_tokens(state)
+        recorder.mark(state, "break_tokens")                      # (a board per log line, recorder.py: "All tokens are removed from player cards")
         _workers_home(state)
         _replenish_board(state)
+        recorder.mark(state, "break_assoc")                       # ("Replenishing partner zoos and universities")
         _refresh_display(state)
         _income(state, initiator)                                 # income one player after the other, the initiator first
         if g._open_effects(state, initiator, [], {"kind": "break", "initiator": initiator, "step": "income2"}):
@@ -74,6 +76,7 @@ def run(state, initiator: int, step: str) -> None:
         endgame.check_trigger(state, [initiator, 1 - initiator], False, 1 - initiator)     # the income can reach 100
         state.break_position = 0
         state.round += 1                                          # the break is over: the next round starts
+        recorder.mark(state, "break_end")                         # ("End of the break")
         if state.end_triggered_by is not None and not state.final_turns:               # the break of the very last turn: the final scoring follows it
             state.current_action = None
             g._end_game(state)
@@ -131,6 +134,7 @@ def _refresh_display(state) -> None:
     state.display[0] = state.display[1] = None
     for c in gone:
         marks.discard(state, c)
+    recorder.mark(state, "break_out")                             # ("Removing first two cards from the display: ...", before the refill)
     g._refill_display(state)
 
 
@@ -282,4 +286,5 @@ def resolve_discard(state, action: Action, e: dict, i: int) -> None:
     if cards:
         from ark_nova.engine import gamestats
         gamestats.count(state, p.seat, "discarded", len(cards))
+    recorder.mark(state, "break_discard")                         # ("X discards ... during break")
     fx._done(state, i)

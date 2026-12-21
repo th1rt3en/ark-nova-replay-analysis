@@ -297,6 +297,9 @@ def texts(old: GameState, act: Action, new: GameState, names: list) -> dict:
     return built if isinstance(built, dict) else built.render()
 
 
+_AFTER_BREAK = re.compile(r"\bgains \d+ xtoken \((?:Cards|causing the break)|\(finishing action\)|\bplaces action card\b")          # lines the engine makes after the break token moved (`rows`)
+
+
 def rows(old: GameState, act: Action, new: GameState, names: list) -> list | None:
     """The lines of the step one by one, each as every viewer reads it: [{"full": ..., "0": ..., "1": ..., "spectator": ...}], "" where a viewer has no line
     (the same texts as `texts`, which joins them). None when the step has no lines of its own (the engine's sentence stands in for them)."""
@@ -357,6 +360,9 @@ def _build(old: GameState, act: Action, new: GameState, names: list):
     moved = new.break_position - old.break_position
     if moved > 0 and not any("advances the break" in item[2] for item in L.items):          # any effect that moves the break token says so (an action card, a sponsor, a sponsor's effect)
         L.add(f"{who} advances the break by {moved}, now ({new.break_position}/9)")
+        at = next((i for i, item in enumerate(L.items[:-1]) if _AFTER_BREAK.search(item[2] or "")), None)          # (in the engine's order: the token moves before the X token it brings and
+        if at is not None:                                                                                     #  before the action card goes back, so each line's board is the one after it)
+            L.items.insert(at, L.items.pop())
     _end_lines(old, new, L, names)
     if not L.items and not L.quiet:
         L.fallback(old, act, new)
@@ -610,10 +616,10 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         sp = f"{moved} space" + ("" if moved == 1 else "s")
         L.add(f"{who} advances the break token {sp} (now at {new.break_position}/9)" if new.break_position < 9 else f"{who} advances the break token {sp} to the last space of the Break track")
         paid = sum((ag["gain"].get("money", 0) for ag in getattr(new, "auto_gains", ()) if ag["seat"] == seat), 0)          # (the money sponsors' extra gets its own line)
+        if delta["x_tokens"] > 0:                                           # (the engine's order: the token reaches the last space and gives the X token, then the money)
+            L.add(f"{who} gains {delta['x_tokens']} xtoken (causing the break)")
         if delta["money"] - paid > 0:
             L.add(f"{who} gains {delta['money'] - paid} money (break)")
-        if delta["x_tokens"] > 0:
-            L.add(f"{who} gains {delta['x_tokens']} xtoken (causing the break)")
     elif k == "association_task":
         _association(old, act, new, L, who, delta)
     elif k == "choose_slot":                                                 # the project and its slot are one line, sent when the slot is chosen

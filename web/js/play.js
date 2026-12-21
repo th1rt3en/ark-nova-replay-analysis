@@ -1,7 +1,8 @@
 // [module] Live play (play.html): the game is kept by the server (the Table Durable Object); the page draws every pushed state with the code of the fork, turns a click into one of the
 // legal actions and posts it. Also the clocks, the end of the game, abandoning by agreement, the turn alert and the game menu. State: `S.play` (state.js).
 import { stageBreaks } from './break-stages.js';
-import { passSteps, stopPass } from './bar-pass.js';
+import { passBusy, passSteps, stopPass } from './bar-pass.js';
+import { flightsBusy } from './card-motion.js';
 import { $, el, seatText } from './util.js';
 import { labelNode } from './log-labels.js';
 import { shortDraw, stepText } from './frames.js';
@@ -213,9 +214,43 @@ function restoreChoice(c) {
   for (const m of c.draft) draftMarks.add(m);
   for (const [k, v] of c.keep) keepSel.set(k, v);
 }
+// A move's lines with their boards: the page goes to the FIRST line with the card motion on and the bar walks forward from there, as the fork does (fork.js `commitSteps`).
+// Going to the last step first (as before 2026-12-21) painted the final board for a frame and then stepped back, so the first line's flights were never planned (a step
+// back captures nothing, card-motion.js `beforeRender`): Science Lab's draw, a size-2 enclosure's building. A move of one step, a gap read from the log, Animations = None: as before.
+function passMove(from, last) {
+  const first = S.replay.steps[from];
+  if (from < last && first && first.sub && S.animations !== 'none') { goFree(from, 0, true); passSteps(from, last); return; }
+  go(last);
+  passSteps(from, last);
+}
 const FREE_KINDS = new Set(['harbor_sell', 'unstore', 'use_token', 'pay_venom', 't1_discard']);          // (engine/game.py `_FREE_ACTIONS`: moves beside any prompt, never a turn of their own)
 const realMoves = (acts) => (acts || []).some((a) => !FREE_KINDS.has(a.kind));
+// The next move of the other player is shown only when the move before has been shown: its lines walked through and its cards landed. A new move used to cancel the
+// flights of the one before at once (card-motion.js `beforeRender` -> `stop`) and drop its lines, which read as moves out of order (audit 2026-12-21, cause C). A move
+// waits at most LIVE_WAIT_MS, and once LIVE_WAIT_MOVES are waiting all of them are shown at once, so a viewer never falls far behind. A spectator / caster waits for every
+// move; a player only while they have nothing to decide and the move brings them nothing to decide: their own moves, and a move that gives them a decision, come at once
+// (with every move waiting before it).
+const LIVE_WAIT_MS = 3500, LIVE_WAIT_MOVES = 3;
+const liveQueue = [];
+let liveTimer = 0;
+const liveBusy = () => passBusy() || flightsBusy();
+export const liveVersion = () => (liveQueue.length ? Math.max(P.version, liveQueue[liveQueue.length - 1].p.version) : P.version);          // (the newest move taken in, shown or waiting: cast.js counts gaps from it)
+export function dropLiveQueue() { liveQueue.length = 0; clearTimeout(liveTimer); liveTimer = 0; }
+function drainLive() {
+  liveTimer = 0;
+  if (!liveQueue.length) return;
+  if (performance.now() - liveQueue[0].at >= LIVE_WAIT_MS || liveQueue.length >= LIVE_WAIT_MOVES) { while (liveQueue.length) applyLive(liveQueue.shift().p); return; }
+  if (!liveBusy()) applyLive(liveQueue.shift().p);
+  if (liveQueue.length) liveTimer = setTimeout(drainLive, 100);
+}
+const mayWait = (p) => !p.own && !p.local && (P.seat === null || (!realMoves(p.decision && p.decision.actions) && !realMoves((S.replay.steps[S.replay.steps.length - 1] || {}).actions)));
 export function pushLive(p) {
+  if (p.version <= liveVersion()) return;
+  if (!mayWait(p) || (!liveQueue.length && !liveBusy())) { if (liveQueue.length) { while (liveQueue.length) applyLive(liveQueue.shift().p); } applyLive(p); return; }
+  liveQueue.push({ p, at: performance.now() });
+  if (!liveTimer) liveTimer = setTimeout(drainLive, 100);
+}
+function applyLive(p) {
   if (p.version <= P.version) return;
   if (P.filling) { fillGap(p); return; }                                    // (a log is being read: this view waits for it)
   if (p.version > P.version + 1 && !p.gapFilled) { fillGap(p); return; }
@@ -233,6 +268,7 @@ export function pushLive(p) {
   const lined = Array.isArray(p.subs) && p.subs.length > 0;                  // (the move's lines one by one with their boards, live-lines.js: then the page does not split it itself)
   const mapSteps = lined ? liveLineSteps(p, playStep(p, S.replay.steps.length)) : expandMapReveal([playStep(p, S.replay.steps.length)]), batch = lined ? mapSteps : expandLagoonDeal(lastState, mapSteps);          // (Map 14: the starting hands come with the person sponsors, steps of their own)
   const firstNew = S.replay.steps.length, next = batch[batch.length - 1];
+  if (p.castReveal !== undefined) next.castReveal = p.castReveal;           // (the caster page: the cards a seat revealed, on the move's own step; cast.js `castItem`)
   const keep = (lined || batch.length === 1) && sameDecision(P.seat, prevActs, next.actions, prev.state, next.state);          // (the other player moved while this viewer is choosing: the choice stays, no step-through)
   for (const st of batch) { st.index = S.replay.steps.length; S.replay.steps.push(st); }
   S.assocLast = S.assocPending ? { ...S.assocPending, at: S.replay.steps.length - 1 } : null; S.assocPending = null;          // (a university: the choice it was taken from, action-bar.js `assocBack`)
@@ -249,7 +285,7 @@ export function pushLive(p) {
   const end = p.view && p.view.end;
   if (end) P.endInfo = end;                                                  // (the move that ends the game: the final scoring show first, then the end screen; endshow.js)
   const shown = !!end && showEngineEnd(S.replay.steps.length - 1, (i) => goFree(i), () => showGameEnd(end));
-  if (shown) { /* the show goes to the last step itself */ } else if (batch.length > 1 && mapSteps.length === 1) goFree(firstNew, 0, true); else if (keep) { go(S.replay.steps.length - 1); restoreChoice(choice); render(); } else { go(S.replay.steps.length - 1); passSteps(p.passFrom ?? firstNew, S.replay.steps.length - 1); }          // (every move's lines go through the bar, the player's own too, as before changelog 175; owner 2026-12-20. `passFrom`: a gap filled from the log starts at its first line, `fillGap`)          // (live play always follows the newest move: nobody can step back, so nobody is ever left on an older step; owner 2026-12-03, develop's `wasLast` is gone)
+  if (shown) { /* the show goes to the last step itself */ } else if (batch.length > 1 && mapSteps.length === 1) goFree(firstNew, 0, true); else if (keep) go(S.replay.steps.length - 1, 0, false, () => restoreChoice(choice)); else passMove(p.passFrom ?? firstNew, S.replay.steps.length - 1);          // (every move's lines go through the bar, the player's own too, as before changelog 175; owner 2026-12-20. `passFrom`: a gap filled from the log starts at its first line, `fillGap`)          // (live play always follows the newest move: nobody can step back, so nobody is ever left on an older step; owner 2026-12-03, develop's `wasLast` is gone)
   if (end) { if (!shown) showGameEnd(end); }
   else playEndCheck();
   if (!hadMove && realMoves(next.actions)) turnAlert('It is your turn');                  // the turn has just passed to this player (not after the player's own move)
