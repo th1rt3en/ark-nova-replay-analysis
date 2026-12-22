@@ -28,16 +28,18 @@ def _league_to_top4(league_fmt, top_fmt, maps, standings, top_maps=None):
 
 # One template per distinct format (owner 2026-12-17: the past configs that differ only in what the wizard's later steps set, such as Marine Worlds, the clock or one
 # map, are one template). `based_on` = the past tournaments of tournament_configs/ it covers; the note says how they differed.
+# `players`: how many play; with `open_signup` (Ostrich Owlympics: nobody knows in advance how many sign up) it is only an example for the checks and the wizard
+# leaves "Players expected" empty.
 TEMPLATES = {
     "knockout": {
-        "name": "Knockout", "players": 16, "based_on": ["Ostrich Cup Feb, Aug, Sep, Oct, Dec 2025", "Ostrich Cup Feb 2026"],
+        "name": "Knockout", "players": 16, "open_signup": True, "based_on": ["Ostrich Owlympics Feb, Aug, Sep, Oct, Dec 2025", "Ostrich Owlympics Feb 2026"],
         "settings": {"marine_worlds": False, "map_options": ALT},
         "stages": [{"name": "Knockout", "type": "single_elim", "config": {"format": "Bo3", "maps": _mirror()}}],
         "note": "Single elimination, Bo3, the same random map for both. The past ones changed only the maps (one fixed map: 7a in Aug 2025, Lagoon in Feb 2026; "
                 "Sydney without bans on Map Pack 2 in Dec 2025), Marine Worlds and the clock (fast in Oct 2025, untimed in Dec 2025). Set a deadline per round on the stage.",
     },
     "knockout_seeded_bans": {
-        "name": "Seeded knockout with bans", "players": 16, "based_on": ["Ostrich Cup Mar 2025"],
+        "name": "Seeded knockout with bans", "players": 16, "open_signup": True, "based_on": ["Ostrich Owlympics Mar 2025"],
         "settings": {"marine_worlds": True, "map_options": {**ALT, "pack1": True}},
         "stages": [{"name": "Knockout", "type": "single_elim", "config": {
             "format": "Bo3", "formats": {"final": "Bo5"},
@@ -46,21 +48,21 @@ TEMPLATES = {
         "note": "Seeded; the higher seed is White and the lower seed bans first (2 bans each, 1-2-1; 1 each in the Bo5 final). The pool is 1a-8a and 9.",
     },
     "knockout_mw_by_game": {
-        "name": "Knockout, Marine Worlds by game", "players": 16, "based_on": ["Ostrich Cup Nov 2025", "Ostrich Cup Jan 2026"],
+        "name": "Knockout, Marine Worlds by game", "players": 16, "open_signup": True, "based_on": ["Ostrich Owlympics Nov 2025", "Ostrich Owlympics Jan 2026"],
         "settings": {"map_options": {**ALT, "pack1": True}, "time_control": {"speed": "fast"}},
         "stages": [{"name": "Knockout", "type": "single_elim", "config": {
             "format": "Bo3", "maps": _sydney(exclude=["10"]), "games": {"1": {"marine_worlds": False}, "2": {"marine_worlds": True}, "3": {"marine_worlds": "coin"}}}}],
         "note": "Game 1 without Marine Worlds, game 2 with it, game 3 by a coin flip shown when game 2 ends. Jan 2026 used Sydney on 1a-8a and 9 (as here), Nov 2025 a mirrored random map.",
     },
     "groups_playoff": {
-        "name": "Groups, then a playoff", "players": 16, "based_on": ["Emu Friends Season 1", "Emu Friends Season 2"],
+        "name": "Groups, then a playoff", "players": 16, "based_on": ["Emu Cup Season 1", "Emu Cup Season 2"],
         "settings": {"marine_worlds": False, "map_options": {"pack1": True}},
         "stages": [{"name": "Groups", "type": "round_robin", "config": {"format": "Bo1", "group_size": 8, "maps": _mirror(exclude=["10"])}},
                    {"name": "Playoff", "type": "playoff", "config": {"from": 0, "top": 4, "format": "Bo5", "maps": _mirror(exclude=["10"])}}],
         "note": "Bo1 round robin groups, then the top 4 play Bo5. Season 1 had groups of 8 and 4 bans in the knockout (use Sydney for bans); Season 2 groups of 16 and a Bo3 playoff.",
     },
     "groups_determination_double_elim": {
-        "name": "Groups, determination, double elimination", "players": 64, "based_on": ["Emu Friends Season 3"],
+        "name": "Groups, determination, double elimination", "players": 64, "based_on": ["Emu Cup Season 3"],
         "settings": {"marine_worlds": False, "map_options": {"pack1": True, "alt": "include"}, "policies": {"time_out": "claim_or_replay"}},
         "stages": [
             {"name": "Groups", "type": "round_robin", "config": {"format": "Bo3", "groups": 8,
@@ -77,7 +79,7 @@ TEMPLATES = {
                 "winner starts the Grand Final 1-0. A player whose opponent runs out of time may ask for a replay.",
     },
     "groups_double_elim": {
-        "name": "Groups, then double elimination", "players": 36, "based_on": ["Emu Friends Season 4"],
+        "name": "Groups, then double elimination", "players": 36, "based_on": ["Emu Cup Season 4"],
         "settings": {"marine_worlds": True, "map_options": {"pack1": True, "pack2": True, "alt": "include"}, "first_player": "white"},
         "stages": [
             {"name": "Groups", "type": "round_robin", "config": {"format": "Bo3", "groups": 6, "maps": _sydney(random_bans=4, player_bans=2, ban_order="1-2-1")}},
@@ -89,13 +91,13 @@ TEMPLATES = {
                 "3 bans each (1-2-2-1); White bans first and has the first turn of game 1.",
     },
     "league_bo3_top4": {
-        "name": "League (Bo3), then a Final Four", "players": 12, "based_on": ["Ostrich League Jul 2026", "Ostrich League Aug 2026"],
+        "name": "League (Bo3), then a Final Four", "players": 12, "open_signup": True, "based_on": ["Ostrich Owlympics Jul 2026", "Ostrich Owlympics Aug 2026"],
         "settings": {"marine_worlds": True, "map_options": {"pack1": True, "pack2": True, "alt": "include"}},
         "stages": _league_to_top4("Bo3", "Bo3", {"type": "darwin", "white": "balanced"}, {"points": "auto", "tiebreakers": TIEBREAKERS}, top_maps={"type": "darwin"}),
         "note": "4 opponents each, every player White in half of their series, Darwin without bans. Aug 2026 used Sydney without 9 and 10 and the house rule \"upgrade Build first\".",
     },
     "league_bo2_top4": {
-        "name": "League (Bo2, a point per game), then a Final Four", "players": 12, "based_on": ["Ostrich League Sep 2026", "Ostrich League Oct 2026", "Ostrich League Nov 2026"],
+        "name": "League (Bo2, a point per game), then a Final Four", "players": 12, "open_signup": True, "based_on": ["Ostrich Owlympics Sep 2026", "Ostrich Owlympics Oct 2026", "Ostrich Owlympics Nov 2026"],
         "settings": {"marine_worlds": True},
         "stages": _league_to_top4("Bo2", "Bo3", _sydney(random_bans=2, player_bans=2, pool=["1a", "2a", "3a", "4a", "5a", "6a", "7a", "8a", "11", "12", "13", "14", "T1"]),
                                   {"points": "games", "tiebreakers": TIEBREAKERS}),
@@ -106,7 +108,7 @@ TEMPLATES = {
 
 
 def listing() -> list:
-    return [{"key": k, "name": v["name"], "players": v["players"], "stages": [{"name": s["name"], "type": s["type"]} for s in v["stages"]], "note": v.get("note", ""),
+    return [{"key": k, "name": v["name"], "players": v["players"], "open_signup": v.get("open_signup", False), "stages": [{"name": s["name"], "type": s["type"]} for s in v["stages"]], "note": v.get("note", ""),
              "based_on": v.get("based_on", [])}
             for k, v in TEMPLATES.items()]
 

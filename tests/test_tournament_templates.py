@@ -85,11 +85,12 @@ def test_the_templates_are_listed_and_need_an_admin():
     w = Cup()
     got = _ok(w.admin.get("/api/tournaments/templates"))["templates"]
     assert {x["key"] for x in got} == set(templates.TEMPLATES) and all(x["stages"] and x["based_on"] for x in got)
+    assert all(x["open_signup"] == x["based_on"][0].startswith("Ostrich Owlympics") for x in got)   # (Emu Cup has a fixed number of players, Ostrich Owlympics takes who signs up)
     assert len(got) == 8                                                                       # (one per distinct format, owner 2026-12-17)
     assert w.alice.get("/api/tournaments/templates").status_code == 403
     assert w.admin.post("/api/tournaments/from_template", json={"template": "nope"}).status_code == 404
-    t = _ok(w.admin.post("/api/tournaments/from_template", json={"template": "league_bo3_top4", "name": "Ostrich League (August 2027)"}))
-    assert t["name"] == "Ostrich League (August 2027)" and t["settings"]["marine_worlds"] is True and len(t["stage_ids"]) == 2
+    t = _ok(w.admin.post("/api/tournaments/from_template", json={"template": "league_bo3_top4", "name": "Ostrich Owlympics (August 2027)"}))
+    assert t["name"] == "Ostrich Owlympics (August 2027)" and t["settings"]["marine_worlds"] is True and len(t["stage_ids"]) == 2
 
 
 def test_every_template_previews():

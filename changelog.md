@@ -1,3 +1,8 @@
+## Tournament wizard: the past tournaments by their circuit names — 22 December 2026
+
+Owner: the "Start from" templates of the New tournament wizard say "Emu Cup Season 1" (was "Emu Friends Season 1") and "Ostrich Owlympics Mar 2025" (was "Ostrich Cup" / "Ostrich League"), the names the archive already uses. (`based_on` in `tournaments/templates.py`.)
+- **Players expected** is optional: the Ostrich Owlympics templates (`open_signup: True`) leave it empty, because nobody knows in advance how many sign up; the Emu Cup templates keep their number. While it is empty the checks and the review use the template's `players` (8 for Blank) and the review says that its numbers are an example (`admin_wizard.js`, `W.example`).
+
 ## The card found by a Management Plan is public — 22 December 2026
 
 Owner: the opponent and the spectators read "X draws 1 <PRIMATE> card" for the search of a Management Plan project (P134-P139). Every targeted draw is public, and BGA names the card. `live/bgalog.py` (Tutor): everybody reads "X draws Y with the <SEARCH-PRIMATE> effect", like the species university. The page plays the search animation from the same line. Replays already named it. Live games and forks; games already played keep the old line.

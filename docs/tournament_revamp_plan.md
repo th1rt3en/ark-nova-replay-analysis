@@ -280,7 +280,7 @@ Only admins create and run tournaments (decided). An admin can do the following 
 - **Admin** (`web/admin.html` → a Tournaments area):
   - **A wizard.** It goes template → stages → formats → map procedure → policies → registration, then shows a preview of the generated schedule. The checks run in the wizard: the pool size, a league with odd N × odd count, a head start in a group stage, Ark960 with an asymmetric procedure.
   - **Live controls.** Seed, draw groups, generate the next stage, plus every action of section 10 and the overdue list.
-  - **Templates.** A template library holds the past configs ("Ostrich League (Bo2)", "Emu Double Elim", ...). A tournament is created from a template and then edited.
+  - **Templates.** A template library holds the past configs ("Ostrich Owlympics (Bo2)", "Emu Double Elim", ...). A tournament is created from a template and then edited.
 - **Public tournament page**: the overview and the rules (rendered from the settings, so they never disagree with what is enforced), the entrants, the group and league tables, the brackets, the schedule with watch and replay links, and the casters.
 - **Series page** (today's `match.html`, grown):
   - the ban / pick board;

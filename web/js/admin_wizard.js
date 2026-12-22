@@ -21,7 +21,7 @@ const STEPS = [
   ['Maps', 'Choose the map pool and the selection procedure for each stage.'],
   ['Rules', 'The defaults of every game. Every tournament game is rated; a stage or a series can still get settings of its own later.'],
   ['Sign-up', 'Let the players sign up on the tournament page, or add the entrants yourself.'],
-  ['Review', 'What the tournament makes for the players you expect. Nothing is created until you press Create.'],
+  ['Review', 'What the tournament makes for the players you expect (an example when you do not know yet). Nothing is created until you press Create.'],
 ];
 const TYPES = { round_robin: ['Round robin', 'groups, everyone meets everyone'], league: ['League', 'each player meets N others'], single_elim: ['Single elimination', 'a knockout bracket'],
   double_elim: ['Double elimination', 'upper and lower brackets'], playoff: ['Playoff', 'the top N of a stage'], determination: ['Determination', 'places of a stage play off'],
@@ -39,7 +39,8 @@ const CLOCKS = { normal: 'Normal', slow: 'Slow', fast: 'Fast', none: 'Untimed' }
 
 let W = null, step = 0, reached = 0, templates = [], msg = { text: '', ok: false };
 
-function fresh() { return { name: '', players: 8, settings: {}, stages: [{ type: 'single_elim', name: 'Knockout', config: { formats: { default: 'Bo3' } } }], registration: null }; }
+// (players: how many are expected, empty = not known yet, the sign-up decides; example: the number the checks and the review use then)
+function fresh() { return { name: '', players: 8, example: 8, settings: {}, stages: [{ type: 'single_elim', name: 'Knockout', config: { formats: { default: 'Bo3' } } }], registration: null }; }
 const say = (text, ok) => { msg = { text: text || '', ok: !!ok }; const n = $('wzmsg'); if (n) { n.textContent = msg.text; n.className = 'wzmsg' + (msg.ok ? ' ok' : ''); n.hidden = !msg.text; } };
 const cfgOf = (st) => (st.config = st.config || {});
 const stageName = (st, i) => st.name || (TYPES[st.type] || [st.type])[0] || `Stage ${i + 1}`;
@@ -108,12 +109,12 @@ function stepStart() {
     if (!v) { W = { ...fresh(), name: W.name, players: W.players }; draw(); return; }
     try {
       const t = await api('GET', '/tournaments/templates/' + encodeURIComponent(v));
-      W = { name: W.name || t.name, players: t.players || W.players, settings: structuredClone(t.settings || {}), stages: structuredClone(t.stages || []), registration: W.registration, _template: v };
+      W = { name: W.name || t.name, players: t.open_signup ? undefined : t.players || W.players, example: t.players || 8, settings: structuredClone(t.settings || {}), stages: structuredClone(t.stages || []), registration: W.registration, _template: v };
       draw(); say(t.note ? 'Template loaded. ' + t.note : 'Template loaded: change anything in the next steps.', true);
     } catch (e) { say(e.message); }
   }));
   return [grid(field('Tournament name', text(() => W.name, (v) => { W.name = v; }, { maxLength: 80, placeholder: 'Spring Cup 2027' }), null, true),
-    field('Players expected', num(() => W.players, (v) => { W.players = v; }, { min: 2, max: 1024 }), 'for the checks and the review')),
+    field('Players expected', num(() => W.players, (v) => { W.players = v; }, { min: 2, max: 1024, placeholder: 'not known yet' }), 'optional: only for the checks and the review')),
   group('Start from', list)];
 }
 
@@ -263,7 +264,7 @@ function stepSignup() {
 function payload() {
   const reg = W.registration ? { opens_at: W.registration.opens_at, closes_at: W.registration.closes_at, cap: W.registration.cap,
     check_in: W.registration._ci && (W.registration._ci.opens_at || W.registration._ci.closes_at) ? { ...W.registration._ci } : null } : null;
-  return { name: W.name, players: W.players, settings: W.settings, stages: W.stages, registration: reg };
+  return { name: W.name, players: W.players ?? W.example, settings: W.settings, stages: W.stages, registration: reg };
 }
 
 function rulesSummary() {
@@ -285,14 +286,16 @@ function stepReview() {
   api('POST', '/tournaments/preview', { stages: p.stages, players: p.players, settings: p.settings, registration: p.registration })
     .then((d) => {
       const total = d.stages.reduce((a, s) => a + s.series, 0);
-      const facts = el('div', { className: 'wzfacts' }, ...[[String(d.players), 'players'], [String(d.stages.length), d.stages.length === 1 ? 'stage' : 'stages'], [String(total), 'series at most'],
+      const facts = el('div', { className: 'wzfacts' }, ...[[String(d.players), W.players === undefined ? 'players, as an example' : 'players'], [String(d.stages.length), d.stages.length === 1 ? 'stage' : 'stages'], [String(total), 'series at most'],
         [String(d.stages.reduce((a, s) => a + s.per_player_games, 0)), 'most games for one player']].map(([n, t]) => el('div', {}, el('b', {}, n), el('span', {}, t))));
       const t = el('table', { className: 'wztable' });
       t.append(el('tr', {}, ...['Stage', 'Players', 'Rounds', 'Series', 'Byes', 'Games at most'].map((h) => el('th', {}, h))));
       for (const s of d.stages) t.append(el('tr', {}, el('td', {}, s.name), el('td', {}, String(s.players)), el('td', {}, s.note || (s.rounds || []).map((r) => `${r.name} (${r.series})`).join(', ')),
         el('td', {}, String(s.series)), el('td', {}, String(s.byes)), el('td', {}, String(s.per_player_games))));
       const dl = el('dl', { className: 'wzsummary' }, ...rulesSummary().flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
-      box.replaceChildren(el('div', { className: 'wzbig' }, W.name || '(no name)'), facts, group('Stages', t), group('Rules', dl));
+      box.replaceChildren(el('div', { className: 'wzbig' }, W.name || '(no name)'), facts,
+        W.players === undefined ? el('p', { className: 'wznote' }, `The number of players is not known yet: the numbers here are an example with ${d.players}. The stages are drawn from the players who are in when you draw them.`) : '',
+        group('Stages', t), group('Rules', dl));
       box.className = 'wzreview';
     })
     .catch((e) => box.replaceChildren(el('div', { className: 'wzmsg' }, e.message)));
@@ -303,7 +306,7 @@ const DRAW = [stepStart, stepStages, stepFormats, stepMaps, stepRules, stepSignu
 
 // the check before moving on: what is filled in so far, by the server
 async function check(from) {
-  if (from === 0) { if (!W.name) throw new Error('Give the tournament a name.'); if (!(W.players >= 2)) throw new Error('Give the number of players you expect (2 or more).'); return; }
+  if (from === 0) { if (!W.name) throw new Error('Give the tournament a name.'); if (W.players !== undefined && !(W.players >= 2)) throw new Error('Give 2 or more expected players, or leave it empty.'); return; }
   const p = payload();
   await api('POST', '/tournaments/preview', { stages: p.stages, players: p.players, ...(from >= 4 ? { settings: p.settings } : {}), ...(from >= 5 ? { registration: p.registration } : {}) });
 }
