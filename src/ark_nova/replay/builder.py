@@ -866,6 +866,8 @@ def engine_draft(parsed: ParsedLog, config: GameConfig, seed: SeedSpec, seats: l
     rounds, _ = _draft_rounds(parsed, seats, first_turn)
     if not all(len(r) == 3 for r in rounds) or any((r[0][1], r[1][1], r[2][1]) != ("pick1", "pick2", "keep") for r in rounds):
         return {}, {}
+    if any(not chosen for r in rounds for *_, chosen in r):                 # (a choice the log does not tell: 1 log of 3000)
+        return {}, {}
     cfg = copy.deepcopy(config)
     cfg.draft_action_cards = True                                           # (`cfg.action_cards` stays: the draft keeps the logged order of the slots, only the variants differ)
     st = start_game(cfg, seed)
