@@ -1,7 +1,7 @@
 // [module] Turns the <ICON> markup of move-list lines into icons and badges.
 import { el, niceNames, seatText } from './util.js';
 import { ACTION_ICON, ACTION_NAMES, ICON_IDS, VARIANT_NAMES, iconUrl } from './icons.js';
-import { PLAY, S } from './state.js';
+import { PLAY, S, SANDBOX } from './state.js';
 import { bonusTile } from './shared.js';
 import { placementBonusName } from './bonus-names.js';
 
@@ -128,7 +128,7 @@ function labelIcon(name, amount) {
 // <MONEY:5> markup), whichever way the line was worded (BGA's log, the engine, a live game). Only a number directly in front of the word counts.
 const AMOUNT_WORD = { money: 'MONEY', xtoken: 'XTOKEN', xtokens: 'XTOKEN', 'x-token': 'XTOKEN', 'x-tokens': 'XTOKEN', reputation: 'REPUTATION', appeal: 'APPEAL', conservation: 'CONSERVATION' };
 const AMOUNT_RE = /(^|[^\w<:-])(-?)(\d+) (money|x-?tokens?|reputation|appeal|conservation(?: points?)?)(?![\w-])/gi;     // (a loss, "releases African Ostrich (-8 appeal)": the minus stays in front of the icon)
-const PLAYS_FOR_RE = /\b((?:plays|buys) [^<>\n]*? for )(\d+)(?= and places\b|\s*$)/gm;           // "X plays Malayan Tapir for 14 and places it ...", "X buys Sand Tiger Shark from display for 32 and places it ...": the price is money
+const PLAYS_FOR_RE = /\b((?:plays|buys) [^<>\n]*? for )(\d+)(?= and (?:places|adds)\b|\s*$)/gm;           // "X plays Malayan Tapir for 14 and places it ...", "X buys Sand Tiger Shark from display for 32 and places it ...": the price is money
 const PAYS_BUILDING_RE = /\b(pays )(\d+)( (?:for building|to buy)\b)/g;               // BGA leaves the word out here: "pays 4 for building a size-2 enclosure" is always money
 // "chooses action card Animals with strength 4": the word and the number are the strength icon with the number inside
 const STRENGTH_RE = /(^|[^\w<:-])strength (\d+)(?![\w-])/gi;
@@ -255,8 +255,21 @@ function youNodes(text, seat) {
   if (/^You\b/.test(text)) return [you('You'), ...namedNodes(text.slice(3), true)];
   return null;
 }
+// The seat that reads its own lines as "You": the viewer's in live play, the player named "You" in the sandbox
+function ownSeat() {
+  if (PLAY) return S.play && (S.play.seat === 0 || S.play.seat === 1) ? S.play.seat : null;
+  const i = SANDBOX && S.replay ? S.replay.players.findIndex((p) => p.name === 'You') : -1;
+  return i >= 0 ? i : null;
+}
+// The second verb of such a line ("You play Koala ... and places it" -> "and place it"); done on the whole line, before its icons split it into pieces
+const SECOND_VERB = /\b(and (?:can no longer )?)(adds|buys|discards|draws|gains|keeps|loses|pays|places|plays|puts|returns|reveals|scores|takes|triggers|uses)\b/g;
+function ownVerbs(text) {
+  const seat = ownSeat(), p = seat === null ? null : S.replay.players[seat], other = seat === null ? null : S.replay.players[1 - seat];
+  if (!p || !p.name || (other && other.name === p.name) || !(text.startsWith(p.name + ' ') || text.startsWith('You '))) return text;
+  return text.replace(SECOND_VERB, (m, a, v) => a + baseVerb(v));
+}
 function namedNodes(text, inner = false) {
-  const mine = PLAY && S.play && (S.play.seat === 0 || S.play.seat === 1) ? S.play.seat : null;
+  const mine = ownSeat();
   if (mine !== null && text && !inner) { const y = youNodes(text, mine); if (y) return y; }
   const players = (S.replay && S.replay.players) || [];
   const names = players.map((p, i) => ({ name: p.name || '', seat: i })).filter((x) => x.name).sort((a, b) => b.name.length - a.name.length);
@@ -296,7 +309,8 @@ export const cardWords = (text) => String(text)
   .replace(/\b(build|association|cards)( (?:side )?actions?)\b/gi, (m, w, a) => w[0].toUpperCase() + w.slice(1).toLowerCase() + a)
   .replace(/\bMarketing Sponsor\b(?!s)/g, 'Marketing Sponsors');
 export function labelNode(text, step) {
-  text = amountMarkup(niceNames(cardWords(text)).replace(/\bKiosk\b/g, 'kiosk'), step).replace(/ for a total of \d+ <[A-Z][A-Z-]*(?::[\w-]+)?>/gi, '').replace(/ chooses (.+?) and \1 to Pilfer\b/, ' chooses $1 to Pilfer');          // ("discards A, B for a total of 1 <SEAANIMAL> (Glide effect)" -> "discards A, B (Glide effect)")
+  text = amountMarkup(niceNames(cardWords(text)).replace(/\bKiosk\b/g, 'kiosk'), step).replace(/ for a total of \d+ <[A-Z][A-Z-]*(?::[\w-]+)?>/gi, '').replace(/ chooses (.+?) and \1 to Pilfer\b/, ' chooses $1 to Pilfer');
+  text = ownVerbs(text);          // ("discards A, B for a total of 1 <SEAANIMAL> (Glide effect)" -> "discards A, B (Glide effect)")
   const span = el('span', '');
   let last = 0;
   for (const m of text.matchAll(/<([A-Z][A-Z-]*)(?::([\w-]+))?>/g)) {

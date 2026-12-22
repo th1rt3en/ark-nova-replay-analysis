@@ -21,6 +21,7 @@ from ark_nova.engine import build_action, card_programs as prog, map_rules
 from ark_nova.engine.actions import Action
 from ark_nova.engine.board import board_of, neighbours
 from ark_nova.engine.icons import icon_counts
+from ark_nova.engine.state import played
 
 KINDS = ("waza", "reposition", "boost", "enlarge", "expedition")
 SPECIES = ("Bird", "Predator", "Herbivore", "Primate", "Reptile", "Bear", "Pet", "SeaAnimal")
@@ -220,7 +221,11 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         for name in sorted(map_rules.quarters_done(p) - areas_before):          # map 13: the enlarged enclosure completes an area, which pays its bonus (941429583 turn 60)
             map_rules.quarter_bonus(state, p.seat, name)
         if b.occupied:
-            g._gain(state, action.player, appeal=2)
+            if played(state.config):                                # a game played in the page: the 2 appeal are an effect of their own, with the card as its source (owner 2026-12-22)
+                from ark_nova.engine import bonuses
+                bonuses.defer(state, {"kind": "gain", "source": e["source"], "res": "appeal", "n": 2, "optional": False, "player": action.player})
+            else:
+                g._gain(state, action.player, appeal=2)
     elif k == "reposition":
         gone = {tuple(c) for c in a["remove"]}
         if not 1 <= len(gone) <= 3 or not gone <= {(b.x, b.y) for b in p.buildings}:

@@ -7,6 +7,8 @@ removed a token this turn they owe nothing, otherwise they pay 2 money before th
 only in one of them the card at strength 5; a card with a token has 2 less strength, the token goes when the action is performed (or put back)
 and at the break. Putting a card back with Clever does not remove tokens. `ActionCardState.tokens` holds the tokens.
 """
+from ark_nova.engine.state import played
+
 VENOM_COST = 2
 CONSTRICTION_PENALTY = 2
 
@@ -121,13 +123,22 @@ def pay_late(state, seat: int) -> None:
         _paid(state, seat, n)
 
 
+def _attacked(card) -> bool:
+    return "Venom" in card.tokens or "Constriction" in card.tokens
+
+
 def give_venom(state, seat: int, n: int) -> None:
-    """Venom n by `seat`: the other player gets a token on their cards at strength 1 (and 2) when they are ahead on appeal."""
+    """Venom n by `seat`: the other player gets a token on their cards at strength 1 (and 2) when they are ahead on appeal.
+    In a game played in the page a card holds one attack token, Venom or Constriction: a card that is hit and has one gets nothing, the token does not move on (owner 2026-12-22)."""
     me, other = state.players[seat], state.players[1 - seat]
     start = (state.current_action or {}).get("appeal_start")            # the appeal when the action began: what the animal gains itself does not count (105 logged Venoms)
     mine, theirs = (start[seat], start[1 - seat]) if start else (me.appeal, other.appeal)
     if theirs > mine and not _tracks().is_protected(other.appeal) and "S225" not in other.sponsors:
-        for card in [c for c in other.action_cards[:2] if "Venom" not in c.tokens][:n]:          # (only the two cards at strength 1 and 2 can carry one, a card one token: a second Venom of the same turn goes on the next card, 671283576 turn 55, 771466733 turn 56)
+        if played(state.config):
+            hit = [c for c in other.action_cards[:n] if not _attacked(c)]
+        else:
+            hit = [c for c in other.action_cards[:2] if "Venom" not in c.tokens][:n]          # (only the two cards at strength 1 and 2 can carry one, a card one token: a second Venom of the same turn goes on the next card, 671283576 turn 55, 771466733 turn 56)
+        for card in hit:
             card.tokens.append("Venom")
 
 
@@ -138,6 +149,8 @@ def give_constriction(state, seat: int) -> None:
     late = (state.current_action or {}).get("late_appeal", 0) if seat == state.active_player else 0          # (BGA logs the Explorer's gains after the Constriction of the same animal: 664979088 turn 36)
     ahead = (other.appeal > me.appeal - late) + (other.conservation > me.conservation)    # (the appeal now: the animal's own appeal and the sponsors' triggers are effects of their own that the player may resolve first)
     for card in other.action_cards[::-1][:ahead]:                       # the cards at strength 5, then 4
+        if played(state.config) and _attacked(card):                    # (one attack token per card, see `give_venom`)
+            continue
         card.tokens.append("Constriction")
 
 

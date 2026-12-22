@@ -59,10 +59,10 @@ def set_totals(p, totals) -> None:
             q.cubes = int(total)
 
 
-def put(p, b, n: int, aquarium: bool) -> None:
+def put(p, b, n: int, aquarium: bool, allowed=None) -> None:
     """`n` cubes go onto the special enclosure `b`; an aquarium animal's that do not fit go onto the other aquariums (in the order they were built); any
-    still left stay on `b` (more cubes than free spaces, as an old state may have)."""
-    order = [b] + ([q for q in p.buildings if q is not b and q.type in AQUARIUMS] if aquarium and b.type in AQUARIUMS else [])
+    still left stay on `b` (more cubes than free spaces, as an old state may have). `allowed`: the (x, y) of the aquariums that meet the animal's needs (None: all)."""
+    order = [b] + ([q for q in p.buildings if q is not b and q.type in AQUARIUMS and (allowed is None or (q.x, q.y) in allowed)] if aquarium and b.type in AQUARIUMS else [])
     for q in order:
         if n <= 0:
             break
@@ -86,14 +86,14 @@ def take(p, b, n: int, aquarium: bool = False) -> int:
     return done
 
 
-def place(p, b, key: str, totals=None) -> None:
+def place(p, b, key: str, totals=None, allowed=None) -> None:
     """The animal `key` has just been played into the special enclosure `b`: its cubes go down (the log's counts when given)."""
     if b is None or b.type.startswith("size-"):
         return
     if totals:
         set_totals(p, totals)
         return
-    put(p, b, spec_size(key, b.type) or size_of(key), is_aquarium_animal(key))
+    put(p, b, spec_size(key, b.type) or size_of(key), is_aquarium_animal(key), allowed)
 
 
 def release(p, key: str, totals=None, b=None) -> None:

@@ -301,7 +301,7 @@ function horseFork(o, acts, play) {
   if (!S.revealSel || S.revealSel.index !== e.index || S.revealSel.step !== S.step) S.revealSel = { index: e.index, step: S.step, sel: [] };
   const sel = S.revealSel.sel;
   const pop = el('div', 'draftpop revealpop hwpop'), group = el('div', 'draftgroup');
-  group.append(head(seat, 'plays Horse Whisperer', 'horse'));
+  group.append(head(seat, 'may take 1 Petting Zoo animal', 'horse'));
   const confirm = el('button', 'forkmove forkconfirm');
   confirm.type = 'button'; confirm.style.setProperty('--pc', seatColor(seat));
   const row = () => group.querySelector('.hwpets');

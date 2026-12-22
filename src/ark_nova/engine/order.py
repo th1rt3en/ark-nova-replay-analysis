@@ -145,7 +145,7 @@ def all_fit(state, seat: int, builds: list) -> bool:
 def _marketing_opens(state, seat: int, builds: list, cube: str) -> bool:
     """A Marketing of `cube` (Okapi Stable) still to come can play a sponsor after which every one of `builds` has a place (the marketed sponsor's own building with them)."""
     from ark_nova.engine import animal_abilities, game
-    for m in animal_abilities._marketing_options(state, seat, {"cube": cube}):
+    for m in animal_abilities._marketing_options(state, seat, {"cube": cube}, without=(cube,)):          # (never the card itself: revealed and without room it would ask the same question for ever)
         sim = copy.deepcopy(state)
         if m not in sim.players[seat].hand:
             continue

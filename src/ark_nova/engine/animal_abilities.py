@@ -378,13 +378,13 @@ def revealed_cards(state, seat: int) -> list:
     return out
 
 
-def _marketing_options(state, seat: int, e=None, extra=()) -> list:
-    """Marketing: a sponsor of the hand (or of the revealed cards, or `extra`) that can be played (all requirements) for money equal to its strength."""
+def _marketing_options(state, seat: int, e=None, extra=(), without=()) -> list:
+    """Marketing: a sponsor of the hand (or of the revealed cards, or `extra`; never one of `without`) that can be played (all requirements) for money equal to its strength."""
     from ark_nova.engine import effects, sponsors_action
     p = state.players[seat]
     level = max((c.level for c in p.action_cards if c.type == "sponsors"), default=1)
     free, person = bool(e and e.get("free")), bool(e and e.get("person"))                # map 14: a person sponsor of the hand for nothing
-    return [k for k in sorted(set(p.hand) | set(revealed_cards(state, seat)) | set(extra)) if k.startswith("S") and (free or sponsors_action.level_for(state, seat, k) <= p.money)
+    return [k for k in sorted(set(p.hand) | set(revealed_cards(state, seat)) | set(extra)) if k.startswith("S") and k not in without and (free or sponsors_action.level_for(state, seat, k) <= p.money)
             and (not person or data.cards_by_key()[k].get("type") == "HUMAN")
             and sponsors_action.requirements_met(state, seat, k, level) and effects.can_play(state, seat, k)
             and not sponsors_action.has_unimplemented_effect(k)]

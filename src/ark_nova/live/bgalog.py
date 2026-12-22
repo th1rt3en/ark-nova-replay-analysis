@@ -14,6 +14,7 @@ import re
 from collections import Counter
 
 from ark_nova import data
+from ark_nova.engine import card_programs
 from ark_nova.engine.actions import Action
 from ark_nova.engine.state import GameState, Phase
 from ark_nova.replay import fork
@@ -21,6 +22,8 @@ from ark_nova.replay import fork
 ROLES = ("0", "1", "spectator")
 ACTION_NAMES = {"animals": "Animals", "association": "Association", "build": "Build", "cards": "Cards", "sponsors": "Sponsors"}
 LEVEL = {1: "I", 2: "II"}
+# the sponsors' own buildings by the engine's name of the piece ("victory": Mascot Statue); kiosks, pavilions and enclosures are no card's own
+OWN_BUILDING = {t: key for key, (t, _) in card_programs.UNIQUE_BUILD.items() if t not in ("kiosk", "pavilion") and not t.startswith("size-")}
 
 
 def card(key: str) -> str:
@@ -198,6 +201,10 @@ def _source(old: GameState, act: Action) -> str:
     src = e.get("source")
     if isinstance(src, str) and re.match(r"^[ASPF]\d{3}$", src):
         return card(src)
+    if src == "map":
+        return "placement bonus"
+    if isinstance(src, str) and re.fullmatch(r"map\d+", src):               # ("map1" -> "Map 1 effect", as BGA words map 8 and map 11)
+        return f"Map {src[3:]} effect"
     return str(src or "").replace("_", " ")
 
 
@@ -568,7 +575,8 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         else:
             bonus_gain = _placement_gains(old, seat, a)                       # what the covered placement bonuses pay at once (several under one building are effects of their own, logged when chosen)
             spent = -delta["money"] + bonus_gain.get("money", 0)
-            L.add(f"{who} pays {spent} for building {what}" if spent > 0 else f"{who} adds {what} for free")
+            free = card(OWN_BUILDING[t]) if t in OWN_BUILDING else what        # (a sponsor's own building is called by its card, not by the engine's word for it: "victory")
+            L.add(f"{who} pays {spent} for building {what}" if spent > 0 else f"{who} adds {free} for free")
             for res, n in bonus_gain.items():
                 L.add(f"{who} gains {n} {'xtoken' if res == 'x_tokens' else res} (placement bonus)")
             if t == "pavilion":
@@ -578,7 +586,8 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         spent = -delta["money"]
         src = " from display" if a.get("from_display") else ""
         where = _enclosure_at(old, new, seat, a.get("x"), a.get("y")) if "x" in a else "its enclosure"
-        L.add(f"{who} {'buys' if a.get('from_display') else 'plays'} {card(c)}{src} for {max(spent, 0)} and places it in {where}")
+        put = "adds it to the herd" if a.get("flock") else f"places it in {where}"
+        L.add(f"{who} {'buys' if a.get('from_display') else 'plays'} {card(c)}{src} for {max(spent, 0)} and {put}")
         got = _gain_words({kk: delta[kk] + (spent if kk == 'money' else 0) for kk in delta})
         if got:
             L.add(f"{who} gains {' and '.join(got)} ({card(c)})")
@@ -846,7 +855,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         L.add(f"{who} places action card {ACTION_NAMES.get(a.get('type'), a.get('type'))} at position 1 (Clever)")
     elif kind == "wave" or (kind == "pbonus" and (e.get("bonus") or {}).get("type") == "wave" and not _nothing_changed(old, new)):          # (a fork: the Wave of a list of bonuses only becomes its own effect, which logs it: no line here)
         shown = [c for c in old.display if c]
-        L.add(f"{who} placement bonus: wave" if kind == "pbonus" else f"{who} wave")
+        L.add(f"{who} placement bonus: wave" if kind == "pbonus" else f"{who} triggers a wave")
         if shown:
             L.add(f"{card(shown[0])} is removed from the display by the wave")
         _display_refill(old, new, L, start=shown[1:])
@@ -947,7 +956,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
     elif kind == "enlarge" and a.get("building") is not None:
         b = next((b for b in old.players[seat].buildings if [b.x, b.y] == list(a["building"])), None)
         n = int(b.type.replace("size-", "")) if b is not None and b.type.startswith("size-") else 0
-        tail = " and gained 2 appeal" if b is not None and b.occupied else ""
+        tail = " and gained 2 appeal" if b is not None and b.occupied and delta["appeal"] >= 2 else ""          # (a game played on the site: the appeal is a step of its own)
         L.add(f"{who} enlarged an enclosure ({n} -> {n + 1}){tail}", None, f"You enlarged an enclosure ({n} -> {n + 1}){tail}")
     elif kind == "move_in" and a.get("move"):
         dest = next((b for b in old.players[seat].buildings if [b.x, b.y] == list(e.get("building") or [])), None)
@@ -969,7 +978,8 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         listed = names_of(got) if got else "no card"
         L.add(f"{who} draw {listed} with {nm} effect", None, f"You draw {listed} with {nm} effect")
     elif kind == "gain_worker":
-        _worker_line(L, who, "Full-throated" if str(e.get("source", "")).startswith("A") else "reputation bonus")
+        s_ = str(e.get("source", ""))
+        _worker_line(L, who, "reputation bonus" if s_ == "reputation track" else str(e["label"]) if e.get("label") else "Full-throated" if re.match(r"A\d", s_) else src or "reputation bonus")
     elif kind == "boost" and a.get("slot") is not None:
         name = ACTION_NAMES.get(e.get("type"), str(e.get("type")))
         L.add(f"{who} put the {name} action at {int(a['slot'])} (Boost effect)", None, f"You put the {name} action at {int(a['slot'])} (Boost effect)")
@@ -989,6 +999,13 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         got = _gain_words({kk: delta[kk] + (price if kk == "money" else 0) for kk in delta})
         if got:
             L.add(f"{who} gains {' and '.join(got)} ({card(c)})", None, f"You gain {' and '.join(got)} ({card(c)})")
+    elif kind == "jumping":
+        L.add(f"{who} jumps {e.get('n', 1)}", None, f"You jump {e.get('n', 1)}")
+        if _gain_words(delta):
+            L.add(f"{who} gains {' and '.join(_gain_words(delta))}{sfx}")
+    elif kind == "take" and a.get("refill"):                                # Snapping 2: the display is replenished between the two snaps
+        L.add(f"{who} uses Snapping 2", None, "You use Snapping 2")
+        _display_refill(old, new, L)
     elif kind == "store":
         c = a.get("store")
         L.secret(f"{who} stored {card(c) if c else 'a card'}", f"{who} stored a card", f"You stored {card(c) if c else 'a card'}")

@@ -14,4 +14,4 @@ pending Explorer payment because it thinks the icon was already in the zoo. Not 
 - Replay: `differential._explorer_quirk` compares the payment with the Explorer gains of the log; when the log shows fewer and the missing icons were gained again
   in the action, the difference is taken off the compared state and off the steps of the replay from the moment the icon is gained again.
 
-(The Sea Turtle Tank's Sea Animal icon, which never counts as new for Explorer, is a quirk of the same card, `effects.EXPLORER_BUG`.)
+(The Sea Turtle Tank pays Explorer for one new icon only, also when its Reptile and its Sea Animal icon are both new: a quirk of the same card, `effects.EXPLORER_BUG`. BGA replays only since 22 December 2026: in Live Play, Fork and Sandbox every new icon pays.)

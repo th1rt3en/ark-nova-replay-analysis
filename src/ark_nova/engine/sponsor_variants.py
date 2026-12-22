@@ -100,6 +100,7 @@ def apply(state, action: Action) -> None:
             g._gain(state, p.seat, money=SUNBATHING_MONEY)
         elif op == "discard_strength":
             a["left"] += STRENGTH_BONUS
+            a["bonus"] = STRENGTH_BONUS                         # (the strength shown in the bar: with its bonuses, never what is left)
         elif op == "discard_snap":
             if args["take"] is not None:
                 i = state.display.index(args["take"])

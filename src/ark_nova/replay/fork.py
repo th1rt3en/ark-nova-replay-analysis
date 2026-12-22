@@ -208,6 +208,8 @@ def describe_action(a: Action, state: GameState | None = None) -> str:
     if k in ("choose_effect", "skip_effect"):
         pending = (state.prompt.args.get("pending") if state is not None and state.prompt is not None else None) or []
         i = args.pop("index", 0)
+        if args.get("refill"):                                                              # (Snapping 2: between the two snaps)
+            return "Replenish the display"
         e = pending[i] if isinstance(i, int) and 0 <= i < len(pending) else {}
         name = effect_name(e) or str(e.get("kind", "effect")).replace("_", " ").capitalize()
         if e.get("kind") == "gain" and e.get("res"):                                          # (a gain the player collects: say what it is, not just "Gain")
@@ -354,10 +356,10 @@ def play(state_dict: dict, action_dict: dict, names: list[str]) -> dict:
 # next decision). A move with one line, or one whose lines cannot be matched, has no sub-steps: the page shows it as one step, as before.
 _LINE_TAGS = (("search", re.compile(r"\bdraws\b.*(?:with the <SEARCH-|\(Map 8 effect\)|\((?:1st|2nd|last) worker bonus\))|\bdraws \d+ <\w+> card\b")),          # (a targeted draw: its own board, engine `recorder.mark(..., "search")`)
               ("break", re.compile(r"\badvances (?:the )?break\b")), ("card_back", re.compile(r"\bplaces action card\b|\(finishing action\)")),
-              ("refill", re.compile(r"\bdisplay is replenished\b")), ("build", re.compile(r"\bpays \d+ for building\b|\badds an? [\w-]+(?: enclosure)? for free\b")),
+              ("refill", re.compile(r"\bdisplay is replenished\b")), ("build", re.compile(r"\bpays \d+ for building\b|\badds .+ for free\b")),
               ("xspend", re.compile(r"\bpays \d+ xtoken\b")), ("assoc", re.compile(r"\btakes a new (?:partner zoo|university)\b|\btakes <UNI")),
-              ("sponsor", re.compile(r"\bpays \d+ to buy\b|^(?!.*\band places it\b).*\b(?:plays|buys)\b")), ("upgrade", re.compile(r"\bupgrades\b")),
-              ("animal", re.compile(r"\b(?:plays|buys) .* and places it\b")), ("worker", re.compile(r"\bgets a worker\b|\bgains a new Association worker\b")),
+              ("sponsor", re.compile(r"\bpays \d+ to buy\b|^(?!.*\band (?:places it|adds it to the herd)\b).*\b(?:plays|buys)\b")), ("upgrade", re.compile(r"\bupgrades\b")),
+              ("animal", re.compile(r"\b(?:plays|buys) .* and (?:places it|adds it to the herd)\b")), ("worker", re.compile(r"\bgets a worker\b|\bgains a new Association worker\b")),
               ("marker", re.compile(r"\bremoved a marker\b")), ("wave_out", re.compile(r"\bis removed from the display by the wave\b")),
               ("break_tokens", re.compile(r"^All tokens are removed from player cards$")), ("break_assoc", re.compile(r"^Replenishing partner zoos and universities$")),
               ("break_out", re.compile(r"^Removing first two cards from the display\b")), ("break_end", re.compile(r"^End of the break$")),

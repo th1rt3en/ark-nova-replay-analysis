@@ -6,6 +6,7 @@ of action with their counts, and for the choice of an action card the cards and 
 import re
 from ark_nova.names import nice_name
 from ark_nova import data
+from ark_nova.engine import venom
 from ark_nova.engine.game import apply, free_buttons, legal_actions
 from ark_nova.engine.state import GameState, Phase, played
 
@@ -250,7 +251,11 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
         out["sponsors"] = {"hand": [a.args["card"] for a in acts if a.kind == "play_sponsor" and not a.args.get("from_display")],
                            "display": [a.args["card"] for a in acts if a.kind == "play_sponsor" and a.args.get("from_display")],
                            "strength": sa.get("strength"), "left": sa.get("left"), "gain": sa.get("strength", 0) * (2 if sa.get("level", 1) >= 2 else 1),
-                           "level": sa.get("level", 1), "variant": sa.get("variant", 0), "side_used": bool(sa.get("side_used")), "played": bool(sa.get("played")), "can_break": any(a.kind == "sponsor_break" for a in acts)}
+                           "level": sa.get("level", 1), "variant": sa.get("variant", 0), "side_used": bool(sa.get("side_used")), "bonus": sa.get("bonus", 0), "played": bool(sa.get("played")), "can_break": any(a.kind == "sponsor_break" for a in acts)}
+    if pr.kind == "confirm_turn":                                       # Venom was paid this turn (taken back when a token is removed later in it): the note beside Confirm
+        fl = state.players[pr.player].flags
+        if fl.get("venom_paid") and not fl.get("venom_owed"):
+            out["venom_paid"] = venom.VENOM_COST
     if pr.kind == "animals_play":                                       # the Animals action: the level (from hand / from hand or display) and which animal of how many ("(1/2)", BGA's count)
         from ark_nova.engine import animals_action
         aa, pl = pr.args, state.players[pr.player]
@@ -315,14 +320,15 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
             out["hypnosis"] = True
     elif pr.kind == "effects":
         pending = pr.args.get("pending", [])
-        out["pending"] = [e.get("kind") for e in pending][:12]
-        out["effects"] = [{**{k: e[k] for k in ("kind", "res", "n", "source", "optional", "type", "category", "tile", "filter", "label", "cost", "continent", "reef", "t", "snap", "x", "area", "focus", "revealed", "keep_hand", "tag") if k in e and isinstance(e[k], (str, int, bool))},
+        out["pending"] = [e.get("kind") for e in pending]
+        out["effects"] = [{**{k: e[k] for k in ("kind", "res", "n", "source", "optional", "type", "category", "tile", "filter", "label", "cost", "continent", "reef", "t", "snap", "x", "area", "focus", "revealed", "keep_hand", "tag", "small") if k in e and isinstance(e[k], (str, int, bool))},
                            **({"also": {k: v for k, v in e["also"].items() if isinstance(v, int)}} if isinstance(e.get("also"), dict) else {}),          # (a second gain of the same effect: the Explorer's money, shown in its button as appeal | money; owner 2026-12-13)
+                           **({"n": sum(b.type == "pavilion" for b in state.players[who].buildings)} if e.get("per_pavilion") else {}),          # (Landscape Gardener: what the button pays if it is clicked now)
                            **_revealed_cards(state, e),
                            **({"name": _shown_name(state, e)} if _shown_name(state, e) else {}),
                            **_bonus_entry(e), **_income_entry(state, e, who), **_place_entry(state, e, who),
                            **({"enabled": False} if e.get("cond") == "no_animals" and any(c.startswith("A") for c in state.players[who].hand) else {}),      # (Hunter Animals: not while the hand holds an animal)
                            "index": i}
-                          for i, e in enumerate(pending) if e.get("player", pr.player) == who][:12]               # what the player can resolve, in any order (`index`: the one of choose_effect)
+                          for i, e in enumerate(pending) if e.get("player", pr.player) == who]               # what the player can resolve, in any order (`index`: the one of choose_effect)
         out["effects"] = [b for entry in out["effects"] for b in _expedition_buttons(state, pending, entry)]
     return out

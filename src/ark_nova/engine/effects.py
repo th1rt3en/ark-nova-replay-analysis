@@ -117,7 +117,7 @@ def on_play(state, seat: int, card_key: str) -> list:
         t, rules = build_rules(card_key, state.config.marine_worlds)
         if not build_action.knows_shape(t):
             raise NotImplementedError(f"the shape of the {t} building is unknown (see data/unique_shapes.json)")
-        pending.append({"kind": "build", "source": card_key, "type": t, "rules": rules, "optional": card_key in prog.OPTIONAL_BUILD or card_key in prog.PER_PAVILION_APPEAL or (t in ("pavilion", "kiosk", "size-3") and not build_options(state, seat, t, rules)),          # (no room for the building of a card that can be played without it: passed)
+        pending.append({"kind": "build", "source": card_key, "type": t, "rules": rules, "optional": card_key in (prog.OPTIONAL_BUILD_PLAYED if played(state.config) else prog.OPTIONAL_BUILD) or card_key in prog.PER_PAVILION_APPEAL or (t in ("pavilion", "kiosk", "size-3") and not build_options(state, seat, t, rules)),          # (no room for the building of a card that can be played without it: passed)
                         "double": card_key in prog.DOUBLE_PLACEMENT_BONUS})
     if card_key in prog.PER_PAVILION_APPEAL:          # Landscape Gardener: the free pavilion (optional) and the appeal for the pavilions (mandatory) are two effects in any order
         pending.append({"kind": "gain", "source": card_key, "res": "appeal", "n": 0, "per_pavilion": True, "optional": False})
@@ -222,7 +222,7 @@ def fire_icon_counter(state, seat: int, own: Counter, card_key: str = None) -> l
                         raise NotImplementedError(eff[1])
     if explorer:
         new = [i for i in prog.EXPLORER_ICONS if own[i] and not before[i]]
-        if card_key in EXPLORER_BUG:                       # the Sea Turtle Tank pays for one new icon only (656606572 turn 27: Reptile and Sea Animal both new, one payment; 789679971 turn 26: Sea Animal alone, one payment)
+        if card_key in EXPLORER_BUG and not played(state.config):          # BGA replays only (owner 2026-12-22): the Sea Turtle Tank pays for one new icon only (656606572 turn 27: Reptile and Sea Animal both new, one payment; 789679971 turn 26: Sea Animal alone, one payment)
             new = new[:1]
         if new and played(state.config):                   # a game played in the page: the Explorer's payment is an effect of its own (appeal and money in one button, as on BGA), taken with a click like every appeal gain
             pending.append({"kind": "gain", "source": "S262", "res": "appeal", "n": len(new), "also": {"money": 2 * len(new)}, "optional": False, "player": seat})

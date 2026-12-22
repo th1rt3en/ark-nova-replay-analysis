@@ -9,7 +9,7 @@ import { shortDraw, stepText } from './frames.js';
 import { S, params } from './state.js';
 import { render } from './main.js';
 import { buildMoveList, go, goFree } from './playback.js';
-import { assocViewOf, draftMarks, markAutoRun, refreshBar, reopenAfterUndo, restartHeld, undoLast, undoMoves } from './action-bar.js';
+import { assocViewOf, draftMarks, markAutoRun, refreshBar, reopenAfterUndo, restartHeld, undoLast, undoMoves, venomNote } from './action-bar.js';
 import { confirmTokens, keepSel, playFork, renderForkMoves, warnIrreversible } from './fork.js';
 import { cardMarks } from './cards.js';
 import { sameDecision } from './live-choice.js';
@@ -599,6 +599,7 @@ export function playTurnButtons(bar, acts) {
     const b = el('button', 'turnbtn ' + cls, label);
     b.type = 'button'; b.disabled = !a || S.forkBusy || (cls === 'undo' && !undoMoves());          // (Undo: nothing of the player's own to take back, only moves the page made after a move that cannot be taken back: off)
     if (a) b.onclick = async () => { if (cls === 'confirm') { playFork(a); return; } if (cls === 'restart') { restartHeld(a); return; } const re = reopenAfterUndo(); await undoLast(a); if (re) re(); };          // (a run of the break's "All" income is taken back as a whole)
+    if (cls === 'confirm') venomNote(bar);
     bar.append(b);
   }
 }

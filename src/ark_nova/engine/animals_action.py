@@ -214,6 +214,8 @@ def failed_conditions(state: GameState, seat: int, key: str, level: int) -> list
         elif req == "Partner Zoo":      # a partner zoo (of any continent) or a university, checked on the logs
             tags = {x for x in card(key).get("tags", []) if x in CONTINENT_TAGS}
             missing = 0 if any(t.type.startswith("partner-") and t.type.split("-", 1)[1].lower() in tags for t in p.tokens) else 1      # (the partner zoo of one of the animal's continents, given by the user; plays without it use Ignore Animals, the map 6 / 6a Research Institute, the token ...)
+        elif req.startswith("reputation_"):                    # (Compass Jellyfish: reputation 3)
+            missing = 0 if p.reputation >= int(req.split("_")[1]) else 1
         elif req in _ICON:
             missing = max(0, n - icons[_ICON[req]])
         else:
@@ -360,6 +362,8 @@ def hosts(state: GameState, seat: int, key: str, occupied: bool = False) -> list
         pool = spec["type"] == "Aquarium"                                   # the aquariums of a zoo share their spaces: an animal's cubes may lie in several
         aq = [b for b in p.buildings if b.type in SPECIAL_TYPES["Aquarium"]] if pool else []
         free = sum(CAPACITY[b.type] for b in aq) - sum(cubes.used(p, b) for b in aq)
+        if pool and not occupied and played_here(state.config):
+            free = sum(cubes.free(b) for b in aq if near_ok(b))             # (every aquarium that takes a cube of the animal has the rock / water it asks for)
         held = sum(cubes.used(p, b) for b in aq)
         for t in SPECIAL_TYPES.get(spec["type"], ()):
             for b in p.buildings:
@@ -524,7 +528,7 @@ def play(state: GameState, action: Action) -> None:
     elif b.type.startswith("size-"):
         b.occupied = True
     else:                                                     # special enclosures: its cubes (the log's counts, else this one first, then the other aquariums)
-        cubes.place(p, b, k, action.args.get("cubes"))
+        cubes.place(p, b, k, action.args.get("cubes"), set(enclosure_options(state, p.seat, k)) if played_here(state.config) else None)
     p.animals.append(k)
     gamestats.count(state, p.seat, "animals_played")
     a["played"].append(k)

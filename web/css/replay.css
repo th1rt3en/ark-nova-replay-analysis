@@ -786,7 +786,8 @@ body.viewer { padding-bottom: 5rem; }
 .assoc .assocpick { fill: rgba(255, 255, 255, 0); stroke: transparent; stroke-width: 6; cursor: var(--cur-hand); }
 .assoc .assocpick:hover { fill: rgba(255, 255, 255, .28); stroke: #f5c542; }
 .actionbar .tilebtn { padding: .2rem .4rem; }
-.actionbar .tilebtn.supply { opacity: .7; }
+.actionbar .tilegroup { margin-left: .3rem; font-size: .85em; }          /* (Duplicate Association II: "Board" / "Supply" in front of their tiles) */
+.actionbar .venomnote { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }          /* (Venom paid this turn, beside Confirm) */
 .bonuspanel .bonuspick { fill: transparent; stroke: none; cursor: var(--cur-hand); }      /* (the bonus spaces that can be freed are clicked here; no visual mark, only the hand cursor: owner 2026-12-09; the chosen one is shown on its button in the bar) */
 .projstrip .slotpick { position: absolute; top: 0; bottom: 0; cursor: var(--cur-hand); z-index: 2; }      /* (the slots of a project whose slot is chosen can be clicked on the card; no visual mark, owner 2026-12-09: projects.js `slotTargets`) */
 .modalback { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }

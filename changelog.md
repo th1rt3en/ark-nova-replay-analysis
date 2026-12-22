@@ -1,3 +1,17 @@
+## Audit of maps, cards and the move bar: fixes — 22 December 2026
+
+From `specs/new/audit-maps-cards-2026-12-22.md` (owner's audit). Live Play, Fork and Sandbox; rule changes are gated with `played(state.config)`, BGA replays keep BGA's behaviour. Not in this entry: C2 (paying for Venom). Tests: `tests/test_audit_2026_12.py`.
+- Rules: an action card holds one attack token, Venom or Constriction, a hit card that has one gets nothing (`venom.py`); Explorer is paid for both new icons of the Sea Turtle Tank (`effects.py`); the free building of Franchise Business and Expansion Area can be passed (`OPTIONAL_BUILD_PLAYED`); Compass Jellyfish needs 3 reputation (`failed_conditions`); an aquarium animal that needs rock is spread only over aquariums next to rock (`animals_action.hosts`, `cubes.put`); no endless question with Okapi Stable among revealed cards (`order._marketing_opens`).
+- Conference on Australia: each real shape once (`bpickInfo`), no "(1/8)", no arrows with one shape; the 2 appeal are a step of their own with the card as source (`sponsor_extras.py`).
+- Sponsors 3 / 4: while a card to discard is chosen, a click on a sponsor only picks the discard (`S.snapMode`). Buttons "Discard: 4 money" / "Discard: +2 strength". The strength in the bar has the +2 (`options.sponsors.bonus`).
+- Strength in the bar (`actionBadge`): the action's strength with its bonuses, never what is left (Build, Hire Association II).
+- A Sponsors action with nothing left but to end it ends by itself (`loneFinish`), one Undo with the move before; after Undo the Pass stays.
+- Break: every income is listed (the list was cut after 12). Landscape Gardener: the appeal button shows what it pays now (0 without a pavilion).
+- Snapping 2: one button; "Replenish the display" is in its view. Flocking: one button "Flock". Pouch, Digging, Mark, Store: one Pass; Digging says "discard". Revealed cards: only "must choose 1 card to keep" in the bar. Duplicate Association II: "Board" and "Supply" in front of their tiles.
+- Venom paid this turn: icon and "-2 money" beside Confirm (`venomNote`, `options.venom_paid`).
+- Words: Boost "may place Association in slot 1 or 5"; Self-clever "Take another action" / "Draw instead of donating" / "Draw 1 card from deck"; Marketing "your hand"; "must choose a university / a partner zoo"; Snap Cards II "may snap a second card"; second action and Hypnosis "may" only when it can be passed; Horse Whisperer "may take 1 Petting Zoo animal"; Marine Research Expedition "Scuba Dive 3" / "Expedition"; Small Animal Program "take a small animal".
+- Log (`live/bgalog.py`, `log-labels.js`): "(Map 1 effect)", "triggers a wave", "jumps 3", "uses Snapping 2", a sponsor's own building by its card name, "adds it to the herd", the worker of Talented Communicator by the card; the sandbox reads "You choose", and the second verb of a line follows ("You play X and place it").
+
 ## Tournament wizard: the past tournaments by their circuit names — 22 December 2026
 
 Owner: the "Start from" templates of the New tournament wizard say "Emu Cup Season 1" (was "Emu Friends Season 1") and "Ostrich Owlympics Mar 2025" (was "Ostrich Cup" / "Ostrich League"), the names the archive already uses. (`based_on` in `tournaments/templates.py`.)
