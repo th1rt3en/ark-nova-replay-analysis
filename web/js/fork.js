@@ -386,7 +386,8 @@ export function commitSteps(steps) {
 
 // "Action stopped" (owner 2026-12-10, BGA's rule): before the first animal of an Animals action that cannot play one, a move that cannot be taken back is refused by the engine
 // (`blocked` in the step's actions, replay/fork.py `encode_actions`); its button stays and shows this pop-up instead: the frame of the "Impossible to undo" warning, one Confirm.
-function actionStopped() {
+// The same for Venom (`blocked: 'venom'`, engine/venom.py `stopped`): the 2 money could not be paid after the move (owner 2026-12-22).
+function actionStopped(why) {
   return new Promise((resolve) => {
     const back = el('div', 'modalback irrback ' + (PLAY ? 'irr-live' : SANDBOX ? 'irr-sandbox' : 'irr-fork'));
     const box = el('div', 'modalbox');
@@ -399,7 +400,7 @@ function actionStopped() {
     const row = el('div', 'modalrow');
     row.append(go);
     const body = el('div', 'irrbody');
-    body.append(el('p', '', 'You cannot take this irreversible action because you cannot play any animal.'), row);
+    body.append(el('p', '', why === 'venom' ? 'You cannot take this irreversible action because you could not pay 2 money for Venom after it.' : 'You cannot take this irreversible action because you cannot play any animal.'), row);
     box.append(el('div', 'irrhead', 'Action stopped'), body);
     back.append(box);
     back.addEventListener('click', (e) => { if (e.target === back) done(); });
@@ -409,7 +410,7 @@ function actionStopped() {
   });
 }
 export async function playFork(action) {
-  if (action && action.blocked) { await actionStopped(); return; }
+  if (action && action.blocked) { await actionStopped(action.blocked); return; }
   if (PLAY) { const r = await playLive(action); S.sponsorPick = null; S.snapPick = null; return r; }          // (the Sponsors pick stays open while the move is made, and closes once it is: Undo back to the step shows the choice again, and the choice does not flash in between; owner 2026-12-11)
   if (S.forkBusy || S.step < S.forkAt) return;
   parkChoice(action);                                                       // (a free action: the open decision comes back after it, park.js)

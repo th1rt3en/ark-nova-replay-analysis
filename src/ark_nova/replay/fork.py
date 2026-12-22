@@ -265,12 +265,14 @@ def is_legal(state: GameState, action: Action) -> bool:
 
 
 def encode_actions(state: GameState) -> list[dict]:
-    from ark_nova.engine.game import animals_stopped
+    from ark_nova.engine.game import animals_stopped, venom_stopped
     out = []
     for a in legal_actions(state):
         out.append({"player": a.player, "kind": a.kind, "args": json.loads(json.dumps(a.args, default=list)), "text": describe_action(a, state)})
     for a in animals_stopped(state):                                        # (refused: the Animals action could not play an animal; the page keeps their buttons and shows "Action stopped")
         out.append({"player": a.player, "kind": a.kind, "args": json.loads(json.dumps(a.args, default=list)), "text": describe_action(a, state), "blocked": True})
+    for a in venom_stopped(state):                                          # (refused: the 2 money for Venom could not be paid after it; "Action stopped" with words of its own)
+        out.append({"player": a.player, "kind": a.kind, "args": json.loads(json.dumps(a.args, default=list)), "text": describe_action(a, state), "blocked": "venom"})
     return out
 
 

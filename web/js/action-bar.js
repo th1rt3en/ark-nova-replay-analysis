@@ -47,6 +47,7 @@ export function promptSentence(o) {
     const may = builds.length ? builds.every(skippable) : !!k.skip_effect && !k.choose_effect;
     return may ? 'may place a building' : 'must place a building';
   }
+  if (o.venom_short) return 'need ' + o.venom_short + ' money for Venom';          // (the turn is over but cannot be confirmed: only Undo and Restart, engine/venom.py `unpaid`)
   return PROMPT_TEXT[o.prompt] || 'must decide (' + o.prompt + ')';
 }
 const KIND_LABEL = {
@@ -2178,7 +2179,7 @@ function genericBar(bar, st, o, seat) {
     if (n > 1) b.append(el('i', '', '×' + n));
     bar.append(b);
   }
-  if (!o.kinds.confirm_turn && !Object.keys(o.kinds).some((x) => !['undo_last', 'restart_turn'].includes(x))) bar.append(o.prompt === 'animals_play' ? el('span', 'abtn gen off keepcase', 'No playable animal') : el('span', 'abtn gen off', 'nothing to choose'));          /* (the Animals action with no animal to play: "No playable animal", written as is, `keepcase` keeps it from the title case; owner 2026-12-16) */          // (only Undo / Restart left, e.g. Animals at strength 5 with no animal to play: the greyed "Nothing to Choose"; since forks start with a checkpoint the engine lists its undo_last / restart_turn, which hid it, owner 2026-12-15)
+  if (!o.venom_short && !forkActs((a) => a.blocked).length && !o.kinds.confirm_turn && !Object.keys(o.kinds).some((x) => !['undo_last', 'restart_turn'].includes(x))) bar.append(o.prompt === 'animals_play' ? el('span', 'abtn gen off keepcase', 'No playable animal') : el('span', 'abtn gen off', 'nothing to choose'));          /* (the Animals action with no animal to play: "No playable animal", written as is, `keepcase` keeps it from the title case; owner 2026-12-16) */          // (only Undo / Restart left, e.g. Animals at strength 5 with no animal to play: the greyed "Nothing to Choose"; since forks start with a checkpoint the engine lists its undo_last / restart_turn, which hid it, owner 2026-12-15)
   if (effectsOnly && bar.querySelector('.abtn') && buttoned.length === 1 && buttoned[0].kind === 'donation') who.after(donateWords(o));          // (Publications' donation alone: the price in the step text)
   else if (effectsOnly && bar.querySelector('.abtn')) who.after(el('b', '', (o.effects || []).length && (o.effects || []).every((x) => /^income_/.test(x.kind)) ? ' must select income bonus'
     : FORK && buttoned.length === 1 && buttoned[0].kind === 'threshold2' ? ' must choose to gain a worker or an upgrade (2 conservation bonus)'          // (owner 2026-12-12: names the source; 2 conservation: the worker and upgrade pentagons)

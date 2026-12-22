@@ -263,7 +263,7 @@ All 160 animals can be played (was 74). Abilities are pending effects of the pro
 - **Venom / Constriction** (`engine/venom.py`, rules given by the user): Venom X: if the other player has more appeal than the activating player they get a
   token on their action cards at strength 1 (and 2). The printed appeal / conservation of such an animal is a pending `gain` effect, so the order with
   the Venom effect matters. Performing (or putting back) a card removes its Venom tokens; a player who removed none pays 2 money before the turn ends
-  if any token is left (at any time; drawing cards from the deck is never blocked by an unpaid Venom: the 2 money are taken at the end of the action, or at the end of the turn, see `venom.blocked` / `settle` / `pay_late`). Constriction: the
+  if any token is left (at any time; drawing cards from the deck is never blocked by an unpaid Venom: the 2 money are taken at the end of the action, or at the end of the turn, see `venom.blocked` / `settle` / `pay_late`; BGA replays only: a game played in the page refuses a move that cannot be taken back while the 2 money could not be paid after it, `venom.stopped`, and gives no Confirm without them, `venom.unpaid`). Constriction: the
   cards at strength 5 / 4 of a player ahead on appeal and on conservation (one card when only on one) get a token, -2 strength until it goes; tokens go
   when the card is used and at the break (all tokens, Multiplier too: BGA says so). Sprint, Monkey Gang and Scavenging are `ability` effects the player
   activates, for this reason.

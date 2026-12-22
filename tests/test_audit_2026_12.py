@@ -10,7 +10,7 @@ from ark_nova.engine import animals_action, cubes, effects, game, order, venom
 from ark_nova.engine.actions import Action
 from ark_nova.engine.board import board_of
 from ark_nova.engine.game import apply, legal_actions
-from ark_nova.engine.state import Building, Phase, Prompt
+from ark_nova.engine.state import Building, GameState, Phase, Prompt, clone
 from ark_nova.live import bgalog
 from ark_nova.replay import fork
 from ark_nova.replay.options import step_options
@@ -267,3 +267,182 @@ def test_cut_down_on_vast_valley_with_the_blue_space(expansion, counts):
     assert animals_action.effective_size(p, b, bd) == counts
     _effects(s, {"kind": "cut_down", "source": "A401"})
     assert apply(s, next(a for a in legal_actions(s) if a.args.get("building"))).players[0].money == 2 * counts
+
+
+# ---- C2: Venom has to be paid in full
+
+def _venom(money, played=True, on=0, x=0, **kw):
+    """The start of Ann's turn with Venom on her card at slot `on` + 1."""
+    from ark_nova.engine import turns
+    s = _state(played=played, **kw)
+    s.prompt, s.current_action = Prompt(kind="choose_action_card", player=0, args={}), None
+    p = s.players[0]
+    p.money, p.x_tokens = money, x
+    p.action_cards[on].tokens = ["Venom"]
+    s.checkpoint = turns.make_checkpoint(s) if played else None
+    return s
+
+
+def _choose(s, type_, spend=0, slot=None, level=None):
+    from ark_nova.engine import turns
+    cards = s.players[0].action_cards
+    c = next(c for c in cards if c.type == type_)
+    if slot is not None:
+        cards.remove(c)
+        cards.insert(slot - 1, c)
+    if level:
+        c.level = level
+    if s.checkpoint:
+        s.checkpoint = turns.make_checkpoint(s)
+    return apply(s, Action(0, "choose_action_card", {"type": type_, "spend": spend}))
+
+
+def _venom_on(s, type_):
+    for c in s.players[0].action_cards:
+        c.tokens = ["Venom"] if c.type == type_ else []
+    return s
+
+
+def _confirms(s):
+    return s.prompt.kind == "confirm_turn" and any(a.kind == "confirm_turn" for a in legal_actions(s))
+
+
+def test_venom_stops_a_draw_that_leaves_no_way_to_pay():
+    s = _choose(_venom_on(_venom(1), "animals"), "cards", slot=3)
+    assert not any(a.kind == "take_cards" and a.args["mode"] == "deck" for a in legal_actions(s))
+    stopped = [a for a in fork.encode_actions(s) if a.get("blocked")]
+    assert stopped and all(a["blocked"] == "venom" for a in stopped) and any(a["args"].get("mode") == "deck" for a in stopped)
+    assert any(a.kind == "undo_last" for a in legal_actions(s))
+    enough = _choose(_venom_on(_venom(2), "animals"), "cards", slot=3)
+    assert any(a.kind == "take_cards" and a.args["mode"] == "deck" for a in legal_actions(enough)) and not game.venom_stopped(enough)
+
+
+def test_venom_a_replay_of_a_bga_log_stops_nothing():
+    s = _choose(_venom_on(_venom(1, played=False), "animals"), "cards", slot=3)
+    assert any(a.kind == "take_cards" and a.args["mode"] == "deck" for a in legal_actions(s))
+    s = apply(s, next(a for a in legal_actions(s) if a.kind == "take_cards"))
+    while s.active_player == 0:
+        s = apply(s, legal_actions(s)[0])
+    assert s.players[0].money == 0
+
+
+def test_venom_paid_with_the_money_of_an_own_marked_card():
+    from ark_nova.engine import marks
+    s = _venom_on(_venom(1), "animals")
+    card = "A401"
+    for q in s.players:
+        q.hand = [c for c in q.hand if c != card]
+    s.main_deck = [c for c in s.main_deck if c != card]
+    s.display = [card] + [c for c in s.main_deck[:5]]
+    del s.main_deck[:5]
+    marks.place(s, 0, card)
+    s = _choose(s, "cards", slot=5, level=2)
+    acts = legal_actions(s)
+    assert not any(a.kind == "take_cards" and a.args["mode"] == "deck" and a.args["count"] == s.prompt.args["remaining"] for a in acts)
+    s = apply(s, next(a for a in acts if a.kind == "take_cards" and a.args.get("card") == card))
+    assert s.players[0].money == 3
+
+
+def test_venom_paid_after_the_break_for_money():
+    s = _choose(_venom_on(_venom(0), "animals"), "sponsors", slot=3)
+    s = apply(s, next(a for a in legal_actions(s) if a.kind == "sponsor_break"))
+    assert _confirms(s) and s.players[0].money == 1          # 3 - 2
+
+
+def test_venom_the_card_with_the_token_and_the_x_token_settle_it():
+    s = _choose(_venom_on(_venom(0), "cards"), "cards", slot=3)
+    s = apply(s, next(a for a in legal_actions(s) if a.kind == "take_cards"))
+    while s.prompt.kind != "confirm_turn":
+        s = apply(s, next(a for a in legal_actions(s) if a.kind not in ("undo_last", "restart_turn")))
+    assert _confirms(s) and s.players[0].money == 0
+    s = apply(_venom_on(_venom(0), "build"), Action(0, "skip_action", {"type": "build"}))
+    assert _confirms(s) and s.players[0].money == 0 and s.players[0].x_tokens == 1
+
+
+def test_venom_no_confirm_without_the_money_only_undo_and_restart():
+    s = _choose(_venom_on(_venom(3), "animals"), "build", slot=1)
+    s = apply(s, next(a for a in legal_actions(s) if a.kind == "place_building" and a.args["type"] == "size-1" and not game.turns.irreversible(s, a, apply(s, a)) and apply(s, a).players[0].money == 1
+                      and apply(s, a).prompt.kind == "confirm_turn"))
+    assert not _confirms(s) and {a.kind for a in legal_actions(s)} == {"undo_last", "restart_turn"}
+    assert step_options(s, 0)["venom_short"] == 2
+    with pytest.raises(game.IllegalAction):
+        apply(s, Action(0, "confirm_turn", {}))
+    assert apply(s, Action(0, "restart_turn", {})).players[0].money == 3
+
+
+def test_venom_with_2_money_pays_them():
+    s = _choose(_venom_on(_venom(2), "animals"), "cards", slot=3)
+    s = apply(s, next(a for a in legal_actions(s) if a.kind == "take_cards"))
+    while s.prompt.kind != "confirm_turn":
+        s = apply(s, next(a for a in legal_actions(s) if a.kind not in ("undo_last", "restart_turn")))
+    assert _confirms(s) and s.players[0].money == 0
+
+
+def test_venom_stops_the_step_to_10_conservation():
+    """10 conservation starts the discard of scoring cards, a decision of both players: it cannot be taken back."""
+    s = _venom(1)
+    p = s.players[0]
+    s = _venom_on(s, "animals")
+    p.conservation = s.players[1].conservation = 9
+    p.endgame_hand, s.players[1].endgame_hand = s.endgame_deck[:2], s.endgame_deck[2:4]
+    del s.endgame_deck[:4]
+    s.current_action = {"seat": 0, "type": "build", "slot": 2, "strength": 2}
+    _effects(s, {"kind": "gain", "source": "A401", "res": "conservation", "n": 1})
+    from ark_nova.engine import turns
+    s.checkpoint = turns.make_checkpoint(s)
+    s.checkpoint["state"]["players"][0]["money"] = 5          # (a way back exists)
+    s.checkpoint["actions"] = [{"player": 0, "kind": "x", "args": {}}]
+    assert [a.kind for a in game.venom_stopped(s)] == ["choose_effect"]
+    p.money = 2
+    assert not game.venom_stopped(s)
+
+
+def test_venom_a_choice_that_the_other_player_can_make_final_is_stopped():
+    """While the other player has a scoring card to discard, their answer ends the Undo: a bonus that brings no money is refused, the one with 5 money stays (forced game 910609)."""
+    s = _venom_on(_venom(1), "animals")
+    for p in s.players:
+        p.conservation = 8
+        p.endgame_hand = [s.endgame_deck.pop(), s.endgame_deck.pop()]
+    s.current_action = {"seat": 0, "type": "build", "slot": 2, "strength": 2}
+    _effects(s, {"kind": "gain", "source": "A401", "res": "money", "n": 5, "optional": True}, {"kind": "endgame_discard", "player": 1})
+    from ark_nova.engine import turns
+    s.checkpoint = turns.make_checkpoint(s)
+    s.checkpoint["actions"] = [{"player": 0, "kind": "x", "args": {}}]
+    assert [a.kind for a in game.venom_stopped(s)] == ["skip_effect"]
+    assert any(a.kind == "choose_effect" and a.player == 0 for a in legal_actions(s))
+    s.prompt.args["pending"].pop()                                       # (the other player is done: passing can be taken back again)
+    assert not game.venom_stopped(s)
+
+
+def test_venom_an_extra_action_is_still_a_way_to_pay():
+    s = _venom_on(_venom(0), "animals")
+    s.current_action = {"seat": 0, "type": "build", "slot": 2, "strength": 2, "extra": {"types": ["animals", "sponsors"], "optional": False}}
+    s = _effects(s, {"kind": "take", "source": "A401"})
+    s.prompt.args["resume"]["extra"] = s.current_action["extra"]
+    assert not game.venom_stopped(s)
+
+
+def test_venom_a_sale_at_the_harbor_at_the_confirm_pays_it():
+    s = _venom_on(_venom(3, maps=("4", "4")), "animals")
+    p = s.players[0]
+    p.buildings = [Building(id=9, type="size-1", x=0, y=11)]
+    p.hand = ["A401"]
+    s = _choose(s, "cards", slot=3)
+    s.players[0].money = 1
+    s = apply(s, next(a for a in legal_actions(s) if a.kind == "take_cards"))          # (the draw is allowed: the sale is a certain way to pay)
+    while s.prompt.kind != "confirm_turn":
+        s = apply(s, next(a for a in legal_actions(s) if a.kind == "discard_cards"))
+    assert not _confirms(s)
+    s = apply(s, next(a for a in legal_actions(s) if a.kind == "harbor_sell"))
+    assert _confirms(s) and s.players[0].money == 2          # 1 + 3 - 2
+
+
+def test_venom_what_is_stopped_never_depends_on_the_deck():
+    s = _choose(_venom_on(_venom(1), "animals"), "cards", slot=5, level=2)
+    want = [str(a) for a in game.venom_stopped(s)]
+    for k in ("S203", "S227", "A401", "P128"):
+        t = GameState.from_dict(clone(s.to_dict()))
+        if k in t.main_deck:
+            t.main_deck.remove(k)
+            t.main_deck.insert(0, k)
+        assert [str(a) for a in game.venom_stopped(t)] == want

@@ -7,7 +7,7 @@ import re
 from ark_nova.names import nice_name
 from ark_nova import data
 from ark_nova.engine import venom
-from ark_nova.engine.game import apply, free_buttons, legal_actions
+from ark_nova.engine.game import apply, free_buttons, legal_actions, venom_unpaid
 from ark_nova.engine.state import GameState, Phase, played
 
 FREE = {"use_token", "harbor_sell", "pay_venom", "t1_discard"}            # free actions of the notepad / zoo map: possible at any time, not the decision of the prompt
@@ -256,6 +256,8 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
         fl = state.players[pr.player].flags
         if fl.get("venom_paid") and not fl.get("venom_owed"):
             out["venom_paid"] = venom.VENOM_COST
+        if venom_unpaid(state):                                    # no Confirm: the bar says what is missing
+            out["venom_short"] = venom.VENOM_COST
     if pr.kind == "animals_play":                                       # the Animals action: the level (from hand / from hand or display) and which animal of how many ("(1/2)", BGA's count)
         from ark_nova.engine import animals_action
         aa, pl = pr.args, state.players[pr.player]

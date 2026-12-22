@@ -1,6 +1,18 @@
+## Venom has to be paid in full — 22 December 2026
+
+From `specs/new/audit-maps-cards-2026-12-22.md`, C2. Live Play, Fork and Sandbox only (`played(state.config)`); BGA replays keep taking what is left. Rules in `engine/venom.py` (`stopped`, `can_settle`, `unpaid`), called from `engine/game.py` (`venom_stopped`, `venom_unpaid`).
+- A move that cannot be taken back (`turns.irreversible`) is refused when 2 money for Venom could not be paid after it in this turn. Its button stays and opens "Action stopped" with "... because you could not pay 2 money for Venom after it" (`blocked: "venom"` in the step's actions, `actionStopped(why)` in `fork.js`).
+- What still counts as a way to pay: 2 money, a Venom card used or put back (an extra action too), money that is certain (break for money, own marked card, a sale at the Commercial Harbor). A card that would come from the deck never counts, so the button tells nothing about the deck.
+- While the other player has a scoring card to discard (8 / 10 conservation points), their answer can end the Undo at any moment, so a choice that leaves no way to pay is refused then too (`_other_decides`).
+- A turn that cannot pay has no Confirm: the bar says "You need 2 money for Venom" beside Undo and Restart (`options.venom_short`).
+- A token removed after a draw had committed the payment: nothing is paid. A sale made at the Confirm pays Venom at once.
+- Never a player without a way: a position with no way at all (a fork taken in the middle of such a turn) stops nothing and can be confirmed.
+- Log (`live/bgalog.py`): the 2 money for Venom are no longer taken off the gain in the line before ("gains 3 money (break)", was 1).
+- No "Nothing to Choose" beside a stopped button. `scripts/selfplay.py --venom`: random games with Venom and little money, checks that every such position still leads to a Confirm.
+
 ## Audit of maps, cards and the move bar: fixes — 22 December 2026
 
-From `specs/new/audit-maps-cards-2026-12-22.md` (owner's audit). Live Play, Fork and Sandbox; rule changes are gated with `played(state.config)`, BGA replays keep BGA's behaviour. Not in this entry: C2 (paying for Venom). Tests: `tests/test_audit_2026_12.py`.
+From `specs/new/audit-maps-cards-2026-12-22.md` (owner's audit). Live Play, Fork and Sandbox; rule changes are gated with `played(state.config)`, BGA replays keep BGA's behaviour. C2 (paying for Venom) has the entry above. Tests: `tests/test_audit_2026_12.py`.
 - Rules: an action card holds one attack token, Venom or Constriction, a hit card that has one gets nothing (`venom.py`); Explorer is paid for both new icons of the Sea Turtle Tank (`effects.py`); the free building of Franchise Business and Expansion Area can be passed (`OPTIONAL_BUILD_PLAYED`); Compass Jellyfish needs 3 reputation (`failed_conditions`); an aquarium animal that needs rock is spread only over aquariums next to rock (`animals_action.hosts`, `cubes.put`); no endless question with Okapi Stable among revealed cards (`order._marketing_opens`).
 - Conference on Australia: each real shape once (`bpickInfo`), no "(1/8)", no arrows with one shape; the 2 appeal are a step of their own with the card as source (`sponsor_extras.py`).
 - Sponsors 3 / 4: while a card to discard is chosen, a click on a sponsor only picks the discard (`S.snapMode`). Buttons "Discard: 4 money" / "Discard: +2 strength". The strength in the bar has the +2 (`options.sponsors.bonus`).

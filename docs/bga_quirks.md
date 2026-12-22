@@ -15,3 +15,8 @@ pending Explorer payment because it thinks the icon was already in the zoo. Not 
   in the action, the difference is taken off the compared state and off the steps of the replay from the moment the icon is gained again.
 
 (The Sea Turtle Tank pays Explorer for one new icon only, also when its Reptile and its Sea Animal icon are both new: a quirk of the same card, `effects.EXPLORER_BUG`. BGA replays only since 22 December 2026: in Live Play, Fork and Sandbox every new icon pays.)
+
+## Venom that cannot be paid
+
+A player who has to pay 2 money for Venom at the end of the turn and has less may still draw cards on BGA, and pays what is left (839471673 turn 57, 820888770 turn 35). By the
+rules such a turn is not allowed. BGA replays keep BGA's behaviour; Live Play, Fork and Sandbox follow the rule since 22 December 2026 (`engine/venom.py` `stopped`, `unpaid`).

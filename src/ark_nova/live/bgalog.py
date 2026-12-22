@@ -457,6 +457,8 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
     k, a = act.kind, act.args
     seat = act.player
     delta = _delta(old, new, seat)
+    if len(old.stats) > seat and len(new.stats) > seat:                      # (what Venom took or gave back in this step has a line of its own, `_venom_lines`: "gains 3 money (break)", never 1)
+        delta["money"] += new.stats[seat].get("venom_paid", 0) - old.stats[seat].get("venom_paid", 0)
     for ag in getattr(new, "auto_gains", ()):                               # (the gains of the sponsors that pay at once have lines of their own, `texts`: not counted here too,
         if ag["seat"] == seat:                                              #  e.g. Ornithologist's own bird icon logged twice, or an animal's price shown lower by the gain)
             for kk, vv in ag["gain"].items():

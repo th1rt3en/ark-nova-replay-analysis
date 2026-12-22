@@ -316,8 +316,30 @@ def legal_actions(state: GameState) -> list[Action]:
 
 def _legal_actions(state: GameState) -> list[Action]:
     acts = _legal_all(state)
-    stopped = animals_stopped(state, acts)
+    stopped = animals_stopped(state, acts) + venom_stopped(state, acts)
     return [a for a in acts if a not in stopped] if stopped else acts
+
+
+def venom_stopped(state: GameState, acts: list[Action] | None = None) -> list[Action]:
+    """The moves refused because the 2 money for Venom could not be paid after them (engine/venom.py `stopped`; a game played in the page only)."""
+    if state.prompt is None or not played(state.config) or _STOP_CHECK.get() or _CHECKING.get() or not venom.owes(state.players[state.active_player]):
+        return []
+    token = _STOP_CHECK.set(_STOP_CHECK.get() + 1)
+    try:
+        return venom.stopped(state, acts if acts is not None else _legal_all(state))
+    finally:
+        _STOP_CHECK.reset(token)
+
+
+def venom_unpaid(state: GameState) -> bool:
+    """The turn cannot be confirmed: 2 money for Venom are due and not there (only Undo and Restart are left)."""
+    if state.prompt is None or state.prompt.kind != "confirm_turn" or _STOP_CHECK.get() or not venom.owes(state.players[state.prompt.player]):
+        return False
+    token = _STOP_CHECK.set(_STOP_CHECK.get() + 1)
+    try:
+        return venom.unpaid(state)
+    finally:
+        _STOP_CHECK.reset(token)
 
 
 _STOP_CHECK: contextvars.ContextVar = contextvars.ContextVar("ark_nova_stop_check", default=0)          # (depth of the check below in progress, per request: a module-wide counter was shared by the API's worker threads, so a check of one table switched off the check of another, Marine Worlds browser audit 2026-12-15)
@@ -432,7 +454,7 @@ def _prompt_actions(state: GameState) -> list[Action]:
     if pr.kind == "break_window":
         return [Action(pr.player, "start_break", {})]
     if pr.kind == "confirm_turn":
-        return [Action(pr.player, "confirm_turn", {})]
+        return [] if venom_unpaid(state) else [Action(pr.player, "confirm_turn", {})]
     p = state.players[pr.player]
     if pr.kind == "choose_action_card":
         only = pr.args.get("only")
@@ -585,6 +607,7 @@ def _apply_top(state: GameState, action: Action) -> GameState:
     booked = [st["booked"] for st in state.stats] or [0] * len(state.players)
     carried = len(getattr(state, "auto_gains", ()))
     new = _apply(state, action)
+    venom.at_confirm(new)
     if hasattr(new, "auto_gains"):                       # (the gains of sponsors that pay at once, for the log of this step only: they are not part of the saved state)
         new.auto_gains = new.auto_gains[carried:]
     gamestats.account_points(new, scores, booked, state.current_action)
@@ -1639,6 +1662,8 @@ def _finish_turn(state: GameState, seat: int) -> None:
 
 
 def _confirm_turn(state: GameState, action: Action) -> None:
+    if venom_unpaid(state):
+        raise IllegalAction("you need 2 money for Venom")
     _finish_turn_now(state, action.player)
 
 
