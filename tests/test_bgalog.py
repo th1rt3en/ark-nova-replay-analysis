@@ -257,3 +257,16 @@ def test_the_animal_waza_special_assignment_takes_from_the_deck_is_logged_for_ev
     for role in ("full", "0", "1", "spectator"):
         text = t[role] if role in t else t["full"]
         assert "focuses on large animals" in text.replace("You focus", "focuses") and name.lower() in text.lower() and "(Waza Special Assignment)" in text, (role, text)
+
+
+def test_the_card_found_by_a_management_plan_is_public():
+    from ark_nova.engine.state import Prompt
+    st = new_game({"game_mode": "random-mirrored", "marine_worlds_flag": True}, ["1", "2"], 5)
+    while st.phase.value != "turn":
+        st = apply(st, legal_actions(st)[0])
+    st.prompt = Prompt("effects", 0, {"pending": [{"kind": "tutor", "source": "P136", "tag": "primate", "optional": False, "player": 0}], "resume": {"kind": "end", "seat": 0}})
+    a = next(x for x in legal_actions(st) if x.args.get("apply") == "tutor")
+    new = apply(st, a)
+    found = (set(new.players[0].hand) - set(st.players[0].hand)).pop()
+    t = bgalog.texts(st, a, new, NAMES)
+    assert all(bgalog.card(found) in t[v] and "<SEARCH-PRIMATE>" in t[v] for v in ("0", "1", "spectator", "full"))

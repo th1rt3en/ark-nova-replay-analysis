@@ -1027,11 +1027,11 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
     elif kind == "search_sponsor":                                          # maps 8 / 8a: the first sponsor of the deck (public, as BGA's "(Map 8 effect)")
         got = _hand_change(old, new, seat)[0]
         L.add(f"{who} draws {names_of(got) if got else 'no card'} from the deck (Map 8 effect)")
-    elif kind == "tutor":                                                   # a project's Tutor (P134-P139): the first card of a species from the deck; which card is secret ("draws 1 <BIRD> card", BGA's words)
+    elif kind == "tutor":                                                   # a project's Tutor (P134-P139): the first card of a species from the deck; public like every targeted draw (owner, 2026-12-22; BGA names the card too)
         got = _hand_change(old, new, seat)[0]
         tag = str(e.get("tag", ""))
         icon = "SEAANIMAL" if tag in ("seaAnimal", "marine") else tag.upper()
-        L.secret(f"{who} draws {names_of(got) if got else 'no card'} with the <SEARCH-{icon}> effect", f"{who} draws {len(got)} <{icon}> card", f"You draw {names_of(got) if got else 'no card'} with the <SEARCH-{icon}> effect")
+        L.add(f"{who} draws {names_of(got) if got else 'no card'} with the <SEARCH-{icon}> effect", None, f"You draw {names_of(got) if got else 'no card'} with the <SEARCH-{icon}> effect")
     elif kind == "search_category":
         got = _hand_change(old, new, seat)[0]
         cat = str(e.get("category", ""))

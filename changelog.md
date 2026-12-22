@@ -1,3 +1,7 @@
+## The card found by a Management Plan is public — 22 December 2026
+
+Owner: the opponent and the spectators read "X draws 1 <PRIMATE> card" for the search of a Management Plan project (P134-P139). Every targeted draw is public, and BGA names the card. `live/bgalog.py` (Tutor): everybody reads "X draws Y with the <SEARCH-PRIMATE> effect", like the species university. The page plays the search animation from the same line. Replays already named it. Live games and forks; games already played keep the old line.
+
 ## Live play: card animations for spectators, casters and players; log lines in the engine's order — 21 December 2026
 
 From the audit "Live animations and line order" (21 Dec). Live Play (A-D, F); E changes Python (fork, sandbox and live play). Backup `_backup_before_live_animations_2026-12-21/`. Ctrl+F5 + server restart.
