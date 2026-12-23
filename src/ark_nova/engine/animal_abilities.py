@@ -540,8 +540,8 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
             g._gain(state, p.seat, reputation=1)
         elif choice == "appeal":
             g._gain(state, p.seat, appeal=2)
-        elif choice == "kiosk":
-            state.prompt.args["pending"][i + 1:i + 1] = _build(e["source"], ("kiosk", "pavilion"))
+        elif choice == "kiosk":                                         # a kiosk only (card text and BGA), not a pavilion like Posturing
+            state.prompt.args["pending"][i + 1:i + 1] = _build(e["source"], ("kiosk",))
         else:
             raise fx.IllegalEffect("unknown gain")
     elif k == "shark":

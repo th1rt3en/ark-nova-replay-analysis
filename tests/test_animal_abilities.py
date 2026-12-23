@@ -227,6 +227,21 @@ def test_glide_shark_attack_and_symbiosis_pending_effects():
     assert s.players[0].appeal == a0 + 2
 
 
+def test_glide_builds_a_kiosk_never_a_pavilion():
+    s = _zoo("A543", hand=["A535"])
+    s.players[0].buildings.append(Building(id=3, type="large-aquarium", x=6, y=5))
+    s = _play(_start(s), "A543", 6, 5)
+    for args in ({"cards": ["A535"]}, {"gain": "kiosk"}):
+        a = next(a for a in legal_actions(s) if a.kind == "choose_effect" and all(a.args.get(k) == v for k, v in args.items()))
+        s = apply(s, a)
+    builds = [a for a in legal_actions(s) if a.kind == "place_building"]
+    assert builds and {a.args["type"] for a in builds} == {"kiosk"}
+    with pytest.raises(Exception):
+        apply(s, Action(0, "place_building", {**builds[0].args, "type": "pavilion"}))
+    s = apply(s, builds[0])
+    assert s.players[0].buildings[-1].type == "kiosk"
+
+
 def test_pilfering_lets_the_opponent_choose_card_or_money():
     s = _zoo("A456")                                                                   # Barbary Macaque: Pilfering 1 (the opponent has more appeal)
     s.players[1].appeal = 50

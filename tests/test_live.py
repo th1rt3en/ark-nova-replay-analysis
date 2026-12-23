@@ -1,12 +1,15 @@
 """The live game building blocks: the table keeper (against its in-memory twin), the signature shared with the Worker, and what each viewer may see."""
+import copy
 import json
 import re
 
 import pytest
 
+from ark_nova.engine import endgame
+from ark_nova.engine.actions import Action
 from ark_nova.engine.game import apply, legal_actions, new_game
 from ark_nova.live import keeper as kp
-from ark_nova.live import projection
+from ark_nova.live import bgalog, projection
 from ark_nova.live.fake import FakeKeeper
 
 HASHES = ["h0", "h1"]
@@ -130,6 +133,30 @@ def test_nothing_secret_is_in_a_view():
                     assert pv["endgame_cards"] is None                       # (the live count of the endgame cards would give the hidden cards away)
                 else:
                     assert pv["endgame_cards"] is not None and "endgame_live" in pv
+
+
+def test_the_kept_endgame_cards_are_public_after_the_final_scoring_only():
+    st = _play(new_game({"game_mode": "random-mirrored", "marine_worlds_flag": False}, ["1", "2"], 11), 200)[-1]
+    before = copy.deepcopy(st)
+    for p in st.players:                                                     # the discard of the end: it stays secret
+        st.endgame_discard.append(p.endgame_hand.pop())
+    assert all(p.endgame_hand and p.hand for p in st.players)
+    st.endgame_discard_done = True
+    endgame.final_scoring(st)
+    endgame.finish(st)
+    for role in projection.ROLES:
+        v = projection.project(st, role)
+        for p, pv in zip(st.players, v["players"]):
+            assert pv["endgame_hand"] == p.endgame_hand
+            assert set(pv["endgame_card_pts"]) == set(p.endgame_hand)        # (what the final scoring show stamps on each card, endshow.js `engineBlock`)
+            assert pv["hand"] == (p.hand if str(p.seat) == role else ["?"] * len(p.hand))
+        assert not _keys_in(json.dumps(v["players"])) & set(st.endgame_discard)
+    for loser in (0, 1):                                                     # a concession scores no card: they stay hidden, and the log has no final scoring
+        end = apply(before, Action(loser, "concede", {}))
+        for role in projection.ROLES:
+            for p, pv in zip(end.players, projection.project(end, role)["players"]):
+                assert str(p.seat) == role or set(pv["endgame_hand"]) == {"?"} and pv["endgame_card_pts"] == {}
+        assert bgalog.END_OF_GAME not in bgalog.texts(before, Action(loser, "concede", {}), end, ["A", "B"])["full"]
 
 
 def test_only_the_acting_seat_gets_a_decision():

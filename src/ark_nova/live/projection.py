@@ -6,7 +6,7 @@ The replay shows everything because the log does. A live viewer gets `state_view
 - `server_only` (never leaves the server): the seed and the random state, the order and the contents of the draw pile and of the endgame deck (only their sizes are
   public), the discard pile, the base projects not in play, the opponent's legal actions;
 - `owner_count`: the owner's hand, endgame hand, stored and pouched cards are listed for the owner; the opponent and spectators get as many `?` cards (the viewer
-  draws `?` as a card back);
+  draws `?` as a card back); the final scoring turns the kept endgame cards over: they are public in the finished game (not after a concession, which scores no card);
 - `owner_only`: the initial offer of the owner;
 - `until_revealed`: the action card draft and the map offers (the opponent's side stays hidden until the choice is made), the endgame discard, the seed (shown at
   the end of the game);
@@ -49,6 +49,7 @@ def project(state: GameState, role: str) -> dict:
     seat = None if role == "spectator" else int(role)
     v = state_view(state)
     over = state.phase is Phase.OVER
+    scored = over and state.result is not None and state.result.conceded is None          # (the final scoring took place: the kept endgame cards were turned over)
     v["main_deck"], v["endgame_deck"] = [], []                              # (only the sizes stay: main_deck_size, endgame_deck_size)
     v["main_discard"] = []
     v.pop("discard_order", None)                                            # (a fork's order of the discard pile: never in a live game, and never shown)
@@ -60,12 +61,13 @@ def project(state: GameState, role: str) -> dict:
         if not mine and str(p.get("map_id")) == "14" and len(p.get("hand") or []) == HAND_DEAL + 1 and not ark960.pre_draft(state):
             p["found_person"] = p["hand"][-1]                               # (Map 14: the person sponsor searched out of the deck is public; it is the last card of the dealt hand)
         for k in OWNER_COUNT:
-            if not mine:
+            if not mine and not (scored and k == "endgame_hand"):
                 p[k] = _mask(p.get(k) or [])
         if not mine:
-            p["endgame_card_lines"] = []
-            p["endgame_card_pts"] = {}
-            p["endgame_cards"] = None                                       # (the points of the hidden endgame cards would give them away)
+            if not scored:
+                p["endgame_card_lines"] = []
+                p["endgame_card_pts"] = {}
+                p["endgame_cards"] = None                                   # (the points of the hidden endgame cards would give them away)
             p["initial_offer"] = []
             p["under"] = _mask_deep(p.get("under") or {})
     if ark960.pre_draft(state):                                             # Ark960, before the end of the action card draft: the cards that were dealt are not known yet (the base projects and the

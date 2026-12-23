@@ -412,7 +412,7 @@ def _end_lines(old: GameState, new: GameState, L: "Lines", names: list) -> None:
             L.add(f"End of game triggered during a break: everyone will get a last turn to play, including {nm(t)}")
         else:
             L.add(f"End of game triggered: everyone except {nm(t)} will get a last turn to play")
-    if new.phase is Phase.OVER and old.phase is not Phase.OVER and new.result is not None and not new.result.conceded:
+    if new.phase is Phase.OVER and old.phase is not Phase.OVER and new.result is not None and new.result.conceded is None:          # (a seat number: 0 is a concession too)
         L.add(END_OF_GAME)                                                  # (BGA's line; replay/fork.py `add_sub_steps` keeps it and the scoring after it as the text of the last step)
         for seat, source, res, n in getattr(new, "final_gains", ()):
             L.add(f"{nm(seat)} gains {n} {res} ({card(source)})")

@@ -78,6 +78,9 @@ def public(st):
         d = p.to_dict() if hasattr(p, "to_dict") else None
         for f in ("animals", "sponsors", "released", "rescued", "uni_cards"):
             pub |= keys_of(getattr(p, f, []) or [])
+    if st.phase is Phase.OVER and st.result is not None and st.result.conceded is None:          # (the final scoring turned the kept endgame cards over)
+        for p in st.players:
+            pub |= set(p.endgame_hand)
     return pub
 
 
@@ -116,7 +119,7 @@ for step in range(maxmoves):
         flag("nobody can move", (step, old.phase, old.prompt.kind if old.prompt else None))
         break
     s = rng.choice(movers)
-    acts = views[s]["decision"]["actions"]
+    acts = [a for a in views[s]["decision"]["actions"] if not a.get("blocked")]          # (the blocked ones are listed for "Action stopped" and refused)
     rew = [a for a in acts if a["kind"] in ("undo_last", "restart_turn")]
     if rew and rng.random() < undo_p:
         a = rng.choice(rew)
@@ -184,7 +187,7 @@ for step in range(maxmoves):
         sec = secret_for(new, seat)
         sec_old = secret_for(old, seat)
         board = {k: x for k, x in v.items() if k not in ("label", "sub_label", "subs", "decision")}
-        hit = keys_of(board) & sec
+        hit = keys_of(board) & sec - keys_of(v.get("decision") or {})          # (`seat_state` repeats the open choice: the cards the seat was shown)
         if hit:
             flag(f"secret card in the view ({role})", (step, a["kind"], sorted(hit), paths_with(board, hit)[:4]))
         for sub in v.get("subs") or []:

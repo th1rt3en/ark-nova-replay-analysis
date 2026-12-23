@@ -2,7 +2,7 @@
 // Replays: the final scoring is the last block of replay steps (the last BGA move): one step per card that scores ("X gains 1 conservation (Science Library)", "... gains 3 appeal (...)")
 // and the two summary lines ("X has 95<APPEAL> and scores 54 ..."). Forks and live games: the engine scores everything in the one step that ends the game; the show is built from the
 // position before it, which lists what each sponsor scores (`endgame_sponsor_lines`, `endgame_appeal_lines`), and from the final position, which has what each kept endgame card scored
-// (`endgame_card_pts`; in a live game the other player's endgame cards stay hidden: they come face down, together, with the points the server's totals leave for them).
+// (`endgame_card_pts`; in a live game the other player's kept endgame cards are public from that position on; cards that are still `?` come face down, together, with the points the totals leave for them).
 // Every sponsor with an endgame ability in the zoo and every kept endgame card takes the stage, also those that score nothing (a dark +0 chip, the score only shakes).
 // It plays over the dimmed board instead of stepping into the end, when Animations is "All" (settings.js): the two totals stand large at the left and right edge, a rope between them
 // carries a knot that shows who leads and by how much (the middle mark = a tie), and in the middle one card at a time takes the stage with its name on a banner. A chip with the
