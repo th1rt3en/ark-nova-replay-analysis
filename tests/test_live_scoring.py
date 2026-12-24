@@ -49,6 +49,29 @@ def test_live_count_equals_final_scoring_and_changes_nothing(path):
     assert all(v == {"appeal": 0, "conservation": 0, "cards": 0} for v in endgame.live_scoring(last))
 
 
+def test_every_endgame_card_has_a_count_that_explains_its_points():
+    """"count: points" on the endgame cards (owner 2026-12-24)."""
+    from ark_nova import data
+    from ark_nova.engine.game import apply, legal_actions, new_game
+    from ark_nova.replay.view import _card_live
+    st = new_game({"game_mode": "random-mirrored", "marine_worlds_flag": True}, ["1", "2"], 5)
+    import random
+    rng = random.Random(4)
+    for _ in range(250):
+        st = apply(st, rng.choice(legal_actions(st)))
+    keys = [k for k in data.cards_by_key() if k.startswith("F")]
+    assert len(keys) == 17
+    for seat in (0, 1):
+        for k in keys:
+            pts = _card_live(st, seat, k)
+            if k in ("F004", "F009", "F017"):
+                want = min(4, pts["count"])
+            else:
+                want = endgame.tier_points(data.cards_by_key()[k], True, pts["count"])
+            assert isinstance(pts["count"], int) and pts["conservation"] == want, k
+    assert _card_live(st, 0, "F007")["count"] == st.players[0].reputation and _card_live(st, 0, "F008")["count"] == len(st.players[0].sponsors)
+
+
 def test_kept_endgame_cards_are_the_best_all_but_one():
     class P:
         def __init__(self, hand): self.endgame_hand = hand

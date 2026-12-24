@@ -550,6 +550,11 @@ function waitingNodes(seats, pr, st) {
     const lines = String(stepText(S.step) || '').split('\n').filter((l) => l.trim());
     if (lines.length) return [labelNode(shortDraw(lines[lines.length - 1]), S.replay.steps[S.step])];
   }
+  if (pr.args && pr.args.pilfer) {                                          // (a started Pilfering: its owner can do nothing until the victim has answered; owner 2026-12-24)
+    const who = el('span', 'who', S.replay.players[seats[0]] ? S.replay.players[seats[0]].name : 'the other player');
+    who.style.color = seatText(seats[0]);
+    return [el('b', '', 'Pilfering: waiting for '), who, el('b', '', ' to make a decision')];
+  }
   const out = [];
   seats.forEach((s, k) => {
     if (k) out.push(el('b', '', ' and '));

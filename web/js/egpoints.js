@@ -1,4 +1,4 @@
-// [module] The strip with the points an endgame card would score right now (`points` = { conservation: n, appeal: n }): the icon of the kind and the number, on the picture of the card (css `.egpts`,
+// [module] The strip with the points an endgame card would score right now (`points` = { conservation: n, appeal: n, count: n }; `count` = what the card counts, shown first: "7: 2"): the icon of the kind and the number, on the picture of the card (css `.egpts`,
 // the last block of parkposter.css). Conservation is always shown (0 too), any other kind only when it is not 0, so a card that scores appeal needs no change here. Used by the Resistance
 // lightbox (reveal.js, big cards) and by the endgame cards of the hand dock (dock.js, small cards; the enlarged preview is a picture of its own and has none).
 import { el } from './util.js';
@@ -11,11 +11,13 @@ export function pointsBadge(points) {
   if (!kinds.length) return null;
   const b = el('div', 'egpts');
   for (const k of kinds) {
-    const pt = el('span', 'pt pt-' + k), ic = el('img'), id = KIND_ICON[k]();
+    const pt = el('span', 'pt pt-' + k);
+    if (k === kinds[0] && Number.isFinite(points.count)) pt.append(el('b', 'cnt', points.count + ':'));          // ("count: points": what the card counts in the zoo, then what that scores; owner 2026-12-24)
+    const ic = el('img'), id = KIND_ICON[k]();
     if (id) { ic.src = iconUrl(id); ic.alt = k; ic.draggable = false; pt.append(ic); }
     pt.append(el('b', '', points[k]));
     b.append(pt);
   }
-  b.title = 'Points this card scores now';
+  b.title = Number.isFinite(points.count) ? 'What this card counts now: the points it scores' : 'Points this card scores now';
   return b;
 }

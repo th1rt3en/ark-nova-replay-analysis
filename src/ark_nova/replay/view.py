@@ -160,9 +160,10 @@ def _endgame_has_appeal() -> bool:
 
 def _card_live(state: GameState, seat: int, key: str) -> dict:
     """What an endgame card would score for the seat if the game ended now, by kind: {"conservation": n, "appeal": n}. The endgame cards of today only give conservation points; the
-    appeal slot is there so that a card that scores appeal needs no change in the viewer (the lightbox shows each kind that is not 0, conservation always)."""
+    appeal slot is there so that a card that scores appeal needs no change in the viewer (the lightbox shows each kind that is not 0, conservation always).
+    `count` = what the card counts (its icons, animals, supported projects ...): the viewer shows "count: points" (owner 2026-12-24)."""
     try:
-        return {"conservation": endgame.card_points(state, seat, key), "appeal": 0}
+        return {"conservation": endgame.card_points(state, seat, key), "appeal": 0, "count": endgame.card_count(state, seat, key)}
     except Exception:                                      # a position the rules cannot read: no count
         return {}
 

@@ -6,7 +6,7 @@ of action with their counts, and for the choice of an action card the cards and 
 import re
 from ark_nova.names import nice_name
 from ark_nova import data
-from ark_nova.engine import venom
+from ark_nova.engine import animal_abilities, venom
 from ark_nova.engine.game import apply, free_buttons, legal_actions, venom_unpaid
 from ark_nova.engine.state import GameState, Phase, played
 
@@ -227,7 +227,10 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
     kinds: dict[str, int] = {}
     for a in acts:
         kinds[a.kind] = kinds.get(a.kind, 0) + 1
-    who = pr.player if seat is None else seat
+    victim = animal_abilities.pilfer_victim(state)                       # (a started Pilfering: its victim is the only one who decides, the animal's player has no button until the answer; owner 2026-12-24)
+    who = seat if seat is not None else pr.player if victim is None else victim
+    if victim is not None and who != victim:
+        return None
     out: dict = {"prompt": pr.kind, "seat": who, "kinds": kinds}
     free = free_buttons(state, who)
     if free:
@@ -331,6 +334,7 @@ def step_options(state: GameState, seat: int | None = None) -> dict | None:
                            **_bonus_entry(e), **_income_entry(state, e, who), **_place_entry(state, e, who),
                            **({"enabled": False} if e.get("cond") == "no_animals" and any(c.startswith("A") for c in state.players[who].hand) else {}),      # (Hunter Animals: not while the hand holds an animal)
                            "index": i}
-                          for i, e in enumerate(pending) if e.get("player", pr.player) == who]               # what the player can resolve, in any order (`index`: the one of choose_effect)
+                          for i, e in enumerate(pending) if (animal_abilities.pilfer_owner(state, e) if e.get("kind") == "pilfer" else e.get("player", pr.player)) == who]          # (a Pilfering that waits for its start belongs to the player of the animal: without it their bar only had the gains, taken first by force; owner 2026-12-24)
+                          # what the player can resolve, in any order (`index`: the one of choose_effect)
         out["effects"] = [b for entry in out["effects"] for b in _expedition_buttons(state, pending, entry)]
     return out

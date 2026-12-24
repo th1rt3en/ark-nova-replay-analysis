@@ -964,6 +964,34 @@ def test_pilfering_in_a_game_played_in_the_page_gives_a_random_card_and_asks_the
     assert [a for a in legal_actions(new) if a.player == 0]                                          # (the answer gives the player of the animal the game again)
 
 
+def test_while_the_victim_answers_a_pilfering_its_owner_has_no_button_at_all():
+    """Owner 2026-12-24: the move bar of a fork still offered the owner's waiting gains (more appeal than the victim: the Pilfering came to nothing) and left the
+    victim's choice out. The options belong to the victim until the answer; tokens, map abilities and the other pending effects of the owner are gone."""
+    import dataclasses
+    from ark_nova.live import projection
+    from ark_nova.replay import options
+    s = _zoo("A456")
+    s.config = dataclasses.replace(s.config, confirm_turns=True)
+    s.players[0].sponsors.append("S247")                                                        # Baboon Rock: 2 appeal for the primate, one more gain that waits
+    s.players[0].tokens += [Token(801, "bonus-sponsor-gray", "notepad"), Token(802, "bonus-extra-shift", "notepad")]
+    s.players[1].appeal, s.players[1].money, s.players[1].hand = 7, 9, ["A402", "A403"]
+    s = _play(_start(s), "A456", settle=False)
+    before = options.step_options(s)
+    assert before["seat"] == 0 and {e["kind"] for e in before["effects"]} == {"gain", "pilfer"}
+    s = apply(s, next(a for a in legal_actions(s) if a.args.get("start")))
+    assert {a.player for a in legal_actions(s)} == {1}
+    for o in (options.step_options(s), options.step_options(s, 1)):                             # a fork (one page plays both seats), a live game's victim
+        assert o["seat"] == 1 and [e["kind"] for e in o["effects"]] == ["pilfer"] and not o.get("free")
+    assert options.step_options(s, 0) is None
+    views = projection.views(s)
+    assert "decision" not in views["0"] and views["0"]["view"]["to_act"] == [1]
+    assert views["0"]["view"]["prompt"] == {"kind": "effects", "player": 0, "args": {"pilfer": True}}
+    s = apply(s, next(a for a in legal_actions(s) if a.args.get("pay")))
+    after = options.step_options(s)
+    assert after["seat"] == 0 and [e["kind"] for e in after["effects"]] == ["gain", "gain"] and s.players[0].appeal == 0
+    assert "args" not in projection.project(s, "1")["prompt"]
+
+
 def test_a_pilfering_that_does_not_hit_ends_with_its_start_move():
     """Live play: the victim behind (or with nothing to give) is not asked anything: the start move resolves it, and it can be taken back (nothing is learned)."""
     import dataclasses

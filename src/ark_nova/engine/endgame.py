@@ -198,6 +198,27 @@ def _conditions(k: str) -> int:
     return len(data.cards_by_key()[k].get("requirements", []))
 
 
+def card_count(state, seat: int, key: str) -> int:
+    """The number an endgame card counts, any card (the viewer shows it before the points: "7: 2"): `metric` for the cards with a table, else how many of the
+    card's own conditions are met (Architectural Zoo) or in how many categories / continents the player is ahead (Diverse Species Zoo, International Zoo; not capped)."""
+    if key == "F004":
+        return card_points(state, seat, key)
+    if key in ("F009", "F017"):
+        return _ahead(state, seat, key)
+    return metric(state, seat, key)
+
+
+def _ahead(state, seat: int, key: str) -> int:
+    names = ANIMAL_CATEGORIES if key == "F009" else CONTINENTS
+    mine, theirs = icon_counts(state, seat), icon_counts(state, 1 - seat)
+    if key == "F017":
+        mine = Counter(mine)
+        for t in state.players[seat].tokens:
+            if t.type.startswith("partner-"):
+                mine[t.type.split("-", 1)[1]] += 1
+    return sum(mine[n] > theirs[n] for n in names)
+
+
 @cached
 def card_points(state, seat: int, key: str) -> int:
     card = data.cards_by_key()[key]
@@ -209,14 +230,7 @@ def card_points(state, seat: int, key: str) -> int:
         return (all(c in con for c in _terrain(bd, "water")) + all(c in con for c in _terrain(bd, "rock"))
                 + all(c in cov for c in bd.border if c in _buildable(bd)) + (not _buildable(bd) - cov))
     if key in ("F009", "F017"):
-        names = ANIMAL_CATEGORIES if key == "F009" else CONTINENTS
-        mine, theirs = icon_counts(state, seat), icon_counts(state, 1 - seat)
-        if key == "F017":
-            mine = Counter(mine)
-            for t in p.tokens:
-                if t.type.startswith("partner-"):
-                    mine[t.type.split("-", 1)[1]] += 1
-        return min(4, sum(mine[n] > theirs[n] for n in names))
+        return min(4, _ahead(state, seat, key))
     return tier_points(card, mw, metric(state, seat, key))
 
 

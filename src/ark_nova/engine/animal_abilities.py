@@ -340,6 +340,14 @@ def waits_to_start(state, e: dict) -> bool:
     return e.get("kind") == "pilfer" and bool(state.config.confirm_turns) and not e.get("started")
 
 
+def pilfer_victim(state):
+    """The seat that has to answer a started Pilfering now, else None."""
+    pr = state.prompt
+    if pr is None or pr.kind != "effects":
+        return None
+    return next((e["player"] for e in pr.args.get("pending") or [] if e.get("kind") == "pilfer" and e.get("started")), None)
+
+
 def pilfer_owner(state, e: dict) -> int:
     """The seat whose move the Pilfering is now: the animal's player until it is started, then the victim."""
     return e["to"] if waits_to_start(state, e) else e.get("player", state.prompt.player)

@@ -8762,3 +8762,8 @@ Engine only, nothing to port in the page: the building of Glide is a free kiosk,
 
 ## 255. Live play: the endgame cards are public in the final scoring
 Server only (`live/projection.py`): the view of the finished game gives both players and the spectators the kept endgame cards of both seats and their points, so the final scoring show (`endshow.js` `engineBlock`, no code change) deals them face up. The discarded endgame card stays secret, and after a concession (no final scoring) the cards stay hidden.
+
+## 256. Pilfering: the owner waits; endgame cards show "count: points"
+- `step_options` lists a Pilfering that waits for its start with the effects of the animal's player (`pilfer_owner`), so the bar has "Start Pilfering" beside the gains; before, only the gains had buttons and had to be taken first.
+- While the victim of a started Pilfering decides, `step_options` belongs to the victim (`animal_abilities.pilfer_victim`): a fork's bar shows only the victim's choice, before it showed the owner's waiting gains. In a live game the owner and the spectators read "Pilfering: waiting for X to make a decision" (`play.js` `waitingNodes`, public marker `prompt.args.pilfer`).
+- `egpoints.js` `pointsBadge`: the strip on an endgame card reads "count: icon points", e.g. 7: 2, for all 17 cards (`endgame_card_pts[key].count`, engine `endgame.card_count`); in the hand dock and in the Resistance / Adapt lightbox. Without `count` it is as before.

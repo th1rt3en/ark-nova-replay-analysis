@@ -15,7 +15,7 @@ The replay shows everything because the log does. A live viewer gets `state_view
 """
 from typing import Any
 
-from ark_nova.engine import ark960, gamestats
+from ark_nova.engine import animal_abilities, ark960, gamestats
 from ark_nova.engine.game import legal_actions
 from ark_nova.engine.game import HAND_DEAL
 from ark_nova.engine.game import _FREE_ACTIONS
@@ -81,6 +81,8 @@ def project(state: GameState, role: str) -> dict:
         pj = (pr.get("args") or {}).get("project") if pr["kind"] == "association_tasks" else None
         if isinstance(pj, dict) and pj.get("step") == "bonus":           # (public: the project and its slot are on the board; the page keeps the cube off the slot until the bonus is chosen, frames.js `cubeHeld`)
             v["prompt"]["args"] = {"project": {"key": pj.get("key"), "step": "bonus", "slot": pj.get("slot")}}
+        if animal_abilities.pilfer_victim(state) is not None:
+            v["prompt"]["args"] = {"pilfer": True}                           # (public: the start is in the log; the waiting bar says what the other player decides, web/js/play.js)
     v["draft"] = _project_draft(v.get("draft"), seat)
     v["map_select"] = _project_map_select(v.get("map_select"), seat)
     v["viewer"] = role
