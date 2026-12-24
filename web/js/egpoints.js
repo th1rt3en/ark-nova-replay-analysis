@@ -14,8 +14,8 @@ export function pointsBadge(points) {
     const pt = el('span', 'pt pt-' + k);
     if (k === kinds[0] && Number.isFinite(points.count)) pt.append(el('b', 'cnt', points.count + ':'));          // ("count: points": what the card counts in the zoo, then what that scores; owner 2026-12-24)
     const ic = el('img'), id = KIND_ICON[k]();
+    pt.append(el('b', '', points[k]));                                       // (the number, then its icon; owner 2026-12-24)
     if (id) { ic.src = iconUrl(id); ic.alt = k; ic.draggable = false; pt.append(ic); }
-    pt.append(el('b', '', points[k]));
     b.append(pt);
   }
   b.title = Number.isFinite(points.count) ? 'What this card counts now: the points it scores' : 'Points this card scores now';
