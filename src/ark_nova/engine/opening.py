@@ -46,7 +46,7 @@ def _from_log(options: dict, op: dict, player_ids: list, tail_seed: int) -> Game
     config = GameConfig(marine_worlds=mw, player_ids=list(player_ids), maps=[str(m) for m in op["maps"]], base_projects=list(op["base_projects"]), game_mode="original", action_cards=cards,
                         conservation_bonuses=op["conservation_bonuses"], draft_action_cards=bool(offers), confirm_turns=bool(options.get("confirm_turns", False)),
                         strict_actions=bool(options.get("strict_actions", False)), peaceful=bool(options.get("peaceful", False)))
-    map_select.check_given(config, config.maps)
+    map_select.check_given(config, config.maps, played_before=True)
     state = start_game(config, SeedSpec(tail_seed=tail_seed, main_order=list(op["main_order"]), endgame_order=list(op["endgame_order"])))
     if offers:
         first = [[str(v) for v in seat] for seat in offers]

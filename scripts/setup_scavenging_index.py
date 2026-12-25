@@ -10,6 +10,7 @@ Needs credentials (`gcloud auth application-default login`). Then set `BQ_SCAVEN
 import argparse
 
 SOURCE = "freestyle-190711.ark_nova.all_games_stat"
+FIRST_DAY = "2024-11-26"          # BGA changed the format of its logs between 2024-10-11 and this day; the parser does not read the older ones, so such a game could not start
 SQL = """
 CREATE OR REPLACE TABLE `{table}`
 PARTITION BY RANGE_BUCKET(elo_low, GENERATE_ARRAY(-200, 1200, 50))
@@ -24,7 +25,7 @@ SELECT
 FROM `{source}`
 WHERE num_players = 2
 GROUP BY table_id
-HAVING COUNT(*) = 2 AND COUNT(elo) = 2 AND COUNT(Score) = 2 AND MAX(COALESCE(concede, 0)) = 0
+HAVING COUNT(*) = 2 AND COUNT(elo) = 2 AND COUNT(Score) = 2 AND MAX(COALESCE(concede, 0)) = 0 AND DATE(MIN(game_ended_at)) >= '{first_day}'
 """
 
 
@@ -36,7 +37,7 @@ def main() -> None:
     from google.cloud import bigquery
 
     client = bigquery.Client()
-    job = client.query(SQL.format(table=a.table, source=SOURCE), job_config=bigquery.QueryJobConfig(dry_run=a.dry_run))
+    job = client.query(SQL.format(table=a.table, source=SOURCE, first_day=FIRST_DAY), job_config=bigquery.QueryJobConfig(dry_run=a.dry_run))
     if a.dry_run:
         print(f"the query is valid; a run reads {job.total_bytes_processed / 1e9:.2f} GB")
         return

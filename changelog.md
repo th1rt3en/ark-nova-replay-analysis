@@ -1,3 +1,8 @@
+## Scavenging: base games on maps 10 and 13, no games with an old log in the search — 25 December 2026
+
+- A base game played on map 10 or 13 on BGA (9 of the 309 base games in our logs) was refused only when the host pressed Start ("the map '10' needs Marine Worlds"). It now starts on its own maps; new base games still do not get maps 10-14. `engine/opening.py`, `engine/map_select.py` (`check_given(..., played_before=True)`), tests.
+- `scripts/setup_scavenging_index.py`: only games from 26 November 2024 on. BGA changed its log format between 11 October and that day; the parser (the replay page too) does not read the older logs. An older game entered by its table ID is still refused with "The start of this game could not be read from its log.".
+
 ## Script that creates the Ostrich Owlympics of January 2027 — 25 December 2026
 
 - New `scripts/create_tournament.py` with the data file `data_manual/tournaments/o2701.json`: the tournament `o2701` with its 2 stages, 26 players (by name), the 78 series of the draw (O270101 to O270178) and their games, O270121 with its result.

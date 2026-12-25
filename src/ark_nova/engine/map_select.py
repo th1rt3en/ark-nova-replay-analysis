@@ -117,9 +117,9 @@ def begin(state) -> None:
     state.prompt = Prompt(kind="map_select", player=0, args={})
 
 
-def check_given(config, maps) -> list:
+def check_given(config, maps, played_before: bool = False) -> list:
     """The two maps a tournament series chose for a game (`new_game` option `maps`, one per seat): known, supported, Marine Worlds maps only in a Marine Worlds game, and in
-    Ark960 the same map for both that the mode can be played on. A custom map is not given this way (the game mode `custom-map` has its own record)."""
+    Ark960 the same map for both that the mode can be played on. `played_before`: the maps of an old game of BGA (engine/opening.py), which had maps 10 and 13 in base games too. A custom map is not given this way (the game mode `custom-map` has its own record)."""
     if not isinstance(maps, (list, tuple)) or len(maps) != 2:
         raise ValueError("maps: give one map per seat")
     out = [str(m) for m in maps]
@@ -133,7 +133,7 @@ def check_given(config, maps) -> list:
             raise ValueError(f"unknown map {m!r}") from None
         if m in UNSUPPORTED_MAPS or (data.is_draft_map(m) and not normalize(config.map_options).get("draft")) or not rec.get("geometry") or m.endswith("-legacy") or m.startswith("custom-"):
             raise ValueError(f"the map {m!r} cannot be played")
-        if m in MARINE_WORLDS_MAPS and not config.marine_worlds:
+        if m in MARINE_WORLDS_MAPS and not config.marine_worlds and not played_before:
             raise ValueError(f"the map {m!r} needs Marine Worlds")
     if mode == ark960.MODE and (out[0] != out[1] or not ark960.applicable(out[0])):
         raise ValueError("Ark960 needs the same map for both players, one the mode can be played on")

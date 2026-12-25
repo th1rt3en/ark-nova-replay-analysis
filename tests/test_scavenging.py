@@ -46,6 +46,22 @@ def test_a_log_starts_again_the_same_way_and_no_view_shows_what_is_hidden(path):
         st = apply(st, rng.choice(legal_actions(st)))
 
 
+@pytest.mark.parametrize("table, maps", [("625229779", ["10", "3"]), ("843360887", ["13", "13"])])
+def test_a_base_game_on_a_marine_worlds_map_starts_again(table, maps):
+    """BGA had maps 10 and 13 in base games: an old game keeps its maps, a new base game still does not get them."""
+    path = ROOT / "log_examples" / f"{table}.json"
+    if not path.exists() or table not in _sample_maps():
+        pytest.skip("log not in this checkout")
+    src = sc.from_log(*_raw(path))
+    st = new_game(src.options, ["1", "2"], src.tail_seed)
+    assert src.public["marine_worlds"] is False and sorted(p.map_id for p in st.players) == sorted(maps)
+    rng = random.Random(5)
+    for _ in range(120):
+        st = apply(st, rng.choice(legal_actions(st)))
+    with pytest.raises(ValueError):
+        new_game({"game_mode": "original", "marine_worlds_flag": False, "maps": maps}, ["1", "2"], 1)
+
+
 def _tables(w, host, guest, table_id):
     made = host.post("/api/scavenging/tables", json={"table_id": table_id, "rated": False})
     assert made.status_code == 200, made.text
@@ -131,3 +147,4 @@ def test_the_search_table_reads_the_expansion_as_a_number():
     finally:
         sys.path.pop(0)
     assert re.search(r"LOGICAL_OR\(is_mw = 1\)", s.SQL)
+    assert "'2024-11-26'" in s.SQL.format(table="t", source="s", first_day=s.FIRST_DAY)          # (the logs before it have a format the parser does not read)
