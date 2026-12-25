@@ -17,7 +17,7 @@ CLUSTER BY marine_worlds, score_diff AS
 SELECT
   table_id,
   DATE(MAX(game_ended_at)) AS played_on,
-  LOGICAL_OR(is_mw) AS marine_worlds,
+  LOGICAL_OR(is_mw = 1) AS marine_worlds,
   CAST(ROUND(MIN(elo)) AS INT64) AS elo_low,
   CAST(MAX(Score) - MIN(Score) AS INT64) AS score_diff,
   ARRAY_AGG(STRUCT(CAST(player_id AS STRING) AS id, player AS name, CAST(ROUND(elo) AS INT64) AS elo, Map AS map, CAST(Score AS INT64) AS score, CAST(Number_of_turns AS INT64) AS turns) ORDER BY Starting_position_in_first_round) AS players

@@ -5,6 +5,11 @@
 - The players have no player ID yet: an admin presses "Add ID" for each before they can play.
 - No page or server change.
 
+## Scavenging: the search table can be built, tests — 25 December 2026
+
+- `scripts/setup_scavenging_index.py`: BigQuery refused the query (`is_mw` is a number: `LOGICAL_OR(is_mw = 1)`). A build reads 0.9 GB; the table is about 30 MB (170,470 games), so a search reads at most 29 MB (the 200 searches a day: at most 0.18 TB a month).
+- New `tests/test_scavenging.py`: starts from logs, hidden cards, the lobby with and without a log, the filters, the daily limit.
+
 ## Series lobby, Casting, results in Discord, Ark960 maps in the match lists — 25 December 2026
 
 - **Series lobby** (`/match`): the look of a custom game's lobby. The two seats belong to the two players of the series; whoever sits can click Ready, and when both are ready the game starts. A tab per game of the series. The time is set by either player for all games still to play; it binds nobody and needs no confirmation any more. `web/match.html`, `web/js/match.js`, `web/css/series-lobby.css`, new `web/js/lobby-parts.js` (shared with `lobby.js`), `web/js/timeslots.js`; route `POST /api/matches/{id}/seat`, the routes `accept_time` and `confirm_time` are gone.
