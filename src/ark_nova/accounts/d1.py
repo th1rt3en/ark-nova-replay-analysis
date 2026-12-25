@@ -7,11 +7,11 @@ from ark_nova.accounts.store import Account, EmailTaken, IdTaken, Session, Usern
 from ark_nova.storeclient import StoreClient, StoreConflict
 
 FIELDS = ("id", "id_source", "username", "username_lower", "password_hash", "recovery_hash", "created_at", "last_login_at", "bga_elo_seed", "rating", "rated_games", "rated_wins", "deleted_at",
-          "email", "email_lower", "email_confirmed_at")
+          "email", "email_lower", "email_confirmed_at", "avatar")
 
 
 def _account(row: Optional[dict]) -> Optional[Account]:
-    return Account(**{f: row.get(f, "") if f.startswith("email") else row[f] for f in FIELDS}) if row else None
+    return Account(**{f: row.get(f, "") if f.startswith(("email", "avatar")) else row[f] for f in FIELDS}) if row else None
 
 
 class D1AccountStore:
@@ -151,6 +151,28 @@ class D1AccountStore:
 
     def delete_map(self, account_id, map_id):
         return bool(self.c.call("cmap.delete", {"account_id": account_id, "id": map_id}, retry=True))
+
+    # ---- profile pictures (cloudflare/migrations/0010_avatars.sql)
+    def reserve_avatar(self, account_id, day, limit):
+        return self.c.call("avatar.reserve", {"account_id": account_id, "day": day, "limit": limit})                         # (not retried: a repeat would count twice)
+
+    def save_avatar(self, account_id, avatar, data, at):
+        return bool(self.c.call("avatar.save", {"account_id": account_id, "avatar": avatar, "data": data, "at": at}, retry=True))
+
+    def remove_avatar(self, account_id, avatar=""):
+        self.c.call("avatar.remove", {"account_id": account_id, "avatar": avatar}, retry=True)
+
+    def block_avatar(self, account_id, blocked):
+        self.c.call("avatar.block", {"account_id": account_id, "blocked": 1 if blocked else 0}, retry=True)
+
+    def avatar_data(self, account_id):
+        return self.c.call("avatar.get", {"account_id": account_id}, retry=True)
+
+    def avatars_named(self, names_lower):
+        return {r["username_lower"]: (r["id"], r["avatar"]) for r in self.c.call("avatar.named", {"names": list(names_lower)}, retry=True)} if names_lower else {}
+
+    def take_counter(self, name, limit):
+        return bool(self.c.call("counter.take", {"name": name, "limit": limit}))                                             # (not retried)
 
     # ---- roles and the admins' audit log (cloudflare/migrations/0006_roles.sql)
     def roles_of(self, account_id):

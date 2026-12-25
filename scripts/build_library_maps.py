@@ -25,8 +25,8 @@ from ark_nova.replay import map_texts
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "web" / "wall_maps"
-ORDER = ["0", "A", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14",
-         "1a", "2a", "3a", "4a", "5a", "6a", "7a", "8a", "T1"]
+ORDER = ["A", "0", "1", "1a", "2", "2a", "3", "3a", "4", "4a", "5", "5a", "6", "6a", "7", "7a", "8", "8a",          # (the order of the maps everywhere, web/js/maporder.js)
+         "9", "10", "11", "12", "13", "14", "T1"]
 GROUP = {"0": "Beginner", "A": "Beginner", "T1": "Tournament"}
 HIDE = ('.zoo.seat0 svg.strip image[href*="/cubes/"], .zoo.seat0 svg.board image[href*="/cubes/"]:not(.m9cube), image.lift, image[href*="/workers/"], .tip, .tooltip, #dock {display:none!important}'
         ' .zoo.seat0 svg.board {box-shadow: none !important; filter: none !important}'          # (the board is shot with what sticks out of it: its shadow would come along)

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ark_nova.replay.mapstats import map_stats, sponsor_points, waza_large_events
+from ark_nova.replay.mapstats import map_stats, sponsor_gain, waza_large_events
 
 LOGS = Path(__file__).resolve().parents[1] / "log_examples"
 A, B = "111", "222"
@@ -44,11 +44,29 @@ def test_tower_appeal_and_marketing_with_the_map_bonus():
                                     state(82, B, source="placement bonus"), ev("playSponsor", B, card_id="S229_X")]))
     a, b = stats(raw)
     assert (a["tower_appeal"], a["tower_marketed"], b["tower_marketed"]) == (4, 1, 0)
-    assert map_stats(raw, [A, B], ["1", "1"], sponsor_stats={"S213": {"appeal": 3, "appeal_final": 2, "conservation": 1, "money": 9}})[0]["tower_marketed_points"] == 6
+    assert (a["tower_marketed_points"], b["tower_marketed_points"]) == (0, 0)
 
 
-def test_sponsor_points_count_appeal_and_conservation_only():
-    assert sponsor_points({"appeal": 1, "appeal_income": 2, "conservation": 3, "money": 8, "pouch": 4}) == 6
+def test_every_point_of_a_sponsor_marketed_with_the_map_bonus_counts():
+    gain = lambda pid, **a: ev("getBonuses", pid, **a)
+    raw = packets((1, "/table/t1", [state(82, A, source="map bonus space"), ev("playSponsor", A, card_id="S205_GorillaFieldResearch"),
+                                    gain(A, card_id="S205_GorillaFieldResearch", card_name="Gorilla Field Research", bonuses={"conservation": 1}),          # printed points only
+                                    gain(A, card_id="S205_GorillaFieldResearch", card_name="Gorilla Field Research", bonuses={"reputation": 2})]),
+                  (2, "/table/t1", [state(82, A, source="map bonus space"), ev("playSponsor", A, card_id="S212_ExpertOnAustralia"),
+                                    ev("discardCards", A, "${player_name} pouches ${n} card(s) for ${bonuses_desc}", n=1, pouch="S212_ExpertOnAustralia", bonuses={"appeal": 2}),
+                                    ev("discardCards", A, "${player_name} pouches ${n} card(s) for ${bonuses_desc}", n=1, pouch="A448_Koala", bonuses={"appeal": 2})]),          # an animal's Pouch
+                  (3, "/table/t1", [state(82, A, source="map bonus space"), ev("playSponsor", A, card_id="S220_FederalGrants"),
+                                    gain(A, card_id="S220_FederalGrants", card_name="Federal Grants", bonuses={"money": 3}),
+                                    ev("playSponsor", A, card_id="S224_MigrationRecording"), gain(A, source="Migration Recording", bonuses={"conservation": 1})]),          # not marketed
+                  (4, "/table/t1", [gain(A, source="Federal Grants", bonuses={"conservation": 1}), gain(B, card_id="S205_GorillaFieldResearch", bonuses={"appeal": 9})]))          # final scoring by name; the other player
+    a, b = stats(raw)
+    assert (a["tower_marketed"], a["tower_marketed_points"], b["tower_marketed_points"]) == (3, 4, 0)
+
+
+def test_sponsor_gain_reads_appeal_and_conservation_only():
+    assert sponsor_gain("getBonuses", {"card_id": "S255_X", "bonuses": {"appeal": 4, "conservation": 1, "money": 8}}) == ("S255", 5)
+    assert sponsor_gain("getBonuses", {"card_id": "A448_Koala", "bonuses": {"appeal": 4}}) == (None, 0)
+    assert sponsor_gain("getBonuses", {"source": "building a pavilion", "bonuses": {"appeal": 1}}) == (None, 0)
 
 
 def test_commercial_harbor_money_needs_the_map_state():

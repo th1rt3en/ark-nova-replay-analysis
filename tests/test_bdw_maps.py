@@ -9,6 +9,31 @@ from ark_nova.engine.state import Building
 
 from tests.test_animal_abilities import _start, _zoo
 
+
+@pytest.fixture(autouse=True)
+def _offered(monkeypatch):
+    """The BDW maps are offered to players only where the draft maps are (live/offered.py)."""
+    monkeypatch.setenv("DRAFT_MAPS", "1")
+
+
+def test_production_names_no_bdw_map_and_takes_none(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from ark_nova.api.main import create_app
+    from ark_nova.live import service
+    from ark_nova.live.fake import FakeKeeper
+    from ark_nova.tournaments import mapproc
+    from ark_nova.tournaments.service import check_settings
+    monkeypatch.delenv("DRAFT_MAPS")
+    assert not [m["id"] for m in service._pickable_maps() if m["id"].startswith("BDW")]
+    svc = service.LiveService(FakeKeeper())
+    g = svc.create(map_options={"bdw": True, "draft": True, "pack1": True}, game_mode="free-select")
+    assert svc._load(g["game_id"]).state.config.map_options == {"pack1": True}
+    assert check_settings({"map_options": {"bdw": True, "pack1": True}}) == {"map_options": {"pack1": True}}
+    assert not any(m.startswith("BDW") for m in mapproc.every_map(True)) and not mapproc.playable("BDW1", True)
+    client = TestClient(create_app())
+    assert "BDW" not in client.get("/api/ark960/layout").text and client.get("/api/ark960/map/BDW1").status_code == 404
+
 CARDS = data.cards_by_key()
 
 
@@ -274,25 +299,34 @@ def test_construction_yard_a_flipped_enclosure_next_to_the_crane_may_be_repositi
     assert len(s.players[0].buildings) == 2 and not _crane_effects(s)
 
 
-def test_construction_yard_reposition_ignores_the_animals_rock_and_water_requirements():
+def test_construction_yard_reposition_respects_the_animals_rock_and_water_requirements():
     from ark_nova import data
     from ark_nova.engine import build_action
     from ark_nova.engine.board import neighbours
     from ark_nova.engine.icons import requirement
     s, p = _bdw2()
     bd = board("BDW2")
-    key = next(a["key"] for a in data.animals() if requirement(a["key"], "rock", False) or requirement(a["key"], "water", False))       # an animal that needed rock / water next to its enclosure
-    p.sponsors = [k for k in p.sponsors if k != "S219"]                                  # (the helper's Overbuild would skip the old check)
+    p.buildings[0].x, p.buildings[0].y = 3, 10                                           # (next to the crane)
+    p.sponsors = [k for k in p.sponsors if k != "S219"]
     b = p.buildings[0]
-    b.occupied = True                                                                       # (occupied: the crane moves the enclosure; no card is tied to it, so no animal's need is checked)
-    targets = map_rules.crane_targets(s, p, b, 1)
-    occupied = {c for o in p.buildings if o is not b for c in build_action.footprint(o.type, o.x, o.y, o.rotation)}
+    b.occupied = True
+    covered = {c for o in p.buildings if o is not b for c in build_action.footprint(o.type, o.x, o.y, o.rotation)}          # (the other building stands on a rock space: that one does not count any more)
 
-    def bare(x, y, k):                                                                     # no rock or water next to the new place: only the animal's own requirement would refuse it
+    def near(kind, x, y, k):
         cells = build_action.footprint(b.type, x, y, k)
-        around = {n for c in cells for n in neighbours(c) if n not in cells} - occupied
-        return not any(bd.terrain.get(n) in ("rock", "water") for n in around)
-    assert any(bare(*t) for t in targets)
+        return sum(bd.terrain.get(n) == kind for n in {n for c in cells for n in neighbours(c)} - set(cells) - covered)
+    free = map_rules.crane_targets(s, p, b, 1)
+    for kind, other in (("rock", "water"), ("water", "rock")):
+        key = next(a["key"] for a in data.animals() if requirement(a["key"], kind) == 1 and not requirement(a["key"], other))
+        rules = map_rules.crane_effects(p, b, key)[0]["rules"]
+        assert rules == {"reposition": [3, 10], kind: 1}
+        targets = map_rules.crane_targets(s, p, b, 1, rules)
+        assert targets and targets == [t for t in free if near(kind, *t) >= 1] and len(targets) < len(free)
+        p.sponsors.append("S219")                                                         # the Diversity Researcher ignores these requirements
+        assert set(targets) < set(map_rules.crane_targets(s, p, b, 1, rules))
+        p.sponsors.remove("S219")
+    plain = next(a["key"] for a in data.animals() if not requirement(a["key"], "rock") and not requirement(a["key"], "water"))
+    assert map_rules.crane_effects(p, b, plain)[0]["rules"] == {"reposition": [3, 10]}       # an animal that needs neither: every free place
 
 
 def test_construction_yard_a_far_enclosure_has_no_crane_effect():
@@ -349,7 +383,8 @@ def test_management_zoo_the_project_space_puts_an_unused_base_project_on_the_boa
     assert not any(t.location.startswith(pick + "_") for q in s.players for t in q.tokens)         # nobody's cube is on it: either player may support it
 
 
-def test_the_sandbox_offers_the_maps_only_when_asked_and_the_viewer_draws_them():
+def test_the_sandbox_offers_the_maps_only_when_asked_and_the_viewer_draws_them(monkeypatch):
+    monkeypatch.delenv("DRAFT_MAPS")                    # (with it the draft maps such as T2 come after them)
     from ark_nova.replay import sandbox
     assert not any(m["id"].startswith("BDW") for m in sandbox.available_maps(False))
     assert [m["id"] for m in sandbox.available_maps(False, {"bdw": True})][-4:] == ["BDW1", "BDW2", "BDW3", "BDW4"]

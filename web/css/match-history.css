@@ -1,3 +1,6 @@
+/* The fonts come with the window, so it looks the same on every page (only the Adventure Playground's pages define them; owner 2026-12-25). 'Night Head' is in account-settings.css. */
+@font-face { font-family: Outfit; font-weight: 700; font-display: swap; src: url(/fonts/outfit-latin-700-normal.woff2) format('woff2'); }
+.account-panel:has(.match-history)::backdrop { background: rgb(4 12 20 / 87%); }          /* (as dark as the account settings) */
 .account-panel:has(.match-history) {
   position: fixed;
   inset: 0;
@@ -8,7 +11,7 @@
   background: #192437;
 }
 .account-panel:has(.match-history) > header { background: #142a36; border-bottom-color: #78c4b5; }
-.account-panel:has(.match-history) > header h2 { font: var(--lobby-heading); font-size: clamp(24px, 3vw, 34px); }
+.account-panel:has(.match-history) > header h2 { font: 800 clamp(24px, 3vw, 34px)/1 'Night Head', system-ui, sans-serif; letter-spacing: .6px; }
 .account-panel:has(.match-history) .account-panel-content { padding: clamp(12px, 2vw, 25px); }
 .account-panel .match-history .account-scroll { scrollbar-color: #577886 #111e2c; }
 .account-panel .match-history table { min-width: 900px; background: #223045; }

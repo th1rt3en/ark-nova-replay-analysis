@@ -4,7 +4,7 @@ import { stageBreaks } from './break-stages.js';
 import { FORK, MINIGAME, PLAY, S, SANDBOX, params, table } from './state.js';
 import { $, el, seatColor } from './util.js';
 import { setupNoTips } from './notips.js';
-import { askSpectated, needsChoice, orientParam, povDialogOpen, povParam, povState, refreshLabels, seatOrder, silentStep } from './pov.js';
+import { askSpectated, needsChoice, orientParam, playerRing, povDialogOpen, povParam, povState, refreshLabels, seatOrder, silentStep } from './pov.js';
 import { fetchFullReplay, fetchReplay, nextForkSeed } from './load.js';
 import { applyIconNames } from './icons.js';
 import { renderShared } from './shared.js';
@@ -23,19 +23,21 @@ import { atEnd, atStart, buildMoveList, buildTimeline, go, goHome, goRound, goSt
 import { applyTimeline, settingsOpen, setupSettings, toggleMute, toggleSettings } from './settings.js';
 import './mutepop.js';                                                       // (the panel that shows what the M key did)
 import { setupShortcuts, shortcutsOpen } from './shortcuts.js';
-import { initSandbox, renderSandboxTools } from './sandbox.js';
+import { initSandbox, sbSyncMap } from './sandbox.js';
+let sandboxEdit = null;                                                      // (the sandbox's board can be edited: only the sandbox loads it; it draws again once it is there)
+if (SANDBOX) import('./sandbox-edit.js').then((m) => { sandboxEdit = m; if (S.replay && !$('app').hidden) render(); });
 import { forkBar, initFork, startAutoPlace, initForkReplay, renderForkMoves } from './fork.js';
 import { forkLink, moveAddress } from './forksave.js';
 import { initPlay } from './play.js';
 import { mountChat } from './chat.js';
-import { chatWindow } from './chatwin.js';
+import { chatLooks, chatWindow } from './chatwin.js';
 import './thin-numbers.js';
-import './bpreview.js';
+import { previewStep } from './bpreview.js';
 import { frameKind, frameState, frameText, shortDraw, syncTurnRing } from './frames.js';
 import { resultsAvailable, syncResults } from './results.js';
 import { initFullscreen } from './fullscreen.js';
 import { setWinterEnclosures, winterBoot } from './winter.js';
-import { maybeWinterNotice } from './winternotice.js';
+import { maybeWorkerNotice } from './workernotice.js';
 import { endWarning } from './endwarn.js';
 
 
@@ -44,25 +46,26 @@ import { endWarning } from './endwarn.js';
 function blankZoo(seat) {                                                // the zoo of a player whose map is not known to this page yet (the map choice of a live game)
   const box = el('div', 'zoo seat' + seat + ' blankzoo'), h = el('h2', ''), name = el('span', 'zootab-name', (S.replay.players[seat] || {}).name || '');
   h.style.setProperty('--pc', seatColor(seat));
-  h.append(name);
+  h.append(playerRing(), name);
   box.append(h, el('div', 'zooRow blankrow'));
   return box;
 }
 function zooBoards(st) {
-  const zoos = $('zoos'), order = seatOrder(), layout = MINIGAME ? 'side' : S.zooLayout;                // (every mode follows the setting, the mini games aside; owner 2026-12-11)
+  const zoos = $('zoos'), order = seatOrder(), layout = MINIGAME ? 'side' : SANDBOX ? 'tabs' : S.zooLayout;                // (every mode follows the setting, the mini games aside; owner 2026-12-11)
   zoos.classList.toggle('zoos-tabs', layout === 'tabs');
   zoos.classList.toggle('zoos-stack', layout === 'stack');
   zoos.classList.toggle('zoos-beside', layout === 'tabs' || layout === 'stack');       // (tabbed and top / bottom: the zoo box in the display's column, the played cards in the association element's column)
   const zoo = (seat) => (S.replay.maps[seat] ? renderZoo(st, seat) : blankZoo(seat));
   if (layout === 'stack') return order.flatMap((seat) => [zoo(seat), renderCards(st, seat)]);       // (one row per player, no switch)
   if (layout !== 'tabs') return order.map(zoo);
-  const seat = order.includes(S.zooTab) ? S.zooTab : order[0];
-  return [renderZoo(st, seat), renderCards(st, seat)];
+  const tab = order.includes(S.zooTab) ? S.zooTab : order[0], seat = S.replay.maps[tab] ? tab : order.find((i) => S.replay.maps[i]) ?? tab;          // (while the maps are chosen the other player's board is not known: the viewer's own stays on show)
+  return [zoo(seat), renderCards(st, seat)];
 }
 // the arrows beside the player's name (zoo.js) go round the seats in the order of the tracker
 export function zooStep(d) { const o = seatOrder(), at = Math.max(0, o.indexOf(S.zooTab)); S.zooTab = o[(at + d + o.length) % o.length]; S.lastBoard = null; render(); }
 document.addEventListener('zoolayout', () => { S.lastBoard = null; render(); });
 document.addEventListener('encborders', () => { S.lastBoard = null; render(); });
+document.addEventListener('workerstrip', () => { S.lastBoard = null; render(); });          // (the available workers in the donation column of the association board, workerstrip.js)
 document.addEventListener('wintertheme', () => { S.lastBoard = null; render(); });          // (the Winter theme: the strips are drawn again in their winter look; winter.js swaps the pictures in place)
 document.addEventListener('actionstrip', () => { S.lastBoard = null; render(); });
 document.addEventListener('eglive', () => { S.lastBoard = null; render(); });                  // (the live count of the endgame points is switched on or off)
@@ -96,21 +99,24 @@ export function renderZoos() {
   const st = povState(frameState());
   const zoos = $('zoos');
   zoos.replaceChildren(...zooBoards(st));
+  if (sandboxEdit) sandboxEdit.sandboxDraw(st);
   fitPlayed();                                                           // (an open drawer's shifts and card size, before the browser paints: without it the boards were drawn unfitted for a frame or two after each turn of a building, owner 2026-12-01: "the entire board jitters and flashes")
   refreshBar();
   window.scrollTo(scrollX, scrollY);
 }
 
-// While the maps are chosen (a live game): the game is drawn as if the players had picked, the viewer's own zoo with the map that is selected in the bar (it changes with the selection)
+// While the maps are chosen (a live game): the game is drawn as if the players had picked, the viewer's own zoo with the map that is selected in the lightbox (maplightbox.js; it changes with the selection)
 // and the other zoo blank until both have confirmed; the base projects and the conservation rewards are empty. Only this page sees its own selection.
 function pickMaps() {
   const seat = S.play && S.play.seat;
   if (seat === null || seat === undefined) return null;
   const mv = (S.replay.map_views || {})[S.play.mapPick];
   const out = [null, null];
-  out[seat] = mv && S.play.study ? { ...mv, placement_bonuses: [], special_hexes: (mv.special_hexes || []).filter((h) => h.kind !== 'hollywood_h') } : mv || null;          // (Ark960: the bonuses are placed at random after the choice: only the terrain is shown)
+  out[seat] = pickView(mv);
   return out;
 }
+// the board a map choice shows: in Ark960 the bonuses are placed at random after the choice, so only the terrain
+export const pickView = (mv) => (mv && PLAY && S.play.study ? { ...mv, placement_bonuses: [], special_hexes: (mv.special_hexes || []).filter((h) => h.kind !== 'hollywood_h') } : mv || null);
 export function render() {
   const real = S.replay.maps, tmp = PLAY && (!real || real.length < 2) ? pickMaps() : null;
   if (!tmp) return renderBoards();
@@ -119,13 +125,14 @@ export function render() {
 }
 function renderBoards(picking) {
   if (FORK) startAutoPlace();                                                // (a clicked building bonus: its placement before the boards and the bar are drawn, fork.js)
-  if (S.preview && S.preview.step !== S.step) S.preview = null;           // (the building preview belongs to the step it was started on)
+  if (S.preview && S.preview.step !== S.step) previewStep();           // (the building preview belongs to the step it was started on)
   const scrollY = window.scrollY, scrollX = window.scrollX;       // rebuilding the boards must not move the page
   const paneTop = $('paneControl')?.scrollTop;                     // (log below the info boxes: while the info boxes are drawn again the pane is shorter for a moment and the browser cuts its scroll; put back before the log follows)
   const s = S.replay.steps[S.step];
   let st = povState(frameState());
+  if (SANDBOX) sbSyncMap(st);
   if (picking) st = { ...st, conservation_options: {}, projects_in_play: [], base_projects: [] };
-  endWarning(st);                                                  // (the warning under the move bar once the end of the game is triggered, endwarn.js)          // (nothing is known of the projects and the rewards of the board yet)
+  endWarning();                                                    // (the title "Last turn" when the end of the game is triggered, endwarn.js)
   const cur = $('current'), kind = frameKind();
   cur.replaceChildren();
   cur.hidden = kind !== 'text' && kind !== 'both' && (FORK || (kind !== 'draft' && kind !== 'reveal'));       // (the replay's draft frame shows the step text in the bar: the cards are in a lightbox)                 // replay: the step text and the bar are never shown together (frames.js)
@@ -163,7 +170,6 @@ function renderBoards(picking) {
   syncTurnRing(st);                                               // (whose turn: can change between two frames of the same step, frames.js)
   if (FORK) {
     forkBar(); renderForkMoves();
-    if (SANDBOX) renderSandboxTools(st);
   }
   if (!same) { S.prevZones = S.curZones; S.curZones = {}; S.prevZoneData = S.curZoneData; S.curZoneData = {}; }
   $('jump').value = moveNumbers().cur[S.step]; fitJump();                              // (BGA's move number, playback.js `moveNumbers`)
@@ -190,6 +196,8 @@ function renderBoards(picking) {
   fitDisplay();
   fitPlayed();
   updateTimeline();
+  if (sandboxEdit) sandboxEdit.sandboxDraw(st);
+  chatLooks();
   window.scrollTo(scrollX, scrollY);
   afterRender(st);                                                        // visible card arrivals/departures, after final layout and scrolling
 }
@@ -201,9 +209,7 @@ let replayChatOn = false;
 function replayChat() {
   if (replayChatOn || FORK || PLAY || SANDBOX || MINIGAME || !/^(E\d+|p\d{10,})$/.test(table || '') || !$('chatroot')) return;
   replayChatOn = true;
-  let chat = null;
-  const onUnread = chatWindow(() => chat);
-  chat = mountChat($('chatroot'), { kind: 'tables', id: table, onUnread });
+  mountChat($('chatroot'), { kind: 'tables', id: table, ...chatWindow() });
 }
 function init() {
   initFullscreen($('fullscreen'));
@@ -359,7 +365,7 @@ function boot() {
       for (const [id, v] of Object.entries(ic)) S.iconSizes[id] = v.size;
       init();
       if (!winterSp) winterBoot();                                          // (the Winter theme: init() reads the settings, so only now is it known whether the winter sprites are needed)
-      maybeWinterNotice();                                                  // (the one-time Winter theme pop-up: winternotice.js)
+      maybeWorkerNotice();                                                  // (the one-time pop-up about the available workers on the association board: workernotice.js)
       warmLabelIcons();                                                     // (the pictures of the step texts are decoded before a step needs them: no icon arrives after its text)
       startPresence();                                                      // (an anonymous heartbeat while the tab is on show: how many people are on the site)
       if (!FORK && !MINIGAME) recordView(table, (S.replay.players || []).map((p) => p && p.name));       // (a replay watched: the table and its players, for the statistics page web/site-stats.html)

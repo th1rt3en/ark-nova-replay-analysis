@@ -29,7 +29,7 @@ const W = 1920, H = 1080;
 // appeal, Mascot Statue S274 and Arcade S281), conservation or appeal; keep in step with it (tests/test_endshow_sponsors.py checks). (The data's effectType "endgame" misses
 // the ones that score appeal or came with Marine Worlds: Diversity Researcher S219 and others were not counted on the stacks.)
 const EG_SPONSORS = new Set(['S201', 'S203', 'S208', 'S209', 'S210', 'S211', 'S214', 'S215', 'S216', 'S217', 'S218', 'S219', 'S220', 'S221', 'S225', 'S226', 'S241', 'S242', 'S243',
-  'S244', 'S245', 'S246', 'S247', 'S251', 'S257', 'S258', 'S259', 'S260', 'S261', 'S264', 'S265', 'S267', 'S268', 'S269', 'S271', 'S272', 'S274', 'S279', 'S280', 'S281']);
+  'S244', 'S245', 'S246', 'S247', 'S251', 'S257', 'S258', 'S259', 'S260', 'S261', 'S264', 'S265', 'S267', 'S268', 'S269', 'S271', 'S272', 'S274', 'S279', 'S280', 'S281', 'S282']);
 const baseKey = (k) => String(k || '').replace(/_.*$/, '');
 const hasEndgame = (k) => EG_SPONSORS.has(baseKey(k));
 const isEndgameKey = (k) => /^F/.test(String(k || ''));

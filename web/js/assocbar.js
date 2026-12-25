@@ -6,7 +6,7 @@ import { FORK, S } from './state.js';
 import { forkActs } from './action-bar.js';
 import { playFork } from './fork.js';
 import { ICON_IDS, iconUrl } from './icons.js';
-import { bonusOrder, slotBonusTag, slotGlyph, upgradeSetItems, setBonusTag } from './association.js';
+import { bonusOrder, isOngoing, slotBonusTag, slotGlyph, upgradeSetItems, setBonusTag } from './association.js';
 import { HANDSHAKE, UNIVERSITY } from './handshake.js';
 
 const UNI_NAME = { 'fac-rep-hand': 'reputation and cards', 'fac-science-rep': 'science and reputation', 'fac-science-science': 'two science', 'fac-generic': 'any science' };
@@ -80,7 +80,8 @@ export function assocBar(map, p, seat) {
     const income = slots.filter((s) => s.kind === 'instant_income').length;           // (the purple income spaces first, then the yellow ones in a cluster of their own, as in the panel)
     const order = bonusOrder(seat, used);
     const spaces = slots.map((sl) => bonusSpace(sl, !!(used & (1 << sl.index)), sl.kind === 'instant_income' ? 38 : 42, sl.index + 1, seat, order.indexOf(sl.index) + 1));
-    g.append(...(income && income < slots.length ? [cluster(spaces.slice(0, income)), cluster(spaces.slice(income))] : [cluster(spaces)]));
+    const once = slots.length - slots.filter(isOngoing).length;           // (an ongoing effect, the last space of map BDW4, is a cluster of its own too: only the gap sets it apart, no tag; owner 2026-12-25)
+    g.append(...[spaces.slice(0, income), spaces.slice(income, once), spaces.slice(once)].filter((c) => c.length).map(cluster));
     bar.append(g, el('i', 'abperf'));
   }
   const a = el('div', 'abgroup');

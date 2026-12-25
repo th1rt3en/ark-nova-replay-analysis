@@ -28,7 +28,7 @@ def _played_maps(w, sid, n):
     return {x: by_acc[m["players"][x]["id"]] for x in "ab"}
 
 
-def test_ban_turns_pool_sizes_and_the_refused_combinations():
+def test_ban_turns_pool_sizes_and_the_refused_combinations(monkeypatch):
     assert mapproc.ban_turns("1-2-1", 2, "b") == ["b", "a", "a", "b"]
     assert mapproc.ban_turns(None, 2, "a") == ["a", "b", "a", "b"]
     with pytest.raises(mapproc.ProcError):
@@ -46,6 +46,7 @@ def test_ban_turns_pool_sizes_and_the_refused_combinations():
         mapproc.check({"type": "random_mirror", "pool": ["1", "11"]}, {}, 1, {"original"}, {True, "coin"})      # (map 11 needs Marine Worlds in every game)
     assert e.value.code == "bad_pool"
     assert mapproc.check({"type": "fixed", "map": "T1"}, {}, 3, {"original"}, {True})["map"] == "T1"
+    monkeypatch.setenv("DRAFT_MAPS", "1")                    # (the BDW maps are offered only there, live/offered.py)
     assert "BDW1" in mapproc.check({"type": "random_mirror"}, {"map_options": {"bdw": True}}, 1, {"original"}, {False})["pool"]
 
 
@@ -129,8 +130,14 @@ def test_fixed_and_random_mirror_need_no_step_and_ark960_gets_the_same_map():
     w.win(f["id"], "Alice")
     assert _played_maps(w, f["id"], 1) == {"a": "T1", "b": "T1"}
     r = w.series("Alice", "Bobby", "Bo1", maps={"type": "random_mirror", "pool": ["4", "5"]}, settings={"game_mode": "ark960"})
-    mm = r["matches"][0]["maps"]["game"]["maps"]
-    assert mm["a"] == mm["b"] in ("4", "5")
+    assert r["matches"][0]["maps"] is None and r["maps"] is None                               # (drawn when the game starts: nobody sees or holds a map before, owner 2026-12-25)
+    assert w.ms._get("series", r["id"])[0]["mapstate"]["games"] == {}
+    mid = r["matches"][0]["id"]
+    _ok(w.alice.post(f"/api/matches/{mid}/ready", json={}))
+    assert w.ms._get("series", r["id"])[0]["mapstate"]["games"] == {}
+    gid = _ok(w.bob.post(f"/api/matches/{mid}/ready", json={}))["game_id"]
+    mm = w.ms._get("series", r["id"])[0]["mapstate"]["games"]["1"]["maps"]
+    assert mm["a"] == mm["b"] in ("4", "5") and gid and _match(w, r["id"], 1)["maps"] is None
     assert w.admin.post(f"/api/tournaments/{w.tid}/series", json={"a": "Alice", "b": "Bobby", "format": "Bo3", "settings": {"game_mode": "ark960"},
                                                                   "maps": {"type": "darwin", "pool": POOL8}}).json()["status"] == "ark960_asymmetric"
 

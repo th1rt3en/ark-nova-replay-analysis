@@ -1,0 +1,22 @@
+/* the code of an Ark960 map and the empty map under the pointer (js/map-hover.js) */
+.mapcode { cursor: help; text-decoration: underline dotted 2px; text-underline-offset: 5px; text-decoration-color: #a3d8ff; }
+.mapcode:focus-visible { outline: 2px solid #a3d8ff; outline-offset: 4px; border-radius: 3px; }
+.maphover { position: fixed; z-index: 1000; box-sizing: border-box; padding: 12px 14px 14px; border: 2px solid #6787b0; border-radius: 12px; background: #15243d; color: #eaf2fb; box-shadow: 0 16px 40px #000a; pointer-events: none; }
+.maphover[hidden] { display: none; }
+.maphover b { display: block; margin-bottom: 8px; font: 700 20px/1.1 'Playground Text', Outfit, Arial, sans-serif; }
+.maphover-board { min-height: 120px; font: 500 17px/1.4 Arial, sans-serif; }
+.maphover-board svg { display: block; width: 100%; height: auto; border-radius: 6px; }
+/* what the board needs of the viewer's styles (css/generate-960.css has the same for its page) */
+.maphover-board .board { width: 100%; display: block; margin: 0; border-radius: 6px; background: #cfd8c4; }
+.maphover-board .board .bonus-label { font: 700 34px system-ui, sans-serif; fill: #222; text-anchor: middle; pointer-events: none; }
+.maphover-board .board .bonus-number { font: 800 44px system-ui, sans-serif; fill: #fff; stroke: #222; stroke-width: 8px; paint-order: stroke; text-anchor: middle; pointer-events: none; }
+.maphover-board .board .flag-wedge { fill: #dd5749; pointer-events: none; }
+.maphover-board .board .flag-badge-img { clip-path: circle(48.5% at 50% 50%); pointer-events: none; }
+.maphover-board .board .flag-ring { fill: none; stroke: #fff; stroke-width: 2.5; pointer-events: none; }
+.maphover-board .board .money-border { fill: none; stroke: #fff; stroke-width: 3.5; pointer-events: none; }
+.maphover-board .board .nosprite { fill: rgba(60, 120, 176, .7); stroke: #fff; stroke-width: 3; }
+.maphover-board .bonus-number, .maphover-board .slot-number, .maphover-board .cons-number { font-family: 'Park Num', system-ui, sans-serif; font-weight: 400; letter-spacing: 0; }
+.maphover-board .ctcomposed .bonus-number, .maphover-board .board .bonus-number { font-size: 36px; }          /* (numbers with an inline size keep theirs) */
+.maphover-board .bonus-number.num-top, .maphover-board .slot-number.num-top { fill: #fff; stroke: none; stroke-width: 0 !important; paint-order: normal; }
+.maphover-board .bonus-number.num-under, .maphover-board .slot-number.num-under { fill: #222; stroke: #222; paint-order: normal; stroke-linejoin: round; }
+.maphover-board .bonus-number.dk, .maphover-board .slot-number.dk { fill: #000; stroke: none; paint-order: normal; }

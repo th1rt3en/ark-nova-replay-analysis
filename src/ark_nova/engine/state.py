@@ -74,7 +74,9 @@ class GameConfig:
                                           # which cannot be taken back, as in live play (`confirm_turns`); replays leave it off (BGA's log reveals and keeps in one go)
     one_player: bool = False              # forks and the sandbox (replay/fork.py, replay/sandbox.py): one person plays both seats, so a move that gives the other seat a decision (the scoring card
                                           # discard at 10 conservation, a Pilfering) or a move of the other seat does not end the undo of the turn (engine/turns.py `irreversible`); live play leaves it off
+    manual_display: bool = False          # the sandbox (replay/sandbox.py): the display is never replenished from the deck, its cards only move up; the player fills the empty folders
     peaceful: bool = False                # the game variant where the hostile effects (Venom, Constriction, Pilfering, Hypnosis) are replaced
+    promo_cards: bool = False             # the promo cards (Capybara A341, Promotion Team S282; not on BGA) are in the deck: an option of our own games, off by default; a BGA log never has it, so its replays and forks do not either
     map_options: dict = field(default_factory=dict)   # a new game: which maps are in the pool, see engine/map_select.py `normalize` ({pack1, pack2, bdw, alt}); empty = the maps 1-8
     bdw_maps: bool = False                # OLD, only read: states saved before the BDW maps became the map pack `map_options.bdw` (map_select.pool reads it as `bdw`); new code never sets it
     rules: dict[str, Any] = field(default_factory=dict)   # the ruleset of the game (engine/ruleset.py: upgrade_order, no_upgrade); {} = the standard game

@@ -8,7 +8,7 @@ export const FORK = !!window.FORK_MODE;
 export const PLAY = !!window.PLAY_MODE;                                         // play.html: a live game (fork mode: the bar is the way to play; the steps are the states the server pushes)
 export const MINIGAME = !!window.MINIGAME_MODE;                                 // arcade/<key>.html: one redacted position of a finished game, no stepping, no point of view switch (js/minigames/)
 export const SHOW_ELO = false;                                                // the Elo pills (player box, zoo tab) are switched off for now: set to true to show them again
-export const SANDBOX = !!window.SANDBOX_MODE;                                   // reconstruction.html: a game that is set up and edited freely against a bot that passes (fork mode, with the tools of the sandbox)
+export const SANDBOX = !!window.SANDBOX_MODE;                                   // reconstruction.html: one player alone, everything on the table can be changed (fork mode + sandbox.js, sandbox-edit.js)
 // Mutable viewer state shared by the modules: `S.replay` (the loaded replay package), `S.step` (the index of the step on show), `S.pov` and the fork / sandbox
 // bits. Everything here used to be a `let` inside the one big function of the old replay.js.
 export const S = {
@@ -29,6 +29,7 @@ export const S = {
   placement: null,
   preview: null,              // the building preview (right click on a sponsor building card of a hand): see bpreview.js; always null in a replay step that is not the one it was started on
   encBorders: false,          // the setting "Show enclosure borders" (Board tab, settings.js)
+  workerStrip: false,         // the setting "Show workers on association board" (Board tab, settings.js; workerstrip.js)
   winterTheme: false,         // the setting "Winter theme" (Board tab, settings.js): BGA's winter skin; sets <html data-theme="winter">, the art follows step by step
   previewBuilding: true,      // the setting "Building preview" (Cards tab, settings.js)
   replay: null,
@@ -54,6 +55,7 @@ export const S = {
   tradeMode: false,
   takeOpen: null,                                                           // the break's income bar: the card take (Science Lab, the map's Snapping, map T1's card) whose choice is open (its effect index; action-bar.js `incomeBar`); a display card is then selected and confirmed
   incomeMenu: false,                                                        // the break: the All income button's list is open (action-bar.js `allIncomeButton`)
+  notPlayed: false,                                                         // the last move the page tried was not played: declined in a warning, or an error (action-bar.js `moveCame`)
   incomeAllRun: false,                                                      // the All income button is taking the money incomes one by one
   pickOpen: null,                                        // the Digging effect (its index) whose card choice is open: it opens when the player clicks the Digging button
   snapMode: null,                                        // Sponsors variant 4: null | 'discard' (choose the sponsor to discard) | 'snap' (choose the sponsor of the display); level II after the break: 'mk_discard' (the card to discard) | 'mk_play' (the sponsor to play)
@@ -144,9 +146,8 @@ export const S = {
   keOrder: [0, 1, 2, 3, 4, 5, 6, 7, 8],  // the Key events graph of the results (results.js keView): the order of the nine event types (upgrades, workers, Association, placement bonuses, enclosures, species / continent / terrain / science icons), settings.js
   keOpen: [],               // the open types (lanes); the others are folded to strips
   showTimeline: false,         // the timeline row in the control panel (settings pop-up, settings.js)
-  sbSeat: null,        // sandbox: the seat whose tools are shown
-  sbUnlocked: false,   // sandbox: the action card list can be reordered by dragging
-  sbOpen: true,        // sandbox: the tools box is open
+  deckFrom: null,      // sandbox: where the flight of a card from the deck beside the trash begins ({x, y}, only while that edit is put on the board)
+  sbQuiet: false,      // sandbox: an edit is being put on the board (no walk through its lines, no flights)
   sbMapList: null,     // sandbox: the list of maps offered
 };
 

@@ -45,6 +45,8 @@ def normalize(options, bdw_maps: bool = False) -> dict:
         out["bdw"] = True
     if o.get("alt") in ("include", "replace"):
         out["alt"] = o["alt"]
+    if o.get("draft"):                                    # (a game that is given its maps may be given one that is being prepared, data/draft_maps.json: only the server sets it, live/lobbies.py `ROOMS`; it adds no map to a pool)
+        out["draft"] = True
     return out
 
 
@@ -129,7 +131,7 @@ def check_given(config, maps) -> list:
             rec = data.map_by_id(m)
         except KeyError:
             raise ValueError(f"unknown map {m!r}") from None
-        if m in UNSUPPORTED_MAPS or not rec.get("geometry") or m.endswith("-legacy") or m.startswith("custom-"):
+        if m in UNSUPPORTED_MAPS or (data.is_draft_map(m) and not normalize(config.map_options).get("draft")) or not rec.get("geometry") or m.endswith("-legacy") or m.startswith("custom-"):
             raise ValueError(f"the map {m!r} cannot be played")
         if m in MARINE_WORLDS_MAPS and not config.marine_worlds:
             raise ValueError(f"the map {m!r} needs Marine Worlds")

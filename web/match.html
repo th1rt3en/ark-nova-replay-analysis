@@ -6,89 +6,119 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/brand/favicon.ico" sizes="any">
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
-<title>Tournament match - Park Nova</title>
+<title>Series lobby - Park Nova</title>
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/css/lobbies.css">
 <link rel="stylesheet" href="/css/park-fonts.css">
-<link rel="stylesheet" href="/css/poster-page.css">
-<link rel="stylesheet" href="/css/poster-content.css">
-<link rel="stylesheet" href="/css/timeslots.css">
+<link rel="stylesheet" href="/css/chat.css">
+<link rel="stylesheet" href="/css/playground.css">
+<link rel="stylesheet" href="/css/lobby-room.css">
+<link rel="stylesheet" href="/css/pg-pages.css">
+<link rel="stylesheet" href="/css/tournament.css">
+<link rel="stylesheet" href="/css/series-lobby.css">
 </head>
-<body class="landing poster m-editor">
-<p class="small"><a href="/adventure-playground">&larr; Adventure Playground</a></p>
-<main class="lobbies">
-<h1 id="title">Tournament match</h1>
-<p class="muted" id="sub"></p>
-<p class="msg" id="msg" role="alert"></p>
-
-<section id="box" hidden>
-  <h2 id="players"></h2>
-  <p id="seriesline" class="muted"></p>
-  <p id="status"></p>
-  <p id="settings" class="muted small"></p>
-  <p id="castby" class="small" hidden></p>
-  <section id="mapbox" hidden>
-    <h2>Maps</h2>
-    <p id="mapproc" class="muted small"></p>
-    <p id="mapbans" class="small"></p>
-    <p id="mapgame"></p>
-    <p id="mapstep"></p>
-    <form id="mapform" class="row" hidden></form>
-    <form id="mapadmin" class="row" hidden>
-      <label>Set the maps by hand: <select id="mapa"></select> / <select id="mapb"></select></label>
-      <input id="mapreason" placeholder="Reason (needed unless the admin sets every map)" size="36">
-      <button type="submit">Set the maps</button>
-    </form>
+<body class="pgx pgpage m-cup lobby-room series-lobby">
+<header class="pgbar">
+  <a class="back" id="back" href="/tournament" aria-label="Back to the tournament"><svg aria-hidden="true" width="48" height="48" viewBox="0 0 48 48"><circle cx="24" cy="24" r="22"/><path d="M24 13 13 24l11 11M14 24h21" stroke-width="4.5" fill="none" stroke-linejoin="round"/></svg></a>
+  <h1><img src="/brand/logo.svg" alt=""><span id="title">Tournament</span></h1>
+</header>
+<svg class="room-symbols" aria-hidden="true"><defs>
+<g id="pg-tree"><path d="M-7 0l6-61-32-37 33 29 7-51 1 36 31-23-32 33-4 32L9 0"/><path d="M-70-96q-8-12 15-15-2-9 19-9 7-9 24-6 7-14 41-6 20-2 23 11 31 5 20 17-11 7-32 5-17 8-34 0-23 13-38 2-23 12-38 1"/></g>
+<g id="pg-badge-scene">
+  <path fill="#ffffff0c" d="M0 52Q64 15 134 54T270 47V80H0Z"/>
+  <path fill="#0a1a1045" d="M0 54Q46 67 128 39T270 52V80H0Z"/>
+  <g fill="#0d2015" opacity=".8">
+    <use href="#pg-tree" transform="translate(43 65) scale(.36)"/>
+    <use href="#pg-tree" transform="translate(13 64) scale(.19)"/>
+    <use href="#pg-tree" transform="translate(242 60) scale(.22)"/>
+    <path d="M0 58Q31 54 88 71T270 51V80H0Z"/>
+  </g>
+  <path fill="none" stroke="#d6ead9" stroke-width="1.5" opacity=".46" d="M184 26q5-1 7 3q2-5 8-6M201 17q4-1 5 2q2-4 6-4"/>
+</g>
+<symbol id="room-rule-0" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l3 2M10 2h4"></path></symbol>
+<symbol id="room-rule-1" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"></path></symbol>
+<symbol id="room-rule-2" viewBox="0 0 24 24"><path d="M3 14c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 19c2-2 4-2 6 0s4 2 6 0 4-2 6 0M12 4v6M9 7l3-3 3 3"></path></symbol>
+<symbol id="room-rule-3" viewBox="0 0 24 24"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"></path></symbol>
+<symbol id="room-rule-4" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"></rect><circle cx="9" cy="9" r="1.2" fill="#fff"></circle><circle cx="15" cy="15" r="1.2" fill="#fff"></circle><circle cx="15" cy="9" r="1.2" fill="#fff"></circle><circle cx="9" cy="15" r="1.2" fill="#fff"></circle></symbol>
+<symbol id="room-rule-5" viewBox="0 0 24 24"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"></path></symbol>
+<symbol id="room-rule-6" viewBox="0 0 24 24"><path d="M8 4l4 2.3v4.6L8 13.2 4 10.9V6.3zM16 4l4 2.3v4.6l-4 2.3-4-2.3V6.3zM12 11l4 2.3v4.6L12 20.2 8 17.9v-4.6z"></path></symbol>
+<symbol id="room-rule-7" viewBox="0 0 24 24"><path d="M8 4l4 2.3v4.6L8 13.2 4 10.9V6.3zM16 4l4 2.3v4.6l-4 2.3-4-2.3V6.3zM12 11l4 2.3v4.6L12 20.2 8 17.9v-4.6z"></path></symbol>
+<symbol id="room-rule-8" viewBox="0 0 24 24"><path fill="currentColor" stroke-width="1" d="M15.8 2.8L14.8 9.2L21.2 8.2L16.0 12.0L21.2 15.8L14.8 14.8L15.8 21.2L12.0 16.0L8.2 21.2L9.2 14.8L2.8 15.8L8.0 12.0L2.8 8.2L9.2 9.2L8.2 2.8L12.0 8.0z"></path></symbol>
+</defs></svg>
+<main class="pgmain room" id="matchbox" hidden>
+  <section class="pn strip" id="timebox" aria-labelledby="time-title">
+    <div class="ph"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2"/></svg></span><h2 id="time-title">Time</h2>
+      <div class="acts"><button type="button" class="quiet" id="timeedit" hidden>Change</button></div></div>
+    <div class="line"><b id="time"></b><span id="timenote"></span>
+      <form id="timeform" hidden>
+        <button type="button" class="again" id="cleartime">Remove</button>
+        <button type="button" class="again" id="timeback">Cancel</button>
+        <input type="datetime-local" id="when" aria-label="Day and time" required>
+        <button type="submit" class="quiet join">Confirm</button>
+      </form>
+    </div>
   </section>
-
-  <h2>Time</h2>
-  <p id="time"></p>
-  <p class="muted small" id="availline"></p>
-  <div id="schedline" hidden></div>
-  <form id="timeform" class="row" hidden>
-    <input type="datetime-local" id="when">
-    <button type="submit" class="go" id="propose">Propose this time</button>
-    <label id="allgames" hidden title="The same time for every game of the series still to play (each is confirmed as usual)"><input type="checkbox" id="seriestime"> for every game of the series</label>
-    <button type="button" id="cleartime">No time</button>
-  </form>
-  <p><button type="button" class="go" id="confirm" hidden>Confirm this time</button></p>
-  <p class="muted small">Every time needs the confirmation of both players. A missed time changes nothing: the match can be played whenever you are both here.</p>
-
-  <section id="playbox" hidden>
-    <h2>Play</h2>
-    <p class="muted small">This match is <b>rated</b>. Your cursor is shared with the casters of this match. Do not watch the broadcast of your own match.</p>
-    <p id="readyline"></p>
-    <p><button type="button" class="go" id="ready">I am ready</button></p>
+  <section class="pn strip" id="castbox" aria-labelledby="cast-title">
+    <div class="ph"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span><h2 id="cast-title">Casters</h2></div>
+    <div class="line"><span id="casters"></span><span id="cursornote" hidden></span></div>
   </section>
-  <section id="bgabox" hidden>
-    <h2>Played on BGA</h2>
-    <p class="muted small" id="bganote">Play this game on Board Game Arena, then report its table here. Your opponent confirms the report (it counts by itself after 48 hours); when BGA's records already show the game it counts at once.</p>
-    <div id="bgareport"></div>
-    <form id="bgaform" class="row" hidden>
-      <input id="bgatable" placeholder="BGA table link or number" size="34" required>
-      <label>Winner <select id="bgawinner"></select></label>
-      <label>Points <input id="bgasa" type="number" min="-100" max="400" size="4" placeholder="–"> : <input id="bgasb" type="number" min="-100" max="400" size="4" placeholder="–"></label>
-      <input id="bgareason" placeholder="Reason (admins)" size="24" hidden>
-      <button type="submit" class="go">Report</button>
-    </form>
+  <section class="pn" id="creating" aria-labelledby="players">
+    <div class="ph">
+      <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17262B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h16M6 10l-2 8M18 10l2 8M3 14h18M8 6h8"></path></svg></span>
+      <h2 id="players">Series</h2>
+      <div class="games" id="games" role="tablist" aria-label="Games of the series" hidden></div>
+      <div id="actions" class="acts"></div>
+      <button type="button" class="go" id="readybtn" hidden><span class="dots" id="readydots" aria-hidden="true"><i></i><i></i></span><span id="readylabel">Ready</span></button>
+      <a class="go" id="createbtn" hidden></a>
+    </div>
+    <div class="inside">
+      <div id="seats"></div>
+      <p class="room-msg" id="msg" role="alert"></p>
+      <section id="sub" class="rules" aria-label="Game settings">
+        <div class="modeArt"><svg class="hex3" viewBox="0 0 56 54" aria-hidden="true"><polygon points="28.0,46.0 15.0,53.5 2.0,46.0 2.0,31.0 15.0,23.5 28.0,31.0" fill="#4F6470" stroke="#0B3D49" stroke-width="2"/><polygon points="41.0,23.5 28.0,31.0 15.0,23.5 15.0,8.5 28.0,1.0 41.0,8.5" fill="#4D625A" stroke="#0B3D49" stroke-width="2"/><polygon points="54.0,46.0 41.0,53.5 28.0,46.0 28.0,31.0 41.0,23.5 54.0,31.0" fill="#5C5A57" stroke="#0B3D49" stroke-width="2"/><polygon points="28.0,46.0 15.0,53.5 2.0,46.0 2.0,31.0 15.0,23.5 28.0,31.0" fill="#3B86C4" stroke="#0B3D49" stroke-width="2" class="sc-new" style="--at: -2.4s"/><polygon points="41.0,23.5 28.0,31.0 15.0,23.5 15.0,8.5 28.0,1.0 41.0,8.5" fill="#5FA36A" stroke="#0B3D49" stroke-width="2" class="sc-new" style="--at: -1.8s"/><polygon points="54.0,46.0 41.0,53.5 28.0,46.0 28.0,31.0 41.0,23.5 54.0,31.0" fill="#927D69" stroke="#0B3D49" stroke-width="2" class="sc-new" style="--at: -1.2s"/><circle cx="28" cy="16" r="5" fill="#85877F" stroke="#17262B" stroke-width="2.2"/><circle cx="28" cy="16" r="5" fill="#F4B63F" stroke="#17262B" stroke-width="2.2" class="sc-new" style="--at: -1.8s"/></svg><svg viewBox="0 0 120 102" aria-hidden="true"><polygon points="13.0,2.0 25.1,9.0 25.1,23.0 13.0,30.0 0.9,23.0 0.9,9.0" fill="#927D69" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="37.2,2.0 49.4,9.0 49.4,23.0 37.2,30.0 25.1,23.0 25.1,9.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="61.5,2.0 73.6,9.0 73.6,23.0 61.5,30.0 49.4,23.0 49.4,9.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="85.7,2.0 97.9,9.0 97.9,23.0 85.7,30.0 73.6,23.0 73.6,9.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="110.0,2.0 122.1,9.0 122.1,23.0 110.0,30.0 97.9,23.0 97.9,9.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="25.1,23.0 37.2,30.0 37.2,44.0 25.1,51.0 13.0,44.0 13.0,30.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="49.4,23.0 61.5,30.0 61.5,44.0 49.4,51.0 37.2,44.0 37.2,30.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="73.6,23.0 85.7,30.0 85.7,44.0 73.6,51.0 61.5,44.0 61.5,30.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="97.9,23.0 110.0,30.0 110.0,44.0 97.9,51.0 85.7,44.0 85.7,30.0" fill="#3B86C4" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="122.1,23.0 134.2,30.0 134.2,44.0 122.1,51.0 110.0,44.0 110.0,30.0" fill="#3B86C4" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="13.0,44.0 25.1,51.0 25.1,65.0 13.0,72.0 0.9,65.0 0.9,51.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="37.2,44.0 49.4,51.0 49.4,65.0 37.2,72.0 25.1,65.0 25.1,51.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="61.5,44.0 73.6,51.0 73.6,65.0 61.5,72.0 49.4,65.0 49.4,51.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="85.7,44.0 97.9,51.0 97.9,65.0 85.7,72.0 73.6,65.0 73.6,51.0" fill="#927D69" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="110.0,44.0 122.1,51.0 122.1,65.0 110.0,72.0 97.9,65.0 97.9,51.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="25.1,65.0 37.2,72.0 37.2,86.0 25.1,93.0 13.0,86.0 13.0,72.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="49.4,65.0 61.5,72.0 61.5,86.0 49.4,93.0 37.2,86.0 37.2,72.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="73.6,65.0 85.7,72.0 85.7,86.0 73.6,93.0 61.5,86.0 61.5,72.0" fill="#927D69" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="97.9,65.0 110.0,72.0 110.0,86.0 97.9,93.0 85.7,86.0 85.7,72.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><polygon points="122.1,65.0 134.2,72.0 134.2,86.0 122.1,93.0 110.0,86.0 110.0,72.0" fill="#5FA36A" stroke="#0B3D49" stroke-width="2"></polygon><g class="ark-bonus-frame" style="--frame-delay: 0s"><circle cx="37.2" cy="16" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle><circle cx="85.7" cy="16" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle><circle cx="37.2" cy="58" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle><circle cx="73.6" cy="79" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle></g><g class="ark-bonus-frame" style="--frame-delay: -1.6s"><circle cx="61.5" cy="16" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle><circle cx="25.1" cy="37" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle><circle cx="13.0" cy="58" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle><circle cx="49.4" cy="79" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle></g><g class="ark-bonus-frame" style="--frame-delay: -3.2s"><circle cx="110.0" cy="16" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle><circle cx="49.4" cy="37" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle><circle cx="61.5" cy="58" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle><circle cx="25.1" cy="79" r="5.5" fill="#F4B63F" stroke="#17262B" stroke-width="2"></circle></g></svg><b id="mode-label"></b></div>
+        <dl class="ruleset" id="ruleset"></dl>
+      </section>
+    </div>
   </section>
-  <p id="gameline"></p>
-  <div id="result"></div>
-
-  <section id="chatbox" hidden>
-    <h2>Series chat</h2>
-    <p class="muted small">Only the two players and the admins read this chat: arrange your games here. It is kept 30 days after its last message.</p>
-    <div id="serieschat" class="chatbox"></div>
+  <section id="chatbox" class="pn" aria-labelledby="chat-title">
+    <div class="ph"><span class="ic"><svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="#152639" stroke-width="2.1" stroke-linejoin="round"><path d="M3 5Q3 3 6 3H18Q21 3 21 6V14Q21 17 18 17H10L4 21V17Q3 17 3 14Z"/><path d="M7 8h10M7 12h7"/></svg></span><h2 id="chat-title">Series chat</h2></div>
+    <div id="serieschat" class="chatwrap"></div>
   </section>
-
-  <section id="castbox" hidden>
-    <h2>Casters</h2>
-    <ul id="casters"></ul>
-    <p class="muted small">Who signed up to cast this match. Only the players, the casters and the admins see this list.</p>
-    <p id="cursornote" class="small" hidden>Your cursor is shared with the casters of this match while they watch.</p>
-  </section>
-</section>
+  <div class="gpage" id="more" hidden>
+    <section class="pn" id="mapbox" hidden>
+      <div class="ph"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></span><h2>Maps</h2></div>
+      <div class="pb">
+        <p id="mapproc" class="mut"></p>
+        <p id="mapbans"></p>
+        <p id="mapgame"></p>
+        <p id="mapstep"></p>
+        <form id="mapform" class="gform" hidden></form>
+        <form id="mapadmin" class="gform" hidden>
+          <h3>Set the maps by hand</h3>
+          <label><span id="mapaname"></span><select id="mapa"></select></label>
+          <label><span id="mapbname"></span><select id="mapb"></select></label>
+          <label class="wide">Reason<input id="mapreason" placeholder="Needed unless the admin sets every map"></label>
+          <button type="submit" class="gh">Set the maps</button>
+        </form>
+      </div>
+    </section>
+    <section class="pn" id="bgabox" hidden>
+      <div class="ph"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 10h16M10 10v9"/></svg></span><h2>Played on BGA</h2></div>
+      <div class="pb">
+        <p class="mut" id="bganote">Play this game on Board Game Arena, then report its table here. Your opponent confirms the report (it counts by itself after 48 hours); when BGA's records already show the game it counts at once.</p>
+        <div id="bgareport"></div>
+          <form id="bgaform" class="gform" hidden>
+            <label class="wide">BGA table<input id="bgatable" placeholder="Link or number" required></label>
+            <label>Winner<select id="bgawinner"></select></label>
+            <label>Points<span class="gpts"><input id="bgasa" type="number" min="-100" max="400" placeholder="–" aria-label="Points of the first player"> : <input id="bgasb" type="number" min="-100" max="400" placeholder="–" aria-label="Points of the second player"></span></label>
+            <input id="bgareason" placeholder="Reason (admins)" hidden>
+            <button type="submit" class="go">Report</button>
+          </form>
+      </div>
+    </section>
+  </div>
 </main>
+<p class="pgmsg" id="gone" role="alert" hidden></p>
+<script type="module" src="/js/page-fit.js"></script>
 <script type="module" src="/js/match.js"></script>
 <script type="module" src="/js/account.js"></script>
 <script type="module" src="/js/notify.js"></script>

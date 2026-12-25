@@ -83,7 +83,8 @@ def add_routes(app: FastAPI, board: LobbyService, allowed_origins: list[str]) ->
 
     @app.post("/api/lobbies/leave")
     async def leave(request: Request):
-        return await call(request, lambda a, b: board.leave(a))
+        """{lobby_id}: the lobby to leave; without it the real-time lobby the player sits in (they can sit at several turn-based tables)."""
+        return await call(request, lambda a, b: board.leave(a, b["lobby_id"] if isinstance(b.get("lobby_id"), str) else None))
 
     @app.post("/api/lobbies/invites/{invite_id}/answer")
     async def answer(invite_id: str, request: Request):
@@ -93,6 +94,15 @@ def add_routes(app: FastAPI, board: LobbyService, allowed_origins: list[str]) ->
             return board.answer(a, invite_id, b["accept"])
         return await call(request, go)
 
+    @app.get("/api/lobbies/room/{room}")
+    async def room(room: str, request: Request):
+        """A lobby without a host at an address of its own (`live/lobbies.py` `ROOMS`): the same two seats for everybody who opens it."""
+        return await call(request, lambda a, b: board.room(room, a), post=False, anonymous=True)
+
+    @app.post("/api/lobbies/room/{room}/join")
+    async def join_room(room: str, request: Request):
+        return await call(request, lambda a, b: board.join_room(room, a))
+
     @app.get("/api/lobbies/{lobby_id}")
     async def get(lobby_id: str, request: Request):
         return await call(request, lambda a, b: board.get(lobby_id, a), post=False, lobby_id=lobby_id, anonymous=True)
@@ -100,6 +110,16 @@ def add_routes(app: FastAPI, board: LobbyService, allowed_origins: list[str]) ->
     @app.post("/api/lobbies/{lobby_id}/join")
     async def join(lobby_id: str, request: Request):
         return await call(request, lambda a, b: board.join(lobby_id, a, b.get("seat")), lobby_id=lobby_id)
+
+    @app.post("/api/lobbies/{lobby_id}/side")
+    async def side(lobby_id: str, request: Request):
+        """Scavenging: whose place the player takes, {side: 0 | 1 | null} (null = by chance)."""
+        return await call(request, lambda a, b: board.side(lobby_id, a, b.get("side")), lobby_id=lobby_id)
+
+    @app.post("/api/lobbies/{lobby_id}/fetching")
+    async def fetching(lobby_id: str, request: Request):
+        """Scavenging: the host is getting the log of the game from BGA, {on: bool} (the log itself: POST /api/scavenging/lobbies/{id}/log)."""
+        return await call(request, lambda a, b: board.fetching(lobby_id, a, b.get("on")), lobby_id=lobby_id)
 
     @app.post("/api/lobbies/{lobby_id}/kick")
     async def kick(lobby_id: str, request: Request):

@@ -1,5 +1,5 @@
 """The admins' tools for a tournament game (docs/admin_games_plan.md): pause / resume, a clock set to the maximum, the force undo, and the move of a tournament game to a
-new engine version (any other game is cancelled), on the in-memory twin of the table keeper; then the routes of the Games tab."""
+new engine version (any other game goes on from its position), on the in-memory twin of the table keeper; then the routes of the Games tab."""
 import hashlib
 import random
 from types import SimpleNamespace
@@ -14,7 +14,7 @@ from ark_nova.config import Settings
 from ark_nova.live import service as live_service
 from ark_nova.live.fake import FakeKeeper
 from ark_nova.live.keeper import Forbidden
-from ark_nova.live.service import GameCancelled, IllegalMove, LiveService, Paused
+from ark_nova.live.service import IllegalMove, LiveService, Paused
 
 from account_helpers import GOOD, signup
 
@@ -32,10 +32,10 @@ class FastHasher:
 ADMIN = SimpleNamespace(id="P9", username="Referee")
 
 
-def table(tournament=True, keeper=None, seat_accounts=None, version="test"):
+def table(tournament=True, keeper=None, seat_accounts=None, version="test", time_control=None):
     keeper = keeper or FakeKeeper()
     svc = LiveService(keeper, engine_version=version)
-    g = svc.create(tail_seed=7, tournament={"match_id": "M1"} if tournament else None, time_control={"speed": "normal"}, seat_accounts=seat_accounts)
+    g = svc.create(tail_seed=7, tournament={"match_id": "M1"} if tournament else None, time_control=time_control or {"speed": "normal"}, seat_accounts=seat_accounts)
     for i, t in enumerate(g["tokens"]):
         svc.join(g["game_id"], t, f"Player {i}")
     return keeper, svc, g
@@ -138,7 +138,7 @@ def test_force_undo_goes_back_to_a_move_and_the_game_goes_on_from_there():
     assert keeper.state(gid)["version"] == 10
 
 
-def test_an_engine_release_moves_a_tournament_game_and_cancels_any_other():
+def test_an_engine_release_moves_a_tournament_game_and_lets_any_other_go_on():
     keeper, svc, g = table()
     play(svc, g, 8, random.Random(4))
     k2, s2, g2 = table(tournament=False)
@@ -149,9 +149,45 @@ def test_an_engine_release_moves_a_tournament_game_and_cancels_any_other():
     assert s["engine_version"] == "test-2" and s["config"]["engine_version"] == "test-2" and s["config"]["engine_moves"][-1]["from"] == "test"
     play(new, g, 3, random.Random(6))
     assert LiveService(keeper, engine_version="test-2")._load(g["game_id"]).version == 11
-    with pytest.raises(GameCancelled):
-        LiveService(k2, engine_version="test-2").view(g2["game_id"], None)
-    assert g2["game_id"] not in k2.tables                                            # (cancelled, then wrapped up: the keeper forgot it)
+    want = s2._load(g2["game_id"], fresh=True).state.to_dict()
+    new2 = LiveService(k2, engine_version="test-2")
+    assert new2.view(g2["game_id"], None)["version"] == 3 and new2._load(g2["game_id"]).state.to_dict() == want
+    s = k2.state(g2["game_id"])
+    assert s["status"] == "playing" and s["engine_version"] == "test-2" and s["config"]["engine_moves"][-1]["from"] == "test" and not s["config"].get("paused")
+    play(new2, g2, 3, random.Random(6))
+    assert LiveService(k2, engine_version="test-2")._load(g2["game_id"]).version == 6
+
+
+def test_a_turn_based_game_keeps_every_move_through_a_release_whatever_the_new_rules_refuse(monkeypatch):
+    keeper, svc, g = table(tournament=False, time_control={"start": 3 * 86400, "increment": 7200})
+    gid = g["game_id"]
+    play(svc, g, 9, random.Random(8))
+    want, clock = svc._load(gid, fresh=True).state.to_dict(), keeper.state(gid)["config"]["clock"]
+    s = keeper.state(gid)
+    assert s["snapshot"]["version"] == 9 and s["actions"] == []                      # (the position is stored with every move: nothing is played again)
+    with monkeypatch.context() as m:
+        m.setattr(live_service.fork, "is_legal", lambda st, act: False)
+        assert LiveService(keeper, engine_version="test-2")._load(gid).state.to_dict() == want
+    s = keeper.state(gid)
+    assert s["version"] == 9 and s["status"] == "playing" and s["engine_version"] == "test-2" and s["config"]["clock"] == clock and len(keeper.record(gid)["steps"]) == 9
+    play(LiveService(keeper, engine_version="test-3"), g, 3, random.Random(9))       # (and through the next one)
+    assert keeper.state(gid)["version"] == 12
+
+
+def test_a_real_time_game_goes_back_to_before_the_move_the_new_rules_refuse(monkeypatch):
+    keeper, svc, g = table(tournament=False)
+    gid = g["game_id"]
+    play(svc, g, 6, random.Random(8))
+    real, seen = live_service.fork.is_legal, []
+    monkeypatch.setattr(live_service.fork, "is_legal", lambda st, act: (seen.append(1), len(seen) <= 4 and real(st, act))[1])
+    new = LiveService(keeper, engine_version="test-2")
+    assert new.view(gid, None)["version"] == 4
+    monkeypatch.undo()
+    s = keeper.state(gid)
+    assert s["status"] == "playing" and s["version"] == 4 and not s["config"].get("paused") and any(s["config"]["clock"]["running"])
+    assert keeper.notices[-1][1]["reload"] is True
+    play(new, g, 3, random.Random(9))
+    assert keeper.state(gid)["version"] == 7
 
 
 def test_a_move_the_new_engine_refuses_pauses_the_game_until_an_admin_takes_it_back(monkeypatch):

@@ -1,17 +1,18 @@
 // [module] Association board, conservation bonus panel and the association strip of a player.
 import { seatRawColor, svg } from './util.js';
-import { FORK, S } from './state.js';
+import { FORK, S, SANDBOX } from './state.js';
 import { zoneNew } from './cards.js';
 import { bindUniCard, UNI_CATS } from './unicard.js';
 import { BONUS_HD } from './bonus_hd_data.js';
 import { adaptIcon, binderSvg, fitImageAttrs, marketingAttrs, shieldNumberTransform, upgradeAttrs, GROW, SHIELD_DY } from './bonusart.js';
 import { hdPentagonSvg } from './ctrack.js';
 import { FIT_DY, FIT_H, ICON_IDS, SLOT_ICON, SLOT_NUMBER, iconUrl, moneyTile, moneyTwo, pieceUrl, workerScale, workerUrl } from './icons.js';
-import { assocExtra, bindActs, forkActs } from './action-bar.js';
+import { assocExtra, bindActs, forkActs, refreshBar } from './action-bar.js';
 import { outlinedNumber } from './numoutline.js';
 import { playFork } from './fork.js';
 import { HANDSHAKE, UNIVERSITY, pentagon } from './handshake.js';
 import { WINTER_STRIP, WINTER_STRIP_URL, assocBoardUrl, winterStripFrost, winterStripPaper, winterStripSnow } from './winter.js';
+import { workerStrip } from './workerstrip.js';
 
 const ASSOC = {
   donation: [[215, 145], [75, 245], [225, 245], [75, 343], [225, 343], [75, 441], [225, 441], [185, 540]],   // association_0_k
@@ -45,7 +46,9 @@ export function associationBoard(st) {
     const acts = forkActs((a) => a.kind === 'association_task' && !a.args.supply && match(a) && (a.args.extra || 0) === assocExtra());          // (Hire Association II: only the move with the workers of the counter)
     if (!acts.length) return;
     const r = svg('rect', { x, y, width: w, height: h, rx: 14, class: 'assocpick' });
-    s.append(bindActs(r, acts));
+    bindActs(r, acts);
+    if (acts.every((a) => a.args.category)) r.onclick = () => { if (!S.forkBusy) { S.assocMode = 'university'; S.assocSpecies = acts[0].args.kind; refreshBar(); } };          // (the free university: its species are chosen in the bar, as after a click on it there)
+    s.append(r);
   };
   const at = {};                       // location -> [seat, ...] of the players' tokens there
   st.players.forEach((p, seat) => p.tokens.forEach((t) => (at[t.location] = at[t.location] || []).push(seat)));
@@ -79,13 +82,14 @@ export function associationBoard(st) {
     s.append(g);
   };
   const blocked = unusedColor();                     // 2 players: the left donation cells of 5 / 7 / 10 money are covered by cubes of a colour nobody plays
-  for (const k of [1, 3, 5]) cubeAt(ASSOC.donation[k][0], ASSOC.donation[k][1], blocked, 'Blocked in a 2 player game');
-  ASSOC.donation.forEach(([x, y], k) => (at['association_0_' + k] || []).forEach((seat) => cubeAt(x, y, seatRawColor(seat), S.replay.players[seat].name + ': donation', { 'data-dseat': seat, 'data-dk': k })));      // a donation is a cube of the player's colour
+  if (!S.workerStrip) for (const k of [1, 3, 5]) cubeAt(ASSOC.donation[k][0], ASSOC.donation[k][1], blocked, 'Blocked in a 2 player game');
+  if (!S.workerStrip) ASSOC.donation.forEach(([x, y], k) => (at['association_0_' + k] || []).forEach((seat) => cubeAt(x, y, seatRawColor(seat), S.replay.players[seat].name + ': donation', { 'data-dseat': seat, 'data-dk': k })));      // a donation is a cube of the player's colour
   for (const [n, [cx, cy, xs]] of Object.entries(ASSOC.workers)) {
     (at['association_' + n] || []).slice(0, 3).forEach((seat, i) => {
       workerAt(cx + xs[i], cy, seat, S.replay.players[seat].name + ': worker', { 'data-wtask': n, 'data-wseat': seat, 'data-widx': i });
     });
   }
+  if (S.workerStrip) workerStrip(s, st, assocBoardUrl(mw), ASSOC.donation, blocked);          // (the setting "Show workers on association board": the available workers, the next price and the count in the donation column; last, so that its fold-out lies over the workers)
   return s;
 }
 
@@ -125,7 +129,7 @@ export function slotGlyph(root, sl, y) {
   const add = (tag, attrs, text) => { const e = svg(tag, attrs); if (text !== undefined) e.textContent = text; root.append(e); return e; };
   if (sl.kind === 'instant_income') add('rect', { x: 78, y: y - 31, width: 62, height: 62, rx: 12, fill: S.winterTheme ? '#6B69B8' : '#9a4ba7', stroke: S.winterTheme ? '#3E3E75' : '#5e2a6b', 'stroke-width': 3 });          // (the Winter theme: frost indigo, changelog 218)
   else if (bn.type === 'bonus-kiosk-pavilion') { /* BGA's own pentagon with the 3x icon is drawn below: no second pentagon behind it */ }
-  else if (bn.type === 'border-capacity') add('rect', { x: 78, y: y - 31, width: 62, height: 62, rx: 12, fill: '#6cc6ee', stroke: '#2a7fa8', 'stroke-width': 3 });          // BDW4: the blue passive space
+  else if (bn.type === 'border-capacity') { /* BDW4: the blue space of an ongoing effect is part of its picture below */ }
   else add('image', { href: iconUrl(ICON_IDS.pentagon), x: 74, y: y - 36, width: 72, height: 71 });
   let icon = SLOT_ICON[bn.type] || ICON_IDS['bonus:' + bn.type];
   if (bn.type === 'xtoken' && bn.value) icon = ICON_IDS['bonus:xtoken_num'] || icon;        // (a number lies on it: no white squares)
@@ -141,16 +145,15 @@ export function slotGlyph(root, sl, y) {
   else if (bn.type === 'bonus-kiosk-pavilion' && sl.kind !== 'instant_income') {            // BDW3 / Posturing 3: BGA's own pentagon with the 3 and the kiosk / pavilion, in place of the plain pentagon
     const [kw, kh] = S.iconSizes[ICON_IDS['bonus:bonus-kiosk-pavilion']] || [72, 71], kh2 = 82, kw2 = kw * kh2 / kh;
     add('image', { href: iconUrl(ICON_IDS['bonus:bonus-kiosk-pavilion']), x: 110 - kw2 / 2, y: y + 1 - kh2 / 2, width: kw2, height: kh2 });
-  } else if (bn.type === 'size-5') {                     // BDW2: a free size 5 enclosure, the five hexes of a large enclosure with the 5
-    const hs = 9.5, RT3 = Math.sqrt(3);                                                  // five flat-topped hexes in the shape of a size 5 enclosure (build_action.SHAPES), the 5 on the middle one
-    for (const [q, r] of [[-1, 0], [-1, 1], [0, -1], [0, 0], [0, 1]]) {
-      const hx = 109 + 1.5 * hs * q + 1, hy = y + 1 + RT3 * hs * (r + q / 2);
-      add('polygon', { points: [0, 1, 2, 3, 4, 5].map((i) => (hx + hs * Math.cos(i * Math.PI / 3)).toFixed(1) + ',' + (hy + hs * Math.sin(i * Math.PI / 3)).toFixed(1)).join(' '), fill: '#6b4a22', stroke: '#fff', 'stroke-width': 1.2, 'stroke-linejoin': 'round' });
+  } else if (bn.type === 'size-5') {                     // BDW2: a free size 5 enclosure: its five hexes turned on their side (three above two), no number; thin white lines; 2 px (of a 1920 px page) below the middle of the pentagon's area (owner 2026-12-24)
+    const hs = 10.15, w = Math.sqrt(3) * hs;
+    for (const [i, row] of [[-1, -1], [0, -1], [1, -1], [-.5, 1], [.5, 1]]) {
+      const hx = 110 + i * w, hy = y + 4.63 + row * .75 * hs;
+      add('polygon', { points: [0, 1, 2, 3, 4, 5].map((k) => (hx + hs * Math.sin(k * Math.PI / 3)).toFixed(2) + ',' + (hy - hs * Math.cos(k * Math.PI / 3)).toFixed(2)).join(' '), fill: '#6e4e29', stroke: '#fff', 'stroke-width': 1, 'stroke-linejoin': 'round' });
     }
-    add('text', { x: 110, y: y + 7, class: 'slot-number', style: 'font-size:17px' }, '5');
-  } else if (bn.type === 'border-capacity') {            // BDW4: a standard enclosure on the border holds one more (a passive space once it is taken)
-    add('polygon', { points: '109,' + (y - 20) + ' 124,' + (y - 11) + ' 124,' + (y + 7) + ' 109,' + (y + 16) + ' 94,' + (y + 7) + ' 94,' + (y - 11), fill: '#6b4a22', stroke: '#fff', 'stroke-width': 2, 'stroke-linejoin': 'round' });
-    add('text', { x: 109, y: y + 7, class: 'slot-number', style: 'font-size:22px' }, '+1');
+  } else if (bn.type === 'border-capacity') {            // BDW4: a standard enclosure on the border holds one more (an ongoing effect once it is taken): the corner of a map, its border spaces brown, as on the card Expansion Area; the +1 in the middle of the square
+    add('image', { href: iconUrl('border-capacity'), x: 76.5, y: y - 32.5, width: 65, height: 65 });
+    add('text', { x: 108.22, y: y + 11.21, class: 'slot-number', style: 'font-size:30px;stroke-width:5.5px' }, '+1');
   } else if (bn.type === 'special-enclosure') {            // the choice of a large bird aviary / reptile house (/ large aquarium in a Marine Worlds game): the buildings drawn as hex outlines, as big as they fit in the pentagon
     const g = svg('g', { transform: 'translate(74 ' + (y - 36) + ')' });
     for (const [, fill, pts] of (S.replay.marine_worlds ? SPECIAL_ENCLOSURE_MW : SPECIAL_ENCLOSURE)) {
@@ -158,6 +161,8 @@ export function slotGlyph(root, sl, y) {
       g.append(poly);
     }
     root.append(g);
+  } else if (bn.type === 'project-support' && sl.kind !== 'instant_income') {          // BDW1: put a base project on the board: the green card as big as it fits: the upper corners and the bottom edge keep 1.9 units of yellow to the pentagon's border (whose picture is 72 x 71 at 74, y - 36)
+    add('image', { href: iconUrl('project-card'), x: 110 - 50 * 66 / 92 / 2, y: y - 20.75, width: 50 * 66 / 92, height: 50 });
   } else if (bn.type === 'upgrade-card' && sl.kind !== 'instant_income') {          // the action card upgrade: the HD picture at its place in the track's pentagon (bonusart.js `upgradeAttrs`; the pentagon here is 71 high, centred on (110, y - 0.5))
     add('image', upgradeAttrs(110, y - 0.5, 71 / 80));
   } else if (bn.type === 'Worker' && sl.kind !== 'instant_income' && BONUS_HD.icons.Worker) {          // the worker as on the reputation track (HD, bonusart.js): smaller than the sprite, which almost filled the pentagon
@@ -283,15 +288,18 @@ export function bonusOrder(seat, used) {
 }
 const bonusTip = (bn) => bn.type.replace(/^bonus-/, '').replace(/-/g, ' ') + (bn.value > 1 ? ' ' + bn.value : '');
 
+export const isOngoing = (sl) => (sl.bonus || {}).type === 'border-capacity';          // BDW4: a bonus space with an ongoing effect is neither income nor paid once: it stands apart in the panel and in the bar under the zoo (owner 2026-12-25)
 export function bonusPanel(map, p, seat) {
   const slots = [...map.bonus_slots].sort((a, b) => a.index - b.index);
   const lead = slots.findIndex((x) => x.kind !== 'instant_income');
   const upper = lead === -1 ? slots.length : Math.max(lead, 1);              // the purple (income) slots come first, in the upper panel
-  const groups = [slots.slice(0, upper), slots.slice(upper)];
+  const ongoing = slots.filter(isOngoing);          // (BDW4: a third box of its own with the ongoing tag)
+  const groups = [slots.slice(0, upper), slots.slice(upper).filter((x) => !isOngoing(x))];
   const used = p.flags.bonus_used || 0;
   const H = 720;                                                           // as tall as the zoo map next to it (map 1122x976 beside a panel 16% of the row)
-  const rowH = (H - 118 - 12 - 13 - 2 * 20) / slots.length;               // the rows share the space under the worker box
-  const height1 = groups[0].length * rowH + 20, top2 = 118 + height1 + 13, height2 = groups[1].length * rowH + 20;
+  const boxes = ongoing.length ? 3 : 2, GAP = ongoing.length ? 9 : 13, PAD = ongoing.length ? 6 : 10;          // (three boxes: a little less space between and inside them, so that every icon keeps its size)
+  const rowH = (H - 118 - 12 - GAP * (boxes - 1) - 2 * PAD * boxes) / slots.length;               // the rows share the space under the worker box
+  const height1 = groups[0].length * rowH + 2 * PAD, top2 = 118 + height1 + GAP, height2 = groups[1].length * rowH + 2 * PAD, top3 = top2 + height2 + GAP;
   const s = svg('svg', { class: 'bonuspanel', viewBox: '0 0 192 ' + H, role: 'img', 'aria-label': 'Bonus spaces of ' + S.replay.players[seat].name });
   const add = (tag, attrs, text) => { const e = svg(tag, attrs); if (text !== undefined) e.textContent = text; s.append(e); return e; };
   add('rect', { x: 0, y: 0, width: 192, height: H, rx: 0, fill: S.winterTheme ? '#DDEAF5' : '#efe6cf' });          // (the Winter theme: ice-blue white instead of the cream, a touch darker than the zoo panel's #E5F1FA like the regular pair)
@@ -377,11 +385,15 @@ export function bonusPanel(map, p, seat) {
       }
     });
   };
-  drawGroup(groups[0], 118, height1, (i) => 118 + 10 + rowH / 2 + rowH * i);
+  drawGroup(groups[0], 118, height1, (i) => 118 + PAD + rowH / 2 + rowH * i);
   if (groups[0].length) add('image', { href: iconUrl('r1c1'), x: 144, y: 118 + height1 / 2 - 33, width: 40, height: 66 });
-  drawGroup(groups[1], top2, height2, (i) => top2 + 10 + rowH / 2 + rowH * i);
-  if (groups[1].length) add('image', { href: iconUrl('r8c9'), x: 148, y: top2 + 10 + rowH * 1.5 - 22, width: 38, height: 44 });
-  add('image', { href: iconUrl('r7c4'), x: 134, y: top2 - 6.5 - 28, width: 50, height: 56 });
+  drawGroup(groups[1], top2, height2, (i) => top2 + PAD + rowH / 2 + rowH * i);
+  if (groups[1].length) add('image', { href: iconUrl('r8c9'), x: 148, y: top2 + PAD + rowH * 1.5 - 22, width: 38, height: 44 });
+  if (ongoing.length) {
+    drawGroup(ongoing, top3, ongoing.length * rowH + 2 * PAD, (i) => top3 + PAD + rowH / 2 + rowH * i);
+    add('image', { href: iconUrl('ongoing'), x: 147.9, y: top3 + PAD + ongoing.length * rowH / 2 - 19.9, width: 38.2, height: 39.8 });
+  }
+  add('image', { href: iconUrl('r7c4'), x: 134, y: top2 - GAP / 2 - 28, width: 50, height: 56 });
   return s;
 }
 
@@ -540,7 +552,7 @@ export function associationStrip(p, map, seat) {
     const [slotW, slotH] = SLOT_SIZE[kind];
     const kx = slotW / bw, ky = kx;                                                 // (the slots have the proportions of their tokens: nothing is stretched)
     const w = w0 * kx, h = h0 * ky;
-    const g = svg('g', cls ? { class: cls } : {});
+    const g = svg('g', { ...(cls ? { class: cls } : {}), ...(cls === 'tok-gone' ? {} : { 'data-assoc-token': kind + '_' + slot }) });
     g.append(svg('rect', { x: 175 - slotW / 2, y: y - slotH / 2, width: slotW, height: slotH, fill: 'none', 'pointer-events': 'none', 'data-assoc-slot': kind + '_' + slot, 'data-assoc-seat': seat }));          // (the visible part of the slot: where assoc-motion.js lands a partner zoo / university)
     const img = svg('image', { href: iconUrl(id), x: 175 - (bx + bw / 2) * kx, y: y - (by + bh / 2) * ky, width: w, height: h, preserveAspectRatio: 'none' });
     g.append(img);
@@ -548,6 +560,10 @@ export function associationStrip(p, map, seat) {
     return g;
   };
   const toks = p.tokens.filter((t) => /^(partner|university)_\d$/.test(t.location));
+  if (SANDBOX) for (const [kind, n] of [['partner', 4], ['university', 3]]) for (let k = 1; k <= n; k++) {          // (the sandbox: a click on a free space adds a partner zoo / university, sandbox-edit.js)
+    const [w, h] = SLOT_SIZE[kind];
+    if (!toks.some((t) => t.location === kind + '_' + k)) s.append(svg('rect', { x: 175 - w / 2, y: STRIP[kind][k] - h / 2, width: w, height: h, rx: 20, class: 'sbfree', 'data-sbfree': kind }));
+  }
   const keyOf = (t) => t.location + '|' + t.type;
   const z = zoneNew(seat + ':association', toks.map(keyOf));
   for (const t of toks) {

@@ -20,7 +20,7 @@ from ark_nova.engine.actions import Action
 from ark_nova.engine.state import Building, played
 
 OPENS_BY_MARKETING = {"S253"}          # Okapi Stable: its own herbivore icon gives a Marketing that may come before its building
-RESOLVES = ("choose_effect", "skip_effect", "take_cards", "place_building")          # the moves that resolve (or pass) one of the open effects
+RESOLVES = ("choose_effect", "skip_effect", "take_cards", "place_building", "play_animal")          # the moves that resolve (or pass) one of the open effects
 MAX_TRIES = 4000                       # (placements looked at by one joint check: a bound, the answer is "no room" past it)
 
 
@@ -80,7 +80,7 @@ def focus_filter(state, acts: list) -> list:
     def keep(a) -> bool:
         if a.player not in seats:
             return True
-        if a.kind in ("choose_effect", "skip_effect"):
+        if a.kind in ("choose_effect", "skip_effect", "play_animal"):          # (play_animal: map T2's placement bonus, bonus_animal.py)
             return a.args.get("index") in focus
         if a.kind == "place_building":
             return any(a.args.get("type") in e.get("types", [e["type"]]) and bool(e["rules"].get("reposition")) == bool(a.args.get("move")) for e in builds)

@@ -34,7 +34,7 @@ export function card(key, extraClass, seat) {                          // `seat`
     img.src = snakeSafe(c.image); img.alt = cardName(key);                // (not lazy: a card drawn again with the page's next render would show an empty frame first)
     img.onerror = () => { img.remove(); d.append(textFace(key, c)); };
     d.append(img);
-    const dp = seat === undefined ? null : discounted(seat, key);                                    // the discounted price: drawn over the printed one, also in the enlarged card
+    const dp = seat === undefined ? null : discounted(seat, key);                                    // the discounted price: beside the printed one, which is crossed out, also in the enlarged card
     if (dp !== null) d.append(priceBadge(key, dp));
     const big = () => priceSrc(largeOf(c), key, dp);
     bindPreview(d, big, () => !!d.closest('#dock'));                                    // (a card of the hand is shown in the middle of the screen)
@@ -53,12 +53,12 @@ document.addEventListener('pointerdown', (e) => { lastTouch = e.pointerType === 
 document.addEventListener('pointermove', (e) => { lastTouch = e.pointerType === 'touch'; }, true);
 let heldSrc = null;                                                          // the enlarged card that a click on a card of the hand switched off; the card is drawn again after the click (new element under the pointer), so this is not tied to an element
 function holdPreview(src) { if (lastTouch) return; heldSrc = src; hidePreview(); }       // (touch: the enlarged card opens by a long press, not by hovering: nothing to hold)
-export function showPreview(src, centered, extra) {
+export function showPreview(src, centered, extra, always) {
   clearTimeout(previewTimer);
   if (document.body.classList.contains('card-dragging')) return;             // (a card is being dragged: no enlarged view of the cards it passes)
   if (heldSrc === src) return;                                               // (still on the clicked card: no enlarged card, not even after the delay)
   heldSrc = null;                                                            // (another card: the usual rule again)
-  if (S.hoverEnlarge === false) return;                                      // (setting "Show enlarged card upon hover" off; a long press on a touch screen calls showNow directly)
+  if (S.hoverEnlarge === false && !always) return;                                      // (setting "Show enlarged card upon hover" off; a long press on a touch screen calls showNow directly; `always`: a card of which only the top is on show, the rescued animals of map 10, is enlarged whatever the setting says, owner 2026-12-25)
   const dbx = $('draftbox'); if (dbx && !dbx.hidden && !dbx.classList.contains('revealbox')) return;                      // (the action card draft lightbox is open: no enlarged cards, neither in the lightbox nor in the dimmed background; the lightboxes of an effect (reveal, Adapt, the endgame discard...) do enlarge their cards, owner 2026-12-17)
   if (lastTouch) return;                                                     // (the mouse events that a tap makes up: on a touch screen only a long press opens it, see bindPreview)
   previewTimer = setTimeout(() => showNow(src, centered, extra), PREVIEW_DELAY);
@@ -183,9 +183,9 @@ export function variantStatsBox(st, seat, a) {
 // without moving (more than TOUCH_SLOP px cancels it, so dragging a card of the hand still works) and stays while it is down: lifting the finger closes it, and the click that may follow is swallowed.
 // `src` and `centered` are values or functions (the card may change between the binding and the hover).
 const TOUCH_HOLD = 1000, TOUCH_SLOP = 10;
-export function bindPreview(elm, src, centered, extra) {
+export function bindPreview(elm, src, centered, extra, always) {
   const get = (v) => (typeof v === 'function' ? v() : v);
-  elm.addEventListener('mouseenter', () => showPreview(get(src), !!get(centered), extra));
+  elm.addEventListener('mouseenter', () => showPreview(get(src), !!get(centered), extra, always));
   elm.addEventListener('mouseleave', hidePreview);
   let timer = 0, x0 = 0, y0 = 0, held = false;
   const stop = () => { clearTimeout(timer); timer = 0; };

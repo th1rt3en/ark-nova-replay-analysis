@@ -298,6 +298,9 @@ def sponsor_points(state, seat: int, key: str) -> dict:
     elif key == "S211":                                        # Expert on Europe: 1 conservation for 5 occupied 1-space enclosures (one next to the gate of map 2 / 2a counts as a 3-space enclosure)
         from ark_nova.engine.animals_action import effective_size
         cons = sum(1 for b in p.buildings if b.type == "size-1" and b.occupied and effective_size(p, b, bd) == 1) >= 5
+    elif key == "S282":                                        # Promotion Team: 1 conservation for 5 person sponsors in the zoo, itself included
+        from ark_nova.engine.effects import is_person
+        cons = sum(is_person(s) for s in p.sponsors) >= 5
     elif key == "S214":
         appeal = p.x_tokens
     elif key in ("S217", "S280"):
@@ -328,6 +331,7 @@ def final_scoring(state) -> list:
             if not n:
                 return
             log.append((seat, source, res, n))
+            gamestats.sponsor_points(state, seat, source, n)
             gamestats.book(state, seat, "sponsors" if str(source).startswith("S") else "others", tracks.score(p.appeal, p.conservation) - before)
 
     base = {s: state.players[s].appeal for s in range(len(state.players))}

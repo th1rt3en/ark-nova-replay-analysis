@@ -1,28 +1,6 @@
 {
     "maps": [
         {
-            "id": "0",
-            "name": "Map 0",
-            "group": "Beginner",
-            "ability": [
-                "No special ability."
-            ],
-            "sizes": {
-                "proj": [
-                    372,
-                    1395
-                ],
-                "board": [
-                    1608,
-                    1395
-                ],
-                "strip": [
-                    276,
-                    1398
-                ]
-            }
-        },
-        {
             "id": "A",
             "name": "Map A",
             "group": "Beginner",
@@ -45,9 +23,53 @@
             }
         },
         {
+            "id": "0",
+            "name": "Map 0",
+            "group": "Beginner",
+            "ability": [
+                "No special ability."
+            ],
+            "sizes": {
+                "proj": [
+                    372,
+                    1395
+                ],
+                "board": [
+                    1608,
+                    1395
+                ],
+                "strip": [
+                    276,
+                    1398
+                ]
+            }
+        },
+        {
             "id": "1",
             "name": "Observation Tower",
             "group": "Base game",
+            "ability": [
+                "Gain <APPEAL:2> every time you flip a standard enclosure next to <OBSERVATION-TOWER> to its occupied side."
+            ],
+            "sizes": {
+                "proj": [
+                    372,
+                    1395
+                ],
+                "board": [
+                    1608,
+                    1398
+                ],
+                "strip": [
+                    276,
+                    1395
+                ]
+            }
+        },
+        {
+            "id": "1a",
+            "name": "Observation Tower",
+            "group": "Alternate side",
             "ability": [
                 "Gain <APPEAL:2> every time you flip a standard enclosure next to <OBSERVATION-TOWER> to its occupied side."
             ],
@@ -89,6 +111,28 @@
             }
         },
         {
+            "id": "2a",
+            "name": "Outdoor Areas",
+            "group": "Alternate side",
+            "ability": [
+                "Each standard enclosure next to <GATE> has +2 capacity."
+            ],
+            "sizes": {
+                "proj": [
+                    372,
+                    1395
+                ],
+                "board": [
+                    1608,
+                    1395
+                ],
+                "strip": [
+                    276,
+                    1398
+                ]
+            }
+        },
+        {
             "id": "3",
             "name": "Silver Lake",
             "group": "Base game",
@@ -111,6 +155,28 @@
             }
         },
         {
+            "id": "3a",
+            "name": "Silver Lake",
+            "group": "Alternate side",
+            "ability": [
+                "Profitable area around the Lake."
+            ],
+            "sizes": {
+                "proj": [
+                    372,
+                    1395
+                ],
+                "board": [
+                    1608,
+                    1395
+                ],
+                "strip": [
+                    276,
+                    1395
+                ]
+            }
+        },
+        {
             "id": "4",
             "name": "Commercial Harbor",
             "group": "Base game",
@@ -125,6 +191,28 @@
                 "board": [
                     1608,
                     1398
+                ],
+                "strip": [
+                    276,
+                    1398
+                ]
+            }
+        },
+        {
+            "id": "4a",
+            "name": "Commercial Harbor",
+            "group": "Alternate side",
+            "ability": [
+                "Active if <HARBOR> is connected: Once during your turn, you may discard up to 1 card from hand for <MONEY-SMALL:3> at any time."
+            ],
+            "sizes": {
+                "proj": [
+                    372,
+                    1395
+                ],
+                "board": [
+                    1608,
+                    1395
                 ],
                 "strip": [
                     276,
@@ -155,6 +243,28 @@
             }
         },
         {
+            "id": "5a",
+            "name": "Park Restaurant",
+            "group": "Alternate side",
+            "ability": [
+                "Gain 1 extra income for each covered space next to <RESTAURANT>."
+            ],
+            "sizes": {
+                "proj": [
+                    372,
+                    1395
+                ],
+                "board": [
+                    1608,
+                    1398
+                ],
+                "strip": [
+                    276,
+                    1395
+                ]
+            }
+        },
+        {
             "id": "6",
             "name": "Research Institute",
             "group": "Base game",
@@ -177,6 +287,28 @@
             }
         },
         {
+            "id": "6a",
+            "name": "Research Institute",
+            "group": "Alternate side",
+            "ability": [
+                "Active if <INSTITUTE> is connected: Each time you play an animal card, you may ignore 1 condition of your choice."
+            ],
+            "sizes": {
+                "proj": [
+                    372,
+                    1395
+                ],
+                "board": [
+                    1608,
+                    1398
+                ],
+                "strip": [
+                    276,
+                    1394
+                ]
+            }
+        },
+        {
             "id": "7",
             "name": "Ice Cream Parlors",
             "group": "Base game",
@@ -191,6 +323,28 @@
                 "board": [
                     1608,
                     1398
+                ],
+                "strip": [
+                    276,
+                    1398
+                ]
+            }
+        },
+        {
+            "id": "7a",
+            "name": "Ice Cream Parlors",
+            "group": "Alternate side",
+            "ability": [
+                "Once all kiosk placement bonuses are covered: Gain 1 extra income for each kiosk."
+            ],
+            "sizes": {
+                "proj": [
+                    372,
+                    1395
+                ],
+                "board": [
+                    1608,
+                    1395
                 ],
                 "strip": [
                     276,
@@ -218,6 +372,29 @@
                 "strip": [
                     276,
                     1398
+                ]
+            }
+        },
+        {
+            "id": "8a",
+            "name": "Hollywood Hills",
+            "group": "Alternate side",
+            "ability": [
+                "Each time you cover an <HOLLYWOOD>, add a random sponsor card from the deck to your hand.",
+                "Once all <HOLLYWOOD> are covered, each sponsor card requires <NEG-STRENGTH:1> to play or market."
+            ],
+            "sizes": {
+                "proj": [
+                    372,
+                    1395
+                ],
+                "board": [
+                    1608,
+                    1398
+                ],
+                "strip": [
+                    276,
+                    1394
                 ]
             }
         },
@@ -349,183 +526,6 @@
             "ability": [
                 "Draw a random person sponsor from the deck for each worker you unlock, including your first worker at the start of the game.",
                 "Keep 5 instead of 4 cards from your starting hand."
-            ],
-            "sizes": {
-                "proj": [
-                    372,
-                    1395
-                ],
-                "board": [
-                    1608,
-                    1398
-                ],
-                "strip": [
-                    276,
-                    1394
-                ]
-            }
-        },
-        {
-            "id": "1a",
-            "name": "Observation Tower",
-            "group": "Alternate side",
-            "ability": [
-                "Gain <APPEAL:2> every time you flip a standard enclosure next to <OBSERVATION-TOWER> to its occupied side."
-            ],
-            "sizes": {
-                "proj": [
-                    372,
-                    1395
-                ],
-                "board": [
-                    1608,
-                    1398
-                ],
-                "strip": [
-                    276,
-                    1395
-                ]
-            }
-        },
-        {
-            "id": "2a",
-            "name": "Outdoor Areas",
-            "group": "Alternate side",
-            "ability": [
-                "Each standard enclosure next to <GATE> has +2 capacity."
-            ],
-            "sizes": {
-                "proj": [
-                    372,
-                    1395
-                ],
-                "board": [
-                    1608,
-                    1395
-                ],
-                "strip": [
-                    276,
-                    1398
-                ]
-            }
-        },
-        {
-            "id": "3a",
-            "name": "Silver Lake",
-            "group": "Alternate side",
-            "ability": [
-                "Profitable area around the Lake."
-            ],
-            "sizes": {
-                "proj": [
-                    372,
-                    1395
-                ],
-                "board": [
-                    1608,
-                    1395
-                ],
-                "strip": [
-                    276,
-                    1395
-                ]
-            }
-        },
-        {
-            "id": "4a",
-            "name": "Commercial Harbor",
-            "group": "Alternate side",
-            "ability": [
-                "Active if <HARBOR> is connected: Once during your turn, you may discard up to 1 card from hand for <MONEY-SMALL:3> at any time."
-            ],
-            "sizes": {
-                "proj": [
-                    372,
-                    1395
-                ],
-                "board": [
-                    1608,
-                    1395
-                ],
-                "strip": [
-                    276,
-                    1398
-                ]
-            }
-        },
-        {
-            "id": "5a",
-            "name": "Park Restaurant",
-            "group": "Alternate side",
-            "ability": [
-                "Gain 1 extra income for each covered space next to <RESTAURANT>."
-            ],
-            "sizes": {
-                "proj": [
-                    372,
-                    1395
-                ],
-                "board": [
-                    1608,
-                    1398
-                ],
-                "strip": [
-                    276,
-                    1395
-                ]
-            }
-        },
-        {
-            "id": "6a",
-            "name": "Research Institute",
-            "group": "Alternate side",
-            "ability": [
-                "Active if <INSTITUTE> is connected: Each time you play an animal card, you may ignore 1 condition of your choice."
-            ],
-            "sizes": {
-                "proj": [
-                    372,
-                    1395
-                ],
-                "board": [
-                    1608,
-                    1398
-                ],
-                "strip": [
-                    276,
-                    1394
-                ]
-            }
-        },
-        {
-            "id": "7a",
-            "name": "Ice Cream Parlors",
-            "group": "Alternate side",
-            "ability": [
-                "Once all kiosk placement bonuses are covered: Gain 1 extra income for each kiosk."
-            ],
-            "sizes": {
-                "proj": [
-                    372,
-                    1395
-                ],
-                "board": [
-                    1608,
-                    1395
-                ],
-                "strip": [
-                    276,
-                    1398
-                ]
-            }
-        },
-        {
-            "id": "8a",
-            "name": "Hollywood Hills",
-            "group": "Alternate side",
-            "ability": [
-                "Each time you cover an <HOLLYWOOD>, add a random sponsor card from the deck to your hand.",
-                "Once all <HOLLYWOOD> are covered, each sponsor card requires <NEG-STRENGTH:1> to play or market."
             ],
             "sizes": {
                 "proj": [

@@ -14,6 +14,8 @@ import { animalsChoicePending, cardPickAct, forkActs, pastStep, pickCardOf, refr
 // the colour of the round buttons of the tray (and the water line of the fork's buttons): a white player is plain white there, not the grey the rest of the page uses so that the white font and the pale paper do not swallow it
 const discColor = (s) => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(seatRawColor(s) || ''); return m && Math.min(...[1, 2, 3].map((i) => parseInt(m[i], 16))) >= 235 ? '#ffffff' : seatColor(s); };
 import { playedChips, playedMode, withCubes } from './zoo.js';
+let sandboxEdit = null;                                                      // (the sandbox's "+" beside the hand, sandbox-edit.js: only the sandbox loads it)
+if (SANDBOX) import('./sandbox-edit.js').then((m) => { sandboxEdit = m; if (S.replay && document.querySelector('#dock .traybtns, #dock .dockbar')) renderDock(curState()); });          // (the hand may be on the page already: it is drawn again with its "+")
 
 
 // A Perception / Scavenging / Hunter / Scuba Dive reveal in a replay (owner 2026-12-19): the drawn cards are in the hand while the lightbox is open (frames.js) and the hand shows three
@@ -184,7 +186,7 @@ export function renderDock(st) {
   const shownRv = S.dockSel && S.dockSel.kind === 'hand' && revealHand(!seesAll() && S.pov !== null ? S.pov : S.dockSel.seat);      // (a reveal with its cards in the hand on show: the hand stays open and up)
   const dockHidden = S.dockHidden && !shownRv;
   dock.className = 'dock' + (S.handMode === 'tray' ? ' traymode' : '') + (S.handMode === 'fan' && (fanRaised || shownRv) ? ' raised' : '') + (shownRv ? ' rvopen' : '');                 // (the hand is shown in a fan at the screen edge, or in a floating tray)
-  if (SANDBOX && S.replay.setup) { dock.replaceChildren(); return; }                // (nothing to show before the game: the seat and the maps are chosen first)
+  if (SANDBOX && S.replay.setup) { dock.replaceChildren(); return; }                // (nothing to show before the game: the map is chosen first)
   if (PLAY && st && st.prompt && st.prompt.kind === 'study') { dock.replaceChildren(); document.body.style.paddingBottom = ''; return; }      // (Ark960: nobody has a hand to show while the map is studied)
   if (MINIGAME && S.pov === null) { dock.replaceChildren(); document.body.style.paddingBottom = ''; return; }      // (both hands are under the zoos, zoo.js)
   if (PLAY && S.play.seat === null && !(S.cast && S.cast.on) && playedMode() !== 'tray') { dock.replaceChildren(); document.body.style.paddingBottom = ''; return; }      // (a spectator sees no hand: the cards are hidden anyway and the count is in the info box; casters keep it; owner 2026-12-21)      // (both hands are under the zoos, zoo.js)
@@ -205,13 +207,13 @@ export function renderDock(st) {
     group.style.setProperty('--pc', seatColor(seat));
     const pair = el('div', 'dockpair');
     for (const kind of kinds) {
-      const row = kind === 'played' ? el('div', 'cards') : cardRow(cards[kind], kind === 'hand' ? '' : 'small', kind === 'hand' || kind === 'stored' ? '' : 'none', seat + ':' + kind, kind === 'hand' ? handDim(seat) : null, !MINIGAME);                  // (a mini game: no highlighting, no dragging; the page's own hook makes the cards the thing to click)
+      const row = kind === 'played' ? el('div', 'cards') : cardRow(cards[kind], kind === 'hand' ? '' : 'small', '', seat + ':' + kind, kind === 'hand' ? handDim(seat) : null, !MINIGAME);                  // (a mini game: no highlighting, no dragging; the page's own hook makes the cards the thing to click)
       const rh = kind === 'hand' ? revealHand(seat) : null;
       if (rh && rh.fork) for (const c of row.querySelectorAll('.card[data-key]')) if (rh.cards.includes(c.dataset.key) && rh.ok(c.dataset.key)) {      // (a card the effect can take is chosen right in the hand, the same selection as the lightbox's)
         c.classList.add('choosable');
         c.addEventListener('click', (ev) => { ev.stopImmediatePropagation(); if (S.forkBusy) return; revealPick(rh.fork, c.dataset.key); refreshBar(); renderDock(curState()); }, true);
       }
-      if (kind === 'endgame') for (const c of row.querySelectorAll('.card[data-key]')) { const pb = pointsBadge((p.endgame_card_pts || {})[c.dataset.key]); if (pb) c.append(pb); }      // (what each endgame card would score now: a strip on the picture of the small card; the enlarged view is another picture and has none)
+      if (kind === 'endgame') for (const c of row.querySelectorAll('.card[data-key]')) { const pb = pointsBadge((p.endgame_card_pts || {})[c.dataset.key], c.dataset.key); if (pb) c.append(pb); }      // (what each endgame card would score now: a strip on the picture of the small card; the enlarged view is another picture and has none)
       rows[seat + ':' + kind] = row;                                   // (built for both players every time, so the arrivals and departures of the cards are tracked)
       const on = !dockHidden && shownSel && shownSel.seat === seat && shownSel.kind === kind;
       const b = el('button', 'dockbtn' + (on ? ' on' : ''));
@@ -233,7 +235,7 @@ export function renderDock(st) {
     bar.append(group);
   });
   if (MINIGAME && S.minigame) for (const k of Object.keys(rows)) S.minigame.decorate(rows[k], k);       // (mini game pages: `S.minigame.decorate(row, 'seat:hand')` makes the cards of a row selectable)
-  if (S.handMode === 'tray') { drawTray(dock, rows, shownSel, st, !!shownRv); fitDockSpace(dock); return; }
+  if (S.handMode === 'tray') { drawTray(dock, rows, shownSel, st, !!shownRv); if (sandboxEdit) sandboxEdit.sandboxDock(dock); fitDockSpace(dock); return; }
   const fold = el('button', 'dockfold');                               // collapse / expand the cards, at the right end of the buttons
   fold.type = 'button';
   fold.textContent = dockHidden ? '▲' : '▼';
@@ -257,6 +259,7 @@ export function renderDock(st) {
     dock.replaceChildren(bar, panel);                                // the buttons above the cards
     dockIntro(shown, st && st.players[shownSel.seat] ? st.players[shownSel.seat].hand.length : 1, shownSel.seat, !!(st && st.phase === 'setup'));
   } else dock.replaceChildren(bar);
+  if (sandboxEdit) sandboxEdit.sandboxDock(dock);
   fitDockSpace(dock);
 }
 // The dock floats over the bottom of the page: the page gets enough room under its last row that everything at the bottom (the zoos, the action cards under them, the bar that hangs

@@ -21,7 +21,11 @@ def test_production_shows_only_the_replay_and_the_import_page(tmp_path):
     for name in [p.relative_to(ROOT / "web").as_posix() for p in (ROOT / "web").rglob("*.html")]:
         (site / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / "web" / name, site / name)
+    for name in ("maps/map-BDW1.jpg", "maps/winter/map-T2.jpg", "maps/map-1.jpg"):
+        (site / name).parent.mkdir(parents=True, exist_ok=True)
+        (site / name).write_bytes(b"x")
     d.only_replay(site)
+    assert [p.name for p in (site / "maps").rglob("*.jpg")] == ["map-1.jpg"]                 # (no pictures of the maps that are not released, owner 2026-12-25)
     hidden = (ROOT / "pages" / "hidden.html").read_text(encoding="utf-8")
     assert "href=\"/" not in hidden.replace('href="/brand/', "").replace('href="/style.css"', "")       # (no way on from the hidden page)
     for page in site.rglob("*.html"):

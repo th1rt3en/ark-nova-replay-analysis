@@ -8,67 +8,47 @@
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
 <title>Tournaments - Park Nova</title>
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/css/lobbies.css">
 <link rel="stylesheet" href="/css/park-fonts.css">
-<link rel="stylesheet" href="/css/poster-page.css">
-<link rel="stylesheet" href="/css/poster-content.css">
-<link rel="stylesheet" href="/css/tournament.css">
+<link rel="stylesheet" href="/css/playground.css">
+<link rel="stylesheet" href="/css/pg-pages.css">
 <link rel="stylesheet" href="/css/timeslots.css">
+<link rel="stylesheet" href="/css/tournament.css">
+<link rel="stylesheet" href="/css/series-table.css">
 </head>
-<body class="landing poster m-editor">
-<p class="small"><a href="/adventure-playground" id="back">&larr; Adventure Playground</a></p>
-<main class="lobbies">
-<header class="thead">
-  <h1 id="title">Tournaments</h1>
-  <p class="muted" id="sub">Sign up for a tournament, check in when it starts, and follow the brackets and tables.</p>
-  <p class="tfmt" id="fmt" hidden></p>
-  <ul class="tchips" id="chips" hidden></ul>
+<body class="pgx pgpage m-cup">
+<header class="pgbar">
+  <a class="back" id="back" href="/adventure-playground" aria-label="Back to the Adventure Playground"><svg aria-hidden="true" width="48" height="48" viewBox="0 0 48 48"><circle cx="24" cy="24" r="22"/><path d="M24 13 13 24l11 11M14 24h21" stroke-width="4.5" fill="none" stroke-linejoin="round"/></svg></a>
+  <h1><img src="/brand/logo.svg" alt=""><span id="title">Tournaments</span></h1>
 </header>
-<p class="msg" id="msg" role="alert"></p>
-
-<section id="minebox" hidden>
-  <h2>Your series</h2>
-  <ul class="tmine" id="mine"></ul>
-</section>
-
+<main>
+<p class="pgmsg" id="msg" role="alert"></p>
+<p class="tnotice" id="notice" hidden></p>
 <div id="listbox" hidden></div>
-
-<div id="box" hidden>
-  <section class="tstatus" id="statusbox" aria-live="polite">
-    <div class="tstatusrow">
-      <div class="tstatustext" id="statustext"></div>
-      <div class="tactions">
+<div id="box" class="tpage" hidden>
+  <section class="pn tyou" id="statusbox">
+    <div class="ph"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4M12 14v4M8 20h8"/></svg></span><h2>Tournament Center</h2></div>
+    <div class="pb">
+      <ul class="tcenter" id="center" hidden></ul>
+      <div id="signbox">
+      <div class="tstatus" id="statustext" aria-live="polite"></div>
+      <div class="rowbtns" id="actions">
         <button type="button" class="go" id="login" hidden>Log in to sign up</button>
         <button type="button" class="go" id="register" hidden>Sign up</button>
-        <button type="button" class="go" id="checkin" hidden>Check in now</button>
-        <button type="button" class="danger" id="unregister" hidden>Leave</button>
+        <button type="button" class="go" id="checkin" hidden>Check in</button>
+        <button type="button" class="gh" id="unregister" hidden>Leave</button>
+      </div>
+      <ol class="tsteps" id="steps" hidden></ol>
+      <div class="tplaces" id="places" hidden></div>
       </div>
     </div>
-    <div class="tplaces" id="places" hidden></div>
-    <ol class="tsteps" id="steps" hidden></ol>
-    <div class="ttimes" id="timesrow" hidden>
-      <div class="ttimestext"><b>Your play times</b><small id="timesnote"></small></div>
-      <button type="button" id="timesbtn">Set them up</button>
-    </div>
   </section>
-  <section id="schedbox" hidden>
-    <h2>Schedule your series</h2>
-    <ul class="tschedlist" id="sched"></ul>
-  </section>
-  <section>
-    <h2>Rules</h2>
-    <div id="rules"></div>
-  </section>
-  <section>
-    <h2>Entrants</h2>
-    <div id="entrants"></div>
-  </section>
-  <section>
-    <h2>Stages</h2>
-    <div id="stages"></div>
+  <section class="pn blue tmain" id="stagebox">
+    <div class="tabs" id="tabs" role="tablist" aria-label="The tournament"></div>
+    <div class="pb" id="panels"></div>
   </section>
 </div>
 </main>
+<script type="module" src="/js/page-fit.js"></script>
 <script type="module" src="/js/tournament.js"></script>
 <script type="module" src="/js/account.js"></script>
 <script type="module" src="/js/notify.js"></script>

@@ -7,7 +7,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ark_nova.live import bundle
 from ark_nova.live.keeper import AlreadyExists, Forbidden, LiveError, NoSuchTable, StaleVersion, TableEnded
-from ark_nova.live.service import AbandonRefused, CastRefused, EngineStopped, GameCancelled, IllegalMove, LiveService, NotReplayable, NotStarted, Paused, RatedRefused
+from ark_nova.live.service import AbandonRefused, CastRefused, EngineStopped, IllegalMove, LiveService, NotReplayable, NotStarted, Paused, RatedRefused
 
 MAX_BODY = 20_000
 GAME_ID = r"^(E\d{1,9}|p\d{10,})$"
@@ -29,8 +29,6 @@ def _map(e: Exception) -> JSONResponse:
         return _error(409, "not_started", str(e))
     if isinstance(e, Paused):                                     # (not 409: the play page reads that as "another move got in first")
         return _error(423, "paused", str(e))
-    if isinstance(e, GameCancelled):
-        return _error(410, "cancelled", str(e))
     if isinstance(e, NoSuchTable):
         return _error(404, "no_game", "No such game.")
     if isinstance(e, Forbidden):
@@ -109,7 +107,7 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
         from ark_nova.live.service import mode_allowed, options
         if not mode_allowed(service.modes, body.get("game_mode")):
             return _error(422, "bad_mode", "This game mode is not available here: " + ", ".join(m["label"] for m in options(service.modes)["game_modes"]) + " only.")
-        return await run(service.create, bool(body.get("marine_worlds")), None, body.get("game_mode"), body.get("time_control"), bool(body.get("rated")), await account_of(request), None, None, None, bool(body.get("bdw_maps")), body.get("map_options"), None, bool(body.get("peaceful")))
+        return await run(service.create, bool(body.get("marine_worlds")), None, body.get("game_mode"), body.get("time_control"), bool(body.get("rated")), await account_of(request), None, None, None, bool(body.get("bdw_maps")), body.get("map_options"), None, bool(body.get("peaceful")), None, False, None, False, bool(body.get("promo_cards")))
 
     @app.get("/api/games/{game_id}")
     async def lobby(game_id: str):
@@ -152,6 +150,11 @@ def add_routes(app: FastAPI, service: LiveService, ws_base: str = "") -> None:
     @app.get("/api/games/{game_id}/result")
     async def outcome(game_id: str):
         return game_or_404(game_id) or await run(service.outcome, game_id)
+
+    @app.get("/api/games/{game_id}/map")
+    async def game_map(game_id: str, map: str = ""):
+        """The empty map of a finished Ark960 game, with the placement bonuses it was played with (`map`: which one, when each player chose their own)."""
+        return game_or_404(game_id) or await run(service.map_of, game_id, map)
 
     @app.post("/api/games/{game_id}/study/expire")
     async def study_expire(game_id: str):

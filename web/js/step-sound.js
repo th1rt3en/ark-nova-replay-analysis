@@ -67,7 +67,7 @@ export function stepKind(before, after) {
   let played = false, dealt = false, first = false, moved = false, project = false, n = 0, out = 0;
   b.forEach((p, i) => {
     const q = a[i] || {}, grew = Math.max(0, len(p.hand) - len(q.hand)) + Math.max(0, len(p.endgame_hand) - len(q.endgame_hand));
-    if (len(p.animals) > len(q.animals) || len(p.sponsors) > len(q.sponsors)) played = true;
+    if (len(p.animals) > len(q.animals) || len(p.sponsors) > len(q.sponsors) || len(p.rescued) > len(q.rescued)) played = true;          // (map 10: an animal that is rescued sounds like a played card, owner 2026-12-25; it is not played, so animal-sounds.js has no call for it)
     n = Math.max(n, grew);
     if (len(p.hand) < len(q.hand) || len(p.endgame_hand) < len(q.endgame_hand)) moved = true;
     out = Math.max(out, Math.max(0, len(q.hand) - len(p.hand)) + Math.max(0, len(q.endgame_hand) - len(p.endgame_hand)));

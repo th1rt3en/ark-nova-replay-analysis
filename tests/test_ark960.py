@@ -1,4 +1,4 @@
-"""Ark960 (engine/ark960.py): the layouts of the placement bonuses, the config file, and the game: the same layout for both players, the cards dealt before the study time and the draft."""
+"""Ark960 (engine/ark960.py): the layouts of the placement bonuses, the config file, and the game: the same layout for both players, the study time, then the draft, then the deal."""
 import copy
 import json
 
@@ -168,12 +168,12 @@ def test_both_players_get_one_map_with_one_layout_from_the_playable_maps(mw):
 
 
 
-def test_the_cards_are_dealt_before_the_study_time_and_the_draft():
+def test_the_study_time_then_the_draft_then_the_deal():
     s = _ark(11, mw=True)
+    main, ends = list(s.main_deck), list(s.endgame_deck)
     assert s.prompt.kind == "study" and s.study == {"seconds": ark960.study_seconds(), "ready": [False, False]}
-    hands = [list(p.hand) for p in s.players]
-    ends = [list(p.endgame_hand) for p in s.players]
-    assert all(len(h) == 8 or len(h) == 9 for h in hands) and all(len(e) == 2 for e in ends)    # the starting hand and the endgame cards are known now
+    undealt = lambda s: not any(p.hand or p.endgame_hand or p.initial_offer for p in s.players) and s.main_deck == main and s.endgame_deck == ends
+    assert undealt(s)
     assert {(a.player, a.kind) for a in legal_actions(s)} == {(0, "study_ready"), (1, "study_ready")}
     s = apply(s, Action(1, "study_ready", {}))
     assert {(a.player, a.kind) for a in legal_actions(s)} == {(0, "study_ready"), (1, "study_unready")} and s.prompt.kind == "study"       # (a ready player may take it back)
@@ -186,11 +186,23 @@ def test_the_cards_are_dealt_before_the_study_time_and_the_draft():
     s = apply(apply(s, Action(1, "study_ready", {})), Action(0, "study_ready", {}))                # both ready at the same time: the study is over
     assert s.prompt.kind == "draft" and s.draft["stage"] == "pick1"                              # the draft follows (Marine Worlds)
     while s.prompt is not None and s.prompt.kind == "draft":                                      # (both players pick at the same time: the first legal move of each)
+        assert undealt(s)
         for seat in (0, 1):
             mine = [a for a in legal_actions(s) if a.player == seat]
             if mine and s.prompt is not None and s.prompt.kind == "draft":
                 s = apply(s, mine[0])
-    assert s.prompt.kind == "initial_discard" and [list(p.hand) for p in s.players] == hands and [list(p.endgame_hand) for p in s.players] == ends      # nothing was dealt again
+    assert s.prompt.kind == "initial_discard" and [p.hand[:8] for p in s.players] == [main[:8], main[8:16]] and [p.endgame_hand for p in s.players] == [ends[:2], ends[2:4]]          # the top cards, in seat order
+    assert [p.initial_offer for p in s.players] == [p.hand for p in s.players]
+
+
+def test_a_game_that_was_dealt_its_cards_before_the_study_time_keeps_them():
+    from ark_nova.engine import game
+    s = _ark(11, mw=True)
+    game.deal_cards(s)                                                                            # (as every Ark960 game began before 24 December 2026)
+    hands, deck = [list(p.hand) for p in s.players], list(s.main_deck)
+    while s.prompt.kind != "initial_discard":
+        s = apply(s, next(a for a in legal_actions(s) if a.kind != "study_unready"))
+    assert [p.hand for p in s.players] == hands and s.main_deck == deck
 
 
 def test_without_marine_worlds_the_study_time_is_followed_by_the_initial_discard():

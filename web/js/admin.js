@@ -12,6 +12,53 @@ async function call(method, path, body) {
   if (!res.ok) throw Object.assign(new Error(data.message || 'Something went wrong.'), { status: res.status });
   return data;
 }
+// A question in a window of the page (no browser pop-ups): `ask({title, text, fields, go, danger, run})`. A field is {key, label, type: text | number | time | check | choice | list, options
+// ([[value, text], ...] or a function of the values so far), value, required, when(values)}. `run(values)` does the work: its error stays in the window, which closes once it is
+// done. Answers the values, or null (Cancel, Escape).
+const REASON = { key: 'reason', label: 'Reason', type: 'text', required: true };
+const PUBLIC = { key: 'public', label: 'Show the reason on the public pages', type: 'check' };
+function ask({ title, text = '', fields = [], go = 'OK', danger = false, run = null }) {
+  return new Promise((done) => {
+    let answer = null;
+    const got = () => Object.fromEntries(rows.map((r) => [r.f.key, r.get()]));
+    const rows = fields.map((f, i) => {
+      const id = 'ask-' + i;
+      if (f.type === 'choice') {
+        const radios = f.options.map(([v, t]) => { const r = el('input', { type: 'radio', name: id, value: v, checked: v === f.value }); return [r, el('label', { className: 'askopt' }, r, t)]; });
+        const box = el('fieldset', {}, el('legend', {}, f.label), ...radios.map((x) => x[1]));
+        return { f, box, get: () => (radios.find(([r]) => r.checked) || [{ value: '' }])[0].value };
+      }
+      const input = el('input', { id, type: { check: 'checkbox', time: 'datetime-local', number: 'number' }[f.type] || 'text', autocomplete: 'off' });
+      if (f.type === 'check') { input.checked = !!f.value; return { f, box: el('label', { className: 'askopt' }, input, f.label), get: () => input.checked }; }
+      input.value = f.value ?? '';
+      if (f.type === 'number') { if (f.min !== undefined) input.min = f.min; if (f.max !== undefined) input.max = f.max; input.step = f.step || '1'; } else if (f.type !== 'time') input.maxLength = f.max || 80;
+      const box = el('label', {}, f.label, input);
+      if (f.type === 'list') { const l = el('datalist', { id: id + 'l' }, ...f.options.map((v) => el('option', { value: v }))); input.setAttribute('list', l.id); box.append(l); }
+      return { f, box, get: () => input.value.trim() };
+    });
+    const note = el('p', { className: 'askerr' }), ok = el('button', { type: 'submit', className: danger ? 'danger' : 'go' }, go), no = el('button', { type: 'button' }, 'Cancel');
+    note.setAttribute('role', 'alert');
+    const form = el('form', { noValidate: true }, el('h2', {}, title), ...(text ? [el('p', {}, text)] : []), ...rows.map((r) => r.box), note, el('div', { className: 'askbtns' }, no, ok));
+    const dlg = el('dialog', { className: 'askdlg' }, form);
+    const show = () => { const v = got(); for (const r of rows) r.box.hidden = !!(r.f.when && !r.f.when(v)); };
+    form.oninput = form.onchange = show;
+    no.onclick = () => dlg.close();
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const v = got(), miss = rows.find((r) => !r.box.hidden && r.f.required && v[r.f.key] === '');
+      if (miss) { note.textContent = `${miss.f.label}: this is needed.`; const n = miss.box.querySelector('input'); if (n) n.focus(); return; }
+      if (run) { note.textContent = ''; ok.disabled = true; try { await run(v); } catch (err) { note.textContent = err.message; ok.disabled = false; return; } }
+      answer = v; dlg.close();
+    };
+    dlg.onclose = () => { dlg.remove(); done(answer); };
+    show();
+    document.querySelector('main').append(dlg);
+    dlg.showModal();
+    const first = form.querySelector('label:not([hidden]) input, fieldset:not([hidden]) input');
+    (first || ok).focus();
+  });
+}
+const sure = async (title, go = 'Yes', danger = false) => !!(await ask({ title, go, danger }));
 const say = (text) => { $('msg').textContent = text || ''; };
 const when = (iso) => timeCell(iso);                                // (the reader's local time, docs/tournament_revamp_plan.md section 8)
 
@@ -24,7 +71,7 @@ function renderHolders(rows) {
   for (const r of rows.slice(start, start + pageSizes['holder-pages'])) {
     const revoke = el('button', { type: 'button', className: 'danger' }, 'Revoke');
     revoke.onclick = async () => {
-      if (!confirm(`Take the role ${r.role} from ${r.username}?`)) return;
+      if (!await sure(`Take the role ${r.role} from ${r.username}?`)) return;
       say('');
       try { await call('POST', '/roles', { account: r.account_id, role: r.role, action: 'revoke' }); await Promise.all([load(), loadDirectory()]); $('msg').focus({preventScroll:true}); } catch (e) { say(e.message); }
     };
@@ -71,20 +118,20 @@ async function setAccount() {
   if (admin) { showTab(); load(); loadDirectory(); loadTournaments(); loadRequests(); loadUnlocks(); }
 }
 
-// The tabs: Roles (roles + their audit log), Casting (requests + the unlock log), Tournaments, Games. The open tab is kept in the address's hash.
+// The tabs: Roles (roles + their audit log), Casting (requests + the unlock log), Tournaments, Games. The address's hash keeps the open tab, the tournament and its section
+// (#tournaments/TR5/stages), so a reload comes back to it.
 const TABS = ['roles', 'casting', 'tournaments', 'games'];
-function showTab(name = location.hash.slice(1)) {
+function showTab() {
+  const [name, id, section] = location.hash.slice(1).split('/');
   const tab = TABS.includes(name) ? name : 'roles';
   for (const link of document.querySelectorAll('.tabs a')) {
     if (link.hash === '#' + tab) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   document.querySelectorAll('.tabpanel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
+  if (tab === 'tournaments' && id) { picked = decodeURIComponent(id); openAt = section || ''; } else keepPlace();
 }
-document.querySelectorAll('.admintabs [data-tab]').forEach((b) => {
-  b.onclick = () => { history.replaceState(null, '', '#' + b.dataset.tab); showTab(b.dataset.tab); };
-});
-addEventListener('hashchange', () => showTab());
+addEventListener('hashchange', () => { const was = picked; showTab(); if (picked !== was) { seedInfo = null; $('tpick').value = picked; loadTournament(); } else if (openAt !== null) openSection(openAt); });
 
 const pageSizes = {'holder-pages': 8, 'directory-pages': 20};
 const pages = {'holder-pages': 0, 'directory-pages': 0};
@@ -147,8 +194,28 @@ const roleLabels = {admin: 'Admin', caster: 'Caster'};
 $('open-role-audit').onclick = () => $('role-audit').showModal();
 $('close-role-audit').onclick = () => $('role-audit').close();
 
+// The profile picture of an account: take it away, or take away / give back the right to upload one (POST /api/admin/avatars).
+function pictureTools(account) {
+  const tool = (text, cls, action, question, done) => {
+    const b = el('button', {type: 'button', className: cls}, text);
+    b.onclick = async () => {
+      if (question && !await sure(question)) return;
+      b.disabled = true;
+      try { await call('POST', '/avatars', {account: account.account_id, action}); say(done); await Promise.all([load(), loadDirectory()]); }
+      catch (error) { say(error.message); b.disabled = false; }
+      $('msg').focus({preventScroll: true});
+    };
+    return b;
+  };
+  const who = account.username, out = [], uploaded = (account.avatar_url || '').startsWith('/api/');          // (an animal of the cards needs no tools)
+  if (uploaded) out.push(tool('Remove picture', 'danger', 'remove', `Remove the picture of ${who}?`, `Removed the picture of ${who}.`));
+  if (account.avatar_blocked) out.push(tool('Allow pictures', '', 'allow', '', `${who} can upload pictures again.`));
+  else if (uploaded) out.push(tool('Block pictures', 'danger', 'block', `Remove the picture of ${who} and stop them from uploading another?`, `${who} can no longer upload pictures.`));
+  return out;
+}
+
 function directoryRow(account) {
-  const identity = el('td', {}, el('strong', {}, account.username),
+  const identity = el('td', {}, ...(account.avatar_url ? [el('img', {className: 'user-picture', src: account.avatar_url, alt: ''})] : []), el('strong', {}, account.username),
     el('small', {className: 'account-id'}, account.account_id));
   const roles = account.roles.length ? account.roles.map(role => badge(role)) : [el('span', {className:'badge neutral'}, 'User')];
   const available = Object.keys(roleLabels).filter(role => !account.roles.includes(role));
@@ -160,7 +227,7 @@ function directoryRow(account) {
     select.onchange = async () => {
       const role = select.value;
       select.value = '';
-      if (!role || !confirm(`Grant the ${roleLabels[role]} role to ${account.username} (${account.account_id})?`)) return;
+      if (!role || !await sure(`Grant the ${roleLabels[role]} role to ${account.username} (${account.account_id})?`)) return;
       select.disabled = true;
       try {
         const result = await call('POST', '/roles', {account: account.account_id, role, action:'grant'});
@@ -177,6 +244,7 @@ function directoryRow(account) {
   } else if (!account.confirmed) {
     action.append(el('small', {}, 'Email unconfirmed'));
   }
+  action.append(...pictureTools(account));
   return el('tr', {}, identity, el('td', {}, ...roles), el('td', {}, String(Math.round(account.rating))),
     el('td', {}, when(account.created_at)), el('td', {}, account.last_login_at ? when(account.last_login_at) : '—'), action);
 }
@@ -274,22 +342,22 @@ function renderGame(g) {
   const running = g.status === 'playing';
   if (g.paused) {
     const resume = el('button', { type: 'button', className: 'go', disabled: !running || g.paused.blocked }, 'Resume');
-    resume.onclick = () => { if (confirm(`Resume ${g.game_id}? The clocks start again.`)) gameDo('/resume', {}, 'Resumed.'); };
+    resume.onclick = async () => { if (await sure(`Resume ${g.game_id}? The clocks start again.`)) gameDo('/resume', {}, 'Resumed.'); };
     controls.append(el('div', { className: 'gpaused' }, el('b', {}, `Paused by ${g.paused.by_name || 'an admin'}: `), g.paused.reason || '', g.paused.note ? el('div', { className: 'small' }, g.paused.note) : '',
       g.paused.blocked ? el('div', { className: 'small' }, 'A move is not legal under the rules now: take it back (below) before resuming.') : '', el('div', {}, resume)));
   } else if (running) {
     const reason = el('input', { type: 'search', placeholder: 'Why (the players see it)', maxLength: 200, autocomplete: 'off' });
     const pause = el('button', { type: 'button', className: 'go' }, 'Pause');
-    pause.onclick = () => {
+    pause.onclick = async () => {
       if (!reason.value.trim()) { gsay('Say why the game is paused: the players see it.'); reason.focus(); return; }
-      if (confirm(`Pause ${g.game_id}? Both clocks stop and no move is accepted.`)) gameDo('/pause', { reason: reason.value }, 'Paused.');
+      if (await sure(`Pause ${g.game_id}? Both clocks stop and no move is accepted.`)) gameDo('/pause', { reason: reason.value }, 'Paused.');
     };
     controls.append(el('div', { className: 'row' }, reason, pause));
   }
   if (g.clock && running) {
     const max = (seats, label) => {
       const b = el('button', { type: 'button' }, label);
-      b.onclick = () => { if (confirm(`Set the clock of ${seats.map((s) => names[s]).join(' and ')} to the maximum (${mmss(g.clock.start)})?`)) gameDo('/clock', { seats }, 'Clock set.'); };
+      b.onclick = async () => { if (await sure(`Set the clock of ${seats.map((s) => names[s]).join(' and ')} to the maximum (${mmss(g.clock.start)})?`)) gameDo('/clock', { seats }, 'Clock set.'); };
       return b;
     };
     const left = (s) => g.clock.remaining[s] - (g.clock.running[s] ? Math.max(0, g.clock.now - g.clock.at) : 0);
@@ -305,10 +373,8 @@ function renderGame(g) {
     if (running && g.paused && m.n >= 1) {
       back = el('button', { type: 'button' }, 'Go back to before this');
       back.onclick = () => {
-        const reason = prompt(`Take back move ${m.n}${m.n < g.version ? ` and the ${g.version - m.n} after it` : ''} (${g.version - m.n + 1} in all)? Every page loads the game again.\n\nWhy (the players see it):`);
-        if (reason === null) return;
-        if (!reason.trim()) { gsay('A reason is needed.'); return; }
-        gameDo('/rewind', { to_version: m.n - 1, reason }, `Back to move ${m.n - 1}.`);
+        ask({ title: `Take back move ${m.n}${m.n < g.version ? ` and the ${g.version - m.n} after it` : ''}?`, text: 'Every page loads the game again. The players see the reason.', go: 'Take back', danger: true,
+          fields: [{ ...REASON, max: 200 }] }).then((v) => { if (v) gameDo('/rewind', { to_version: m.n - 1, reason: v.reason }, `Back to move ${m.n - 1}.`); });
       };
     }
     t.append(el('tr', {}, el('td', { className: 'count' }, String(m.n)), el('td', {}, m.seat === 0 || m.seat === 1 ? names[m.seat] : ''), el('td', { className: 'lbl' }, m.label), el('td', {}, back)));
@@ -317,7 +383,10 @@ function renderGame(g) {
     el('header', { className: 'panel-head' }, el('h2', {}, 'Move history')),
     el('p', { className: 'panel-note' }, 'Taking back a move while paused deletes that move and all later moves.'),
     el('div', { className: 'game-moves scroll' }, t)));
+  const list = box.querySelector('.game-moves'), top = list && box.dataset.game === g.game_id ? list.scrollTop : 0;          // (the same game drawn again: its move list stays where it was)
+  box.dataset.game = g.game_id;
   box.replaceChildren(...parts);
+  box.querySelector('.game-moves').scrollTop = top;
 }
 async function openGame() {
   if (!gameId) return;
@@ -326,7 +395,8 @@ async function openGame() {
 $('gameopen').onsubmit = (e) => {
   e.preventDefault();
   gsay('');
-  gameId = $('gameid').value.trim().toUpperCase();
+  const typed = $('gameid').value.trim();
+  gameId = /^[a-z]\d{10,}$/i.test(typed) ? typed.toLowerCase() : typed.toUpperCase();          // (p2612250001: a small letter, the day and a number; the first tables were E42)
   openGame();
 };
 
@@ -338,21 +408,22 @@ async function api(method, path, body) {
   return data;
 }
 const tsay = (text) => { $('tmsg').textContent = text || ''; };
-let picked = '';
+let picked = '', openAt = null, section = '';            // (openAt: the section the address asks for, until it is open)
+const slug = (text) => text.toLowerCase().replace(/[^a-z]+/g, '-');
+function keepPlace() {
+  if (location.hash.split('/')[0] !== '#tournaments' || !picked) return;
+  history.replaceState(null, '', `#tournaments/${encodeURIComponent(picked)}${section ? '/' + section : ''}`);
+}
 
 function matchRow(m) {
   const cancel = el('button', { type: 'button', className: 'linkbtn' }, 'Cancel');
-  cancel.onclick = async () => { if (!confirm(`Cancel ${m.id}?`)) return; try { await api('POST', `/matches/${m.id}/cancel`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
+  cancel.onclick = async () => { if (!await sure(`Cancel ${m.id}?`)) return; try { await api('POST', `/matches/${m.id}/cancel`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
   const reset = el('button', { type: 'button', className: 'linkbtn' }, 'Open again');
-  reset.onclick = async () => { if (!confirm(`Open ${m.id} again? Its game stays in the history.`)) return; try { await api('POST', `/matches/${m.id}/reset`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
+  reset.onclick = async () => { if (!await sure(`Open ${m.id} again? Its game stays in the history.`)) return; try { await api('POST', `/matches/${m.id}/reset`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
   const setRes = el('button', { type: 'button', className: 'linkbtn' }, 'Set result');
-  setRes.onclick = async () => {
-    const w = (prompt(`${m.id}: the winner: a (${m.players.a.username}), b (${m.players.b.username}) or void (the game is played again)`) || '').trim().toLowerCase();
-    if (!['a', 'b', 'void'].includes(w)) return;
-    const reason = prompt('The reason'); if (!reason) return;
-    const pub = confirm('Show the reason on the public pages?');
-    try { await api('POST', `/matches/${m.id}/override`, { winner: w, reason, public: pub }); loadTournament(); } catch (e) { tsay(e.message); }
-  };
+  setRes.onclick = () => ask({ title: `Result of ${m.id}`, go: 'Set result', fields: [
+    { key: 'winner', label: 'Winner', type: 'choice', required: true, options: [['a', m.players.a.username], ['b', m.players.b.username], ...(m.status === 'finished' ? [['void', 'Nobody: play the game again']] : [])] }, REASON, PUBLIC],
+  run: async (v) => { await api('POST', `/matches/${m.id}/override`, v); loadTournament(); } });
   const acts = [];
   if (!['cancelled'].includes(m.status)) acts.push(setRes, ' ');
   if (['open', 'waiting'].includes(m.status) && !m.series) acts.push(cancel);
@@ -360,7 +431,7 @@ function matchRow(m) {
   const r = m.result;
   const res = r ? `${r.winner === null ? 'draw' : r.players[r.winner].username + ' won'} (${r.outcome === 'admin' ? 'set by an admin' : r.outcome})` : '';
   return el('tr', {}, el('td', {}, el('a', { href: '/match?id=' + encodeURIComponent(m.id) }, m.id)), el('td', {}, `${m.players.a.username} – ${m.players.b.username}`),
-    el('td', {}, m.series ? `${m.series.id} game ${m.series.game_no}` : ''), el('td', {}, m.status), el('td', {}, ...(m.time.at ? [timeCell(m.time.at), m.time.agreed ? '' : ' (proposed)'] : [])),
+    el('td', {}, m.series ? `${m.series.id} game ${m.series.game_no}` : ''), el('td', {}, m.status), el('td', {}, ...(m.time.at ? [timeCell(m.time.at)] : [])),
     el('td', {}, m.game_id || ''), el('td', {}, res), el('td', {}, ...acts));
 }
 
@@ -386,29 +457,31 @@ function drawStages(d) {
   t.append(el('tr', {}, ...['Stage', 'Round', 'Opens', 'Deadline', 'Series', 'Extend the deadline'].map((h) => el('th', {}, h))));
   for (const st of real) {
     const kind = { league: 'league', round_robin: 'round robin', single_elim: 'single elimination', double_elim: 'double elimination', playoff: 'playoff', determination: 'determination', tiebreak: 'tiebreak' }[st.type];
+    const drop = el('button', { type: 'button', className: 'linkbtn' }, 'Remove');
+    drop.onclick = () => ask({ title: `Remove ${st.name}?`, text: st.series_ids.length ? `Its ${st.series_ids.length} series are cancelled.` : '', go: 'Remove', danger: true, fields: [REASON],
+      run: async (v) => { await api('POST', `/stages/${st.id}/remove`, v); tsay(`${st.name} removed.`); loadTournament(); } });
+    const removable = !d.series.some((x) => x.stage_id === st.id && begun(x)) && !real.some((o) => o.config.from === st.id || (o.config.sources || []).some((x) => x.stage === st.id));
     const madeFrom = st.config.from ? `the table of ${st.config.from}` : st.config.sources ? st.config.sources.map((x) => `${x.stage} ${x.take === 'winners' ? 'winners' : 'places ' + x.ranks.join(',')}`).join(' + ') : 'the confirmed entrants (by seed)';
     if (kind) {
       const draw = el('button', { type: 'button', className: 'linkbtn' }, 'Draw it');
       draw.onclick = async () => {
-        if (!confirm(`Draw ${st.name} from ${madeFrom}? It is done once.`)) return;
+        if (!await sure(`Draw ${st.name} from ${madeFrom}? It is done once.${['open', 'not_open'].includes(d.registration.state) ? ' The sign-up closes with it.' : ''}`, 'Draw')) return;
         tsay('');
         try { const r = await api('POST', `/stages/${st.id}/draw`, {}); tsay(`${st.name}: ${r.series_count} series drawn.`); loadTournament(); } catch (e) { tsay(e.message); }
       };
       const redraw = el('button', { type: 'button', className: 'linkbtn' }, 'Draw again');
-      redraw.onclick = async () => {
-        const reason = prompt(`Draw ${st.name} again (only while none of its series has started)? The reason:`); if (!reason) return;
-        try { const r = await api('POST', `/stages/${st.id}/redraw`, { reason }); tsay(`${st.name}: ${r.series_count} series drawn again.`); loadTournament(); } catch (e) { tsay(e.message); }
-      };
+      redraw.onclick = () => ask({ title: `Draw ${st.name} again?`, text: 'Only while none of its series has started.', go: 'Draw again', fields: [REASON],
+        run: async (v) => { const r = await api('POST', `/stages/${st.id}/redraw`, v); tsay(`${st.name}: ${r.series_count} series drawn again.`); loadTournament(); } });
       const repl = el('button', { type: 'button', className: 'linkbtn' }, 'Replace a player');
-      repl.onclick = async () => {
-        const pair = (prompt(`${st.name}: the player going out and the reserve, as "out -> in" (before the player's first game of the stage)`) || '').split('->').map((x) => x.trim());
-        if (pair.length !== 2 || !pair[0] || !pair[1]) return;
-        const reason = prompt('The reason'); if (!reason) return;
-        try { const r = await api('POST', `/stages/${st.id}/replace`, { out: pair[0], in: pair[1], reason }); tsay(`${r.in} plays in place of ${r.out} (${r.series.length} series).`); loadTournament(); } catch (e) { tsay(e.message); }
-      };
-      t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${kind}, ${typeof (st.config.formats || {}).default === 'string' ? st.config.formats.default : 'own format'} · from ${madeFrom}${st.standings ? ` · tiebreakers: ${(st.config.standings || {}).tiebreakers.join(', ') || 'none'}` : ''}${st.draw ? ` · drawn ${new Date(st.draw.at).toLocaleString()}, seed ${st.draw.seed}` : ' · not drawn yet '} `, st.draw ? '' : draw, st.draw ? redraw : '', ' ', st.draw ? repl : '')));
+      const inStage = (e) => ((st.draw || {}).entrants || []).includes(e.account_a);
+      repl.onclick = () => ask({ title: `Replace a player in ${st.name}`, text: 'Before the first game of the player who goes out.', go: 'Replace', fields: [
+        { key: 'out', label: 'Goes out', type: 'list', required: true, options: d.entrants.filter(inStage).map((e) => e.username) },
+        { key: 'in', label: 'Comes in', type: 'list', required: true, options: d.entrants.filter((e) => !inStage(e) && e.status !== 'disqualified').map((e) => e.username) }, REASON],
+      run: async (v) => { const id = (n) => (d.entrants.find((e) => e.username === n) || { account_a: n }).account_a, r = await api('POST', `/stages/${st.id}/replace`, { ...v, out: id(v.out), in: id(v.in) }); tsay(`${r.in} plays in place of ${r.out} (${r.series.length} series).`); loadTournament(); } });
+      t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${kind}, ${typeof (st.config.formats || {}).default === 'string' ? st.config.formats.default : 'own format'} · from ${madeFrom}${st.standings ? ` · tiebreakers: ${(st.config.standings || {}).tiebreakers.join(', ') || 'none'}` : ''}${st.draw ? ` · drawn ${new Date(st.draw.at).toLocaleString()}, seed ${st.draw.seed}` : ' · not drawn yet '} `, st.draw ? '' : draw, st.draw ? redraw : '', ' ', st.draw ? repl : '', ' ', removable ? drop : '')));
     }
-    if (!st.rounds.length && !kind) t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${st.series_ids.length} series`)));
+    if (!st.rounds.length && !kind) t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, `${st.series_ids.length} series `, removable ? drop : '')));
+    if (st.rounds.length && !kind && removable) t.append(el('tr', {}, el('td', {}, `${st.id} ${st.name}`), el('td', { colSpan: 5 }, 'set by hand ', drop)));
     for (const r of st.rounds) {
       const when = el('input', { type: 'datetime-local', value: toLocalInput(r.deadline) });
       const why = el('input', { placeholder: 'Reason', maxLength: 80 });
@@ -424,8 +497,11 @@ function drawStages(d) {
   box.replaceChildren(t);
 }
 
+// a series has begun once one of its games was started or an admin set its result (a bye does not count)
+const begun = (s) => !s.bye && (s.status === 'finished' || !!s.override || (s.matches || []).some((m) => ['starting', 'started', 'finished'].includes(m.status) || (m.games || []).length));
+
 // the series that are behind (GET /tournaments/<id>/overdue): a new deadline for one, or keep / reset a series an override reached after it had started
-const WHY = { deadline_passed: 'deadline passed', map_step: 'map step waiting', no_time: 'no time agreed', affected: 'an override changed a player' };
+const WHY = { deadline_passed: 'deadline passed', map_step: 'map step waiting', no_time: 'no time agreed', affected: 'an override changed a player', no_player_id: 'a player has no player ID' };
 async function drawOverdue() {
   try {
     const d = await api('GET', `/tournaments/${encodeURIComponent(picked)}/overdue`);
@@ -437,7 +513,8 @@ async function drawOverdue() {
       if (r.why.some((x) => x.kind === 'affected')) {
         for (const choice of ['keep', 'reset']) {
           const b = el('button', { type: 'button', className: 'linkbtn' }, choice === 'keep' ? 'Keep its result' : 'Reset: play it again');
-          b.onclick = async () => { const reason = prompt('The reason'); if (!reason) return; try { await api('POST', `/series/${r.series}/affected`, { choice, reason }); loadTournament(); } catch (e) { tsay(e.message); } };
+          b.onclick = () => ask({ title: choice === 'keep' ? `Keep the result of ${r.series}?` : `Play ${r.series} again?`, go: choice === 'keep' ? 'Keep' : 'Play again', fields: [REASON],
+            run: async (v) => { await api('POST', `/series/${r.series}/affected`, { choice, reason: v.reason }); loadTournament(); } });
           acts.push(b, ' ');
         }
       }
@@ -485,7 +562,7 @@ $('seedform').onsubmit = async (e) => {
     definition.window = win === 'season' ? { season: $('seedseason').value } : win === 'month' ? { month: $('seedmonth').value } : { from: $('seedfrom').value + 'T00:00:00Z', to: $('seedto').value + 'T00:00:00Z' };
   }
   if (src === 'manual') definition.order = $('seedorder').value.split(',').map((x) => x.trim()).filter(Boolean);
-  if (!confirm('Compute the seeds of every entrant now? Their current seeds are replaced (a drawn stage keeps its draw).')) return;
+  if (!await sure('Compute the seeds of every entrant now? Their current seeds are replaced (a drawn stage keeps its draw).', 'Compute')) return;
   try {
     const r = await api('POST', `/tournaments/${encodeURIComponent(picked)}/seeds`, { definition, reason: $('seedreason').value.trim() || null });
     tsay(`${r.definition.label}: ${r.entrants.filter((x) => x.seed).length} seeded, ${r.entrants.filter((x) => !x.seed).length} without a value (they go last).`); loadTournament();
@@ -495,34 +572,29 @@ $('seedform').onsubmit = async (e) => {
 function drawEntrants(d) {
   if (!d.entrants.length) { $('tentrants').replaceChildren(el('p', { className: 'empty' }, 'No entrants yet.')); return; }
   const t = el('table');
-  t.append(el('tr', {}, ...['Entrant', 'Player', 'Seed', 'From', 'Status', ''].map((h) => el('th', {}, h))));
+  t.append(el('tr', {}, ...['Entrant', 'Player', 'Player ID', 'Seed', 'From', 'Status', ''].map((h) => el('th', {}, h))));
   for (const e of d.entrants) {
     const acts = [];
     for (const [label, status] of [['Withdraw', 'withdrawn'], ['Disqualify', 'disqualified']]) {
-      if (e.status !== 'confirmed') break;
+      if (!['confirmed', 'registered', 'waitlisted'].includes(e.status)) break;
       const b = el('button', { type: 'button', className: 'linkbtn' }, label);
-      b.onclick = async () => {
-        const reason = prompt(`${label} ${e.username}: the reason`);
-        if (!reason) return;
-        const played = (prompt(`Their played series: type keep (they stay in the standings) or annul (they leave the standings, SB and head-to-head included).`) || '').trim().toLowerCase();
-        if (!['keep', 'annul'].includes(played)) { tsay('Nothing done: answer keep or annul.'); return; }
-        const pub = confirm('Show the reason on the public pages?');
-        try {
-          const r = await api('POST', `/tournaments/${encodeURIComponent(picked)}/remove`, { player: e.username, how: status, played, reason, public: pub });
-          tsay(`${r.player}: ${r.walkovers.length} walkover(s), ${r.annulled.length} annulled, ${r.byes.length} bye(s).`); loadTournament();
-        } catch (err) { tsay(err.message); }
-      };
+      const plays = e.status === 'confirmed' || d.series.some((x) => ['a', 'b'].some((k) => x.players && x.players[k] && x.players[k].id === e.account_a));      // (a player who is not in yet has no series to ask about)
+      b.onclick = () => ask({ title: `${label} ${e.username}?`, go: label, danger: true, fields: [
+        ...(plays ? [{ key: 'played', label: 'Series already played', type: 'choice', required: true, options: [['keep', 'Keep: they still count in the standings'], ['annul', 'Annul: they no longer count']] }] : []), REASON, PUBLIC],
+      run: async (v) => {
+        const r = await api('POST', `/tournaments/${encodeURIComponent(picked)}/remove`, { played: 'keep', ...v, player: e.account_a, how: status });
+        tsay(`${r.player}: ${r.walkovers.length} walkover(s), ${r.annulled.length} annulled, ${r.byes.length} bye(s).`); loadTournament();
+      } });
       acts.push(b, ' ');
     }
     const seedBtn = el('button', { type: 'button', className: 'linkbtn' }, e.seed === null || e.seed === undefined ? 'set' : String(e.seed));
-    seedBtn.title = 'Change the seed by hand';
-    seedBtn.onclick = async () => {
-      const v = prompt(`${e.username}: the seed (1 = the top seed; empty = no seed)`, e.seed ?? ''); if (v === null) return;
-      const reason = prompt('The reason'); if (!reason) return;
-      try { await api('POST', `/entrants/${e.id}`, { seed: v.trim() === '' ? '' : Number(v), reason }); loadTournament(); } catch (err) { tsay(err.message); }
-    };
+    seedBtn.onclick = () => ask({ title: `Seed of ${e.username}`, go: 'Save', fields: [{ key: 'seed', label: 'Seed (1 = the top seed, empty = none)', type: 'number', step: 'any', value: e.seed ?? '' }, REASON],
+      run: async (v) => { await api('POST', `/entrants/${e.id}`, { seed: v.seed === '' ? '' : Number(v.seed), reason: v.reason }); loadTournament(); } });
+    const idBtn = !e.player_id && ['confirmed', 'registered'].includes(e.status) ? el('button', { type: 'button', className: 'linkbtn' }, 'Add ID') : '–';
+    if (idBtn !== '–') idBtn.onclick = () => ask({ title: `Player ID of ${e.username}`, text: 'The ID of their account on this site (Roles, All users). Their seed, group and matches stay. It cannot be changed afterwards.', go: 'Add ID', fields: [{ key: 'player_id', label: 'Player ID', type: 'text', max: 12, required: true }],
+      run: async (v) => { const r = await api('POST', `/entrants/${e.id}/player_id`, v); tsay(`${e.username} is now the account ${r.username} (${r.player_id}).`); loadTournament(); } });
     const from = e.seed_source ? `${e.seed_value ?? '–'} · ${e.seed_source.label}` : '';
-    t.append(el('tr', {}, el('td', {}, e.id), el('td', {}, e.username), el('td', {}, seedBtn), el('td', { className: 'small' }, from), el('td', {}, e.status), el('td', {}, ...acts)));
+    t.append(el('tr', {}, el('td', {}, e.id), el('td', {}, e.username), el('td', {}, e.player_id || idBtn), el('td', {}, seedBtn), el('td', { className: 'small' }, from), el('td', {}, e.status), el('td', {}, ...acts)));
   }
   $('tentrants').replaceChildren(t);
 }
@@ -539,19 +611,25 @@ async function drawAudit() {
 }
 
 let lastTour = null;
+let settingsDirty = false;                // (the settings form has changes that are not saved: a reload of the same tournament keeps them)
+for (const id of ['game-options', 'map-options', 'tsettings']) for (const type of ['input', 'change']) $(id).addEventListener(type, () => { settingsDirty = true; });
 const sections = [...document.querySelectorAll('[data-section]')];
-const sectionLinks = sections.map(section => {
-  const button = el('button', { type: 'button' }, section.dataset.section);
-  button.onclick = () => {
-    for (const item of sections) item.hidden = item !== section;
-    for (const link of sectionLinks) link.toggleAttribute('aria-current', link === button);
-    $('tour-heading').textContent = section.dataset.section;
-    if (section.contains($('map-options')) || section.contains($('game-options'))) section.append($('setform'));
-  };
+const sectionLinks = sections.map((item) => {
+  const button = el('button', { type: 'button' }, item.dataset.section);
+  button.onclick = () => { openSection(slug(item.dataset.section)); keepPlace(); };
   return button;
 });
+function openSection(name) {
+  openAt = null;
+  const item = sections.find((x) => slug(x.dataset.section) === name) || sections[0], at = sections.indexOf(item);
+  section = at ? slug(item.dataset.section) : '';
+  sections.forEach((x) => { x.hidden = x !== item; });
+  sectionLinks.forEach((link, i) => link.toggleAttribute('aria-current', i === at));
+  $('tour-heading').textContent = item.dataset.section;
+  if (item.contains($('map-options')) || item.contains($('game-options'))) item.append($('setform'));
+}
 $('tour-nav').append(...sectionLinks);
-sectionLinks[0].click();
+openSection('');
 $('tsettings').onchange = () => {
   try {
     const settings = JSON.parse($('tsettings').value);
@@ -561,6 +639,27 @@ $('tsettings').onchange = () => {
   } catch (e) { tsay(e.message); }
 };
 
+// Rename, cancel, delete (a tournament with a game in it can only be cancelled; an archived one stays as it is)
+function drawActions(d) {
+  const t = d.tournament, url = `/tournaments/${encodeURIComponent(t.id)}`, out = [];
+  const button = (label, cls, onclick) => { const b = el('button', { type: 'button', className: cls }, label); b.onclick = onclick; out.push(b); };
+  if (!t.archived && !d.cancelled) {
+    button('Rename', '', () => ask({ title: 'Rename the tournament', go: 'Save', fields: [{ key: 'name', label: 'Name', type: 'text', value: t.name, required: true }],
+      run: async (v) => { await api('POST', url, { name: v.name }); loadTournaments(); } }));
+    button('Cancel the tournament', 'danger', () => ask({ title: `Cancel ${t.name}?`, text: 'Every series that is not finished is cancelled, running games end without a rating. The page stays. The players get the reason.', go: 'Cancel the tournament', danger: true, fields: [REASON],
+      run: async (v) => { await api('POST', url + '/cancel', v); tsay(`${t.name} was cancelled.`); loadTournaments(); } }));
+  }
+  if (!t.archived && !d.series.some(begun) && !d.matches.some((m) => ['starting', 'started', 'finished'].includes(m.status) || (m.games || []).length)) {
+    button('Delete', 'danger', () => ask({ title: `Delete ${t.name}?`, text: 'It disappears from every page. This cannot be undone here.', go: 'Delete', danger: true, fields: [REASON],
+      run: async (v) => { await api('POST', url + '/delete', v); tsay(`${t.name} was deleted.`); picked = ''; lastTour = null; history.replaceState(null, '', '#tournaments'); loadTournaments(); } }));
+  }
+  if (!t.archived && d.stages.length && d.stages.every((s) => !s.virtual && s.type !== 'manual')) {
+    button('Save as template', '', () => ask({ title: 'Save as template', text: 'Keeps the stages and the rules, to start a new tournament from. Players, results and dates are not kept.', go: 'Save', fields: [{ key: 'name', label: 'Name of the template', type: 'text', value: t.name, required: true }],
+      run: async (v) => { await api('POST', url + '/template', { name: v.name }); tsay(`The template ${v.name} was saved.`); } }));
+  }
+  $('touracts').replaceChildren(...out);
+}
+
 async function loadTournament() {
   const requested = picked;
   if (lastTour?.tournament.id !== picked) $('tdetail').hidden = true;
@@ -569,47 +668,42 @@ async function loadTournament() {
   try {
     const d = await api('GET', '/tournaments/' + encodeURIComponent(picked));
     if (picked !== requested) return;
-    if (lastTour?.tournament.id !== picked) sectionLinks[0].click();
+    if (lastTour?.tournament.id !== picked) { openSection(openAt || ''); settingsDirty = false; }
+    keepPlace();
     lastTour = d;
     $('tdetail').hidden = false;
     $('tour-summary').textContent = d.tournament.name;
     $('stats').replaceChildren(...Object.entries({
-      Tournament: d.tournament.name, Stages: d.stages.filter(s => !s.virtual).length,
+      Tournament: d.tournament.name, State: { upcoming: 'Coming up', underway: 'Underway', finished: 'Finished', cancelled: 'Cancelled' }[d.phase] + (d.cancelled ? `: ${d.cancelled.reason}` : ''), Stages: d.stages.filter(s => !s.virtual).length,
       Entrants: d.entrants.length, Series: d.series.length, 'Sign-up': d.registration.state
     }).flatMap(([k,v]) => [el('dt', {}, k), el('dd', {}, String(v))]));
-    if (document.activeElement !== $('tsettings')) editSettings(structuredClone(d.tournament.settings || {}));
+    if (!settingsDirty && document.activeElement !== $('tsettings')) editSettings(structuredClone(d.tournament.settings || {}));
+    drawActions(d);
     drawRegistration(d); drawStages(d); drawEntrants(d); drawAudit(); drawOverdue();
     if (!seedInfo) loadSeedSources();
     const t = el('table');
     t.append(el('tr', {}, ...['Match', 'Players', 'Series', 'Status', 'Time', 'Table', 'Result', ''].map((h) => el('th', {}, h))));
     for (const s of d.series) {
       const cancel = el('button', { type: 'button', className: 'linkbtn' }, `Cancel ${s.id}`);
-      cancel.onclick = async () => { if (!confirm(`Cancel the series ${s.id}?`)) return; try { await api('POST', `/series/${s.id}/cancel`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
+      cancel.onclick = async () => { if (!await sure(`Cancel the series ${s.id}?`)) return; try { await api('POST', `/series/${s.id}/cancel`, {}); loadTournament(); } catch (e) { tsay(e.message); } };
       const setS = el('button', { type: 'button', className: 'linkbtn' }, 'Set result');
-      setS.onclick = async () => {
-        const w = (prompt(`${s.id}: the winner: a (${seriesPlayer(s, 'a')}), b (${seriesPlayer(s, 'b')}), draw, or none (take the admin's result back)`) || '').trim().toLowerCase();
-        if (!['a', 'b', 'draw', 'none'].includes(w)) return;
-        let score = null, walkover = false;
-        if (w !== 'none') {
-          const sc = (prompt('The score as a-b (empty: a walkover, the winner gets the games still to play)') || '').trim();
-          const mm = /^(\d+)\s*-\s*(\d+)$/.exec(sc);
-          if (mm) score = { a: Number(mm[1]), b: Number(mm[2]) }; else if (sc) return; else walkover = w !== 'draw';
-        }
-        const reason = prompt('The reason'); if (!reason) return;
-        const pub = w !== 'none' && confirm('Show the reason on the public pages?');
-        try { await api('POST', `/series/${s.id}/override`, { winner: w === 'none' ? null : w, score, walkover, reason, public: pub }); loadTournament(); } catch (e) { tsay(e.message); }
-      };
+      const decided = (v) => v.winner && v.winner !== 'none';
+      setS.onclick = () => ask({ title: `Result of ${s.id}`, go: 'Set result', fields: [
+        { key: 'winner', label: 'Winner', type: 'choice', required: true, options: [['a', seriesPlayer(s, 'a')], ['b', seriesPlayer(s, 'b')], ['draw', 'A draw'], ...(s.override ? [['none', "Take the admin's result back"]] : [])] },
+        { key: 'how', label: 'Score', type: 'choice', value: 'score', options: [['score', 'Enter the score'], ['walkover', 'Walkover: the games still to play go to the winner']], when: (v) => decided(v) && v.winner !== 'draw' },
+        { key: 'a', label: `Games won by ${seriesPlayer(s, 'a')}`, type: 'number', min: 0, max: 9, value: s.score.a, required: true, when: (v) => decided(v) && (v.how === 'score' || v.winner === 'draw') },
+        { key: 'b', label: `Games won by ${seriesPlayer(s, 'b')}`, type: 'number', min: 0, max: 9, value: s.score.b, required: true, when: (v) => decided(v) && (v.how === 'score' || v.winner === 'draw') },
+        REASON, { ...PUBLIC, when: decided }],
+      run: async (v) => {
+        const over = v.winner !== 'draw' && v.how === 'walkover', back = v.winner === 'none';
+        await api('POST', `/series/${s.id}/override`, { winner: back ? null : v.winner, score: back || over ? null : { a: Number(v.a), b: Number(v.b) }, walkover: !back && over, reason: v.reason, public: !back && v.public });
+        loadTournament();
+      } });
       const dl = el('button', { type: 'button', className: 'linkbtn' }, 'Deadline');
-      dl.onclick = async () => {
-        const when = prompt(`${s.id}: its own deadline, your local time as YYYY-MM-DD HH:MM (empty: the round's deadline)`, '');
-        if (when === null) return;
-        const at = when.trim() ? new Date(when.trim().replace(' ', 'T')) : null;
-        if (at && isNaN(at)) { tsay('That is not a time.'); return; }
-        const reason = prompt('The reason'); if (!reason) return;
-        try { await api('POST', `/series/${s.id}/deadline`, { deadline: at ? at.toISOString() : null, reason }); loadTournament(); } catch (e) { tsay(e.message); }
-      };
+      dl.onclick = () => ask({ title: `Deadline of ${s.id}`, go: 'Save', fields: [{ key: 'at', label: "Your local time (empty: the round's deadline)", type: 'time', value: toLocalInput(s.deadline) }, REASON],
+        run: async (v) => { await api('POST', `/series/${s.id}/deadline`, { deadline: fromLocalInput(v.at), reason: v.reason }); loadTournament(); } });
       const where = s.stage_id ? ` · ${(d.stages.find((x) => x.id === s.stage_id) || {}).name || s.stage_id}${s.round ? ' round ' + s.round : ''}` : '';
-      t.append(el('tr', {}, el('th', { colSpan: 8 }, `${s.id} ${s.format} ${s.label || ''}${where} · ${seriesPlayer(s, 'a')} – ${seriesPlayer(s, 'b')} · ${s.score.a}-${s.score.b} · ${s.status}${s.bye ? ' (bye)' : ''}${s.winner ? ' · winner ' + s.winner : ''}${s.procedure ? ' · maps: ' + s.procedure.type : ''}${s.override ? ' · set by an admin' : ''}${s.annulled ? ' · annulled' : ''}${s.deadline ? ' · deadline ' : ''}`, s.deadline ? timeCell(s.deadline) : '', ' ',
+      t.append(el('tr', {}, el('th', { colSpan: 8 }, `${s.id}${s.code ? ' · ' + s.code : ''} ${s.format} ${s.label || ''}${where} · ${seriesPlayer(s, 'a')} – ${seriesPlayer(s, 'b')} · ${s.score.a}-${s.score.b} · ${s.status}${s.bye ? ' (bye)' : ''}${s.winner ? ' · winner ' + s.winner : ''}${s.procedure ? ' · maps: ' + s.procedure.type : ''}${s.override ? ' · set by an admin' : ''}${s.annulled ? ' · annulled' : ''}${s.deadline ? ' · deadline ' : ''}`, s.deadline ? timeCell(s.deadline) : '', ' ',
         ['open', 'finished'].includes(s.status) && s.matches.length ? setS : '', ' ', ['open', 'pending'].includes(s.status) ? dl : '', ' ', ['open', 'pending'].includes(s.status) ? cancel : '')));
       for (const m of s.matches) t.append(matchRow(m));
     }
@@ -622,13 +716,14 @@ async function loadTournaments() {
   try {
     const d = await api('GET', '/tournaments');
     const sel = $('tpick');
+    if (picked && !d.tournaments.some((t) => t.id === picked)) { picked = ''; history.replaceState(null, '', '#tournaments'); }
     sel.replaceChildren(el('option', { value: '' }, 'Choose a tournament'), ...d.tournaments.map((t) => el('option', { value: t.id }, `${t.id} ${t.name}`)));
     sel.value = picked;
     loadTournament();
   } catch (e) { tsay(e.status === 404 ? 'Tournaments are not available here.' : e.message); }
 }
 document.addEventListener('tournament-created', (e) => { picked = e.detail; seedInfo = null; loadTournaments(); });   // (the wizard, admin_wizard.js)
-$('tpick').onchange = () => { picked = $('tpick').value; seedInfo = null; loadTournament(); };
+$('tpick').onchange = () => { picked = $('tpick').value; seedInfo = null; if (!picked) history.replaceState(null, '', '#tournaments'); loadTournament(); };
 // the map procedure of a new series (tournaments/mapproc.py `check`; empty: each game's engine draws its maps by the game mode)
 function procedureOf() {
   const type = $('ptype').value;
@@ -674,13 +769,22 @@ $('setform').onsubmit = async (e) => {
   if (!reason) { tsay('Give a reason: the change goes into the audit log.'); return; }
   try {
     await api('POST', `/tournaments/${encodeURIComponent(picked)}`, { settings, reason });
-    $('setreason').value = ''; tsay('Settings saved.'); $('tsettings').blur(); loadTournament();
+    $('setreason').value = ''; tsay('Settings saved.'); $('tsettings').blur(); settingsDirty = false; loadTournament();
   } catch (err) { tsay(err.message); }
 };
 $('regoff').onclick = async () => {
-  if (!confirm('Turn the sign-up off? The players who signed up stay entrants.')) return;
+  if (!await sure('Turn the sign-up off? The players who signed up stay entrants.', 'Turn off')) return;
   try { await api('POST', `/tournaments/${encodeURIComponent(picked)}`, { registration: false, reason: $('rreason').value.trim() || null }); loadTournament(); } catch (err) { tsay(err.message); }
 };
+// the fields of the chosen kind of stage only
+function stageFields() {
+  const type = $('stype').value;
+  for (const n of $('newstage').querySelectorAll('[data-for]')) n.hidden = !n.dataset.for.split(' ').includes(type);
+  $('spreview').hidden = type === 'manual';
+  $('sgfheadrow').hidden = type !== 'double_elim' || !$('sgf').value;
+}
+$('stype').onchange = $('sgf').onchange = stageFields;
+stageFields();
 function stageFromForm() {
   const n = Math.max(0, Math.min(64, Number($('srounds').value) || 0)), type = $('stype').value;
   const stage = { name: $('sname').value.trim(), type };
@@ -747,8 +851,8 @@ $('newstage').onsubmit = async (e) => {
 $('newentrant').onsubmit = async (e) => {
   e.preventDefault(); tsay('');
   try {
-    await api('POST', `/tournaments/${encodeURIComponent(picked)}/entrants`, { player: $('ename').value.trim(), seed: $('eseed').value === '' ? null : Number($('eseed').value) });
-    $('ename').value = $('eseed').value = ''; loadTournament();
+    await api('POST', `/tournaments/${encodeURIComponent(picked)}/entrants`, { player: $('ename').value.trim(), player_id: $('epid').value.trim() || null, seed: $('eseed').value === '' ? null : Number($('eseed').value) });
+    $('ename').value = $('epid').value = $('eseed').value = ''; $('ename').focus(); loadTournament();
   } catch (err) { tsay(err.message); }
 };
 // ---- the casters' requests (docs/casting_plan.md section 5)
@@ -795,10 +899,10 @@ function showRequests(rows, details) {
     t.append(el('tr', {}, ...['Caster', 'Asked', 'State', 'Warnings', 'Actions'].map(h => el('th', {}, h))));
     for (const r of rows) {
       const acts = [];
-      const btn = (label, what, ask) => {
+      const btn = (label, what, question) => {
         const b = el('button', { type: 'button', className: what === 'approve' ? 'primary' : 'danger' }, label);
         b.onclick = async () => {
-          if (ask && !confirm(ask)) return;
+          if (question && !await sure(question, label)) return;
           csay('');
           try { await api('POST', `/casting/registrations/${encodeURIComponent(r.id)}/${what}`, {}); } catch (e) { csay(e.message); }
           loadRequests(); load();
@@ -812,7 +916,7 @@ function showRequests(rows, details) {
         el('td', {}, badge(r.status)), el('td', { className: 'warning' }, r.warnings.join(' ')), el('td', {}, ...acts)));
     }
     const r = rows[0];
-    const target = el('a', { href: (r.kind === 'match' ? '/match?id=' : '/api/series/') + encodeURIComponent(r.for) }, r.for);
+    const target = el('a', { href: r.match_id ? '/match?id=' + encodeURIComponent(r.match_id) : '/tournament?id=' + encodeURIComponent(r.tournament_id) }, r.for);
     details.replaceChildren(el('div', { className: 'match-card-head' }, el('strong', {}, r.players.join(' vs ')), target), el('div', { className: 'scroll' }, t));
 }
 // ---- the caster view's unlock attempts (docs/casting_plan.md section 6)

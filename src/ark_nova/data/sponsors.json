@@ -2610,6 +2610,13 @@
                 "display": true,
                 "fontSize": "md",
                 "text": "Each time a **person** Sponsor card is played into **any** **zoo** , gain {Money-2} and {Appeal-1} ."
+            },
+            {
+                "effectType": "endgame",
+                "effectDesc": "sponsors.s282_desc3",
+                "display": false,
+                "fontSize": "md",
+                "text": "If you have 5 **person** Sponsor cards, gain {ConservationPoint-1} ."
             }
         ],
         "source": "promo",

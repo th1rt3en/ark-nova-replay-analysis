@@ -6,7 +6,8 @@ import { ACTION_ICON, ACTION_NAMES, iconUrl, pic, pieceUrl } from './icons.js';
 import { FORK, MINIGAME, PLAY, S, SANDBOX } from './state.js';
 import { eyeButton } from './pov.js';
 import { motionOff } from './motion.js';
-import { bindPreview, cardRow, variantStatsBox } from './cards.js';
+import { bindPreview, cardName, cardRow, info, largeOf, variantStatsBox } from './cards.js';
+import { snakeSafe } from './nosnake.js';
 import { CARD_TOKEN_ICON, CARD_TOKEN_TEXT } from './side-panel.js';
 import { render, zooStep } from './main.js';
 import { zooBoard } from './board.js';
@@ -62,8 +63,8 @@ function stacks(title, icon, keys, zone, after) {
 
 // ---- where the played cards are shown (setting "Played cards", settings.js): under the map (the default), in a tray of the hand dock (dock.js), or in a drawer ('drawer'): a sheet with the cards, narrow beside the map by default (the map slides left over the project rewards and uncovers the sheet, the association strip tucks under the map, `.zoo.nrw`) or expanded over the whole map, pulled out from the top edge (S.drawerFull, kept in the settings; the button next to the chip switches).
 // (the tray needs the floating hand container: with the fan the cards stay under the map; a mini game always shows them under the map)
-export const tabbedLayout = () => !MINIGAME && S.zooLayout === 'tabs';      // (the "Tabbed" layout of the Players' boards: one board at a time)
-export const besideLayout = () => !MINIGAME && (S.zooLayout === 'tabs' || S.zooLayout === 'stack');      // (the "Tabbed" and "Top / bottom" layouts: every board has its played cards in a box next to the map)
+export const tabbedLayout = () => !MINIGAME && (SANDBOX || S.zooLayout === 'tabs');      // (the "Tabbed" layout of the Players' boards: one board at a time)
+export const besideLayout = () => !MINIGAME && (SANDBOX || S.zooLayout === 'tabs' || S.zooLayout === 'stack');      // (the "Tabbed" and "Top / bottom" layouts: every board has its played cards in a box next to the map)
 // (the tabbed and the top / bottom layouts have one mode only, 'beside': the cards in a box next to the map; the other three are for the side-by-side boards, and 'beside' is not offered there. S.playedMode keeps the choice for that layout)
 export const playedMode = () => (MINIGAME ? 'below' : besideLayout() ? 'beside' : S.playedMode === 'beside' ? 'drawer' : S.playedMode === 'tray' && S.handMode !== 'tray' ? 'drawer' : S.playedMode);
 export function showPlayed(seat) {                                      // Move in / Symbiosis: the played cards of the player are brought into view (the drawer opens, the tray shows them)
@@ -150,6 +151,36 @@ function playedDrawer(box, p, seat, narrow) {                                  /
     if (fresh) box.classList.add('foot-in');
   }
 }
+// Map 10 (Rescue Station): the rescued animals are tucked behind the map (owner 2026-12-25): three open sleeves on the top edge of the board, between the name tab and the "Cards" tab / the arrows / the right edge of the
+// board, as tall as the tabs. An empty sleeve shows the icon of the map's effect; a full one the top of the card (enclosure size and icons), and hovering always enlarges it, also with "Show enlarged card upon hover" off.
+// (another map only when its player has rescued animals: a map made in the map editor)
+const SLEEVES = 3;                                                       // (the engine's RESCUE_SLOTS)
+function rescueSleeves(map, p) {
+  const keys = p.rescued || [];
+  if (map.id !== '10' && !keys.length) return null;
+  const wrap = el('div', 'sleeves');
+  for (let i = 0; i < Math.max(SLEEVES, keys.length); i++) {
+    const key = keys[i], s = el('div', key ? 'sleeve full' : 'sleeve'), img = el('img');
+    img.draggable = false;
+    if (key) {
+      s.dataset.key = key; img.src = snakeSafe(info(key).image); img.alt = cardName(key);
+      bindPreview(s, () => largeOf(info(key)), undefined, undefined, true);
+    } else { img.src = iconUrl('r9c13'); img.alt = ''; }
+    s.append(img); wrap.append(s);
+  }
+  return wrap;
+}
+// The sleeves share the room between the two tabs: the same gap on both sides (12 px; 22 px where the right end is the rounded corner of the board).
+function fitSleeves(zoos) {
+  for (const wrap of zoos.querySelectorAll('.zoo > .sleeves')) {
+    const box = wrap.parentElement, tab = box.querySelector(':scope > h2'), right = [...box.querySelectorAll(':scope > .drbar, :scope > .zootab-switch')].find((e) => e.offsetWidth);
+    const r = box.getBoundingClientRect(), sc = r.width / box.offsetWidth || 1, n = wrap.children.length, gap = right ? 12 : 22, between = right ? 3 : 5;          // (sc: the page is zoomed to the window)
+    const from = (tab.getBoundingClientRect().right - r.left) / sc + gap, to = ((right ? right.getBoundingClientRect().left : r.right) - r.left) / sc - gap;
+    wrap.style.left = (from - box.clientLeft) + 'px';
+    wrap.style.setProperty('--sl-g', between + 'px');
+    wrap.style.setProperty('--sl-w', Math.max(0, (to - from - (n - 1) * between) / n) + 'px');
+  }
+}
 // After every drawing: the card size of an open drawer and the shifts of the narrow one are set (the sheet itself is a child of the map row, pinned to its edges and so exactly as tall as the map)
 let fitQueued = false;
 const watched = new Set();                                                // (the map rows that `rowWatch` observes)
@@ -159,12 +190,13 @@ export function fitPlayed() {
   if (!zoos) return;
   if (rowWatch) {                                                          // (only rows that are not watched yet are observed: a new observation fires once and would call `fitPlayed` again; rows that left the page are let go)
     for (const rw of watched) if (!rw.isConnected) { rowWatch.unobserve(rw); watched.delete(rw); }
-    for (const rw of zoos.querySelectorAll('.zoo .zooRow, .zoo > .actstrip')) if (!watched.has(rw)) { rowWatch.observe(rw); watched.add(rw); }
+    for (const rw of zoos.querySelectorAll('.zoo .zooRow, .zoo > .actstrip, .zoo:has(> .sleeves) > :is(h2, .drbar)')) if (!watched.has(rw)) { rowWatch.observe(rw); watched.add(rw); }
   }
   for (const bx of zoos.querySelectorAll('.zoo')) {                                // (the action cards under the board float outside its frame: the box leaves room for them below)
     const as = bx.querySelector(':scope > .actstrip');
     bx.style.marginBottom = as ? (as.offsetHeight + 4 + (bx.classList.contains('drawer-open') ? 50 : 0)) + 'px' : '';          // (an open drawer's bar hangs 54 px under the box: the cards go right under it)
   }
+  fitSleeves(zoos);
   for (const bx of zoos.querySelectorAll('.zoo.drawer-open')) {       // narrow: the shifts of the map and the strip and the place of the sheet, from the widths of the three parts of the row
     const row = bx.querySelector('.zooRow'), [bo, bd, st] = row ? row.children : [];
     if (!bo || !bd || !st) continue;
@@ -180,7 +212,7 @@ export function fitPlayed() {
   }
   for (const sh of zoos.querySelectorAll('.sheet:not(.nrw)')) {                      // the sheet covers the board: the cards are as big as the tallest stack and the width allow
     const pl = sh.querySelector('.played'), cols = [...sh.querySelectorAll('.pkind')].map((k) => Math.ceil(k.querySelectorAll('.card').length / 2));
-    const own = !!sh.closest('.cardsbox'), n = Math.max(1, ...cols), H = (own ? (sh.closest('.cardsbox').previousElementSibling || sh).clientHeight : sh.clientHeight) - (own ? 72 : 100), W = sh.clientWidth - (own ? 80 : 100);      // (100 px: the paddings and the title row of a kind; in the tabbed layout's own box, whose trays fill it edge to edge, 72 px and 80 px; its height is not the limit but follows the cards, so the cards are sized to fit the height of the zoo box beside it)
+    const own = !!sh.closest('.cardsbox'), n = Math.max(1, ...cols), H = (own ? (sh.closest('.cardsbox').previousElementSibling || sh).clientHeight : sh.clientHeight) - (own ? (SANDBOX ? 122 : 72) : 100), W = sh.clientWidth - (own ? 80 : 100);      // (100 px: the paddings and the title row of a kind; in the tabbed layout's own box, whose trays fill it edge to edge, 72 px and 80 px; its height is not the limit but follows the cards, so the cards are sized to fit the height of the zoo box beside it)
     pl.style.setProperty('--cw', fullCardWidth(H, W, n) + 'px');
   }
 }
@@ -202,7 +234,7 @@ document.addEventListener('keydown', (e) => {                              // Es
 // The tooltip of the map badge, a small poster: a title band in the player's colour (`--pc`, its text `--pt`) with the map's name and its code, then the
 // ability text (src/ark_nova/replay/map_texts.py, drawn by map_text.js, the same text as the map library), one paragraph per line (map 9 has two).
 function mapBadge(map) {
-  const custom = !!map.custom_association;                                         // a map made in the map editor: its name is the badge (its id is a hash)
+  const custom = !!map.custom_association && !map.bdw;                                         // a map made in the map editor: its name is the badge (its id is a hash); the BDW maps have such a record too, but an id: Map BDW1
   const code = custom ? map.name : 'Map ' + map.id, named = !custom && map.name && !/^(map|tournament)\b/i.test(map.name);
   const b = el('span', 'mapbadge'); b.tabIndex = 0; b.textContent = code;
   const tip = el('div', 'maptip'); tip.setAttribute('role', 'tooltip');
@@ -210,7 +242,7 @@ function mapBadge(map) {
   if (named) head.append(el('small', 'mt-code', code));
   const body = el('div', 'mt-body');
   const lines = (map.description || []).filter(Boolean);
-  (lines.length ? lines : ['No special ability.']).forEach((t) => { const main = el('p', 'mt-main'); main.innerHTML = mapTextHtml(t); body.append(main); });
+  (lines.length ? lines : ['No special ability.']).forEach((t) => { const li = t.startsWith('• '), main = el('p', 'mt-main' + (li ? ' mt-li' : '')); main.innerHTML = mapTextHtml(li ? t.slice(2) : t); body.append(main); });          // (a line with a bullet: an item of a list, map T2)
   tip.append(head, body); b.append(tip);
   b.onclick = e => { e.stopPropagation(); b.classList.toggle('on'); };
   return b;
@@ -296,6 +328,8 @@ export function renderZoo(st, seat) {
   const narrow = mode === 'drawer' && !S.drawerFull[seat];
   if (narrow) box.classList.add('nrw');
   if (mode === 'drawer') playedDrawer(box, p, seat, narrow);                      // (the chip sits on the top edge: the hand floats over the lower edge of the page and used to cover a bar under the map)
+  const sleeves = rescueSleeves(map, p);
+  if (sleeves) box.append(sleeves);
 
   const row = el('div', 'zooRow');
   row.style.setProperty('--strip-fr', (stripUnits(map) / 1776).toFixed(4) + 'fr');          // (the three parts of the row share the width in the proportions of their pictures, so they are all as tall as the map)

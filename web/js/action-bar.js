@@ -61,7 +61,20 @@ const KIND_LABEL = {
 // The action card draft: each player is offered variants of the action cards (full card pictures) and selects the ones to keep; the replay shows what the
 // players were offered and what they chose (a green frame with a check mark). Both players choose at the same time, so both groups are shown.
 function draftCardUrl(v) { const m = /^([a-z]+)(\d)$/.exec(v); return m ? '/action_cards/' + m[1] + '_' + m[2] + '_1.webp' : ''; }
-export const forkActs = (pred) => (FORK && !pastStep() && S.replay.steps[S.step].actions || []).filter(pred || (() => true));          // (a finished step of the fork / sandbox has none: `pastStep`)
+// Map T2: the animal of a placement bonus (`play_animal` with the effect's `index`, engine/bonus_animal.py) is chosen in the hand once its bonus is open: its button was clicked
+// (S.pickOpen), or it is the only decision there is. Until then its moves are hidden (`closedAnimal`), so the hand and the zoo offer nothing beside the other effects.
+const stepActs = () => (FORK && !pastStep() && S.replay.steps[S.step].actions) || [];
+const bonusAnimal = (a) => a.kind === 'play_animal' && !!a.args && a.args.index !== undefined;
+export const bonusAnimalActs = (index) => stepActs().filter((a) => bonusAnimal(a) && a.args.index === index);
+const FREE_KINDS = new Set(['skip_effect', 'confirm_turn', 'undo_last', 'restart_turn', 'use_token', 'harbor_sell', 'unstore', 't1_discard', 'pay_venom']);
+export function openAnimal() {
+  const acts = stepActs(), first = acts.find(bonusAnimal);
+  if (!first) return null;
+  if (S.pickOpen !== null && S.pickOpen !== undefined) return bonusAnimalActs(S.pickOpen).length ? S.pickOpen : null;
+  return acts.every((a) => FREE_KINDS.has(a.kind) || (bonusAnimal(a) && a.args.index === first.args.index)) ? first.args.index : null;
+}
+export const closedAnimal = (a) => bonusAnimal(a) && a.args.index !== openAnimal();
+export const forkActs = (pred) => stepActs().filter((a) => !closedAnimal(a)).filter(pred || (() => true));          // (a finished step of the fork / sandbox has none: `pastStep`)
 // a control of the bar plays the legal action it stands for (with several: a row of buttons for them appears)
 export function bindActs(node, acts) {
   if (!FORK || !acts.length) return node;
@@ -492,7 +505,7 @@ function blockKey(i, last) {
   return 'T' + st.turn + ':' + st.active_player + ':' + st.round;          // (the round too: a break's steps already carry the next player's turn and only the round tells them from that turn, which starts after it)
 }
 export function openTurnStart() {                                          // the first step of the open block (it ends on the newest step), -1 when nothing is open
-  if (!FORK || PLAY || !S.replay) return -1;
+  if (!FORK || PLAY || SANDBOX || !S.replay) return -1;                                  // (the sandbox: every step can be looked at, also those of the open turn, where most of its changes are made; owner 2026-12-24)
   const steps = S.replay.steps, L = steps.length - 1, st = L >= 0 && steps[L].state;
   if (!st || !['turn', 'final_turns', 'break', 'setup'].includes(st.phase)) return -1;          // (the game is over: everything is finished)
   if (turnEnds(L)) return -1;                                                            // (the turn was just confirmed: the next one has no step yet)
@@ -519,7 +532,7 @@ function doneBar(bar) {
 // the step that puts the action card back on slot 1 ends the turn: the state already passes it on to the other player
 export function turnEnds(i) {
   const steps = S.replay.steps, st = steps[i].state, before = i > 0 ? steps[i - 1].state : null;
-  return !!before && st.turn > before.turn && st.active_player !== before.active_player && (before.phase === 'turn' || before.phase === 'final_turns');
+  return !!before && st.turn > before.turn && (SANDBOX || st.active_player !== before.active_player) && (before.phase === 'turn' || before.phase === 'final_turns');
 }
 // Draws the bar of the frame `kind` (frames.js) into `bar`: 'text' (replay: the step text is on show, no bar), 'draft' (the action card draft), 'gate' (live play: the step that ends a turn, drawn like a decision), 'decision' (what the
 // engine says is pending after the step) or 'both' (fork / sandbox, and the action card draft: the bar is shown with the step text). Other bars than the #actionbar
@@ -1065,6 +1078,7 @@ const EFFECT_TEXT = {
   waza: 'WAZA', reposition: 'Reposition', pouch: 'Pouch a card', search_discard: 'Search the discard pile', upgrade: 'Upgrade', threshold2: 'Upgrade or worker',
   threshold_bonus: 'Conservation bonus', endgame_discard: 'Discard an endgame card', adapt: 'Adapt', break_discard: 'Discard to the hand limit', take_tile: 'Take a tile',
   move_in: 'Move in', archaeologist: 'Archaeologist', species_bonus: 'Species bonus', income_appeal: 'Income', project_bonus: 'Project bonus', tutor: 'Search for a card', search_sponsor: 'Find a Sponsor', reef: 'Reef', ability: 'Animal ability',
+  bonus_animal: 'Play an animal',
 };
 // The pictures of the placement bonuses that do not fit a button as the bare icon (the pentagon is NOT drawn: owner 2026-12-06): Adapt (the approved Adapt 1 artwork, as inside the pentagon of
 // the zoo map), Scavenging (the card with the amount small and white on its black part, as the map draws it: board.js) and the Wave (a wide banner: a square-ish crop of it, `WAVE_LOOK`).
@@ -1138,7 +1152,7 @@ function animalIcon(e) {
 }
 // A sponsor's trigger shows the SPONSOR that causes it (owner 2026-12-10): the icon of the effect and the card's name, grey. Gains keep their amount icon (see the `gain` branch).
 // Sunbathing, Pouch, Clever, Mark, Hunter, Perception, Scuba Dive, Marketing use the icons of the animal abilities; the Marine Research Expedition's "send a person away" uses the person sponsor card.
-const SPONSOR_ICON = { sell: 'r7c12', pouch: 'r7c11', slot1: 'r6c6', mark: 'r3c3', marketing: 'r7c6' };
+const SPONSOR_ICON = { sell: 'r7c12', pouch: 'r7c11', slot1: 'r6c6', mark: 'r3c3', marketing: 'r7c6', search_sponsor: 'r4c13' };          // (search_sponsor: Promotion Team's person search, the magnifier of map 14)
 function sponsorIcon(e) {
   let id = SPONSOR_ICON[e.kind];
   if (e.kind === 'reveal') id = (ANIMAL_REVEAL_ICON.find(([re]) => re.test(String(e.name || ''))) || [])[1];
@@ -1170,7 +1184,7 @@ export function isAutoBonus(e, o) {
 // An effect that can do nothing now (owner 2026-12-10, a general rule: Sunbathing / Pouch / Glide with an empty hand, a Trade with no trade possible, Cut Down with no empty
 // enclosure, Okapi Stable with no sponsor to play, a building with no place ...): the engine offers only its skip. No button and no Pass while other effects wait (a snap or a draw may
 // still make it possible); once only such effects are left they are passed by themselves (`deadSkip`, played by `tickAuto` like an automatic bonus).
-const actsOn = (e) => forkActs((a) => (a.kind === 'choose_effect' && a.args.index === e.index)
+const actsOn = (e) => (e.kind === 'bonus_animal' && bonusAnimalActs(e.index).length > 0) || forkActs((a) => (a.kind === 'choose_effect' && a.args.index === e.index)
   || (e.kind === 'build' && a.kind === 'place_building' && (e.types || [e.type]).includes(a.args.type))
   || (e.kind === 'take' && a.kind === 'take_cards')).length > 0;
 // A sponsor's building with no legal place (Expert on the Americas' kiosk on a full map, owner 2026-12-11) is the exception: its grey button stays in the bar, greyed out and
@@ -1195,6 +1209,11 @@ async function drawAllBonusCards() {
   S.incomeAllRun = true; holdAuto = true;
   const run = Math.random(), mark = (from) => { for (let i = from; i < S.replay.steps.length; i++) S.replay.steps[i].allGroup = run; };
   try {
+    if (SANDBOX) {                                                                   // (the sandbox: the cards of all takes are chosen in one window)
+      const t = (S.replay.steps[S.step].options || {}).take, n = t ? t.of - (t.nth || 1) + 1 : 0;
+      S.drawPlan = n > 0 ? await (await import('./sandbox-pick.js')).pickDraw(Array(n).fill({ kind: 'draw' }), S.replay.steps[S.step].engine_state) : null;
+      if (!S.drawPlan) return;
+    }
     for (let guard = 0; guard < 10; guard++) {
       const o = S.replay.steps[S.step].options, t = o && o.take;
       if (S.step !== S.replay.steps.length - 1 || !t || !(t.of > 1) || t.is_snap) break;
@@ -1202,14 +1221,13 @@ async function drawAllBonusCards() {
       if (!a) break;
       const n = S.replay.steps.length;
       await playFork(a);
-      if (!PLAY && S.replay.steps.length <= n) break;                              // (the warning was declined: nothing was played)
-      await waitFor(() => S.replay.steps.length > n && !S.forkBusy, 20000);
+      await moveCame(n);
       if (S.replay.steps.length <= n) break;
       mark(n);
       S.irrRun = true;                                                             // (the warning "Impossible to undo" is asked once, for the first card: fork.js / play.js)
       if ((t.nth || 1) >= t.of) break;
     }
-  } finally { S.incomeAllRun = false; S.irrRun = false; holdAuto = false; autoplayOff(); saveFork(); render(); }
+  } finally { S.drawPlan = null; S.incomeAllRun = false; S.irrRun = false; holdAuto = false; autoplayOff(); saveFork(); render(); }
 }
 export async function passAllOptional() {
   if (S.incomeAllRun || S.forkBusy) return;
@@ -1224,7 +1242,7 @@ export async function passAllOptional() {
       if (!a) break;
       const n = S.replay.steps.length;
       await playFork(a);
-      await waitFor(() => S.replay.steps.length > n && !S.forkBusy, 20000);
+      await moveCame(n);
       if (S.replay.steps.length <= n) break;
       mark(n);
     }
@@ -1379,7 +1397,7 @@ let rewinding = false;
 async function heldRewind(a) {                                                // one undo_last / restart_turn; true when its position has arrived (live play: the view may come a moment later)
   const n = S.replay.steps.length;
   await playFork(a);
-  if (S.replay.steps.length <= n) await waitFor(() => S.replay.steps.length > n && !S.forkBusy, PLAY ? 8000 : 0);
+  if (S.replay.steps.length <= n) await moveCame(n, PLAY ? 8000 : 0);
   return S.replay.steps.length > n;
 }
 // Undo: one engine move each, so the moves of a run (a click on "All", a move played by itself with the move before it) are taken back one after the other; the bar stays busy meanwhile
@@ -1441,6 +1459,12 @@ function moneyIncomes(o) {
   return (o.effects || []).filter((e) => ((MONEY_INCOMES.has(e.kind) && e.income && e.income.res === 'money') || (e.kind === 'gain' && e.res === 'money')) && incomeAct(e));
 }
 const moneyOf = (e) => (e.income ? e.income.n : e.n || 0);
+// After `playFork`: waits for the step it makes (live play: it can come with the push a moment later). A move that was not played (a warning answered with Cancel, an error:
+// `S.notPlayed`, fork.js / play.js) makes none: no wait, and nothing plays by itself on this step, else the declined move would come back at once.
+async function moveCame(n, ms = 20000) {
+  await waitFor(() => S.notPlayed || (S.replay.steps.length > n && !S.forkBusy), ms);
+  if (S.notPlayed && S.replay.steps.length <= n) S.autoHold = S.step;
+}
 const waitFor = (ok, ms) => new Promise((res) => { const t0 = performance.now(); const f = () => (ok() || performance.now() - t0 > ms ? res() : setTimeout(f, 60)); f(); });
 async function takeAllMoney(seat) {
   if (S.incomeAllRun || S.forkBusy) return;
@@ -1454,7 +1478,7 @@ async function takeAllMoney(seat) {
       if (!e) break;
       const n = S.replay.steps.length;
       await playFork(incomeAct(e));
-      await waitFor(() => S.replay.steps.length > n && !S.forkBusy, 20000);          // (live play: the step arrives with the push)
+      await moveCame(n);          // (live play: the step arrives with the push)
       if (S.replay.steps.length <= n) break;
       mark(n);
       autoplayOn();          // (from the first income on only the lines of the incomes show, one after the other; the break's bar comes back when all are taken)
@@ -1690,6 +1714,13 @@ function effectButton(e) {
     for (const a of take) S.forkClaimed.add(a);
     return b;
   }
+  if (e.kind === 'bonus_animal') {                                               // map T2's placement bonus: its icon and "Play an animal"; the click opens the choice in the hand (fork.js)
+    const ab = el('span', 'abtn deckbtn incbtn');
+    const ai = el('img', 'icon'); ai.decoding = 'sync'; ai.src = iconUrl(e.type); ai.alt = ''; ai.height = 28;
+    ab.append(ai, el('b', '', 'Play an animal'));
+    if (FORK && bonusAnimalActs(e.index).length) { ab.classList.add('choosable'); ab.onclick = () => { if (S.forkBusy) return; S.pickOpen = e.index; S.forkDockStep = -1; render(); }; }
+    return ab;
+  }
   if (e.kind === 'take' || e.kind === 'build') return null;                      // shown as the deck button / the pieces
   const showAct = FORK && ['adapt', 'search_discard', 'scavenge', 'assertion'].includes(e.kind) ? forkActs((a) => a.kind === 'choose_effect' && a.args.index === e.index && a.args.reveal)[0] : null;
   if (showAct) {                                                                 // (a game played in the page: the cards are shown by a move of their own, which cannot be taken back; the choice opens after it, reveal.js)
@@ -1873,7 +1904,8 @@ function effectButton(e) {
 // that effect's view opens by itself, as if its button had been clicked: no second button for the same bonus (owner 2026-12-06). An effect with one move (Wave, Gain a worker) is played.
 // `S.autoBack` remembers the step of the bonus list: Cancel in the opened view goes back there (`autoCancel`).
 const BONUS_EFFECT = { Clever: 'slot1', store: 'store', Digging: 'digging', 'digging-plain': 'digging', 'take-in-range-or-deck': 'take', Mark: 'mark', Multiplier: 'multiplier', 'extra-shift': 'extra_shift',
-  Fac: 'take_tile', 'Partner-Zoo': 'take_tile', adapt: 'adapt', Scavenging: 'scavenge', 'shark-attack': 'shark', wave: 'wave', reputation: 'gain', 'upgrade-card': 'upgrade', 'bonus-sponsor': 'marketing', Snapping: 'take' };          // (Snapping: a project's "1 snap" bonus)
+  Fac: 'take_tile', 'Partner-Zoo': 'take_tile', adapt: 'adapt', Scavenging: 'scavenge', 'shark-attack': 'shark', wave: 'wave', reputation: 'gain', 'upgrade-card': 'upgrade', 'bonus-sponsor': 'marketing', Snapping: 'take',
+  'play-animal-discount': 'bonus_animal', 'play-animal-appeal': 'bonus_animal', 'play-animal-ignore': 'bonus_animal' };          // (Snapping: a project's "1 snap" bonus)
 function autoOpenBonus(o, btnOf) {
   const ao = S.autoOpen;
   if (!ao || S.forkBusy) return;
@@ -2023,7 +2055,7 @@ export async function stepCancel(reopen = () => {}) {
   if (!a0 || !undoMoves()) return;
   const n = S.replay.steps.length;
   await undoLast(a0);
-  await waitFor(() => S.replay.steps.length > n && !S.forkBusy, 20000);          // (live play: the step arrives with the push)
+  await moveCame(n);          // (live play: the step arrives with the push)
   reopen();
 }
 // Cancel in a view that a placement bonus opened by itself: back to the list of the bonuses (the bonus is taken back: the fork's step, or the engine's undo in live play / the sandbox)

@@ -2,6 +2,7 @@
 from typing import Optional
 
 from ark_nova import data
+from ark_nova.engine import recorder
 
 # Search conditions: ("tag", "reptile") | ("sponsor", None) | ("person", None) | ("animal", None) | ("project", None)
 Condition = tuple[str, Optional[str]]
@@ -91,5 +92,6 @@ def search_deck(deck: list[str], cond: Condition) -> Optional[str]:
     """Remove and return the first card of `deck` (top first) that satisfies `cond`; everything else keeps its order."""
     for i, key in enumerate(deck):
         if matches(cond, key):
+            recorder.searched(deck, lambda k: matches(cond, k), key)
             return deck.pop(i)
     return None

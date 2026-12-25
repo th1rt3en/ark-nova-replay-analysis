@@ -82,4 +82,8 @@ body:not(.compact) .ark-card.zoo-card.sponsor-card[data-id="S270_MarineResearchE
 .ark-card.zoo-card.mw-only .ark-card-wrapper .ark-card-middle{position:relative}
 .ark-card.zoo-card.mw-only .ark-card-wrapper .ark-card-middle::before{content:"";position:absolute;left:15px;top:50%;width:16px;height:28px;transform:translateY(-50%);background:url(/img/mw_seahorse.png) center/contain no-repeat;z-index:2;pointer-events:none}
 body.compact .ark-card.zoo-card.mw-only .ark-card-wrapper .ark-card-middle::before{display:none}
-
+/* the promo cards Capybara and Promotion Team: a pale eight-pointed star at the left of the name stripe, like the printed cards (img/promo_star.svg, drawn after them; on the large card only, like the seahorse) */
+.ark-card.zoo-card.promo-only .ark-card-wrapper .ark-card-middle{position:relative}
+.ark-card.zoo-card.promo-only .ark-card-wrapper .ark-card-middle::before{content:"";position:absolute;left:12px;top:50%;width:24px;height:24px;transform:translateY(-50%);background:url(/img/promo_star.svg) center/contain no-repeat;z-index:2;pointer-events:none}
+.ark-card.zoo-card.promo-only .ark-card-exp{display:none}
+body.compact .ark-card.zoo-card.promo-only .ark-card-wrapper .ark-card-middle::before{display:none}

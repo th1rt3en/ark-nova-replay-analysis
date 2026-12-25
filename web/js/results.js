@@ -15,6 +15,9 @@ const NS = 'http://www.w3.org/2000/svg';
 const sv = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const lastStep = () => S.replay.steps.length - 1;
 const finalState = () => S.replay.steps[lastStep()].state;
+// The steps the graphs (points ..., Key events) are read off. A live game: `graph_steps`, the saved replay's steps (play.js `loadGraphSteps`) or, until they are there, the page's own without the
+// moves an Undo took back (live-history.js); the page's list has those moves too, and no boards from before it was opened. Everything else: the steps of the replay.
+const graphSteps = () => S.replay.graph_steps || S.replay.steps;
 
 // ---- when the results exist ---------------------------------------------------------------------------------------------------------------------------------------------
 // A game that ended normally has a final state with its result (phase 'over'). A conceded game has none: the log says who conceded (`playerConcedeGame`), so it is known once
@@ -236,6 +239,45 @@ export function loadStats() {
 // The graph categories (the rail in the graph view): [title, what is plotted per round]. 'score' is the score race; null = not drawn yet.
 const GRAPH_CATS = [['Key events', 'events'], ['Points', 'score'], ['Points per turn', 'score_turn'], ['Conservation', 'conservation'], ['Appeal', 'appeal'], ['Reputation', 'reputation'], ['Money', 'money'], ['X-tokens', 'x_tokens']];
 const metric = (p, key) => (key === 'cards' ? (Array.isArray(p.hand) ? p.hand.length : NaN) : p[key]);
+// The turns of the game: the lists the backend reads off BGA's log (`normal_turns`, `turn_start`, `break_markers`). A game the engine ran (live play and its replay, a fork) has no
+// log, so the same lists are read off its steps: `state.turn` counts the finished turns and `active_player` is the player of the running one; a break belongs to the player whose turn
+// it follows (who filled the break track). `ctx`: per step the turn or break it belongs to, for the steps without a `turn_context` (a fork's steps before the fork point have theirs).
+let turnsMemo = null;
+function turnLists() {
+  const R = S.replay, steps = graphSteps(), tail = steps[steps.length - 1];
+  if (Array.isArray(R.normal_turns)) return R;
+  if (turnsMemo && turnsMemo.steps === steps && turnsMemo.tail === tail && turnsMemo.n === steps.length) return turnsMemo;
+  const rows = [], marks = [], ctx = new Map(), count = [0, 0];
+  let cur = null, curTurn = null, before = null, start = null, inBreak = false, done = false, trigger = null;
+  for (const s of steps) {
+    const st = s.state, label = s.label || '';
+    if (!st || !st.players) continue;
+    const own = st.turn_context, now = st.players.map((p) => ({ score: p.score, appeal: p.appeal, conservation: p.conservation, reputation: p.reputation, money: p.money, x_tokens: p.x_tokens }));
+    if (/\(triggering break\)/.test(label)) trigger = R.players.findIndex((pl) => label.startsWith(pl.name + ' '));
+    if (/^End of game$/m.test(label)) done = true;                                      // (the final scoring, line by line)
+    const phase = own ? own.phase : done || st.phase === 'over' || st.phase === 'scoring' ? 'final' : st.phase === 'setup' ? 'setup'
+      : (st.current_action && st.current_action.type === 'break') || /^(Starting a new break|End of the break)/m.test(label) ? 'break' : 'turn';
+    if (phase === 'break' && !inBreak && cur) { marks.push({ turn: cur.number + .5, seat: trigger !== null && trigger >= 0 ? trigger : cur.seat }); trigger = null; }
+    inBreak = phase === 'break';
+    if (phase === 'turn') {
+      const seat = own ? own.seat : st.active_player;
+      const same = cur && cur.seat === seat && (own ? cur.number === own.number : curTurn === null || curTurn === st.turn);          // (the fork point goes on with the turn of the replay)
+      if (!same) {
+        count[seat] = own ? own.number : count[seat] ? count[seat] + 1 : Math.floor(st.turn / 2) + 1;
+        if (!start) start = before || now;
+        cur = { seat, number: count[seat], start: before || now }; rows.push(cur);
+      }
+      curTurn = own ? null : st.turn;
+      cur.players = now;
+    }
+    if (!own) ctx.set(st, { phase, number: phase === 'turn' ? cur.number : null, display: cur ? cur.number : 0 });
+    before = now;
+  }
+  turnsMemo = { steps, tail, n: steps.length, normal_turns: rows.length ? rows : undefined, turn_start: start, break_markers: marks, ctx };
+  return turnsMemo;
+}
+// the round of a step on the time axis: the turn's number, a break half a round after the turn it follows, null for the setup and the final scoring
+const roundOf = (st) => { const L = turnLists(), c = st.turn_context || (L.ctx && L.ctx.get(st)); return c ? (c.phase === 'turn' ? c.number : c.phase === 'break' ? c.display + .5 : null) : Math.ceil(st.turn / 2); };
 function niceTicks(lo, hi) {
   const span = Math.max(1, hi - lo), raw = span / 5, mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => x >= raw) || 10 * mag, out = [];
@@ -246,17 +288,17 @@ function race(key = 'score') {
   // Compare both players at the last actual normal-turn endpoint numbered n.
   // Earlier payloads retain the legacy completed-turn fallback. Final scoring
   // is a separate End column; Break income is outside normal-turn samples.
-  const structuredBreaks = Array.isArray(S.replay.break_markers);
-  const byRound = new Map(), breaks = structuredBreaks ? S.replay.break_markers.map((b) => ({ turn: b.turn, seat: b.seat })) : [];
-  const normal = S.replay.normal_turns;
+  const L = turnLists(), structuredBreaks = Array.isArray(L.break_markers);
+  const byRound = new Map(), breaks = structuredBreaks ? L.break_markers.map((b) => ({ turn: b.turn, seat: b.seat })) : [];
+  const normal = L.normal_turns;
   if (normal) {
-    if (S.replay.turn_start) byRound.set(0, S.replay.turn_start.map((p) => metric(p, key)));
+    if (L.turn_start) byRound.set(0, L.turn_start.map((p) => metric(p, key)));
     // Keep the paired-player axis: Turn n is the last normal-turn endpoint
     // numbered n, after both players have taken it when both exist.
     normal.forEach((t) => byRound.set(t.number, t.players.map((p) => metric(p, key))));
   }
   let trigger = null, last = null;
-  S.replay.steps.forEach((s) => {
+  graphSteps().forEach((s) => {
     const st = s.state;
     if (st && Number.isFinite(st.turn) && st.players && st.players.every((p) => Number.isFinite(metric(p, key)))) {
       if (!normal && st.phase !== 'over') byRound.set(Math.ceil(st.turn / 2), st.players.map((p) => metric(p, key)));
@@ -280,7 +322,7 @@ function racePerTurn() {
   const R = race('score'), turns = R.turns.slice(), scores = R.scores.map((v) => v.slice());
   if (turns[0] !== 0) { turns.unshift(0); scores.unshift([0, 0]); }
   const last = turns.length - (R.end ? 1 : 0), t = [], sc = [];
-  const nt = S.replay.normal_turns, has = (p, n) => !Array.isArray(nt) || nt.some((x) => x.seat === p && x.number === n);          // (a player without a turn n - the starting player's extra last turn - has no point there)
+  const nt = turnLists().normal_turns, has = (p, n) => !Array.isArray(nt) || nt.some((x) => x.seat === p && x.number === n);          // (a player without a turn n - the starting player's extra last turn - has no point there)
   // a player's points of turn n = its score at the end of its own turn n minus its score at that turn's start (`start` of the turn row), so points of a break (income,
   // bonuses) and of the other player's turn count for no turn: the sum can be below the final score (owner 2026-12-05); older payloads without `start` keep the difference
   const own = (p, n) => { if (!Array.isArray(nt)) return undefined; const r = nt.find((x) => x.seat === p && x.number === n); return r && r.start ? r.players[p].score - r.start[p].score : undefined; };
@@ -302,13 +344,12 @@ function keyEvents() {
   let prev = null;
   const cpAt = new Map(), pend = {};                                                                      // 5 / 8 conservation point bonuses by 'move_id:seat' (view.cp_bonuses), the gift waiting for its partner zoo / university
   (S.replay.cp_bonuses || []).forEach((c) => cpAt.set(c.move_id + ':' + c.seat, c));
-  S.replay.steps.forEach((s) => {
+  graphSteps().forEach((s) => {
     const st = s.state, label = s.label || '';
     if (!st || !Number.isFinite(st.turn) || !st.players) return;
-    const ctx = st.turn_context;
     // Effects in a normal turn belong to its owner, including temporary
     // opponent choices. Break choices remain neutral, between axis columns.
-    const round = ctx ? (ctx.phase === 'turn' ? ctx.number : ctx.phase === 'break' ? ctx.display + .5 : null) : Math.ceil(st.turn / 2);
+    const round = roundOf(st);
     if (round === null) { prev = st; return; }
     for (const m of label.matchAll(/^(.+?) upgrades (Animals|Association|Build|Cards|Sponsors)II\b/gm)) {
       const seat = seatOf(m[1].replace(/^.* · /, ''));
@@ -389,18 +430,18 @@ const KE_BONUS_NAME = { money: 'money', xtoken: 'X-token', reputation: 'reputati
 // (the backend lists every break once, `turn` = the round it follows + .5); without the list (an old cached replay) just "Break".
 const keWhen = (round) => {
   if (Number.isInteger(round)) return 'Turn ' + round;
-  const n = (S.replay.break_markers || []).findIndex((b) => b.turn === round);
+  const n = (turnLists().break_markers || []).findIndex((b) => b.turn === round);
   return n >= 0 ? 'Break ' + (n + 1) : 'Break';
 };
-const keRound = (st) => { const ctx = st.turn_context; return ctx ? (ctx.phase === 'turn' ? ctx.number : ctx.phase === 'break' ? ctx.display + .5 : null) : Math.ceil(st.turn / 2); };       // (the rule of keyEvents)
+const keRound = roundOf;
 // The three new types, from the steps: placement bonuses (lane 3), new enclosures (lane 4), icons gained (lane 5). The setup (the first state) gives none.
 function keMoreEvents() {
   const names = S.replay.players.map((p) => p.name), seatOf = (n) => names.indexOf(n), ev = [];
   const maps = S.replay.maps || [];
   const confOcc = new Set();                                                                                 // Conference On Australia (S269): "X increases the size of a size-N enclosure" = the new size-N+1 building; the moves of an OCCUPIED one are the ones with "X gains 2 appeal (Conference On Australia)" (their enlargements are not key events)
-  S.replay.steps.forEach((q) => { const m = /(?:^|· )([^·\n]+?) gains 2 appeal \(Conference On Australia\)/m.exec(q.label || ''); if (m) confOcc.add(q.move_id + ':' + seatOf(m[1])); });
+  graphSteps().forEach((q) => { const m = /(?:^|· )([^·\n]+?) gains 2 appeal \(Conference On Australia\)/m.exec(q.label || ''); if (m) confOcc.add(q.move_id + ':' + seatOf(m[1])); });
   let prev = null; const ever = [new Set(), new Set()], built = [new Set(), new Set()], kioskBonus = [0, 0];                 // (kioskBonus: free kiosks a covered placement bonus hex has granted and the next kiosk build of that seat takes)
-  S.replay.steps.forEach((s) => {
+  graphSteps().forEach((s) => {
     const st = s.state, label = s.label || '';
     if (!st || !Number.isFinite(st.turn) || !st.players) return;
     const round = keRound(st), first = !prev;
@@ -555,7 +596,7 @@ function keView(w, h) {
   // The turns in the order they were played: the second player's turn n half a column after the first player's (little_hook 6, Tsong Chen 6, little_hook 7 ...), so a break
   // always lies between the turns it came between: one the first player triggered (in the middle of turn n, before the second player's turn n) a quarter column after the
   // first player's turn n, one the second player triggered (after both turns n) three quarters. A break's own events (round n.5) stand on its line. Only here: the line graphs keep their columns.
-  const nt = S.replay.normal_turns, st0 = S.replay.steps[0] && S.replay.steps[0].state;
+  const nt = turnLists().normal_turns, st0 = graphSteps()[0] && graphSteps()[0].state;
   const first = nt && nt.length ? nt[0].seat : st0 && Number.isInteger(st0.active_player) ? st0.active_player : 0;
   const kb = (b) => (b.seat === first ? b.turn - .25 : b.seat === 1 - first ? b.turn + .25 : b.turn);
   const keX = (seat, r) => { if (Number.isInteger(r)) return r + (seat === 1 - first && r > 0 ? .5 : 0); const b = R.breaks.find((x) => x.turn === r); return b ? kb(b) : r; };
@@ -758,7 +799,7 @@ function raceSvg(R, w, h, big) {
   // The turns in the order they were played (as on Key events, keView): the second player's turn n half a column after the first player's, so a break always lies between the turns it
   // came between: one the first player triggered (in the middle of turn n) a quarter column after the first player's turn n, one the second player triggered three quarters. The Start and
   // End columns stay where they are; a turn a player never took (the first player's extra last turn) has no point for the other.
-  const last = R.turns.length - 1, nt = S.replay.normal_turns, st0 = S.replay.steps[0] && S.replay.steps[0].state;
+  const last = R.turns.length - 1, nt = turnLists().normal_turns, st0 = graphSteps()[0] && graphSteps()[0].state;
   const first = nt && nt.length ? nt[0].seat : st0 && Number.isInteger(st0.active_player) ? st0.active_player : 0, second = 1 - first;
   const has = (p, n) => !Array.isArray(nt) || nt.some((x) => x.seat === p && x.number === n);
   const isTurn = (k) => R.turns[k] > 0 && !(R.end && k === last);
@@ -856,7 +897,7 @@ function hourglassColor(k) {
   return m && Math.max(...[1, 2, 3].map((q) => parseInt(m[q], 16))) < 80 ? HG_GREY['000000'] : 'color-mix(in srgb, #' + raw + ' 70%, #fff)';
 }
 function endgamePoints() {
-  const fin = finalState(), nt = S.replay.normal_turns;
+  const fin = finalState(), nt = turnLists().normal_turns;
   if (fin.phase !== 'over' || !Array.isArray(nt) || !nt.length) return null;
   const last = nt[nt.length - 1].players, sc = fin.result && fin.result.scores ? fin.result.scores : fin.players.map((p) => p.score);       // (the same split as the End column of the graph: the score after the last normal turn)
   const d = sc.map((v, k) => v - (last[k] ? last[k].score : NaN));
@@ -951,6 +992,26 @@ function gsRow([label, a, b, pick]) {                                  // pick (
   row.append(val(0, a), el('div', 'gslab', label), val(1, b));
   return row;
 }
+// A scavenged game (live/scavenging.py): the original game under the categories, its score and turns with the way to its replay. The names stand in the order of the header.
+function scavengedBox() {
+  const x = S.replay.scavenge;
+  if (!x || !x.public || !x.outcome) return null;
+  const o = x.outcome, box = el('div', 'gsorig');
+  box.append(el('small', '', 'Original game'));
+  for (const i of seatOrder()) {
+    const row = el('span', 'gsor' + (o.winner === i ? ' w' : ''));
+    const score = o.scores && o.scores[i] != null ? String(o.scores[i]) : o.conceded === i ? 'conceded' : o.winner === i ? 'won' : '';
+    row.append(el('span', '', (x.public.players[i] || {}).name || ''), el('b', '', score));
+    box.append(row);
+  }
+  const a = el('a', '', 'Replay');
+  a.href = '/observation-tower?table=' + encodeURIComponent(x.public.table_id); a.target = '_blank'; a.rel = 'noopener';
+  const foot = el('span', 'gsof'), turns = o.turns ? Math.max(...o.turns) : 0;
+  foot.append(el('span', '', turns ? turns + ' turns' : ''), a);
+  box.append(foot);
+  return box;
+}
+
 export function resultsPanel(redraw = syncResults) {
   const O = outcome(), D = S.postStats && S.postStats.players ? S.postStats : null;
   const box = el('div', 'gs' + (S.gsGraph ? ' graph' : ''));
@@ -1015,6 +1076,7 @@ export function resultsPanel(redraw = syncResults) {
   if (D && missing) body.prepend(el('div', 'gsnote', 'The engine did not replay ' + missing + ' step' + (missing === 1 ? '' : 's') + ' of the game before the fork point: what happened in ' + (missing === 1 ? 'it' : 'them') + ' is missing from these numbers.'));
   if (!D && !S.gsGraph) body.append(el('div', 'gswait', S.postStats && S.postStats.error ? 'The statistics could not be counted: the log of this table could not be read.' : 'Counting the statistics…'));
   rail.append(ul);
+  const orig = scavengedBox(); if (orig) rail.append(orig);
   const graph = el('div', 'gsgraph'); const gcat = GRAPH_CATS[S.gsCat || 0]; graph.append(gcat[1] ? graphFor(gcat[1], 1180, 760) : el('div', 'gsempty', gcat[0] + ': nothing to show here yet.'));
   let act = -1;
   const spy = () => {
@@ -1047,7 +1109,7 @@ function resultsSwitch() {
   text.append(stopped ? 'Fork stopped · ' : 'Game over · ');
   if (O.winner === null) text.append('tie ');
   else { const nm = el('span', 'rsswinner', O.names[O.winner]); nm.style.color = seatColor(O.winner); text.append(nm, stopped ? ' leads ' : ' wins '); }       // (the winner's name in the seat colour)
-  text.append(stopped ? hi + ' to ' + lo : hi + '-' + lo);
+  text.append(stopped || hi < 0 || lo < 0 ? hi + ' to ' + lo : hi + '-' + lo);          // (negative points: "-13 to -14", never "-13--14")
   const w = el('div', 'rsswitchrow'); w.append(b, text);
   return w;
 }

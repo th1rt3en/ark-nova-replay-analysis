@@ -13,6 +13,14 @@ export function playedCards(before, after) {
     })));
   });
 }
+// The animals that went into the Rescued zone of map 10 (`p.rescued`): tucked behind the map, not played. From the hand or from the display.
+export function rescuedCards(before, after) {
+  return (after.players || []).flatMap((b, seat) => {
+    const a = (before.players || [])[seat];
+    if (!a) return [];
+    return difference(b.rescued || [], a.rescued || []).map((key) => ({ seat, key, source: (before.display || []).includes(key) && !(after.display || []).includes(key) ? 'display' : 'hand' }));
+  });
+}
 // The played cards that left a player's zones (animals / sponsors) between two states: released, sent away by an expedition ...
 export function playedRemoved(before, after) {
   return after.players.flatMap((b, seat) => {
@@ -71,9 +79,18 @@ export function buildingGrowths(before, after) {
   return out;
 }
 // The display: cards that left it through a wave / a natural discard (they land in the discard pile, a take by a player does not) and cards that were put in (replenished).
-export function displayChanges(before, after) {
+// A live game never sends the discard pile (live/projection.py: nobody may look through it; `viewer` is only in those views, the casters' too), so a discard is told from what the viewer
+// sees: a card that left the display or a known hand and lies nowhere else on the table was discarded. `toPlayer(key)`: the log line gives the card to a player (into a hidden hand). A card with a Mark cube never goes to the
+// pile: it goes to the owner of the mark, or to who takes it (engine/marks.py). Undo and Restart discard nothing (`REWIND`), whatever goes back.
+const pileHidden = (st) => st.viewer !== undefined;
+const onTable = (st) => new Set([...(st.projects_in_play || []), ...(st.base_projects || []), ...(st.display || []),
+  ...(st.players || []).flatMap((p) => [p.hand, p.animals, p.sponsors, p.stored, p.pouched, p.rescued, p.released, ...Object.values(p.under || {})].flatMap((list) => list || []))]);
+const vanished = (keys, after) => { const seen = onTable(after); return keys.filter((k) => k && k !== '?' && !seen.has(k)); };
+export const REWIND = /\b(?:took back the last step|restarted the turn)\b/i;
+const isMarked = (st, key) => (st.players || []).some((p) => (p.tokens || []).some((t) => String(t.location || '').startsWith(key + '_')));
+export function displayChanges(before, after, toPlayer = () => false) {
   const was = (before.display || []).filter(Boolean), now = (after.display || []).filter(Boolean);
-  const dumped = difference(after.main_discard || [], before.main_discard || []);
+  const dumped = pileHidden(after) ? vanished(difference(was, now), after).filter((k) => !isMarked(before, k) && !toPlayer(k)) : difference(after.main_discard || [], before.main_discard || []);
   return { leaving: difference(was, now).filter((k) => dumped.includes(k)), added: difference(now, was), taken: difference(was, now).filter((k) => !dumped.includes(k)) };
 }
 // The names of the cards a targeted draw of `name` found (the log names them; empty when only a count is given): "X draws A, B for ..." -> ['A', 'B'].
@@ -89,13 +106,16 @@ export function targetedNames(text, name = '') {
 }
 // Pilfering: one line "A gives B <card> from the Pilfering effect" (both hands change in the step), or, in older data, two lines per card: "X gives <card> from the Pilfering effect" (the giver's hand shrinks) and "Y gets <card> from the Pilfering effect" (the receiver's grows); the
 // "X gives 1 card to Y from Pilfering effect" summary changes nothing and the money lines ("gives 5 money to Y for Pilfering effect") are not cards. Two players: the other seat is the partner.
-export function parsePilfer(text, names = []) {
+// A live game (live/bgalog.py) says "X gave <card / 1 card> for the Pilfering effect", "You gave <card> ..." (`me` = the seat that reads it) and "You get <card> from X for the Pilfer effect"; the 5 money is no card.
+export function parsePilfer(text, names = [], me = null) {
   const seats = {};                                                // "from>to" -> cards, the larger of what the giving and the getting lines say
   const add = (from, to, side) => { const k = from + '>' + to; (seats[k] ||= { from, to, give: 0, get: 0 })[side]++; };
   for (const line of String(text || '').split(/ · |\n/)) {
     const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), l = line.trim();
     const whole = names.length === 2 && names.findIndex((nm, k) => new RegExp('^' + esc(nm) + ' gives ' + esc(names[1 - k]) + ' .+ from the Pilfering effect$', 'i').test(l));
     if (whole >= 0 && names.length === 2) { add(whole, 1 - whole, 'give'); add(whole, 1 - whole, 'get'); continue; }       // "A gives B <card> from the Pilfering effect": one step for both hands
+    const lg = /^(.+) gave (?!\d+ money\b).+ for the Pilfering effect/i.exec(l), lo = /^You get (?!\d+ money\b).+ from (.+) for the Pilfer effect/i.exec(l);
+    if ((lg || lo) && names.length === 2) { const from = lg && lg[1] === 'You' ? (me ?? -1) : names.indexOf((lg || lo)[1]); if (from >= 0) { add(from, 1 - from, 'give'); add(from, 1 - from, 'get'); } continue; }
     const m = /^(.+?) (gives|gets) (.+?) from the Pilfering effect/i.exec(l);
     if (!m) continue;
     const seat = names.indexOf(m[1]);
@@ -107,7 +127,7 @@ export function parsePilfer(text, names = []) {
 // Targeted draws (the card is picked out of the deck, not drawn off the top): the University and the Monkey Gang effect, the species Management Plans, the sponsor from the deck by map 8 / 8a,
 // the person sponsor for a worker on map 14 (not the one at the start of the game: "Map 14 effect") and the animal of Waza Special Assignment. The lines are the step's log lines.
 const TARGETED = [/<SEARCH-[A-Z]+>/, /\bfor monkey gang effect/i, /\bdraws (?:\d+ )?<(?:BIRD|HERBIVORE|PREDATOR|PRIMATE|REPTILE|SEAANIMAL)> card/, / with <(?:BIRD|HERBIVORE|PREDATOR|PRIMATE|REPTILE|SEAANIMAL)> \(/,
-  /\((?:1st|2nd|last) worker bonus\)/, /\(Map 14 effect\)/, /\(Map 8 effect\)/, /\(Waza Special Assign\w+ effect\)/i];
+  /\((?:1st|2nd|last) worker bonus\)/, /\(Map 14 effect\)/, /\((?:Map 8|Promotion Team) effect\)/, /\(Waza Special Assign\w+ effect\)/i];
 export function targetedCount(text, name = '') {
   let n = 0;
   for (const line of String(text || '').split(/ · |\n/)) {
@@ -133,7 +153,8 @@ export function movementPlan(before, after, seat, text = '', pilfer = []) {
     if (picked > 0) { picked = 0; return { key, kind: 'targeted', ...(species ? { species: badges[species] } : {}) }; }
     return { key, kind: 'deck' };
   });
-  const discarded = difference(after.main_discard || [], before.main_discard || []);
+  const lost = pileHidden(after) && !REWIND.test(text) ? vanished(difference(a.hand, b.hand), after) : [];                       // (`gave` of them went to the other player: Pilfering)
+  const discarded = pileHidden(after) ? lost.slice(0, Math.max(0, lost.length - gave)) : difference(after.main_discard || [], before.main_discard || []);
   const departures = difference(a.hand, b.hand).filter((k) => k !== '?').flatMap((key) => {
     // Playing, storing, giving or stealing a card is not a discard.
     const source = Object.keys(b.under || {}).find((src) => difference(b.under[src], a.under?.[src] || []).includes(key));
@@ -171,20 +192,21 @@ export function otherPlan(before, after, seat, pilfer = [], text = '', name = ''
   const o = 1 - seat, a = before.players[o], b = after.players[o];
   if (!a || !b) return { display: [], deck: 0, targeted: 0, discard: 0, sun: 0, glide: 0, pouch: 0, projects: [], egDeck: 0, egDiscard: 0 };
   const got = pilfer.filter((p) => p.to === o).reduce((n, p) => n + p.get, 0), gave = pilfer.filter((p) => p.from === o).reduce((n, p) => n + p.give, 0);
-  const net = b.hand.length - a.hand.length - got + gave;                 // what is left once the pilfered cards are explained
+  const saved = rescuedCards(before, after).filter((p) => p.seat === o);                  // (map 10: an animal rescued from the hand has a flight of its own, card-motion.js `runTucks`; the card drawn for it still counts)
+  const net = b.hand.length - a.hand.length - got + gave + saved.filter((p) => p.source === 'hand').length;                 // what is left once the pilfered cards are explained
   // a conservation project played: from the display (public card) or, when the hand shrank, from the hidden hand
   const live = (st) => (st.projects_in_play || []).filter(Boolean);
   const fresh = difference(live(after), live(before));
   let spare = Math.max(0, a.hand.length - b.hand.length + got - gave);
   const projects = fresh.flatMap((key) => (before.display || []).includes(key) && !(after.display || []).includes(key) ? [{ key, source: 'display' }] : spare > 0 ? (spare--, [{ key, source: 'hand' }]) : []);
-  const newlyPlayed = new Set([...fresh, ...difference(b.animals || [], a.animals || []), ...difference(b.sponsors || [], a.sponsors || [])]);
+  const newlyPlayed = new Set([...fresh, ...saved.map((p) => p.key), ...difference(b.animals || [], a.animals || []), ...difference(b.sponsors || [], a.sponsors || [])]);
   const display = net > 0 ? difference((before.display || []).filter(Boolean), (after.display || []).filter(Boolean)).filter((k) => !newlyPlayed.has(k)).slice(0, net) : [];
   const played = playedCards(before, after).filter((p) => p.seat === o && p.source === 'hand').length;
   const out = Math.max(0, (net < 0 ? -net : 0) - projects.filter((q) => q.source === 'hand').length - played);
   const under = (p) => Object.values(p.under || {}).flat();
   const pouch = Math.min(out, difference(under(b), under(a)).length + difference(b.pouched || [], a.pouched || []).length);
   const pouchSource = Object.keys(b.under || {}).find((k) => difference(b.under[k] || [], (a.under || {})[k] || []).length) || null;          // (the card the cards went under; null: the map's pouch)
-  const discarded = difference(after.main_discard || [], before.main_discard || []).length;
+  const discarded = pileHidden(after) ? REWIND.test(text) ? 0 : Math.max(0, out - pouch - Math.max(0, (b.stored || []).length - (a.stored || []).length)) : difference(after.main_discard || [], before.main_discard || []).length;          // (stored on map 11: not a discard)
   const k = discardKinds(text, name), sun = Math.min(k.sun, out - pouch, discarded), glide = Math.min(k.glide, out - pouch - sun, discarded - sun);
   const discard = Math.max(0, Math.min(out - pouch - sun - glide, discarded - sun - glide));
   const fromDeck = net > 0 ? net - display.length : 0, targeted = Math.min(1, fromDeck, targetedCount(text, name));

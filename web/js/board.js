@@ -5,7 +5,7 @@ import { cardName, zoneNew } from './cards.js';
 import { adaptIcon, binderSvg, fitImageAttrs, marketingAttrs } from './bonusart.js';
 import { hdPentagonSvg } from './ctrack.js';
 import { pentagon } from './handshake.js';
-import { FIT_DY, FIT_H, HD_VERSION, ICON_IDS, SHOW_VALUE, iconUrl, moneyOne, moneyTile, moneyTwo, pieceUrl } from './icons.js';
+import { FIT_DY, FIT_H, HD_VERSION, ICON_IDS, SHOW_VALUE, hdUrl, iconUrl, moneyOne, moneyTile, moneyTwo, pieceUrl } from './icons.js';
 import { seatRawColor, svg } from './util.js';
 import { encUrl, mapImageUrl } from './winter.js';
 import { render, renderZoos } from './main.js';
@@ -15,6 +15,7 @@ import { animalSelection, bpickInfo } from './action-bar.js';
 const toAxial = (x, y) => [x, (y - x - 1) / 2];
 const fromAxial = (q, r) => [q, 2 * r + q + 1];
 const rotateAxial = (a, k) => { let [q, r] = a; for (let i = 0; i < ((k % 6) + 6) % 6; i++) [q, r] = [-r, q + r]; return [q, r]; };
+export const onMapCells = (shape, x, y, k) => { const [q0, r0] = toAxial(x, y); return shape.map((o) => { const [dq, dr] = rotateAxial(o, k); return fromAxial(q0 + dq, r0 + dr); }); };          // (the hexes a shape covers there)
 export const placementCells = (type, x, y, k) => {
   const [q0, r0] = toAxial(x, y);
   return (S.replay.shapes[type] || []).map((o) => { const [dq, dr] = rotateAxial(o, k); return fromAxial(q0 + dq, r0 + dr); });
@@ -24,7 +25,7 @@ const cellsKey = (cells) => cells.map((c) => c[0] + ',' + c[1]).sort().join(';')
 export function legalPlacement(p) {
   if (p.x === null) return null;
   const want = cellsKey(placementCells(p.type, p.x, p.y, p.rot));
-  for (const a of S.replay.steps[S.step].actions || []) {
+  for (const a of p.sb ? p.sb.acts : S.replay.steps[S.step].actions || []) {          // (`sb`: a building the sandbox puts on the map with its "+", sandbox-edit.js `newBuilding`)
     if (a.kind !== 'place_building' || a.player !== p.seat || a.args.type !== p.type || !!a.args.extra !== !!p.extra || !!a.args.move !== !!p.move) continue;
     if (cellsKey(placementCells(p.type, a.args.x, a.args.y, a.args.rotation)) === want) return a;
   }
@@ -40,6 +41,19 @@ const GLYPH = { '\u2713': 'M-14.5 0L-4.5 10L14.5-10', '\u2715': 'M-11-11L11 11M1
 const ENC_GAP = 3, ENC_BORDER = 8, ENC_BORDER_COLOUR = '#A68731';
 const SPRITE_SCALE = (MAP.dx / 1.5) / 136;      // the building sprites are drawn with hexes of circumradius 136 px
 const cellCentre = (x, y) => [MAP.x0 + x * MAP.dx, MAP.y0 + y * MAP.dy];
+// the sandbox: a building that was picked up is not on the map until it is placed again (sandbox-edit.js `pickUp`), and while it is dragged the hex it was picked up at stays under the pointer, also when it is turned
+const isHeld = (b) => !!(S.placement && S.placement.sb && S.placement.sb.id !== undefined && S.placement.sb.id === b.id);
+export function grabAnchor(g, x, y, rot) {
+  if (!g) return [x, y];
+  const [q, r] = toAxial(x, y), [hq, hr] = toAxial(...g.hex), [aq, ar] = toAxial(g.x, g.y), [dq, dr] = rotateAxial([aq - hq, ar - hr], rot - g.rot);
+  return fromAxial(q + dq, r + dr);
+}
+export function hexAt(board, clientX, clientY) {          // the hex of a zoo map under a point of the window
+  const r = board.getBoundingClientRect(), px = (clientX - r.left) / r.width * 1122, py = (clientY - r.top) / r.height * 976;
+  let best = null, d = 1e9;
+  for (let x = 0; x < 9; x++) for (let y = (x + 1) % 2; y < 14; y += 2) { const [cx, cy] = cellCentre(x, y), m = Math.hypot(px - cx, py - cy); if (m < d) { d = m; best = [x, y]; } }
+  return best;
+}
 
 // No animal is tied to an enclosure (owner, 2026-11-25): a standard enclosure is occupied or empty, a special one holds a number of cubes.
 // (`animal` / `animals` / per-card `cubes`: a view saved before 2026-11-25)
@@ -63,7 +77,7 @@ export function zooBoard(map, player, seat) {
     s.append(svg('image', { href: '/map_editor/hex_' + h.terrain + '.png', x: hx - 78, y: hy - 67.5, width: 156, height: 135 }));
   }
   const covered = new Set();
-  for (const b of player.buildings) for (const c of b.cells) covered.add(c[0] + ',' + c[1]);
+  for (const b of player.buildings) if (!isHeld(b)) for (const c of b.cells) covered.add(c[0] + ',' + c[1]);
 
   // printed bonuses and upgrade flags that no building covers
   // The bonuses, upgrade flags and H hexes that a building covers are drawn too, in a hidden group of their own (`cov-bonus`, one per cell, under the buildings): card-motion.js shows them
@@ -103,6 +117,9 @@ export function zooBoard(map, player, seat) {
     const bn = pb.bonus || {};
     const icon = ICON_IDS['bonus:' + bn.type];
     if (bn.type === 'Digging') { iconBox(icon, cx, cy, 80); continue; }       // r9c13 already has its own background
+    if (/^play-animal-/.test(bn.type)) {                                                                    // map T2: the whole tile (pentagon, animal card and what the bonus gives)
+      put('image', { href: hdUrl('tile-' + bn.type + '.svg'), x: cx - 40.7, y: cy - 40, width: 81.4, height: 80 }); continue;
+    }
     if (bn.type === 'extra-shift' || (bn.type === 'Worker' && map.id === '11')) {                       // Extra Shift (map 11's hex, custom maps; "Worker" on map 11 is the old name of it): a worker comes back (13 of 13 in the logs), the whole tile of the icon sheet
       s.append(hdPentagonSvg('bonus-extra-shift', 80, cx, cy)); continue;          // (the pentagon of the track's Extra Shift bonus, HD, ctrack.js)
     }
@@ -134,7 +151,8 @@ export function zooBoard(map, player, seat) {
     if (sh.kind !== 'hollywood_h') continue;
     into = homeOf(sh.x, sh.y);
     const [cx, cy] = cellCentre(sh.x, sh.y);
-    put('image', { href: '/icons_256/bonus/hollywood_h.webp?v=' + HD_VERSION, x: cx - 34, y: cy - 46, width: 69, height: 82, class: 'hollywood-h' });
+    if (S.winterTheme) put('image', { href: '/icons_256/winter/hollywood_h.webp?v=' + HD_VERSION + 'w', x: cx - 56.5, y: cy - 56.5, width: 113, height: 113, class: 'hollywood-h' });          // (the Winter theme: BGA's lit sign with its glow, scripts/build_winter_hollywood_h.py)
+    else put('image', { href: '/icons_256/bonus/hollywood_h.webp?v=' + HD_VERSION, x: cx - 34, y: cy - 46, width: 69, height: 82, class: 'hollywood-h' });
   }
   into = board;
   for (const sh of flags) {            // the Build II badges, over the bonuses
@@ -284,6 +302,7 @@ export function zooBoard(map, player, seat) {
   S.curZoneData[zone] = Object.fromEntries(player.buildings.map((b) => [keyOf(b), b]));
   const aSel = animalSelection(), encPicks = [];                              // (the click targets of the enclosures go on top of every building, else the sprite of a later building covers them)
   for (const b of player.buildings) {
+    if (isHeld(b)) continue;
     s.append(drawBuilding(b, z.isNew(keyOf(b)) ? 'tok-new' : ''));
     if (aSel && aSel.seat === seat && aSel.acts.some((a) => a.args.x === b.x && a.args.y === b.y)) {          // an enclosure the selected animal can go to: black border, click it (blue), then confirm
       const on = S.animalEnc && S.animalEnc.card === aSel.card && S.animalEnc.x === b.x && S.animalEnc.y === b.y;
@@ -401,7 +420,7 @@ export function zooBoard(map, player, seat) {
       const d = r * Math.SQRT1_2;
       button(ax - r, ay, '\u21B6', 'rot', () => { P.rot = (P.rot + 5) % 6; renderZoos(); });
       button(ax + r, ay, '\u21B7', 'rot', () => { P.rot = (P.rot + 1) % 6; renderZoos(); });
-      button(ax + d, ay + d, '\u2713', 'okbtn' + (live && legal ? '' : ' off'), live && legal ? () => playFork(legalPlacement(P)) : null);
+      button(ax + d, ay + d, '\u2713', 'okbtn' + (live && legal ? '' : ' off'), live && legal ? () => (P.sb ? P.sb.place(legalPlacement(P)) : playFork(legalPlacement(P))) : null);
       if (live) button(ax - d, ay + d, '\u2715', 'cancelbtn', () => { P.x = null; P.y = null; renderZoos(); });          // (only the pre-placement: the building follows the cursor again; the bar's Cancel drops the piece)
       return g;
     };
@@ -409,11 +428,12 @@ export function zooBoard(map, player, seat) {
     for (const h of map.hexes || []) {
       const poly = svg('polygon', { points: hexPoints(h.x, h.y), class: 'pickhex' });
       poly.addEventListener('click', () => { P.x = h.x; P.y = h.y; renderZoos(); });          // (pre-placed here, or moved here: legal or not)
-      poly.addEventListener('mouseenter', () => { if (P.x === null) hover.replaceChildren(widget(h.x, h.y, false)); });
-      poly.addEventListener('mouseleave', () => hover.replaceChildren());
+      poly.addEventListener('mouseenter', () => { if (P.x !== null) return; if (P.sb) P.sb.over = [h.x, h.y]; hover.replaceChildren(widget(...grabAnchor(P.sb && P.sb.grab, h.x, h.y, P.rot), false)); });
+      poly.addEventListener('mouseleave', () => { if (P.sb) P.sb.over = null; hover.replaceChildren(); });
       s.append(poly);
     }
     s.append(hover);
+    if (P.x === null && P.sb && P.sb.over) hover.replaceChildren(widget(...grabAnchor(P.sb.grab, ...P.sb.over, P.rot), false));          // (turned while it is dragged)
     if (P.x !== null) {
       s.append(widget(P.x, P.y, true));
       s.addEventListener('contextmenu', (e) => { e.preventDefault(); P.x = null; P.y = null; renderZoos(); });          // (a right click takes the pre-placement back, like the ✕)

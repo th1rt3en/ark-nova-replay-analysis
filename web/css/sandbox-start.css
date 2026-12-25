@@ -1,0 +1,46 @@
+/* The start page of the Reconstruction (web/reconstruction.html, js/sandbox-start.js; owner 2026-12-22): the page of the Adventure Playground (css/playground.css, loaded before this file)
+   in the sandbox's dark ochre, with one panel in the middle: two expansion cards and a row of setting tiles. */
+html:has(body.sandboxstart) { background: #3d2a08; }
+body.sandboxstart {
+  --band: #392707; --gold: #f0c765;
+  --scene-hill: #1c120445; --scene-dark: #1f1405;                      /* (the landscape in the tiles) */
+  background: radial-gradient(ellipse at 63% 8%, #96691a, #674810 56%, #3d2a08);
+}
+body.sandboxstart::before { background: repeating-conic-gradient(from 25deg at 78% -15%, #fff1c50b 0 7deg, transparent 7deg 17deg); }
+#startpage { display: contents; }
+
+.sandboxstart .pgbar { border-color: #cfa24a; box-shadow: 0 6px 19px #1e130466; }
+.sandboxstart .pgbar .back { display: grid; place-items: center; justify-self: start; width: 60px; height: 60px; padding: 6px; box-sizing: border-box; border-radius: 12px; }
+.sandboxstart .pgbar .back:hover svg { filter: brightness(1.1); }
+
+.sandboxstart .pn { --c: #3a2b13; --c2: #281d0c; --acc: #f1ce80; border-color: #80602a; box-shadow: 0 4px 0 #1f1504, 0 13px 22px #1e130477, inset 0 0 0 1px #ffffff12; }
+.sandboxstart .ph { border-bottom-color: #a8823f; }
+.sandboxstart .ph .ic { background: #ecc668; }
+.sandboxstart #createbtn { border-color: #f5d98f; background: linear-gradient(#ecc668, #d8a43f); color: #2b1c05; box-shadow: 0 2px 0 #91671c, 0 5px 10px #1e130466; }
+.sandboxstart #creating #createbtn:hover:not(:disabled) { box-shadow: 0 5px 0 #91671c, 0 8px 14px #1e130477; }
+.sandboxstart #creating #createbtn:active:not(:disabled) { box-shadow: 0 1px 0 #91671c; }
+
+.sandboxstart .mc { background: #2b200e; border-color: #a8895555; }
+.sandboxstart .mc > svg { background: #2b200e; }
+.sandboxstart .mc.on { background: linear-gradient(105deg, #7d5a1b, #573d11); border-color: #f3c65f; }
+.sandboxstart .mc.on .ck { background: #f3c65f; }
+.sandboxstart .mc .ck svg { stroke: #2b1c05; }
+
+.sandboxstart .tile { border-color: #705529; background: linear-gradient(#533f1d, #3b2c13 65%); box-shadow: 0 4px 6px #1e130477; }
+.sandboxstart .thd .ti { box-shadow: 0 0 0 4px #2b1f0c, 0 6px 6px #1e130488, inset 0 2px 3px #ffffff38; }
+.sandboxstart .thd .tl { color: #fbf6ec; }
+.sandboxstart .tstrip { background: #1c130566; }
+.sandboxstart .tstrip button { color: #cdbd9d; }
+.sandboxstart .tstrip button:hover:enabled { color: #fff; }
+.sandboxstart .tstrip button.on { color: var(--tc2); }
+.sandboxstart .pgmsg { font-size: 19px; }
+
+@media (min-width: 981px) {
+  .sandboxstart .pgmain { grid-template-columns: minmax(0, 1240px); grid-template-rows: auto; justify-content: center; align-content: center; height: auto; min-height: calc(var(--vh1) * 94 - 80px); padding-bottom: calc(var(--vh1) * 4); }
+  .sandboxstart form.create { height: auto; grid-template-rows: 190px 250px; }
+  .sandboxstart .tiles:has(> :nth-child(n+5):not([hidden])) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (max-width: 980px) {
+  .sandboxstart form.create { height: auto; grid-template-rows: auto auto; }
+  .sandboxstart .mc { min-height: 104px; }
+}

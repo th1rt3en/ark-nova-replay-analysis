@@ -177,6 +177,16 @@ def parse_bga_id(raw) -> str:
         raise AccountError(422, "bad_bga_id", "A BGA player id is a number: the one at the end of the address of your BGA profile (boardgamearena.com/player?id=12345678).")
     return str(int(m.group(1)))
 
+ANIMAL_KEY = re.compile(r"^[AS]\d{3}$")
+
+
+def avatar_url(account_id: str, avatar: str) -> Optional[str]:
+    """The address of a profile picture (accounts/avatars.py, api/avatars.py); None = the account has none."""
+    if ANIMAL_KEY.match(avatar or ""):                          # (an animal, or a person of a sponsor card, of web/animal_faces; an uploaded picture has a hash of 20 hex digits)
+        return f"/animal_faces/{avatar}.webp"
+    return f"/api/avatars/{account_id}/{avatar}.jpg" if avatar else None
+
+
 class AccountService:
     def __init__(self, store: AccountStore, seeds: Optional[BgaSeedIndex] = None, hasher: Optional[Hasher] = None, clock: Optional[Callable[[], datetime]] = None,
                  mailer: Optional[Mailer] = None, public_url: str = ""):
@@ -510,4 +520,4 @@ class AccountService:
     def public(acc: Account) -> dict:
         """What the page may know about an account: never a hash, never the email (the profile is public)."""
         return {"id": acc.id, "username": acc.username, "rating": round(acc.rating), "seeded_from_bga": acc.bga_elo_seed is not None, "id_source": acc.id_source,
-                "rated_games": acc.rated_games}
+                "rated_games": acc.rated_games, "avatar_url": avatar_url(acc.id, acc.avatar)}

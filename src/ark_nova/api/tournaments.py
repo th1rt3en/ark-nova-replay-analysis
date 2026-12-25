@@ -24,10 +24,14 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     async def who(request: Request):
         return await run_in_threadpool(accounts.account_for, session_token(request))
 
+    def told(fn, *args):
+        with matches.telling():
+            return fn(*args)
+
     async def act(request: Request, fn, *args, body_keys=()):
         body = await json_body(request, allowed_origins)
         acc = await who(request)
-        return JSONResponse(await run_in_threadpool(fn, acc, *args, *[body.get(k) for k in body_keys]), headers=NO_STORE)
+        return JSONResponse(await run_in_threadpool(told, fn, acc, *args, *[body.get(k) for k in body_keys]), headers=NO_STORE)
 
     # ---- tournaments
     @app.get("/api/tournaments")
@@ -57,10 +61,14 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     async def template(request: Request, key: str):
         return JSONResponse(await run_in_threadpool(matches.template, await who(request), key), headers=NO_STORE)
 
-    @app.post("/api/tournaments/from_template")
-    async def from_template(request: Request):
-        """{template, name, registration}: a new tournament with the template's settings and stages."""
-        return await act(request, matches.create_from_template, body_keys=("template", "name", "registration"))
+    @app.post("/api/tournaments/templates/{key}/delete")
+    async def delete_template(request: Request, key: str):
+        return await act(request, matches.delete_template, key)
+
+    @app.post("/api/tournaments/{tournament_id}/template")
+    async def save_template(request: Request, tournament_id: str):
+        """{name}: keeps the tournament's settings and stages as a template for the wizard (admins)."""
+        return await act(request, matches.save_template, tournament_id, body_keys=("name",))
 
     @app.post("/api/tournaments/preview")
     async def preview_stages(request: Request):
@@ -84,6 +92,16 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     @app.post("/api/tournaments/{tournament_id}")
     async def edit_tournament(request: Request, tournament_id: str):
         return await act(request, matches.edit_tournament, tournament_id, body_keys=("name", "settings", "registration", "reason"))
+
+    @app.post("/api/tournaments/{tournament_id}/cancel")
+    async def cancel_tournament(request: Request, tournament_id: str):
+        """{reason}: the tournament is called off; what was played stays."""
+        return await act(request, matches.cancel_tournament, tournament_id, body_keys=("reason",))
+
+    @app.post("/api/tournaments/{tournament_id}/delete")
+    async def delete_tournament(request: Request, tournament_id: str):
+        """{reason}: takes away a tournament no game was played in."""
+        return await act(request, matches.delete_tournament, tournament_id, body_keys=("reason",))
 
     # ---- the players sign up (plan section 11)
     @app.post("/api/tournaments/{tournament_id}/register")
@@ -118,7 +136,12 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     # ---- entrants and stages (docs/tournament_revamp_plan.md T0)
     @app.post("/api/tournaments/{tournament_id}/entrants")
     async def add_entrant(request: Request, tournament_id: str):
-        return await act(request, matches.add_entrant, tournament_id, body_keys=("player", "seed"))
+        return await act(request, matches.add_entrant, tournament_id, body_keys=("player", "seed", "player_id"))
+
+    @app.post("/api/entrants/{entrant_id}/player_id")
+    async def set_player_id(request: Request, entrant_id: str):
+        """{player_id}: the account of a player an admin entered by name only."""
+        return await act(request, matches.set_player_id, entrant_id, body_keys=("player_id",))
 
     @app.post("/api/entrants/{entrant_id}")
     async def edit_entrant(request: Request, entrant_id: str):
@@ -131,6 +154,11 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     @app.post("/api/stages/{stage_id}")
     async def edit_stage(request: Request, stage_id: str):
         return await act(request, matches.edit_stage, stage_id, body_keys=("name", "settings", "rounds", "reason"))
+
+    @app.post("/api/stages/{stage_id}/remove")
+    async def remove_stage(request: Request, stage_id: str):
+        """{reason}: takes a stage out while none of its series has started."""
+        return await act(request, matches.remove_stage, stage_id, body_keys=("reason",))
 
     @app.post("/api/stages/{stage_id}/draw")
     async def draw_stage(request: Request, stage_id: str):
@@ -215,11 +243,6 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
         """{side, published: {a, b}, suggestions: [{start, end}], proposal, need_minutes}: for the two players (and the admins)."""
         return JSONResponse(await run_in_threadpool(matches.series_schedule, await who(request), series_id), headers=NO_STORE)
 
-    @app.post("/api/series/{series_id}/accept_time")
-    async def accept_series_time(request: Request, series_id: str):
-        """{time}: confirms that proposed time for every game of the series still to play."""
-        return await act(request, matches.accept_series_time, series_id, body_keys=("time",))
-
     @app.post("/api/series/{series_id}/override")
     async def override_series(request: Request, series_id: str):
         """{winner: a | b | draw | null (take it back), score: {a, b}, reason, public, walkover}."""
@@ -260,7 +283,7 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     async def cancel_series(request: Request, series_id: str):
         body = await json_body(request, allowed_origins)                         # (the origin check)
         del body
-        return JSONResponse(await run_in_threadpool(matches.cancel, await who(request), "series", series_id), headers=NO_STORE)
+        return JSONResponse(await run_in_threadpool(told, matches.cancel, await who(request), "series", series_id), headers=NO_STORE)
 
     # ---- matches
     @app.get("/api/matches/mine")
@@ -278,7 +301,7 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     @app.post("/api/matches/{match_id}/cancel")
     async def cancel_match(request: Request, match_id: str):
         await json_body(request, allowed_origins)
-        return JSONResponse(await run_in_threadpool(matches.cancel, await who(request), "match", match_id), headers=NO_STORE)
+        return JSONResponse(await run_in_threadpool(told, matches.cancel, await who(request), "match", match_id), headers=NO_STORE)
 
     @app.post("/api/matches/{match_id}/reset")
     async def reset_match(request: Request, match_id: str):
@@ -298,10 +321,6 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
     async def set_time(request: Request, match_id: str):
         return await act(request, matches.set_time, match_id, body_keys=("time",))
 
-    @app.post("/api/matches/{match_id}/confirm_time")
-    async def confirm_time(request: Request, match_id: str):
-        return await act(request, matches.confirm_time, match_id, body_keys=("time",))
-
     @app.post("/api/matches/{match_id}/bga_report")
     async def bga_report(request: Request, match_id: str):
         """A game played on BGA: {table (its link or number), winner: a | b | draw, scores?: {a, b}, reason? (an admin correcting a result)} (bgaplay.py)."""
@@ -312,11 +331,23 @@ def add_routes(app: FastAPI, accounts: AccountService, matches: MatchService, al
         """{accept: true | false, reason?}: the other player confirms or disputes a report; the reporter takes it back with accept: false."""
         return await act(request, matches.answer_bga, match_id, body_keys=("accept", "reason"))
 
+    @app.post("/api/matches/{match_id}/seat")
+    async def seat(request: Request, match_id: str):
+        """{on: true | false}: a player takes (and every 30 s renews) or leaves their seat in the series lobby."""
+        body = await json_body(request, allowed_origins)
+        return JSONResponse(await run_in_threadpool(matches.seat, await who(request), match_id, body.get("on", True) is not False), headers=NO_STORE)
+
     @app.post("/api/matches/{match_id}/ready")
     async def ready(request: Request, match_id: str):
         body = await json_body(request, allowed_origins)
         acc = await who(request)
-        return JSONResponse(await run_in_threadpool(matches.ready, acc, match_id, body.get("ready", True) is not False), headers=NO_STORE)
+
+        def ready_told():                                                       # (the tournament's page hears that a game starts, not every renewed Ready)
+            out = {}
+            with matches.telling(lambda: out.get("status") not in (None, "open")):
+                out.update(matches.ready(acc, match_id, body.get("ready", True) is not False))
+            return out
+        return JSONResponse(await run_in_threadpool(ready_told), headers=NO_STORE)
 
     if casters is None:
         return

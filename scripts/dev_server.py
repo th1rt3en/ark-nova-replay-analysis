@@ -63,6 +63,31 @@ class LocalLogs:
         raise LogNotFound(gcs_path)
 
 
+class LocalFinder:
+    """The random game of Scavenging out of `log_examples/` (each log looked at is read: a second or two). The Elo filter does nothing here: the local copies have no Elo."""
+    def __init__(self, service):
+        self.service = service
+
+    def pick(self, f, skip=None):
+        import random
+        tables = [p.stem for p in LOG_DIR.glob("*.json") if p.stem.isdigit() and p.stem != skip]
+        random.shuffle(tables)
+        for t in tables[:20]:
+            try:
+                src = self.service.source(t)
+            except Exception as ex:                                  # noqa: BLE001
+                print(f"scavenging: table {t} left out ({ex})")
+                continue
+            p, o = src.public, src.outcome
+            if o["conceded"] is not None or None in o["scores"] or (f["max_diff"] is not None and abs(o["scores"][0] - o["scores"][1]) > f["max_diff"]):
+                continue
+            if (f["marine_worlds"] is not None and p["marine_worlds"] != f["marine_worlds"]) or (f["maps"] and any(x["map"] not in f["maps"] for x in p["players"])) \
+                    or (f["date_from"] and (p["date"] or "") < f["date_from"]) or (f["date_to"] and (p["date"] or "9") > f["date_to"]):
+                continue
+            return dict(p, result=o)
+        return None
+
+
 PLANNING_DIR = Path(__file__).resolve().parents[1] / "data_manual" / "planning"
 PLANNING_SHEETS = ("visibility", "reversibility")
 
@@ -143,7 +168,8 @@ def _accounts():
 
 
 def build_app():
-    settings = Settings()
+    os.environ.setdefault("DRAFT_MAPS", "1")                                  # (the sandbox also offers the maps that are being prepared, data/draft_maps.json; here, not below: `Start Ark Nova.bat` comes in through dev_server_nocache.py)
+    settings = Settings(accounts_db=str(Path(__file__).resolve().parents[1] / "build" / "accounts_dev.sqlite"))      # (the tournaments and their templates are kept in this file too: without it they are gone at a restart)
     index, logs = _remote_index(settings)
     accounts = _accounts()
     live = None
@@ -156,6 +182,8 @@ def build_app():
     from ark_nova.storage.forks import FileForkStore
     forks_dir = Path(__file__).resolve().parents[1] / "build" / "forks"            # (forks exported as replays: build/forks/<table>/<n>.json.gz)
     app = create_app(settings, local_index, local_logs, live=live, minigames=_minigames(local_index, local_logs), accounts=accounts, fork_store=FileForkStore(forks_dir))
+    if app.state.scavenging is not None:
+        app.state.scavenging.finder = LocalFinder(app.state.scavenging)
     _planning_routes(app)
 
     @app.middleware("http")

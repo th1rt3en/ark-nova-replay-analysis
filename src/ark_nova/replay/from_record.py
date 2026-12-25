@@ -70,6 +70,8 @@ def replay_from_record(record: dict, table_id: str | None = None) -> dict:
             label = "\n".join(label)
         steps.append({**_step(len(steps), label, view, s.get("options"), s.get("actor"), record), **({"subNext": True} if subs else {})})
         prev_n = item["n"]
+    if record.get("kind") != "fork":                                                      # (an exported fork begins with the steps of its BGA replay, which has the deal line by line already)
+        steps = _deal_lines(steps, [p["name"] for p in players], viewer["cards"])
     setup_steps = record["prefix_setup_steps"] if record.get("prefix_setup_steps") is not None else sum(1 for st in steps if st["state"].get("phase") == "setup")
     out = {
         "table_id": table_id or record.get("game_id"), "marine_worlds": bool(viewer.get("marine_worlds")), "players": players, "maps": viewer["maps"],
@@ -138,6 +140,57 @@ def unpack_prefix(prefix: list) -> list:
 
 
 _TAKE_RANGE = re.compile(r"\b(takes .+?) in reputation range from the display\b")          # (the same as replay/merge.py `reword_take`: this module imports nothing of the replay)
+
+
+_PERSON = "(Map 14 effect)"                   # (the end of the log line of Lagoon's person sponsor at the start of the game, live/bgalog.py `_deal_lines`)
+_HAND = 8                                     # (engine/game.py HAND_DEAL: a ninth card is that sponsor, the last card of the hand)
+
+
+def _deal_lines(steps: list, names: list, cards: dict) -> list:
+    """The step that deals the starting hands line by line, like the replay of a BGA game (replay/view.py `_split_keep_and_draw`): the last draft keep, "A and B draw 8 cards and 2
+    endgame cards", then on Lagoon the person sponsor of each player. The lines before the last are `sub` steps; the last one is the step itself.
+    An Ark960 game recorded before 24 December 2026 was dealt its cards before the study time: its steps until the end of the draft get empty hands and the lines are written here."""
+    def waits(st):                                                                        # (the study time of Ark960 or the draft is still going on)
+        return (st.get("prompt") or {}).get("kind") == "study" or (st.get("draft") or {"stage": "done"}).get("stage") != "done"
+
+    k = next((i for i, s in enumerate(steps) if len(s["state"].get("players") or []) == 2 and all(p.get("hand") for p in s["state"]["players"]) and not waits(s["state"])), 0)
+    if k == 0 or steps[k].get("sub") or steps[k]["state"].get("phase") != "setup":
+        return steps
+    step, final = steps[k], steps[k]["state"]
+    seats = final["players"]
+    persons = [i for i, p in enumerate(seats) if str(p.get("map_id")) == "14" and len(p["hand"]) == _HAND + 1]
+    before = steps[k - 1]["state"]
+    if any(p.get("hand") for p in before["players"]):                                      # (dealt early: the deck as it was, the sponsors behind the hands: their place in it is not known any more)
+        main = [c for p in seats for c in p["hand"][:_HAND]] + [seats[i]["hand"][-1] for i in persons] + list(final.get("main_deck") or [])
+        ends = [c for p in seats for c in p.get("endgame_hand") or []] + list(final.get("endgame_deck") or [])
+    else:
+        main, ends = list(before.get("main_deck") or []), list(before.get("endgame_deck") or [])
+
+    def dealt(st, hands, offers, egs):                                                     # `st` with these cards dealt and the others still in their decks
+        gone, eg_gone = {c for h in hands for c in h}, {c for h in egs for c in h}
+        deck, eg_deck = [c for c in main if c not in gone], [c for c in ends if c not in eg_gone]
+        return {**st, "players": [{**p, "hand": list(hands[i]), "initial_offer": list(offers[i]), "endgame_hand": list(egs[i])} for i, p in enumerate(st["players"])],
+                "main_deck": deck, "main_deck_size": len(deck), "main_deck_known": len(deck), "endgame_deck": eg_deck, "endgame_deck_size": len(eg_deck)}
+
+    none = ([], [])
+    out = [s if not any(p.get("hand") for p in s["state"]["players"]) else {**s, "state": dealt(s["state"], none, none, none)} for s in steps[:k]]
+    lines = [x for x in str(step["label"] or "").split("\n") if x.strip()]
+    keep = [x for x in lines if _PERSON not in x and not re.search(r"\bdraws? \d+ card", x)]
+    draw = [x for x in lines if re.search(r"\bdraws? \d+ card", x)]
+    if not draw:
+        n = len(seats[0].get("endgame_hand") or [])
+        draw = [f"{names[0]} and {names[1]} draw {_HAND} cards" + (f" and {n} endgame card{'' if n == 1 else 's'}" if n else "")]
+    said = {i: next((x for x in lines if _PERSON in x and x.startswith(names[i] + " ")), None) or f"{names[i]} draws {(cards.get(seats[i]['hand'][-1]) or {}).get('name') or 'a person sponsor'} with <SPONSOR-PERSON> {_PERSON}" for i in persons}
+    egs = [p.get("endgame_hand") or [] for p in seats]
+    hands = lambda found: [p["hand"][:-1] if i in persons and i not in found else p["hand"] for i, p in enumerate(seats)]          # (the hands with the sponsors of `found`)
+    parts = [("\n".join(keep), dealt(final, none, none, none), {})] if keep else []
+    parts.append(("\n".join(draw), dealt(final, hands([]), hands([]), egs), {"log_only": True} if keep else {}))
+    parts += [(said[i], dealt(final, hands(persons[:n + 1]), hands(persons[:n + 1]), egs), {"log_only": True, "merge_group": f"person{i}"}) for n, i in enumerate(persons)]
+    for n, (label, state, more) in enumerate(parts):
+        last = n == len(parts) - 1
+        out.append({**step, "label": label, "state": final if last else state, **more, **({} if last else {"options": None, "actor": None, "sub": True}), **({"subNext": True} if n else {})})
+    out += steps[k + 1:]
+    return [{**s, "index": i} for i, s in enumerate(out)]
 
 
 def _step(index: int, label: str, view: dict, options, actor, record: dict) -> dict:

@@ -274,7 +274,10 @@ export class Table extends DurableObject<Env> {
             if (body.config_patch && typeof body.config_patch === "object") {          // (keys merged into the config with the move, e.g. the clocks: one call from Cloud Run instead of /append + /config)
                 this.sql.exec("UPDATE game SET config = ? WHERE id = 1", JSON.stringify({ ...JSON.parse(g.config), ...body.config_patch }));
             }
-            if (body.snapshot) this.sql.exec("INSERT OR REPLACE INTO snapshots (version, state) VALUES (?, ?)", n, JSON.stringify(body.snapshot.state));
+            if (body.snapshot) {                                                      // (only the newest one is ever read: a turn-based game stores one with every move)
+                this.sql.exec("DELETE FROM snapshots");
+                this.sql.exec("INSERT INTO snapshots (version, state) VALUES (?, ?)", n, JSON.stringify(body.snapshot.state));
+            }
             this.sql.exec("INSERT INTO requests (request_id, version) VALUES (?, ?)", body.request_id, n);
             this.sql.exec("UPDATE game SET version = ? WHERE id = 1", n);
             if (body.status) this.applyStatus(body.status, body.end_reason, now);

@@ -91,15 +91,15 @@ def test_an_admin_who_plays_a_match_has_no_admin_rights_over_it():
     assert w.admin.post(f"/api/matches/{mid}/edit", json={"label": "Final"}).json()["label"] == "Final"
 
 
-def test_every_time_needs_both_players_confirmation_and_a_missed_time_changes_nothing():
+def test_either_player_sets_the_time_and_a_missed_time_changes_nothing():
     w = Tour()
     mid = w.match(w.tournament())["id"]
     t = w.alice.post(f"/api/matches/{mid}/time", json={"time": "2026-12-19T20:00:00+01:00"}).json()["time"]
-    assert t == {"at": "2026-12-19T19:00+00:00", "set_by": w.id_of("Alice"), "confirmed": {"a": True, "b": False}, "agreed": False}      # (stored in UTC; the setter confirms it)
-    assert w.bob.post(f"/api/matches/{mid}/confirm_time", json={"time": "2026-12-19T21:00:00+01:00"}).json()["status"] == "time_changed"
-    assert w.bob.post(f"/api/matches/{mid}/confirm_time", json={"time": "2026-12-19T19:00:00Z"}).json()["time"]["agreed"] is True
+    assert t["at"] == "2026-12-19T19:00+00:00" and t["set_by"] == w.id_of("Alice") and t["agreed"] is True      # (stored in UTC; it counts at once, the other player confirms nothing)
+    t = w.bob.post(f"/api/matches/{mid}/time", json={"time": "2026-12-19T21:00:00+01:00"}).json()["time"]
+    assert t["at"] == "2026-12-19T20:00+00:00" and t["set_by"] == w.id_of("Bobby")                              # (the other player changes it)
     t = w.admin.post(f"/api/matches/{mid}/time", json={"time": "2026-12-20T18:00:00Z"}).json()["time"]
-    assert t["confirmed"] == {"a": False, "b": False} and t["agreed"] is False                # (an admin's time is confirmed by nobody yet)
+    assert t["agreed"] is True
     assert w.admin.post(f"/api/matches/{mid}/time", json={"time": "2026-12-20T18:00:00"}).json()["status"] == "bad_time"     # (no zone)
     assert TestClient(w.app).post(f"/api/matches/{mid}/time", json={"time": None}).status_code == 401
     assert w.inbox("Bobby").count("match_time") >= 2

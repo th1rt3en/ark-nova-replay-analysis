@@ -1,8 +1,8 @@
 """Tournaments, series and tournament matches (docs/casting_plan.md, section 4): the rules. The documents live in a `DocStore` (`tournaments/store.py`).
 
 - Only an admin creates, edits or cancels; an admin who plays in a match or series has no admin rights over it (security review S1).
-- A match is one game between two accounts. Its time is optional and needs both players' confirmation, whoever set it (an admin's time starts unconfirmed); a missed time
-  changes nothing: the match stays open.
+- A match is one game between two accounts. Its time is optional, set or changed by either player (or an admin), counts at once and binds nobody: it tells the
+  casters when the game is planned (owner 2026-12-25); a missed time changes nothing: the match stays open.
 - The game starts when both players are Ready (a Ready lapses after READY_SECONDS without a renewal from the player's page). It is always rated. Who plays first: the
   tournament's `first_player` (random by default) or the admin's choice for the match; in a series the players alternate. A true tie goes to the player who went second.
 - A series (Bo1 / Bo2 / Bo3 / Bo5 / Bo7) creates its matches at once; a match opens when the one before it ends; Bo2 plays both games, the others stop at the wins needed.
@@ -28,7 +28,9 @@ for it while they have not started; a started one is marked `affected` and the a
 per round or per series; `overdue` lists what is behind; `tick` (the Worker's hourly cron) sends the reminders once each. Ratings always follow the games as played.
 """
 import copy
+import logging
 import random
+import re
 import secrets
 import threading
 from contextlib import contextmanager
@@ -40,13 +42,16 @@ from typing import Callable, Optional
 from ark_nova.engine import custom_map, gamestats, map_select, ruleset
 from ark_nova.live import clock as tc
 from ark_nova.live import colors as lifecolors
-from ark_nova.tournaments import bgaplay, brackets, mapproc, model, seeding, standings, templates, timeslots
+from ark_nova.live import offered
+from ark_nova.tournaments import bgaplay, brackets, discord, mapproc, model, seeding, standings, timeslots
 from ark_nova.tournaments.store import DocStore
+
+log = logging.getLogger(__name__)
 
 READY_SECONDS = 120                     # a Ready the page has not renewed for this long has lapsed (the page renews it every 30 s)
 STARTING_SECONDS = 60                   # a start that did not finish (a crash between the steps) is given up after this long
 FORMATS = model.OLD_FORMATS                 # format -> (games, wins needed; None: every game is played); a format can also be a spec (model.series_spec)
-SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "first_player", "rules", "policies", "venue")
+SETTING_KEYS = ("game_mode", "time_control", "marine_worlds", "map_options", "peaceful", "promo_cards", "first_player", "rules", "policies", "venue")
 POLICIES = {"true_tie": ("second", "draw"), "time_out": ("claim", "claim_or_replay")}     # (section 9 of the plan; the first is the default)      # (no `rated`: every tournament game is rated, owner 2026-12-17)
 OLD_SETTING_KEYS = ("bdw_maps",)            # taken and folded into map_options.bdw (the BDW maps became a map pack)
 FIRST_PLAYER = ("random", "player_a", "white")      # white: the series' White (the map procedure's `white` rule) goes first in game 1
@@ -62,6 +67,23 @@ class TournamentError(Exception):
     def __init__(self, status: int, code: str, message: str):
         super().__init__(message)
         self.status, self.code, self.message = status, code, message
+
+
+def is_placeholder(account_id) -> bool:
+    """A player an admin entered by name only: the documents hold "~" + the entrant's id ("~TE12") where the account id goes, until an admin adds the player ID (`set_player_id`)."""
+    return isinstance(account_id, str) and account_id.startswith("~TE")
+
+
+def _swap_player(x, old: str, new: str, username: str):
+    """A document with the player `old` turned into the account `new` everywhere (sides, slots, draws, results with their names)."""
+    if isinstance(x, dict):
+        out = {(new if k == old else k): _swap_player(v, old, new, username) for k, v in x.items()}
+        if x.get("account_id") == old and "username" in x:
+            out["username"] = username
+        return out
+    if isinstance(x, list):
+        return [_swap_player(v, old, new, username) for v in x]
+    return new if x == old else x
 
 
 FORBIDDEN = TournamentError(403, "forbidden", "You may not do that.")
@@ -103,12 +125,13 @@ def check_settings(raw, allow_coin: bool = False) -> dict:
         if not isinstance(raw["marine_worlds"], bool):
             raise TournamentError(422, "bad_settings", "marine_worlds is true or false" + (' or "coin"' if allow_coin else " (a coin flip is set for one game of a series)") + ".")
         out["marine_worlds"] = raw["marine_worlds"]
-    if raw.get("peaceful") is not None:
-        if not isinstance(raw["peaceful"], bool):
-            raise TournamentError(422, "bad_settings", "peaceful is true or false.")
-        out["peaceful"] = raw["peaceful"]
+    for key in ("peaceful", "promo_cards"):                              # (promo_cards: Capybara and Promotion Team are in the deck)
+        if raw.get(key) is not None:
+            if not isinstance(raw[key], bool):
+                raise TournamentError(422, "bad_settings", f"{key} is true or false.")
+            out[key] = raw[key]
     if raw.get("map_options") is not None or raw.get("bdw_maps"):
-        out["map_options"] = map_select.normalize(raw.get("map_options"), bool(raw.get("bdw_maps"))) or {}
+        out["map_options"] = offered.map_options(raw.get("map_options"), bool(raw.get("bdw_maps"))) or {}          # (the BDW maps only where they are offered)
     if raw.get("policies") is not None:
         pol = raw["policies"]
         if not isinstance(pol, dict) or set(pol) - set(POLICIES) or any(pol[k] not in POLICIES[k] for k in pol):
@@ -179,6 +202,7 @@ class _ReadMemo:
 
     def __init__(self, docs):
         self._docs, self._local = docs, threading.local()
+        self.touched = threading.local()                                  # (.ids: the tournaments whose documents this thread wrote, for the push of their pages: `MatchService.telling`)
         self.generation = 0                                               # (+1 at every write of this process: the list page's cache, `MatchService._list_docs`, reads again)
 
     def __getattr__(self, name):
@@ -219,6 +243,10 @@ class _ReadMemo:
         return copy.deepcopy(memo[key])
 
     def put(self, kind, doc_id, *args, **kw):
+        if kind in ("tournament", "stage", "entrant", "series", "match"):
+            tid = doc_id if kind == "tournament" else (args[0] if args else kw["doc"]).get("tournament_id")
+            if tid:
+                self.touched.ids = getattr(self.touched, "ids", set()) | {tid}
         self.generation += 1
         if self._memo() is not None:
             self._local.memo.clear()
@@ -243,6 +271,8 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         self.notify = notify                                               # (account id, notice) -> None: the one-shot notices of the pages
         self.clock = clock or time.time
         self.rand = random.SystemRandom()                                  # (the map draws: bans, random maps; tests may set a seeded Random)
+        self.pictures = None                                               # usernames -> {username: address of the profile picture} (accounts/avatars.py `urls`), set by api/main.py
+        self.discord_webhook = ""                                          # where the results of finished series are posted (`tournaments/discord.py`; DISCORD_RESULTS_WEBHOOK), set by api/main.py
         self.casters = None                                                # the caster registrations (`tournaments/casters.py` CasterService sets itself here)
         self.changed = None                                                # topic -> None: says on the pages' push hub that a match ("match:TM12") or a series ("series:TS7") changed
         self.bga_history = None                                            # (player ids, start, end) -> {id: {peak, current}}: `seeding.BigQueryEloHistory` when BigQuery is set up
@@ -270,7 +300,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
     def _tell(self, account_ids, notice: dict) -> None:
         if self.notify is None:
             return
-        for a in dict.fromkeys(x for x in account_ids if x):
+        for a in dict.fromkeys(x for x in account_ids if x and not is_placeholder(x)):
             try:
                 self.notify(a, notice)
             except Exception:                                             # noqa: BLE001 (a notice that cannot be sent changes nothing)
@@ -297,11 +327,74 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             raise TournamentError(404, "no_account", f"No such account: {who}.")
         return acc
 
+    def _by_id(self, account_id):
+        """The account of a side of a match or series, or the player entered by name only (id, username)."""
+        if is_placeholder(account_id):
+            hit = self.docs.get("entrant", account_id[1:])
+            return SimpleNamespace(id=account_id, username=hit[0]["name"], deleted_at="") if hit and hit[0].get("name") else None
+        return self.accounts.by_id(account_id)
+
+    def _player(self, who, tournament_id: str):
+        """A player of a tournament, by id or name: an account, or one entered by name only."""
+        from ark_nova.accounts.service import lookup_name
+        name = who.strip() if isinstance(who, str) else ""
+        if is_placeholder(name):
+            hit = self.docs.get("entrant", name[1:])
+            if hit and hit[0]["tournament_id"] == tournament_id:
+                p = self._by_id(name if hit[0]["account_a"] == name else hit[0]["account_a"])
+                if p is not None:
+                    return p
+            raise TournamentError(404, "no_account", f"No such player: {who}.")
+        if name and self.accounts.by_id(name) is None:
+            rows = [d for d, _ in self.docs.list("entrant", tournament_id=tournament_id, limit=5000)]
+            hit = next((d for d in rows if is_placeholder(d["account_a"]) and lookup_name(d["name"]) == lookup_name(name)), None)
+            if hit is not None:
+                acc = self.accounts.by_username(lookup_name(name))            # (somebody signed up with the same name later: the entrant with an account goes first)
+                if acc is None or not any(d["account_a"] == acc.id for d in rows):
+                    return self._by_id(hit["account_a"])
+        return self._account(who)
+
+    def _missing_id(self, doc: dict) -> list:
+        """The names of the players of a match or series who have no player ID yet: it cannot be played before an admin adds it."""
+        ids = [doc.get("account_" + x) for x in ("a", "b") if is_placeholder(doc.get("account_" + x))]
+        names = self._names(ids)
+        return [names.get(i, i) for i in ids]
+
+    def _needs_ids(self, doc: dict) -> None:
+        missing = self._missing_id(doc)
+        if missing:
+            raise TournamentError(409, "no_player_id", f"{' and '.join(missing)} {'have' if len(missing) > 1 else 'has'} no player ID yet: an admin has to add it before you can play.")
+
     def _get(self, kind: str, doc_id) -> tuple[dict, int]:
         hit = self.docs.get(kind, doc_id) if isinstance(doc_id, str) else None
-        if hit is None:
+        if hit is None or (kind in ("tournament", "template") and hit[0].get("deleted")):       # (a deleted tournament keeps its document, for the ids and the audit; no page finds it)
             raise TournamentError(404, "no_" + kind, f"No such {kind}.")
         return hit
+
+    def _running(self, tournament_id) -> dict:
+        """The tournament, when something can still be made or changed in it (not a cancelled one)."""
+        t, _ = self._get("tournament", tournament_id)
+        if t.get("cancelled"):
+            raise TournamentError(409, "tournament_cancelled", "This tournament was cancelled.")
+        return t
+
+    @contextmanager
+    def telling(self, when: Callable[[], bool] = lambda: True):
+        """Around a request that changes something: afterwards the open pages of the tournaments it wrote to hear it once (topic `tournament:TR3`), however many
+        documents were written."""
+        outer, self.docs.touched.ids = getattr(self.docs.touched, "ids", set()) if getattr(self.docs.touched, "depth", 0) else set(), set()
+        self.docs.touched.depth = getattr(self.docs.touched, "depth", 0) + 1       # (nested: an admin ends a running game, whose end hook tells too)
+        try:
+            yield
+        finally:
+            ids, self.docs.touched.ids = self.docs.touched.ids, outer
+            self.docs.touched.depth -= 1
+            if self.changed is not None and when():
+                for tid in ids:
+                    try:
+                        self.changed(f"tournament:{tid}")
+                    except Exception:                                     # noqa: BLE001 (a page that is not told asks again by itself)
+                        pass
 
     def _update(self, kind: str, doc_id: str, change: Callable[[dict], Optional[dict]], tries: int = 8) -> dict:
         """Reads the document, lets `change` make the new one (or raise, or return None: nothing to write) and writes it if nobody wrote meanwhile; else reads again."""
@@ -323,7 +416,12 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         return "a" if acc is not None and acc.id == match["account_a"] else "b" if acc is not None and acc.id == match["account_b"] else None
 
     def _names(self, ids) -> dict:
-        ids = sorted({i for i in ids if i})
+        ids = {i for i in ids if i}
+        named = {i: p.username for i in ids if is_placeholder(i) and (p := self._by_id(i)) is not None}
+        return {**self._account_names(i for i in ids if not is_placeholder(i)), **named}
+
+    def _account_names(self, ids) -> dict:
+        ids = sorted(ids)
         known = getattr(self.docs._local, "names", None)                 # (inside `reading()`: each name is asked once)
         if known is None:
             got = self.accounts.usernames(ids) if ids else {}
@@ -352,6 +450,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         self._admin(acc)
         reg = None if registration in (None, False) else _model(model.check_registration, registration)
         before = {}
+        self._running(tournament_id)
 
         def change(t):
             before.update(name=t["name"], registration=t.get("registration"), settings=t.get("settings"))
@@ -370,7 +469,95 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         return t
 
     def tournaments(self) -> list[dict]:
-        return [d for d, _ in self.docs.list("tournament")]
+        return [d for d, _ in self.docs.list("tournament") if not d.get("deleted")]
+
+    # ---- the end of a tournament that does not take place ----------------------------------------------------------------------------------
+    def _drop_series(self, rows: list) -> list:
+        """Cancels these series and their games that are not over."""
+        for d in rows:
+            for mid in d["match_ids"]:
+                self._update("match", mid, lambda x: {**x, "status": "cancelled"} if x["status"] in ("open", "waiting", "not_needed") else None)
+            self._update("series", d["id"], lambda x: {**x, "status": "cancelled"})
+        return rows
+
+    def _all_of(self, t: dict) -> tuple:
+        """(the series, the single matches) of a tournament that are not cancelled."""
+        return ([d for d, _ in self.docs.list("series", tournament_id=t["id"], limit=5000) if d["status"] != "cancelled"],
+                [d for d, _ in self.docs.list("match", tournament_id=t["id"], limit=5000) if not d.get("series_id") and d["status"] != "cancelled"])
+
+    def cancel_tournament(self, acc, tournament_id, reason=None) -> dict:
+        """An admin calls a tournament off: the sign-up ends, a running game is ended without a rating, every series and game still to play is cancelled. The
+        finished series stay, and so does the page."""
+        why = self._why(reason)
+        self._admin(acc)
+        t = self._running(tournament_id)
+        if t.get("archived"):
+            raise TournamentError(409, "archived", "An archived tournament cannot be cancelled.")
+        series, single = self._all_of(t)
+        for d in series + single:
+            self._not_own(acc, d)
+        self._close_signup(t["id"])
+        self._update("tournament", t["id"], lambda x: {**x, "cancelled": {"by": acc.id, "at": self._now_iso(), "reason": why}})
+        for d in series:
+            if d["status"] in ("open", "pending"):
+                for mid in d["match_ids"]:
+                    self._end_running(acc, self._get("match", mid)[0], why)
+        self._drop_series([d for d in series if d["status"] in ("open", "pending")])
+        for m in single:
+            if m["status"] != "finished":
+                self._end_running(acc, m, why)
+                self._update("match", m["id"], lambda x: {**x, "status": "cancelled"} if x["status"] in ("open", "waiting") else None)
+        self._audit(acc, t["id"], "tournament_cancelled", t["id"], {"series": len(series)}, why)
+        self._tell([d["account_a"] for d, _ in self.docs.list("entrant", tournament_id=t["id"], limit=5000) if d["status"] in (*self.ACTIVE, "waitlisted")],
+                   {"type": "tournament_cancelled", "tournament": t["id"], "message": f"{t['name']} was cancelled: {why}."})
+        return {"id": t["id"], "status": "cancelled"}
+
+    def delete_tournament(self, acc, tournament_id, reason=None) -> dict:
+        """An admin takes a tournament away that no game was played in (made by mistake, a test): no list and no page shows it any more. One with games is cancelled instead."""
+        why = self._why(reason)
+        self._admin(acc)
+        t, _ = self._get("tournament", tournament_id)
+        if t.get("archived"):
+            raise TournamentError(409, "archived", "An archived tournament cannot be deleted.")
+        series, single = self._all_of(t)
+        for d in series + single:
+            self._not_own(acc, d)
+        if any(self._started(d) and not d.get("bye") for d in series) or any(m["status"] in ("starting", "started", "finished") or m.get("games") for m in single) \
+                or any(m.get("games") or m["status"] == "finished" for m, _ in self.docs.list("match", tournament_id=t["id"], limit=5000)):
+            raise TournamentError(409, "played", "This tournament has begun: cancel it instead.")
+        self._drop_series(series)
+        for m in single:
+            self._update("match", m["id"], lambda x: {**x, "status": "cancelled"} if x["status"] in ("open", "waiting") else None)
+        self._audit(acc, t["id"], "tournament_deleted", t["id"], {"name": t["name"]}, why)
+        people = [d["account_a"] for d, _ in self.docs.list("entrant", tournament_id=t["id"], limit=5000) if d["status"] in (*self.ACTIVE, "waitlisted")]
+        self._update("tournament", t["id"], lambda x: {**x, "deleted": {"by": acc.id, "at": self._now_iso(), "reason": why}})
+        if not t.get("cancelled"):
+            self._tell(people, {"type": "tournament_cancelled", "tournament": t["id"], "message": f"{t['name']} does not take place."})
+        return {"id": t["id"], "status": "deleted"}
+
+    def remove_stage(self, acc, stage_id, reason=None) -> dict:
+        """An admin takes a stage out of its tournament, while none of its series has started and no other stage takes its players from it."""
+        why = self._why(reason)
+        self._admin(acc)
+        st, _ = self._get("stage", stage_id)
+        t = self._running(st["tournament_id"])
+        if t.get("archived") or st["id"] not in (t.get("stage_ids") or []):
+            raise TournamentError(409, "no_stage", "This stage cannot be removed.")
+        for other_id in t["stage_ids"]:
+            o, _ = self._get("stage", other_id)
+            if o["config"].get("from") == st["id"] or any(x["stage"] == st["id"] for x in o["config"].get("sources") or []):
+                raise TournamentError(409, "used", f"{o['name']} takes its players from this stage: remove that one first.")
+        mine = [d for d in self._all_of(t)[0] if d.get("stage_id") == st["id"]]
+        for d in mine:
+            self._not_own(acc, d)
+        if any(self._started(d) and not d.get("bye") for d in mine):
+            raise TournamentError(409, "started", "A series of this stage has started: it cannot be removed.")
+        self._drop_series(mine)
+        self._update("tournament", t["id"], lambda x: {**x, "stage_ids": [i for i in x.get("stage_ids") or [] if i != st["id"]]})
+        self._update("stage", st["id"], lambda x: {**x, "status": "removed"})
+        self._tell([a for d in mine for a in (d["account_a"], d["account_b"])], {"type": "stage_removed", "stage": st["id"], "message": f"{st['name']} of {t['name']} was taken out."})
+        self._audit(acc, t["id"], "stage_removed", st["id"], {"name": st["name"], "series": len(mine)}, why)
+        return {"id": st["id"], "status": "removed", "series": len(mine)}
 
     LIST_SETTINGS = ("marine_worlds", "time_control", "game_mode", "map_options")
 
@@ -424,7 +611,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
     def _list_row(self, t: dict, acc, per: dict) -> dict:
         stages, series = per["stages"], per["series"]
         return {"id": t["id"], "name": t["name"], "circuit": t.get("circuit"), "archived": bool(t.get("archived")), "registration": self.registration_view(t, acc, per["entrants"]),
-                "phase": self._phase(stages, series),
+                "phase": "cancelled" if t.get("cancelled") else self._phase(stages, series),
                 "settings": {k: v for k, v in (t.get("settings") or {}).items() if k in self.LIST_SETTINGS}, "stages": self._brief_stages(stages)}
 
     @staticmethod
@@ -437,14 +624,17 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
 
     @staticmethod
     def _brief_stages(stages: list) -> list:
-        """Name, type and the series format of every stage (None for a stage whose series the admins set), for the cards and the page header."""
+        """Name, type and the series format of every stage (None for a stage whose series the admins set), for the cards and the page header; `maps`: its map procedures,
+        when it has some (else the tournament's game mode decides the maps)."""
+        def procs(m):
+            return {"maps": list(dict.fromkeys(p["type"] for p in ([m] if "type" in m else m.values()) if p))} if m else {}
         cfg = lambda st: st.get("config") or {}
         return [{"name": st["name"], "type": st["type"], "format": model.format_label(model.series_spec((cfg(st).get("formats") or {}).get("default") or cfg(st).get("format") or "Bo1"))
-                 if st["type"] != "manual" else None} for st in stages]
+                 if st["type"] != "manual" else None, **procs(cfg(st).get("maps"))} for st in stages]
 
     # ---- matches and series: creating, editing ------------------------------------------------------------------------------------------
-    def _pair(self, a, b) -> tuple:
-        pa, pb = self._account(a), self._account(b)
+    def _pair(self, a, b, tournament_id) -> tuple:
+        pa, pb = self._player(a, tournament_id), self._player(b, tournament_id)
         if pa.id == pb.id:
             raise TournamentError(422, "same_player", "The two players must be two different accounts.")
         return pa, pb
@@ -460,20 +650,20 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
 
     def create_match(self, acc, tournament_id, a, b, label=None, settings=None, first=None) -> dict:
         self._admin(acc)
-        t, _ = self._get("tournament", tournament_id)
-        pa, pb = self._pair(a, b)
+        t = self._running(tournament_id)
+        pa, pb = self._pair(a, b, t["id"])
         if acc.id in (pa.id, pb.id):
             raise TournamentError(403, "own_match", "An admin cannot create a match they play in: ask another admin.")
         m = self._new_match(acc, t["id"], pa, pb, _text(label, "label"), check_settings(settings), first)
         self._tell([pa.id, pb.id], {"type": "match_created", "match": m["id"], "message": f"New tournament match {m['id']} ({t['name']}): {pa.username} against {pb.username}. Open /match?id={m['id']}"})
         return self.view(m["id"], acc)
 
-    def create_series(self, acc, tournament_id, a, b, fmt, label=None, settings=None, stage_id=None, round_no=None, games=None, maps=None) -> dict:
+    def create_series(self, acc, tournament_id, a, b, fmt, label=None, settings=None, stage_id=None, round_no=None, games=None, maps=None, code=None) -> dict:
         """A series between two players, or between places still to be decided (`a` / `b` = {"from": "TS12", "take": "winner" | "loser"} or {"bye": true}). `fmt` is an old name
         ("Bo3") or a spec (`model.series_spec`); `games` = {"3": settings of game 3} (marine_worlds may be "coin"); `stage_id` / `round_no` place it in the tournament;
         `maps` = the map procedure (`mapproc.check`; none: each game's engine draws its maps by the game mode, as before)."""
         self._admin(acc)
-        t, _ = self._get("tournament", tournament_id)
+        t = self._running(tournament_id)
         spec = _model(model.series_spec, fmt)
         stage = self._stage_of(t, stage_id, round_no)
         if spec["head_start"] and stage is not None and stage["type"] not in model.FINAL_STAGE_TYPES:
@@ -482,7 +672,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         for side, who in (("a", a), ("b", b)):
             slot = _model(model.check_slot, who)
             if slot is None:
-                accounts[side] = self._account(who)
+                accounts[side] = self._player(who, t["id"])
                 slots[side] = {"account": accounts[side].id}
             else:
                 if slot.get("from"):
@@ -493,7 +683,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
                         won = src.get("winner") in ("a", "b")
                         who_id = src["account_" + (src["winner"] if slot["take"] == "winner" else ("b" if src["winner"] == "a" else "a"))] if won else ""
                         if who_id:
-                            accounts[side] = self.accounts.by_id(who_id)
+                            accounts[side] = self._by_id(who_id)
                             slot = {**slot, "account": who_id}
                         else:
                             slot = {**slot, "bye": True}
@@ -511,8 +701,10 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         each = [{**base, **per_game.get(str(n), {})} for n in range(1, n_games + 1)]
         proc = _proc(mapproc.check, maps, base, n_games, {g.get("game_mode") or map_select.DEFAULT_MODE for g in each}, {g.get("marine_worlds", False) for g in each})
         coins = {n: {"marine_worlds": secrets.randbelow(2) == 1} for n, g in per_game.items() if g.get("marine_worlds") == "coin"}       # (drawn now, shown when the game before ends)
+        if code is None and t.get("series_code"):
+            code = self._series_code(t, self._next_series_no(t))
         sid = self.docs.next_id("series")
-        doc = {"id": sid, "tournament_id": t["id"], "stage_id": stage["id"] if stage else None, "round": round_no if stage else None, "label": _text(label, "label"),
+        doc = {"id": sid, **({"code": code} if code else {}), "tournament_id": t["id"], "stage_id": stage["id"] if stage else None, "round": round_no if stage else None, "label": _text(label, "label"),
                "account_a": accounts["a"].id if "a" in accounts else "", "account_b": accounts["b"].id if "b" in accounts else "", "slots": slots,
                "format": fmt if isinstance(fmt, str) else model.format_label(spec), "spec": spec, "settings": series_settings, "games": per_game, "coins": coins, "procedure": proc, "mapstate": None,
                "status": "pending", "score": model.start_score(spec), "winner": None, "match_ids": [], "created_by": acc.id, "created_at": self._now_iso()}
@@ -520,6 +712,17 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         self._audit(acc, t["id"], "series_created", sid, {"format": doc["format"], "slots": slots, "stage_id": doc["stage_id"], "round": doc["round"], "procedure": proc})
         self._settle_slots(sid)
         return self.series_view(sid)
+
+    @staticmethod
+    def _series_code(t: dict, no: int) -> str:
+        """The ID the players see: the tournament's `series_code` ("O2701") and a number of two digits or more (O270101); it stays with the series."""
+        return f"{t['series_code']}{no:02d}"
+
+    def _next_series_no(self, t: dict) -> int:
+        """One more than the highest number in use (a cancelled series gives its number back: a new draw starts from the beginning)."""
+        n = len(t["series_code"])
+        used = [d["code"][n:] for d, _ in self.docs.list("series", tournament_id=t["id"], limit=5000) if d["status"] != "cancelled" and str(d.get("code") or "").startswith(t["series_code"])]
+        return max((int(x) for x in used if x.isdigit()), default=0) + 1
 
     def _games_settings(self, games, spec: dict) -> dict:
         if games in (None, {}):
@@ -566,7 +769,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         s, _ = self._get("series", sid)
         if s["match_ids"] or s["status"] != "pending":
             return
-        pa, pb = self.accounts.by_id(s["account_a"]), self.accounts.by_id(s["account_b"])
+        pa, pb = self._by_id(s["account_a"]), self._by_id(s["account_b"])
         n_games = model.games_to_play(model.spec_of(s))
         ids = [self._new_match(SimpleAcc(s["created_by"]), s["tournament_id"], pa, pb, s["label"], {}, None, sid, n, "open" if n == 1 else "waiting")["id"] for n in range(1, n_games + 1)]
         mapstate = None
@@ -628,7 +831,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
     def edit_match(self, acc, match_id, label=None, settings=None, first=None, a=None, b=None) -> dict:
         """Label, settings, the first player and the players, before the game starts. A player who is replaced is told; the casters who are now a player lose their registration (C3)."""
         self._admin(acc)
-        pa_pb = self._pair(a, b) if (a is not None or b is not None) else None
+        pa_pb = self._pair(a, b, self._get("match", match_id)[0]["tournament_id"]) if (a is not None or b is not None) else None
         told = {}
 
         def change(m):
@@ -650,8 +853,8 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
                     raise TournamentError(403, "own_match", "An admin cannot put themselves in a match.")
                 told["gone"] = [x for x in (m["account_a"], m["account_b"]) if x not in (pa_pb[0].id, pa_pb[1].id)]
                 m["account_a"], m["account_b"] = pa_pb[0].id, pa_pb[1].id
-                m["time_confirmed"] = {"a": False, "b": False}
-                m["ready"] = {}
+                m["match_time"], m["time_set_by"], m["time_confirmed"] = None, None, {"a": False, "b": False}
+                m["ready"], m["seated"] = {}, {}
             return m
         m = self._update("match", match_id, change)
         if told.get("gone"):
@@ -703,6 +906,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
 
     # ---- the match time: set by an admin or a player, agreed when both players confirmed it -----------------------------------------------
     def set_time(self, acc, match_id, when, quiet: bool = False) -> dict:
+        """When the game is planned, for the casters and the other player: set or changed by either player (or an admin), binding for nobody; None takes it away."""
         if acc is None:
             raise TournamentError(401, "login_needed", "Log in first.")
         at = _iso_time(when)
@@ -712,42 +916,27 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             if side is None:
                 self._admin(acc)
                 self._not_own(acc, m)
+            else:
+                self._needs_ids(m)
             if m["status"] not in ("open", "waiting"):
                 raise TournamentError(409, "started", "This match has started or ended.")
             m["match_time"], m["time_set_by"] = at, acc.id
-            m["time_confirmed"] = {"a": side == "a" and at is not None, "b": side == "b" and at is not None}
+            m["time_confirmed"] = {"a": at is not None, "b": at is not None}      # (nobody has to agree: the time only says when they plan to play, owner 2026-12-25)
             return m
         m = self._update("match", match_id, change)
         if quiet:                                                          # (a time for the whole series: one notice for the series, `propose_series_time`)
             return m
-        self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_time", "match": m["id"], "time": m["match_time"], "agreed": False,
-                                                                      "message": f"{acc.username} proposed a time for {m['id']}: {{time}}. Confirm it on /match?id={m['id']}" if m["match_time"] else f"The time of {m['id']} was cleared."})
-        return self.view(match_id, acc)
-
-    def confirm_time(self, acc, match_id, when, quiet: bool = False) -> dict:
-        """A player confirms the time shown to them (`when` must be it, so a time changed meanwhile is not confirmed by mistake)."""
-        at = _iso_time(when)
-
-        def change(m):
-            side = self._side(m, acc)
-            if side is None:
-                raise FORBIDDEN
-            if m["match_time"] is None or m["match_time"] != at:
-                raise TournamentError(409, "time_changed", "The time has changed: look at it again.")
-            if m["time_confirmed"][side]:
-                return None
-            m["time_confirmed"] = {**m["time_confirmed"], side: True}
-            return m
-        m = self._update("match", match_id, change)
-        if quiet:
-            return m
-        if all(m["time_confirmed"].values()):
-            self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_time", "match": m["id"], "time": m["match_time"], "agreed": True, "message": f"The time of {m['id']} is agreed: {{time}}."})
+        self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_time", "match": m["id"], "time": m["match_time"], "agreed": bool(m["match_time"]),
+                                                                      "message": f"{acc.username} set the time of {m['id']}: {{time}}." if m["match_time"] else f"The time of {m['id']} was cleared."})
         return self.view(match_id, acc)
 
     # ---- playing: Ready, the start -------------------------------------------------------------------------------------------------------
     def _fresh_ready(self, m: dict, side: str) -> bool:
         return self._ms() - int(m["ready"].get(side) or 0) <= READY_SECONDS * 1000
+
+    def _seated(self, m: dict, side: str) -> bool:
+        """The player sits in the series lobby (a seat lapses like a Ready; whoever is ready sits)."""
+        return self._fresh_ready(m, side) or self._ms() - int((m.get("seated") or {}).get(side) or 0) <= READY_SECONDS * 1000
 
     def _settings_of(self, m: dict, reveal: bool = True) -> dict:
         """The settings of a game: tournament, stage, round, series, the series' settings of this game, the game's own (each later one overrides). A coin game shows "coin"
@@ -776,8 +965,12 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
                 return s["mapstate"]["white"]
         return "a" if settings.get("first_player") == "player_a" else ("a" if secrets.randbelow(2) == 0 else "b")
 
-    def ready(self, acc, match_id, on: bool = True) -> dict:
-        """The player is ready (the page renews it every 30 s) or not any more. When both are ready the game is made: the answer then carries `game_id` and the page goes to play.html."""
+    def seat(self, acc, match_id, on: bool = True) -> dict:
+        """The player takes their seat in the series lobby (the page renews it every 30 s, and with it their Ready) or leaves it, which takes the Ready back too. Sitting starts nothing."""
+        return self.ready(acc, match_id, on, seat_only=True)
+
+    def ready(self, acc, match_id, on: bool = True, seat_only: bool = False) -> dict:
+        """The player is ready (they sit then too) or not any more. When both are ready the game is made: the answer then carries `game_id` and the page goes to play.html."""
         if acc is None:
             raise TournamentError(401, "login_needed", "Log in first.")
         first_ready, mine = {}, {}
@@ -795,13 +988,21 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
                 if m["status"] in ("starting", "started"):
                     return None
                 raise TournamentError(409, "not_open", "This match cannot be played now.")
+            if on:
+                self._needs_ids(m)
             if on and self._maps_pending(m):
                 raise TournamentError(409, "maps_pending", "The maps of this game are not chosen yet.")
             other = "b" if side == "a" else "a"
             if not on:
                 m["ready"] = {k: v for k, v in m["ready"].items() if k != side}
+                if seat_only:
+                    m["seated"] = {k: v for k, v in (m.get("seated") or {}).items() if k != side}
                 return m
-            first_ready["now"] = not self._fresh_ready(m, side) and not self._fresh_ready(m, other)
+            first_ready["now"] = not self._seated(m, side) and not self._seated(m, other)
+            was_ready = self._fresh_ready(m, side)
+            m["seated"] = {**(m.get("seated") or {}), side: self._ms()}
+            if seat_only and not was_ready:
+                return m
             m["ready"] = {**m["ready"], side: self._ms()}
             if self._fresh_ready(m, other):
                 m["status"], m["starting_at"] = "starting", self._ms()
@@ -810,7 +1011,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         m = self._update("match", match_id, change)
         if first_ready.get("now"):
             side = self._side(m, acc)
-            self._tell([m["account_b" if side == "a" else "account_a"], *self.casters_of(m)], {"type": "match_ready", "match": m["id"], "message": f"{acc.username} is ready to play {m['id']}: open /match?id={m['id']}"})
+            self._tell([m["account_b" if side == "a" else "account_a"], *self.casters_of(m)], {"type": "match_ready", "match": m["id"], "message": f"{acc.username} took a seat in the series lobby: open /match?id={m['id']}"})
         if mine.get("start") and self.live is not None:
             m = self._start(m)
         return self.view(match_id, acc)
@@ -819,13 +1020,18 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         if not m.get("series_id"):
             return False
         s = (self.docs.get("series", m["series_id"]) or ({}, 0))[0]
-        return bool(s.get("procedure")) and self._maps_of(s, m["game_no"]) is None
+        return bool(s.get("procedure")) and s["procedure"]["type"] not in mapproc.DRAWN_AT_START and self._maps_of(s, m["game_no"]) is None
 
     def _start(self, m: dict) -> dict:
         settings = self._settings_of(m)
         first = self._first_side(m, settings)
         seat_ids = [m["account_a"], m["account_b"]] if first == "a" else [m["account_b"], m["account_a"]]
         s = (self.docs.get("series", m["series_id"]) or ({}, 0))[0] if m.get("series_id") else None
+        drawn = None
+        if s and s.get("mapstate") and s["procedure"]["type"] in mapproc.DRAWN_AT_START:      # (the random maps: now, not before; kept with the series once the table is made)
+            s = copy.deepcopy(s)
+            mapproc.prepare(s["mapstate"], m["game_no"], self.rand, self._now_iso(), starting=True)
+            drawn = s["mapstate"]["games"][str(m["game_no"])]
         by_side = self._maps_of(s, m.get("game_no"))
         maps = [by_side[first], by_side["b" if first == "a" else "a"]] if by_side else None
         accs = [self.accounts.by_id(i) for i in seat_ids]
@@ -836,7 +1042,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             series_first = (got or s or {}).get("first_account") or seat_ids[0]
         try:
             made = self.live.create(marine_worlds=bool(settings.get("marine_worlds")), game_mode=settings.get("game_mode"), time_control=settings.get("time_control"),
-                                    rated=True, keep_time_control=settings.get("time_control") is not None, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), rules=settings.get("rules") or None, bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"), maps=maps,
+                                    rated=True, keep_time_control=settings.get("time_control") is not None, account=accs[0], seat_accounts=seat_ids, peaceful=bool(settings.get("peaceful")), promo_cards=bool(settings.get("promo_cards")), rules=settings.get("rules") or None, bdw_maps=bool(settings.get("bdw_maps")), map_options=settings.get("map_options"), maps=maps,
                                     tournament={"match_id": m["id"], "tournament_id": m["tournament_id"], "tournament_name": t.get("name", ""), "series_id": m.get("series_id"),
                                                 "game_no": m.get("game_no"), **({"series_first": str(series_first)} if series_first else {}), "tie_to_second": (settings.get("policies") or {}).get("true_tie") != "draw",
                                                 **({"replay_on_timeout": True} if (settings.get("policies") or {}).get("time_out") == "claim_or_replay" else {})})
@@ -845,6 +1051,8 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         except Exception:
             self._update("match", m["id"], lambda x: {**x, "status": "open", "starting_at": None, "ready": {}} if x["status"] == "starting" else None)
             raise
+        if drawn is not None:
+            self._update("series", m["series_id"], lambda x: {**x, "mapstate": {**x["mapstate"], "games": {**x["mapstate"]["games"], str(m["game_no"]): drawn}}})
         m = self._update("match", m["id"], lambda x: {**x, "status": "started", "game_id": made["game_id"], "seat0": first, "ready": {}, "starting_at": None})
         self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_started", "match": m["id"], "game": made["game_id"], "message": f"{m['id']} has started: table {made['game_id']}."})
         return m
@@ -870,6 +1078,8 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         mid = s["match_ids"][n - 1]
         if w is None:
             maps = self._maps_of(s, n)
+            if maps is None:                                               # (a random map: drawn when the game starts)
+                return
             self._tell([s["account_a"], s["account_b"]], {"type": "maps_set", "series": s["id"], "match": mid, "message": f"The maps of game {n} of {s['id']} are set ({maps['a']} / {maps['b']}): open /match?id={mid}"})
             return
         sides = [w["side"]] if w.get("side") else w.get("sides", [])
@@ -945,6 +1155,10 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
 
     # ---- the end of a game -----------------------------------------------------------------------------------------------------------
     def on_game_end(self, game_id: str, kept: dict, status: str, state) -> None:
+        with self.telling():
+            self._on_game_end(game_id, kept, status, state)
+
+    def _on_game_end(self, game_id: str, kept: dict, status: str, state) -> None:
         """A `LiveService` end hook: the match of the table keeps the result (or opens again after an abandoned game). Safe to repeat: only a started match with this game changes."""
         info = (kept.get("config") or {}).get("tournament") or {}
         mid = info.get("match_id")
@@ -976,6 +1190,36 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_finished", "match": mid, "game": game_id, "message": f"{mid} has ended."})
             if m.get("series_id"):
                 self._advance_series(m)
+                self._post_results(m["tournament_id"])
+
+    def _post_results(self, tournament_id: str) -> None:
+        """Posts the finished series of a tournament (`discord: true`) that were not posted yet, each once: the claim is written first and taken back when Discord did not take the message, so the
+        next finished game or the hourly tick tries again. Never raises: a result counts whether or not Discord hears of it."""
+        if not self.discord_webhook:
+            return
+        try:
+            if not (self.docs.get("tournament", tournament_id) or ({}, 0))[0].get("discord"):
+                return
+            for d, _ in self.docs.list("series", tournament_id=tournament_id, status="finished", limit=5000):
+                if d.get("posted"):
+                    continue
+                text = discord.message(self.series_view(d["id"]))
+                if text is None:
+                    continue
+                mine = {}
+
+                def claim(x):
+                    mine.clear()
+                    if x.get("posted") or x["status"] != "finished":
+                        return None
+                    mine["yes"] = True
+                    return {**x, "posted": self._now_iso()}
+                self._update("series", d["id"], claim)
+                if mine.get("yes") and not discord.post(self.discord_webhook, text):
+                    self._update("series", d["id"], lambda x: {k: v for k, v in x.items() if k != "posted"})
+                    return                                                 # (Discord does not answer now: the others wait too)
+        except Exception as e:                                             # noqa: BLE001
+            log.warning("a series result was not posted: %s", type(e).__name__)
 
     def _result(self, mid: str, game_id: str, kept: dict, status: str, state) -> dict:
         """The match's result in playing order (players[0] went first), with what the reports need (docs/casting_plan.md 4.4): maps and turns per player."""
@@ -1098,7 +1342,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             return x
         x = self._update("series", d["id"], change)
         for mid in x.get("match_ids") or []:
-            self._update("match", mid, lambda m: {**m, "account_" + side: who, "ready": {}, "time_confirmed": {"a": False, "b": False}} if who and m["status"] in ("open", "waiting") else None)
+            self._update("match", mid, lambda m: {**m, "account_" + side: who, "ready": {}, "seated": {}, "match_time": None, "time_set_by": None, "time_confirmed": {"a": False, "b": False}} if who and m["status"] in ("open", "waiting") else None)
         if not who and x["match_ids"]:
             for mid in x["match_ids"]:
                 self._update("match", mid, lambda m: {**m, "status": "cancelled"} if m["status"] in ("open", "waiting") else None)
@@ -1127,7 +1371,36 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
     # ---- reading ---------------------------------------------------------------------------------------------------------------------------
     def view(self, match_id, acc=None) -> dict:
         with self.docs.reading():
-            return self._game_links(self._view(match_id, acc))
+            return self._lobby(self._game_links(self._view(match_id, acc)))
+
+    def _looks(self, names: dict) -> dict:
+        """{account id: {"elo", "avatar_url"}} (what there is) of the players {account id: username}; one look for all of them, nothing for the players without an account."""
+        names = {i: n for i, n in names.items() if i and not is_placeholder(i)}
+        if not names:
+            return {}
+        try:                                                               # (a page without pictures and ratings is better than none)
+            ratings = self.accounts.ratings_of(list(names))
+            faces = self.pictures(list(names.values())) if self.pictures is not None else {}
+        except Exception:                                                  # noqa: BLE001
+            return {}
+        return {i: {**({"elo": round(ratings[i][0])} if i in ratings else {}), **({"avatar_url": faces[n]} if faces.get(n) else {})} for i, n in names.items()}
+
+    def _lobby(self, v: dict) -> dict:
+        """What only the series lobby (web/match.html) shows on top of a match's view: the players' pictures and ratings, the name of the game mode, the game of the series to go to
+        when this one is over or not open yet (`next`)."""
+        from ark_nova.live.service import GAME_MODES
+        mode = v["settings"].get("game_mode")
+        v["mode_label"] = GAME_MODES.get(mode, (mode or "", ""))[0]
+        looks = self._looks({p["id"]: p["username"] for p in v["players"].values()})
+        v["players"] = {k: {**p, **looks.get(p["id"], {})} for k, p in v["players"].items()}
+        v["next"] = None
+        if v["series"]:
+            s = (self.docs.get("series", v["series"]["id"]) or ({}, 0))[0]
+            games = [{"id": x["id"], "game_no": x["game_no"], "status": x["status"]} for x in ((self.docs.get("match", mid) or ({}, 0))[0] for mid in s.get("match_ids") or []) if x]
+            v["series"] = {**v["series"], "matches": games}                # (the lobby's tabs)
+            if v["status"] not in ("open", "starting", "started"):
+                v["next"] = next(({"id": x["id"], "game_no": x["game_no"]} for x in games if x["status"] in ("open", "starting", "started")), None)
+        return v
 
     def _plain_view(self, match_id, acc=None) -> dict:
         """`view` without the game links: for a page made of many matches, which puts the links in once for all of them."""
@@ -1155,28 +1428,30 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             n = str(m["game_no"])
             maps = {"type": proc["type"], "game": proc["games"].get(n), "step": proc["steps"].get(n) if m["status"] == "open" else None, "white": proc["white"],
                     "bans": proc["bans"], "available": proc["available"], "pool": proc["pool"], "names": proc["names"], "played": proc["played"]}
-        elif s and s.get("procedure"):
+        elif s and s.get("procedure") and s["procedure"]["type"] not in mapproc.DRAWN_AT_START:
             maps = {"type": s["procedure"]["type"], "game": None, "step": None}
         if maps is not None and is_admin and m["status"] in ("open", "waiting"):
             maps["choices"] = mapproc.every_map(settings.get("marine_worlds") is True)
             maps["names"] = {**mapproc.names(maps["choices"]), **(maps.get("names") or {})}
         venue = settings.get("venue") or "site"
         rep = m.get("report")
-        can_report = venue == "bga" and (side is not None or is_admin) and (m["status"] == "open" or (is_admin and m["status"] == "finished"))
+        missing = self._missing_id(m) if m["status"] in ("open", "waiting") else []
+        can_report = venue == "bga" and ((side is not None and not missing) or is_admin) and (m["status"] == "open" or (is_admin and m["status"] == "finished"))
         return {"id": m["id"], "tournament": {"id": t.get("id"), "name": t.get("name"), "archived": bool(t.get("archived"))}, "label": m["label"], "status": m["status"], "venue": venue,
                 "report": {k: v for k, v in rep.items() if k != "maps"} if rep and rep.get("status") in ("pending", "disputed") else None,
-                "series": {"id": s["id"], "format": s["format"], "game_no": m["game_no"], "score": s["score"], "status": s["status"], "stage_id": s.get("stage_id"), "round": s.get("round")} if s else None,
+                "series": {"id": s["id"], "code": s.get("code"), "format": s["format"], "game_no": m["game_no"], "score": s["score"], "status": s["status"], "stage_id": s.get("stage_id"), "round": s.get("round"),
+                           "games": len(s["match_ids"]), "map_rule": (s.get("procedure") or {}).get("type")} if s else None,
                 "players": {x: {"id": m["account_" + x], "username": names.get(m["account_" + x], m["account_" + x]), **({"availability": avail[x]} if avail.get(x) else {})} for x in ("a", "b")},
-                "settings": settings, "first": m.get("first"), "seat0": m.get("seat0"),
-                "time": {"at": m["match_time"], "set_by": m["time_set_by"], "confirmed": m["time_confirmed"], "agreed": bool(m["match_time"]) and all(m["time_confirmed"].values())},
-                "ready": ready, "game_id": m["game_id"], "result": {**m["result"], "admin": _public_admin(m["result"].get("admin"))} if m.get("result") and m["result"].get("admin") else m["result"],
+                "missing_id": missing, "settings": settings, "first": m.get("first"), "seat0": m.get("seat0"),
+                "time": {"at": m["match_time"], "set_by": m["time_set_by"], "confirmed": m["time_confirmed"], "agreed": bool(m["match_time"])},
+                "ready": ready, "seated": {k: m["status"] == "open" and self._seated(m, k) for k in ("a", "b")}, "game_id": m["game_id"], "result": {**m["result"], "admin": _public_admin(m["result"].get("admin"))} if m.get("result") and m["result"].get("admin") else m["result"],
                 "games": [{k: v for k, v in g.items() if k not in ("reason", "result")} for g in m["games"]], "maps": maps,
                 "casters": self.casters.signed_up(m, acc) if self.casters is not None else None,
                 "cast_by": self._cast_by(m),
                 "you": {"side": side, "admin": is_admin, "can_report": can_report,
                         "can_answer": bool(rep and rep.get("status") in ("pending", "disputed") and m["status"] == "open" and ((side is not None and side != rep.get("by_side")) or (is_admin and rep.get("status") == "disputed"))),
                         "can_withdraw": bool(rep and rep.get("status") in ("pending", "disputed") and m["status"] == "open" and side is not None and side == rep.get("by_side")),
-                        "can_ready": venue != "bga" and side is not None and m["status"] == "open" and not (maps and maps.get("step")) and not (maps and not (maps.get("game") or {}).get("maps")), "can_set_time": (side is not None or is_admin) and m["status"] in ("open", "waiting")}}
+                        "can_ready": venue != "bga" and side is not None and not missing and m["status"] == "open" and not (maps and maps.get("step")) and not (maps and not (maps.get("game") or {}).get("maps")), "can_set_time": ((side is not None and not missing) or is_admin) and m["status"] in ("open", "waiting")}}
 
     def series_view(self, series_id) -> dict:
         with self.docs.reading():
@@ -1189,7 +1464,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         shown = {str(m["series"]["game_no"]) for m in matches if m["status"] not in ("waiting", "not_needed")}
         cast = [e["account"] for e in s.get("casters", []) if e.get("scope") == "series"]
         names = self._names([s["account_a"], s["account_b"], *cast])
-        return {**{k: v for k, v in s.items() if k not in ("counted", "coins", "mapstate", "override", "annulled", "voided", "kept", "reminded", "casters")}, "override": _public_admin(s.get("override")),
+        return {**{k: v for k, v in s.items() if k not in ("counted", "coins", "mapstate", "override", "annulled", "voided", "kept", "reminded", "posted", "casters")}, "override": _public_admin(s.get("override")),
                 "cast_by": [names.get(i, i) for i in dict.fromkeys(cast)],                # (the approved casters of the whole series, by name: public, owner 2026-12-17)
                 "annulled": bool(s.get("annulled")), "maps": mapproc.public(s.get("mapstate"), len(s["match_ids"])), "spec": model.spec_of(s), "coins": {n: c for n, c in (s.get("coins") or {}).items() if n in shown},
                 "players": {x: {"id": s["account_" + x], "username": names.get(s["account_" + x], "")} if s["account_" + x] else None for x in ("a", "b")}, "matches": matches}
@@ -1202,6 +1477,8 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         opp = self._names([s.get("account_" + other)]).get(s.get("account_" + other), "your opponent")
         if s["status"] == "pending":
             return {"kind": "wait", "text": "Waiting for your opponent: the series before is still being played."}
+        if is_placeholder(s.get("account_" + other)):
+            return {"kind": "wait", "text": f"Waiting for an admin: {opp} has no player ID yet.", **({"match": s["match_ids"][0]} if s["match_ids"] else {})}
         ms = [(self.docs.get("match", mid) or ({}, 0))[0] for mid in s["match_ids"]]
         cur = next((m for m in ms if m.get("status") in ("starting", "started")), None) or next((m for m in ms if m.get("status") == "open"), None)
         if cur is None:
@@ -1228,16 +1505,12 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             return {"kind": "report", "text": f"Play game {cur['game_no']} on BGA, then report the table.", "match": cur["id"]}
         t = cur.get("match_time")
         if not t:
-            return {"kind": "time", "text": "Propose a time.", "match": cur["id"]}
-        if not cur["time_confirmed"].get(side):
-            return {"kind": "confirm", "text": "Confirm the time {time}.", "time": t, "match": cur["id"]}
-        if not all(cur["time_confirmed"].values()):
-            return {"kind": "wait", "text": f"Waiting for {opp} to confirm {{time}}.", "time": t, "match": cur["id"]}
+            return {"kind": "time", "text": "Take your seat in the lobby, or set a time.", "match": cur["id"]}
         if t[:16] > now[:16]:
-            return {"kind": "soon", "text": "Your game starts {time}.", "time": t, "match": cur["id"]}
-        if _hours_between(t, now) >= self.MISSED_HOURS:                       # (a missed time changes nothing: choose another one, or press Ready whenever both are here)
-            return {"kind": "time", "text": "The agreed time {time} has passed: propose another one.", "time": t, "match": cur["id"]}
-        return {"kind": "ready", "text": "It is time: press Ready.", "match": cur["id"]}
+            return {"kind": "soon", "text": "Planned for {time}.", "time": t, "match": cur["id"]}
+        if _hours_between(t, now) >= self.MISSED_HOURS:                       # (a missed time changes nothing: choose another one, or sit down in the lobby whenever both are here)
+            return {"kind": "time", "text": "The time {time} has passed: take your seat in the lobby, or set another time.", "time": t, "match": cur["id"]}
+        return {"kind": "ready", "text": "It is time: take your seat in the lobby.", "match": cur["id"]}
 
     def my_tournaments(self, acc) -> dict:
         """The series of a player that are not over, with the next thing to do, and the tournaments they are an entrant of."""
@@ -1261,7 +1534,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
                 other = d.get("account_" + mapproc.other(side))
                 rows.append({"tournament": {"id": t["id"], "name": t["name"]}, "series": d["id"], "label": d["label"], "format": d["format"], "score": d["score"], "side": side,
                              "opponent": self._names([other]).get(other) if other else None, "deadline": self._deadline_of(d), "action": self._next_action(d, side, now),
-                             "schedule": self._schedule(d)})
+                             "schedule": self._schedule(d), "missing_id": is_placeholder(other)})
             e = next((x for x in c["per"][t["id"]]["entrants"] if x.get("account_a") == acc.id), None)
             if e is not None:
                 tours[t["id"]] = {"id": t["id"], "name": t["name"], "status": e["status"]}
@@ -1296,7 +1569,9 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
                 for d, _ in self.docs.list(kind, tournament_id=t["id"], limit=10000):
                     accounts |= {d.get("account_a"), d.get("account_b")}
             self._names(accounts)
-            return self._game_links(self._of_tournament(t, acc))
+            page = self._game_links(self._of_tournament(t, acc))
+            looks = self._looks({e["account_a"]: e["username"] for e in page["entrants"]})          # (the Players tab: picture and Elo)
+            return {**page, "entrants": [{**e, **looks.get(e["account_a"], {})} for e in page["entrants"]]}
 
     ARCHIVED_PAGES = 8                                  # (archived pages kept in memory, the last ones read; Emu Cup Season 2 is 1.6 MB)
 
@@ -1339,17 +1614,19 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         if loose or not out_stages:
             out_stages.append({"id": None, "virtual": True, "type": "manual", "name": "Series" if out_stages else "Matches", "settings": {}, "rounds": [], "series_ids": loose})
         raw = [d for d, _ in self.docs.list("series", tournament_id=t["id"], limit=5000)]
-        return {"tournament": {k: v for k, v in t.items() if k != "entries"}, "registration": self.registration_view(t, acc), "stages": out_stages,
-                "phase": self._phase(stages, raw), "brief": self._brief_stages(stages), "entrants": self.entrants(t["id"]), "series": series,
+        return {"tournament": {k: v for k, v in t.items() if k not in ("entries", "cancelled")}, **({"cancelled": {k: t["cancelled"][k] for k in ("at", "reason")}} if t.get("cancelled") else {}), "registration": self.registration_view(t, acc), "stages": out_stages,
+                "phase": "cancelled" if t.get("cancelled") else self._phase(stages, raw), "brief": self._brief_stages(stages), "entrants": self.entrants(t["id"]), "series": series,
                 "matches": [self._plain_view(d["id"]) for d, _ in self.docs.list("match", tournament_id=t["id"]) if not d.get("series_id")]}
 
     # ---- entrants: the players sign up themselves; an admin can add or remove one as an exception (plan section 11) ---------------------
     ACTIVE = ("registered", "confirmed")              # (counted against the cap; `registered` = signed up, waiting for the check-in)
 
     def entrants(self, tournament_id) -> list[dict]:
-        rows = [d for d, _ in self.docs.list("entrant", tournament_id=tournament_id, limit=5000)]
+        """The entrants with their name (`username`) and player ID (`player_id`: None for a player an admin entered by name only)."""
+        rows = [d for d, _ in self.docs.list("entrant", tournament_id=tournament_id, limit=5000) if not d.get("merged")]
         names = self._names([d["account_a"] for d in rows])
-        return [{**d, "username": names.get(d["account_a"], d["account_a"])} for d in rows]
+        return [{**{k: v for k, v in d.items() if k not in ("slots", "availability")}, "username": names.get(d["account_a"], d["account_a"]),
+                 "player_id": None if is_placeholder(d["account_a"]) else d["account_a"]} for d in rows]       # (when somebody can play is for them and their opponents only: `_schedule`)
 
     def registration_view(self, t: dict, acc=None, rows: Optional[list] = None) -> dict:
         """The sign-up of a tournament: open or not, the counts, the viewer's own entry (`you`). `rows`: its entrants when the caller has them (the list page)."""
@@ -1376,7 +1653,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         """A logged-in player signs up while the sign-up is open: an entrant (or `registered` until the check-in), or on the waiting list once the cap is reached."""
         if acc is None:
             raise TournamentError(401, "login_needed", "Log in to sign up.")
-        t, _ = self._get("tournament", tournament_id)
+        t = self._running(tournament_id)
         reg = t.get("registration")
         if not reg:
             raise TournamentError(409, "no_registration", "Players do not sign up for this tournament.")
@@ -1427,8 +1704,11 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         return self.registration_view(self._get("tournament", t["id"])[0], acc)
 
     def _promote(self, tournament_id: str) -> None:
-        """A place came free: the player longest on the waiting list moves up (and is told)."""
+        """A place came free: the player longest on the waiting list moves up (and is told). Not once a stage is drawn: they would be in the tournament without a series
+        (an admin puts a reserve in with `replace_player`)."""
         t, _ = self._get("tournament", tournament_id)
+        if any(self._get("stage", x)[0].get("draw") for x in t.get("stage_ids") or []):
+            return
         reg = t.get("registration") or {}
         nxt = min((d for d, _ in self.docs.list("entrant", tournament_id=t["id"], status="waitlisted", limit=5000)), key=lambda d: d.get("signed_up_at") or d["created_at"], default=None)
         if nxt is None:
@@ -1448,10 +1728,32 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             self._update("entrant", nxt["id"], lambda d: {**d, "status": status} if d["status"] == "waitlisted" else None)
             self._tell([nxt["account_a"]], {"type": "registered", "tournament": t["id"], "message": f"A place came free: you are in {t['name']}." + (" Remember to check in." if status == "registered" else "")})
 
+    def _close_signup(self, tournament_id: str) -> bool:
+        """The tournament starts (a stage is drawn): a sign-up that is not over ends now, and a running check-in with it, so nobody joins or leaves by themselves afterwards.
+        Says whether anything was still open."""
+        now = model.iso_time(self._now_iso())
+        done = {}
+
+        def change(t):
+            done.clear()
+            reg = dict(t.get("registration") or {})
+            if not reg:
+                return None
+            if model.window_state(reg["opens_at"], reg["closes_at"], now) != "closed":
+                reg["closes_at"], done["yes"] = now, True
+                if reg["opens_at"] and reg["opens_at"][:16] >= now[:16]:       # (it had not opened yet)
+                    reg["opens_at"] = None
+            ci = reg.get("check_in")
+            if ci and ci["opens_at"][:16] < now[:16] and model.window_state(ci["opens_at"], ci["closes_at"], now) == "open":
+                reg["check_in"], done["yes"] = {**ci, "closes_at": now}, True
+            return {**t, "registration": reg} if done else None
+        self._update("tournament", tournament_id, change)
+        return bool(done)
+
     def check_in(self, acc, tournament_id) -> dict:
         if acc is None:
             raise TournamentError(401, "login_needed", "Log in first.")
-        t, _ = self._get("tournament", tournament_id)
+        t = self._running(tournament_id)
         ci = (t.get("registration") or {}).get("check_in")
         if not ci:
             raise TournamentError(409, "no_check_in", "This tournament has no check-in.")
@@ -1466,11 +1768,41 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             self._update("tournament", t["id"], lambda x: {**x, "entries": {**(x.get("entries") or {}), acc.id: "confirmed"}})
         return self.registration_view(self._get("tournament", t["id"])[0], acc)
 
-    def add_entrant(self, acc, tournament_id, who, seed=None) -> dict:
-        """An admin adds a player by hand (an exception: the players sign up themselves). Not counted against the cap's check, but it takes a place."""
+    def add_entrant(self, acc, tournament_id, who, seed=None, player_id=None) -> dict:
+        """An admin adds a player by hand (an exception: the players sign up themselves). Not counted against the cap's check, but it takes a place. By name and the
+        player ID of an account, or by name only: the username of an account finds that account, any other name is a player without an ID, who is seeded and drawn like
+        the others and can play once an admin adds the ID (`set_player_id`)."""
+        from ark_nova.accounts.service import lookup_name
         self._admin(acc)
-        t, _ = self._get("tournament", tournament_id)
-        p = self._account(who)
+        t = self._running(tournament_id)
+        name = " ".join(_text(who, "name", True).split())
+        if len(name) > 40 or name.startswith("~"):
+            raise TournamentError(422, "bad_name", "A player's name has at most 40 characters and does not start with ~.")
+        if re.fullmatch(r"\d{4,}|[Pp]\d+", name):
+            raise TournamentError(422, "bad_name", "Give the player's name; the player ID goes into its own field.")
+        rows = [d for d, _ in self.docs.list("entrant", tournament_id=t["id"], limit=5000)]
+        same = next((d for d in rows if is_placeholder(d["account_a"]) and lookup_name(d["name"]) == lookup_name(name)), None)
+        if player_id not in (None, ""):
+            p = self._by_player_id(player_id)
+            if same is not None and same["status"] in self.ACTIVE:         # (entered by name before: this is the ID that was missing)
+                if seed is not None:
+                    self._update("entrant", same["id"], lambda d: {**d, "seed": self._seed(seed)})
+                return self.set_player_id(acc, same["id"], player_id)
+        else:
+            p = self.accounts.by_username(lookup_name(name))
+            p = None if p is not None and p.deleted_at else p
+            if same is not None and (p is None or same["status"] in self.ACTIVE):
+                if same["status"] in self.ACTIVE:
+                    raise TournamentError(409, "already_in", f"{name} is already an entrant.")
+                p = self._by_id(same["account_a"])
+        if p is None:
+            eid = self.docs.next_id("entrant")
+            doc = {"id": eid, "tournament_id": t["id"], "account_a": "~" + eid, "name": name, "status": "confirmed", "seed": self._seed(seed), "group": None,
+                   "added_by": acc.id, "created_at": self._now_iso()}
+            self.docs.put("entrant", eid, doc, 0, doc["created_at"])
+            self._update("tournament", t["id"], lambda x: {**x, "entries": {**(x.get("entries") or {}), doc["account_a"]: "confirmed"}})
+            self._audit(acc, t["id"], "entrant_added", eid, {"account": None, "username": name, "seed": doc["seed"]})
+            return {**doc, "username": name, "player_id": None}
         old = next((d for d, _ in self.docs.list("entrant", tournament_id=t["id"], account=p.id)), None)
         if old is not None and old["status"] in self.ACTIVE:
             raise TournamentError(409, "already_in", f"{p.username} is already an entrant.")
@@ -1483,7 +1815,59 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             self.docs.put("entrant", doc["id"], doc, 0, doc["created_at"])
         self._audit(acc, t["id"], "entrant_added", doc["id"], {"account": p.id, "username": p.username, "seed": doc["seed"]})
         self._tell([p.id], {"type": "registered", "tournament": t["id"], "message": f"An admin added you to {t['name']}."})
-        return {**doc, "username": p.username}
+        return {**doc, "username": p.username, "player_id": None if is_placeholder(p.id) else p.id}
+
+    def _by_player_id(self, player_id):
+        pid = str(player_id).strip().upper()
+        acc = self.accounts.by_id(pid) if re.fullmatch(r"\d{1,12}|P\d{1,9}", pid) else None
+        if acc is None or acc.deleted_at:
+            raise TournamentError(404, "no_account", f"No account on this site has the player ID {str(player_id).strip()[:20]}.")
+        return acc
+
+    def set_player_id(self, acc, entrant_id, player_id) -> dict:
+        """An admin adds the player ID to an entrant entered by name only: the entrant becomes that account, with the seed, the group, the series and the results they have.
+        Only the ID of an account of this site, and only one that is not in the tournament yet. Interrupted halfway it is finished by asking again with the same ID."""
+        self._admin(acc)
+        e, _ = self._get("entrant", entrant_id)
+        t = self._running(e["tournament_id"])
+        old = e["account_a"]
+        if not is_placeholder(old):
+            raise TournamentError(409, "has_id", "This player has a player ID already.")
+        if e["status"] not in self.ACTIVE:
+            raise TournamentError(409, "not_in", "This player is not in the tournament any more.")
+        p = self._by_player_id(player_id)
+        if e.get("linking") not in (None, p.id):
+            raise TournamentError(409, "linking", f"The player ID {e['linking']} was being added to this player: enter that one again.")
+        theirs = next((d for d, _ in self.docs.list("entrant", tournament_id=t["id"], account=p.id)), None)
+        series = [d for d, _ in self.docs.list("series", tournament_id=t["id"], limit=5000)]
+        if (theirs is not None and theirs["status"] != "withdrawn") or (e.get("linking") is None and any(p.id in (d.get("account_a"), d.get("account_b")) for d in series)):
+            raise TournamentError(409, "already_in", f"{p.username} ({p.id}) is already in this tournament.")
+
+        def claim(x):
+            if x.get("linking") not in (None, p.id):
+                raise TournamentError(409, "linking", "Another player ID is being added to this player.")
+            return {**x, "linking": p.id}
+        self._update("entrant", e["id"], claim)
+        if theirs is not None:                                             # (they had left by themselves: one entrant per account, this one)
+            self._update("entrant", theirs["id"], lambda x: {**x, "account_a": "", "was": p.id, "merged": e["id"]})
+
+        def swap(x):
+            new = _swap_player(x, old, p.id, p.username)
+            return new if new != x else None
+        for d in series:
+            self._update("series", d["id"], swap)
+        for d, _ in self.docs.list("match", tournament_id=t["id"], limit=10000):
+            if old in (d.get("account_a"), d.get("account_b")):
+                m = self._update("match", d["id"], swap)
+                if self.casters is not None:
+                    self.casters.players_changed(m, acc.id)
+        for sid in t.get("stage_ids") or []:
+            self._update("stage", sid, swap)
+        self._update("tournament", t["id"], lambda x: {**x, "entries": {**{k: v for k, v in (x.get("entries") or {}).items() if k != old}, p.id: e["status"]}})
+        doc = self._update("entrant", e["id"], lambda x: {**{k: v for k, v in x.items() if k != "linking"}, "account_a": p.id})
+        self._audit(acc, t["id"], "player_id_added", e["id"], {"name": e["name"], "account": p.id, "username": p.username})
+        self._tell([p.id], {"type": "registered", "tournament": t["id"], "message": f"An admin added you to {t['name']}."})
+        return {**doc, "username": p.username, "player_id": p.id}
 
     @staticmethod
     def _seed(v):
@@ -1568,23 +1952,50 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         out = sorted(self.entrants(t["id"]), key=lambda e: (e.get("seed") is None, e.get("seed") or 0))
         return {"definition": defn, "entrants": [e for e in out if e["status"] in self.ACTIVE]}
 
-    # ---- templates (T9) ------------------------------------------------------------------------------------------------------------------
+    # ---- templates: tournaments an admin saved to start later ones from (documents of the kind `template`; there are none until somebody saves one) --------
+    def _templates(self) -> list:
+        return [d for d, _ in self.docs.list("template", limit=1000) if not d.get("deleted")]
+
     def template_list(self, acc) -> list:
         self._admin(acc)
-        return templates.listing()
+        return [{"key": d["id"], "name": d["name"], "stages": [{"name": s["name"], "type": s["type"]} for s in d["stages"]]} for d in sorted(self._templates(), key=lambda d: d["name"].lower())]
 
     def template(self, acc, key) -> dict:
         self._admin(acc)
-        if key not in templates.TEMPLATES:
-            raise TournamentError(404, "no_template", "No such template.")
-        return {"key": key, **templates.get(key)}
+        d, _ = self._get("template", key)
+        return {"key": d["id"], "name": d["name"], "settings": d["settings"], "stages": d["stages"]}
 
-    def create_from_template(self, acc, key, name=None, registration=None) -> dict:
-        """A new tournament with the template's settings and stages (the stages' places in the list become their ids); edited afterwards like any other."""
-        tpl = self.template(acc, key)
-        t = self._create_with_stages(acc, name or tpl["name"], tpl["settings"], tpl["stages"], registration)
-        self._audit(acc, t["id"], "from_template", t["id"], {"template": key})
-        return t
+    def save_template(self, acc, tournament_id, name) -> dict:
+        """Keeps the settings and the stages of a tournament as a template (a stage names an earlier one by its place in the list, as the wizard does). Not kept: the
+        entrants, the draws, the deadlines and the sign-up, which change with every edition."""
+        self._admin(acc)
+        t, _ = self._get("tournament", tournament_id)
+        name = _text(name, "name", True)
+        ids = t.get("stage_ids") or []
+        stages = [self._get("stage", x)[0] for x in ids]
+        if t.get("archived") or not stages or any(s["type"] == "manual" for s in stages):
+            raise TournamentError(409, "no_template_stages", "Only a tournament whose stages are all drawn by the site can be a template.")
+        if any(d["name"].lower() == name.lower() for d in self._templates()):
+            raise TournamentError(409, "name_taken", "There is already a template with this name.")
+        out = []
+        for s in stages:
+            cfg = copy.deepcopy(s["config"])
+            if cfg.get("from"):
+                cfg["from"] = ids.index(cfg["from"])
+            if cfg.get("sources"):
+                cfg["sources"] = [{**x, "stage": ids.index(x["stage"])} for x in cfg["sources"]]
+            out.append({"type": s["type"], "name": s["name"], "config": cfg, "settings": s.get("settings") or {}})
+        doc = {"id": "TP" + secrets.token_hex(6), "name": name, "settings": t.get("settings") or {}, "stages": out, "account_a": acc.id, "created_at": self._now_iso()}
+        self.docs.put("template", doc["id"], doc, 0, doc["created_at"])
+        self._audit(acc, t["id"], "template_saved", doc["id"], {"name": name})
+        return {"key": doc["id"], "name": name}
+
+    def delete_template(self, acc, key) -> dict:
+        """Takes a template off the list; the tournaments made from it stay as they are."""
+        self._admin(acc)
+        self._get("template", key)
+        self._update("template", key, lambda x: {**x, "deleted": {"by": acc.id, "at": self._now_iso()}})
+        return {"key": key, "status": "deleted"}
 
     def build_tournament(self, acc, name, settings=None, stages=None, registration=None, players=None) -> dict:
         """The admin wizard's last step: a tournament with its stages at once (stages named by their place in the list, as in the preview). Everything is checked
@@ -1611,7 +2022,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
     # ---- stages and rounds ---------------------------------------------------------------------------------------------------------------
     def create_stage(self, acc, tournament_id, stage) -> dict:
         self._admin(acc)
-        t, _ = self._get("tournament", tournament_id)
+        t = self._running(tournament_id)
         st = _model(model.check_stage, stage, check_settings)
         self._check_sources(t, st)
         doc = {"id": self.docs.next_id("stage"), "tournament_id": t["id"], **st, "status": "open", "created_by": acc.id, "created_at": self._now_iso()}
@@ -1644,14 +2055,16 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
     def draw_stage(self, acc, stage_id, players=None) -> dict:
         """The draw of a generated stage (round robin, league, single / double elimination; `tournaments/brackets.py`): its rounds and every series, the later ones waiting
         for the earlier ones (slots), byes resolved at once. The entrants are the tournament's confirmed ones by seed, or `players` (usernames in seed order, e.g. the ones who
-        went on from the stage before, until the standings do it: T4). Once per stage; the seed of the draw is kept."""
+        went on from the stage before, until the standings do it: T4). Once per stage; the seed of the draw is kept. The draw ends the sign-up (`_close_signup`)."""
         self._admin(acc)
         st, _ = self._get("stage", stage_id)
         if st["type"] not in brackets.TYPES:
             raise TournamentError(409, "not_generated", "Only a round robin, league or elimination stage is drawn; a manual stage gets its series by hand.")
         if st.get("draw"):
             raise TournamentError(409, "drawn", "This stage has been drawn already.")
-        t, _ = self._get("tournament", st["tournament_id"])
+        t = self._running(st["tournament_id"])
+        if st["id"] not in (t.get("stage_ids") or []):
+            raise TournamentError(404, "no_stage", "No such stage.")
         seed = secrets.randbits(32)
         rand = random.Random(seed)
         if players is None and (st["config"].get("from") or st["config"].get("sources")):
@@ -1659,7 +2072,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         elif players is not None:
             if not isinstance(players, list) or not players:
                 raise TournamentError(422, "bad_players", "players is a list of usernames, in seed order.")
-            accs = [self._account(x) for x in players]
+            accs = [self._player(x, t["id"]) for x in players]
             if len({x.id for x in accs}) != len(accs):
                 raise TournamentError(422, "bad_players", "A player is listed twice.")
             entrants = [{"account": x.id, "username": x.username, "seed": i + 1} for i, x in enumerate(accs)]
@@ -1698,6 +2111,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
                          **({"coin": secrets.randbits(64)} if st["type"] in standings.TABLE_TYPES else {})}
             return x
         self._update("stage", st["id"], set_rounds)
+        closed = self._close_signup(t["id"])
         ids = {}
 
         def side(x):
@@ -1706,12 +2120,14 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             if x.get("bye"):
                 return {"bye": True}
             return {"from": ids[x["from"]], "take": x["take"]}
-        for item in made["items"]:
+        first_no = self._next_series_no(t) if t.get("series_code") else 0
+        for k, item in enumerate(made["items"]):
             fmt = cfg["formats"].get(item["role"], cfg["formats"]["default"])
-            sv = self.create_series(acc, t["id"], side(item["a"]), side(item["b"]), fmt, item["label"], None, st["id"], item["round"], games_of(_model(model.series_spec, fmt)), proc_of(item["role"]))
+            sv = self.create_series(acc, t["id"], side(item["a"]), side(item["b"]), fmt, item["label"], None, st["id"], item["round"], games_of(_model(model.series_spec, fmt)), proc_of(item["role"]),
+                                    self._series_code(t, first_no + k) if first_no else None)
             ids[item["key"]] = sv["id"]
         self._update("stage", st["id"], lambda x: {**x, "draw": {**x["draw"], "series": ids}})
-        self._audit(acc, t["id"], "stage_drawn", st["id"], {"type": st["type"], "seed": seed, "entrants": len(entrants), "series": len(ids)})
+        self._audit(acc, t["id"], "stage_drawn", st["id"], {"type": st["type"], "seed": seed, "entrants": len(entrants), "series": len(ids), **({"signup_closed": True} if closed else {})})
         return {**self._stage_public(self._get("stage", st["id"])[0]), "series_count": len(ids)}
 
     def edit_stage(self, acc, stage_id, name=None, settings=None, rounds=None, reason=None) -> dict:
@@ -1916,7 +2332,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         if played not in ("keep", "annul"):
             raise TournamentError(422, "bad_played", "Say what happens to their played series: keep or annul.")
         t, _ = self._get("tournament", tournament_id)
-        p = self._account(who)
+        p = self._player(who, t["id"])
         if p.id == acc.id:
             raise TournamentError(403, "own_match", "An admin cannot remove themselves: ask another admin.")
         every = [d for d, _ in self.docs.list("series", tournament_id=t["id"])]
@@ -1961,7 +2377,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         why = self._why(reason)
         self._admin(acc)
         st, _ = self._get("stage", stage_id)
-        po, pi = self._account(out), self._account(into)
+        po, pi = self._player(out, st["tournament_id"]), self._player(into, st["tournament_id"])
         if acc.id in (po.id, pi.id):
             raise TournamentError(403, "own_match", "An admin cannot change their own place: ask another admin.")
         mine = [d for d, _ in self.docs.list("series", tournament_id=st["tournament_id"]) if d.get("stage_id") == st["id"] and d["status"] != "cancelled"]
@@ -2007,7 +2423,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         st, _ = self._get("stage", stage_id)
         if not st.get("draw"):
             raise TournamentError(409, "not_drawn", "This stage has not been drawn yet.")
-        t, _ = self._get("tournament", st["tournament_id"])
+        t = self._running(st["tournament_id"])
         for other_id in t.get("stage_ids") or []:
             o, _ = self._get("stage", other_id)
             if o.get("draw") and (o["config"].get("from") == st["id"] or any(x["stage"] == st["id"] for x in o["config"].get("sources") or [])):
@@ -2047,7 +2463,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         return self.series_view(series_id)
 
     def propose_series_time(self, acc, series_id, when) -> dict:
-        """A player (or an admin) proposes one time for every game of the series still to play ("we play all games on Sat 20:00"); each game is confirmed as before."""
+        """Either player (or an admin) sets one time for every game of the series still to play ("we play all games on Sat 20:00"). It counts at once and binds nobody."""
         s, _ = self._get("series", series_id)
         if acc is None:
             raise TournamentError(401, "login_needed", "Log in first.")
@@ -2063,8 +2479,8 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         m = changed[0]
         games = "every game still to play" if len(changed) > 1 else m["id"]
         self._tell([s["account_a"], s["account_b"], *dict.fromkeys(c for x in changed for c in self.casters_of(x))],
-                   {"type": "match_time", "series": series_id, "match": m["id"], "time": m["match_time"], "agreed": False,
-                    "message": f"{acc.username} proposed a time for the series {series_id} ({games}): {{time}}. Accept it on the tournament page or /match?id={m['id']}" if m["match_time"] else f"The time of the series {series_id} was cleared."})
+                   {"type": "match_time", "series": series_id, "match": m["id"], "time": m["match_time"], "agreed": bool(m["match_time"]),
+                    "message": f"{acc.username} set the time of the series {s.get('code') or series_id} ({games}): {{time}}." if m["match_time"] else f"The time of the series {series_id} was cleared."})
         return self.series_view(series_id)
 
     def set_availability(self, acc, tournament_id, text) -> dict:
@@ -2173,7 +2589,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         m = todo[0]
         by = m.get("time_set_by")
         return {"time": m["match_time"], "by": self._names([by]).get(by, by) if by else None, "by_side": "a" if by == m.get("account_a") else "b" if by == m.get("account_b") else None,
-                "confirmed": m["time_confirmed"], "agreed": all(m["time_confirmed"].values()), "all_games": all(x.get("match_time") == m["match_time"] for x in todo),
+                "confirmed": m["time_confirmed"], "agreed": True, "all_games": all(x.get("match_time") == m["match_time"] for x in todo),
                 "passed": m["match_time"][:16] <= self._now_iso()[:16]}
 
     def _schedule(self, s: dict) -> dict:
@@ -2200,30 +2616,9 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             side = "a" if acc.id == s["account_a"] else "b" if acc.id == s["account_b"] else None
             return {"series": s["id"], "side": side, **self._schedule(s)}
 
-    def accept_series_time(self, acc, series_id, when) -> dict:
-        """The player accepts the time proposed to them: every game of the series still to play that has this time is confirmed at once."""
-        if acc is None:
-            raise TournamentError(401, "login_needed", "Log in first.")
-        s, _ = self._get("series", series_id)
-        if acc.id not in (s["account_a"], s["account_b"]):
-            raise FORBIDDEN
-        at = _iso_time(when)
-        side = "a" if acc.id == s["account_a"] else "b"
-        done = []
-        for mid in s["match_ids"]:
-            m, _ = self._get("match", mid)
-            if m["status"] in ("open", "waiting") and m.get("match_time") == at and not m["time_confirmed"].get(side):
-                done.append(self.confirm_time(acc, mid, at, quiet=True))
-        if not done:
-            raise TournamentError(409, "time_changed", "That time is no longer proposed: look at it again.")
-        if all(all(m["time_confirmed"].values()) for m in done):                # (one notice for the series)
-            self._tell([s["account_a"], s["account_b"], *dict.fromkeys(c for x in done for c in self.casters_of(x))],
-                       {"type": "match_time", "series": series_id, "match": done[0]["id"], "time": at, "agreed": True, "message": f"The time of the series {series_id} is agreed: {{time}}."})
-        return self.series_schedule(acc, series_id)
-
     NO_TIME_DAYS = 3
     STEP_HOURS = 24
-    MISSED_HOURS = 2                          # an agreed time this long in the past is missed: the players simply choose another one (no penalty, owner 2026-12-18)
+    MISSED_HOURS = 2                          # a time this long in the past is missed: the players simply set another one (no penalty, owner 2026-12-18)
 
     def _behind(self, s: dict, now: str, stages: dict) -> list:
         """Why an open series is behind: [{kind, ...}] (deadline passed, a map step waiting long, no time agreed after NO_TIME_DAYS, an override that reached it)."""
@@ -2235,6 +2630,10 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         dl = self._deadline_of(s, stages)
         if dl and dl[:16] <= now[:16]:
             out.append({"kind": "deadline_passed", "deadline": dl})
+        if any(is_placeholder(s.get("account_" + x)) for x in ("a", "b")):
+            if s.get("opened_at") and _hours_between(s["opened_at"], now) >= 24 * self.NO_TIME_DAYS:
+                out.append({"kind": "no_player_id", "since": s["opened_at"]})
+            return out
         ms = [(self.docs.get("match", mid) or ({}, 0))[0] for mid in s["match_ids"]]
         cur = next((m for m in ms if m.get("status") == "open"), None)
         if cur is not None and s.get("mapstate"):
@@ -2244,7 +2643,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             since = max([x for x in times if x] or [now])
             if step and step["kind"] != "admin" and _hours_between(since, now) >= self.STEP_HOURS:
                 out.append({"kind": "map_step", "step": step["kind"], "sides": step.get("sides") or [step.get("side")], "since": since})
-        if cur is not None and not (cur.get("match_time") and all(cur["time_confirmed"].values())) and s.get("opened_at") and _hours_between(s["opened_at"], now) >= 24 * self.NO_TIME_DAYS:
+        if cur is not None and not cur.get("match_time") and s.get("opened_at") and _hours_between(s["opened_at"], now) >= 24 * self.NO_TIME_DAYS:
             out.append({"kind": "no_time", "since": s["opened_at"]})
         return out
 
@@ -2275,6 +2674,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         for t in self.tournaments():
             if t.get("archived"):
                 continue
+            self._post_results(t["id"])
             stages = {x: (self.docs.get("stage", x) or ({}, 0))[0] for x in t.get("stage_ids") or []}
             for d, _ in self.docs.list("series", tournament_id=t["id"]):
                 if d["status"] != "open":
@@ -2292,7 +2692,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
                         notices.append({"type": "reminder", "series": d["id"], "time": dl, "message": f"The deadline of your series {d['id']} is {{time}}."})
                 if "no_time" not in had and any(x["kind"] == "no_time" for x in self._behind(d, now, stages)):
                     marks.add("no_time")
-                    notices.append({"type": "reminder", "series": d["id"], "message": f"Your series {d['id']} has no agreed time yet: propose one on its match page."})
+                    notices.append({"type": "reminder", "series": d["id"], "message": f"Your series {d['id']} has no time yet: set one in its lobby, so the casters know when you play."})
                 if not marks:
                     continue
                 mine = {}
@@ -2312,14 +2712,18 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
     # ---- standings (T4) and the players of the stages made from them ---------------------------------------------------------------------
     @staticmethod
     def _counted(s: dict) -> Optional[dict]:
-        """A finished series as a result of the standings (a bye, an annulled series, a series without a result: none). Game wins without a head start."""
-        if s.get("status") != "finished" or s.get("bye") or s.get("annulled") or not s.get("account_a") or not s.get("account_b") or s.get("winner") not in ("a", "b", "draw"):
+        """A finished series as a result of the standings, or one of whose games some are played (`partial`, for the points per game); a bye, an annulled series, a series without a
+        result: none. Game wins without a head start."""
+        partial = s.get("status") == "open"
+        if (s.get("status") != "finished" and not partial) or s.get("bye") or s.get("annulled") or not s.get("account_a") or not s.get("account_b") or (not partial and s.get("winner") not in ("a", "b", "draw")):
             return None
         spec = model.spec_of(s)
         hs = spec.get("head_start") or {}
         score = s.get("score") or {"a": 0, "b": 0}
-        return {"a": s["account_a"], "b": s["account_b"], "ga": score["a"] - (hs.get("wins", 0) if hs.get("slot") == "a" else 0),
-                "gb": score["b"] - (hs.get("wins", 0) if hs.get("slot") == "b" else 0), "winner": s["winner"], "per_game": spec["scoring"] == "per_game"}
+        ga, gb = (score[x] - (hs.get("wins", 0) if hs.get("slot") == x else 0) for x in ("a", "b"))
+        if partial and not ga and not gb:                                  # (nothing played yet)
+            return None
+        return {"a": s["account_a"], "b": s["account_b"], "ga": ga, "gb": gb, "winner": s.get("winner"), "per_game": spec["scoring"] == "per_game", "partial": partial}
 
     def _tables(self, st: dict, stages: Optional[list] = None, series: Optional[list] = None) -> list:
         """The tables of a drawn round robin (one per group) or league (one): [{"group", "rows" (with usernames), "complete", "tiebreak_needed", ...}]."""
@@ -2332,7 +2736,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             t = (self.docs.get("tournament", st["tournament_id"]) or ({}, 0))[0]
             stages = [self._get("stage", x)[0] for x in t.get("stage_ids") or []]
         tb_ids = {x["id"] for x in stages if x["type"] == "tiebreak" and x["config"].get("from") == st["id"]}
-        tiebreaks = [r for r in (self._counted(d) for d in series if d.get("stage_id") in tb_ids) if r]
+        tiebreaks = [r for r in (self._counted(d) for d in series if d.get("stage_id") in tb_ids) if r and not r["partial"]]
         mine = [d for d in series if d.get("stage_id") == st["id"] and d["status"] != "cancelled"]
         groups = draw.get("groups") or {"": draw["entrants"]}
         names = self._names(draw["entrants"])

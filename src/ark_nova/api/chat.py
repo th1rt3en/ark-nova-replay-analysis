@@ -1,7 +1,10 @@
 """The routes of the chat of the lobbies and the tables (`live/chat.py`): `/api/chat/tables/{E7}` and `/api/chat/lobbies/{L12}`, GET `?since=<seq>` to read, POST `{text}` to write.
 A player of a table sends the seat token (`X-Seat-Token`); a spectator who writes needs the account cookie; a lobby needs the account of one of its members."""
+import hashlib
 import json
 import re
+import threading
+import time
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -13,6 +16,7 @@ from ark_nova.live.keeper import Forbidden, LiveError, NoSuchTable
 from ark_nova.live.lobbies import LobbyError
 
 MAX_BODY = 4_000
+LOGIN_SECONDS = 300                     # a login that was looked up counts this long in the chat (two calls of the account store, about half a second, are saved with every message)
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
@@ -22,10 +26,30 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> None:
     table_id, lobby_id = re.compile(r"^(E\d{1,9}|p\d{10,})$"), re.compile(r"^L\d{1,9}$")
 
+    logins: dict = {}                                                       # hash of the session token -> (until when, account)
+    lock = threading.Lock()
+
+    def login(request: Request):
+        """The logged-in account, kept for LOGIN_SECONDS (a wrong or missing session is never kept). Blocking: call it in the thread pool."""
+        accounts, token = getattr(request.app.state, "accounts", None), request.cookies.get("ark_session")
+        if accounts is None or not token:
+            return None
+        key, now = hashlib.sha256(token.encode()).hexdigest(), time.monotonic()
+        with lock:
+            hit = logins.get(key)
+        if hit is not None and hit[0] > now:
+            return hit[1]
+        account = accounts.account_for(token)
+        with lock:
+            logins.pop(key, None)
+            if account is not None:
+                if len(logins) > 2000:
+                    logins.clear()
+                logins[key] = (now + LOGIN_SECONDS, account)
+        return account
+
     async def account_of(request: Request):
-        """The logged-in account; the store is asked in the thread pool (with the D1 store it is a network call, which must not hold up the event loop)."""
-        accounts = getattr(request.app.state, "accounts", None)
-        return await run_in_threadpool(accounts.account_for, request.cookies.get("ark_session")) if accounts is not None else None
+        return await run_in_threadpool(login, request)
 
     async def run(fn):
         try:
@@ -76,8 +100,7 @@ def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> N
             text, token = await text_of(request)
         except ChatError as e:
             return _error(e.status, e.code, str(e))
-        account = await account_of(request)
-        return await run(lambda: chat.post_table(game_id, token, account, text))
+        return await run(lambda: chat.post_table(game_id, token, lambda: login(request), text))
 
     async def need_account(request: Request):
         account = await account_of(request)

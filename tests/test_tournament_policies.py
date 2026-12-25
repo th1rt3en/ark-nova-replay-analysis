@@ -1,5 +1,7 @@
 """The tournament policies (docs/tournament_revamp_plan.md section 9): a true tie (the second player's win or a draw), a time-out (claim the win, or ask for a replay),
 the balanced White rule of a league, and the casters of a match / series shown to everybody (owner 2026-12-17)."""
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -7,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from ark_nova.engine.state import Result
 from ark_nova.live import service as lservice
-from ark_nova.tournaments import mapproc, templates
+from ark_nova.tournaments import mapproc
 from test_matches import Tour
 
 
@@ -70,7 +72,7 @@ def test_a_replay_on_time_out_needs_the_policy_and_the_opponent_out_of_time(monk
 def test_balanced_white_is_slot_a_and_the_league_templates_use_it():
     assert "balanced" in mapproc.WHITE_RULES
     for key in ("league_bo3_top4",):
-        st = templates.get(key)["stages"]
+        st = json.loads(Path(__file__).with_name("tournament_formats.json").read_text())[key]["stages"]
         assert st[0]["type"] == "league" and st[0]["config"]["maps"]["white"] == "balanced"
         assert st[1]["config"]["maps"].get("white", "random") == "random"                   # (the final four keeps its own rule)
     w = Tour()

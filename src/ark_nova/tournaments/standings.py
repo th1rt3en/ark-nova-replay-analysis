@@ -84,37 +84,47 @@ def _mini(group: list, results: list, mode: str) -> Optional[dict]:
 
 def table(players: list, results: list, cfg: Optional[dict] = None, complete: bool = False, tiebreaks: tuple = (), coin_seed=None) -> dict:
     """The standings of `players` (accounts) from `results` (the counted series among them). `tiebreaks` = the results of the tiebreak stage's series;
+    A result that is `partial` (a series of which only some games are played) gives its games and, where the points count per game, its points at once; the series itself
+    (played, won, drawn, lost) and every tiebreaker between players wait until it is over (owner 2026-12-25).
     `complete` = every series of the table has ended (only then is a tie at the end reported as needing a tiebreak match)."""
     cfg = check_config(cfg)
     mode, chain = cfg["points"], ["points"] + cfg["tiebreakers"]
     st = {p: {"account": p, "played": 0, "won": 0, "drawn": 0, "lost": 0, "game_wins": 0, "game_losses": 0, "points": 0.0} for p in players}
     opp = {p: [] for p in players}                                          # (opponent, my result share, my game wins) per series
+    full = {p: 0.0 for p in players}                                        # (the points of the finished series: what the tiebreakers count with)
     for r in results:
         if r["a"] not in st or r["b"] not in st:
             continue
         for side, me, them in (("a", r["a"], r["b"]), ("b", r["b"], r["a"])):
             row = st[me]
             mine, theirs = (r["ga"], r["gb"]) if side == "a" else (r["gb"], r["ga"])
-            row["played"] += 1
+            if r.get("partial") and not (mode == "games" or (mode == "auto" and r.get("per_game"))):
+                continue
             row["game_wins"] += mine
             row["game_losses"] += theirs
             row["points"] += _points_of(r, side, mode)
+            if r.get("partial"):
+                continue
+            full[me] += _points_of(r, side, mode)
+            row["played"] += 1
             share = 1.0 if r["winner"] == side else 0.5 if r["winner"] == "draw" else 0.0
             row["won" if share == 1.0 else "drawn" if share == 0.5 else "lost"] += 1
             opp[me].append((them, share, mine))
     for p, row in st.items():
         row["series_wins"] = row["won"]
         row["game_diff"] = row["game_wins"] - row["game_losses"]
-        row["sb_series"] = sum(share * st[o]["points"] for o, share, _ in opp[p])
-        row["sb_game"] = sum(g * st[o]["points"] for o, _, g in opp[p])
-        row["buchholz"] = sum(st[o]["points"] for o, _, _ in opp[p])
+        row["sb_series"] = sum(share * full[o] for o, share, _ in opp[p])
+        row["sb_game"] = sum(g * full[o] for o, _, g in opp[p])
+        row["buchholz"] = sum(full[o] for o, _, _ in opp[p])
+
+    over = [r for r in results if not r.get("partial")]
 
     def key(c: str, group: list):
         """member -> value for the criterion (higher is better); None = not applicable here; "pending" = a tiebreak match still to play."""
         if c in ("points", "series_wins", "game_diff", "game_wins", "sb_series", "sb_game", "buchholz"):
             return {p: st[p][c] for p in group}
         if c == "h2h":
-            return _mini(group, results, mode)
+            return _mini(group, over, mode)
         if c == "tiebreak_match":
             got = _mini(group, list(tiebreaks), "series")
             return got if got is not None else "pending"

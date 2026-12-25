@@ -30,7 +30,8 @@ _FROM_ACTION = {"animals": "animals", "sponsors": "sponsors", "association": "pr
 #   cards a Scavenging puts back (BGA's lines "discards n card(s)");
 # - `donations`, `workers_hired`, `advances` (spaces of the break track a player moved the token), `clever` (action cards moved to slot 1 by a Clever);
 # - `enclosures` / `kiosks` / `pavilions` / `unique` (buildings placed), `free_twos` (free 2-space enclosures of the map's bonus space);
-# - `first`: 1 for the player who played the first turn.
+# - `first`: 1 for the player who played the first turn;
+# - `map_cards` / `marketed_points` (maps 1 / 1a, only once a sponsor was marketed with the map's bonus space): these sponsors, and the appeal + conservation they gave.
 EXTRA = {"income": 0, "kiosk_income": 0, "spent_animals": 0, "spent_buildings": 0, "spent_donations": 0, "spent_range": 0, "drawn": 0, "from_range": 0, "snapped": 0,
          "manual_snaps": 0, "project_snaps": 0, "bonus_draws": 0, "discarded": 0, "donations": 0, "workers_hired": 0, "advances": 0, "clever": 0, "enclosures": 0,
          "kiosks": 0, "pavilions": 0, "unique": 0, "free_twos": 0, "first": 0}
@@ -76,6 +77,23 @@ def map_count(state, seat: int, key: str, n: int = 1) -> None:
     if n:
         m = ensure(state)[seat].setdefault("map", {})
         m[key] = m.get(key, 0) + n
+
+
+def marketed(state, seat: int, card: str) -> None:
+    """Maps 1 / 1a: a sponsor is played with the Marketing of the map's bonus space (`map_cards`); from now on its points count (`sponsor_points`)."""
+    st = ensure(state)[seat]
+    if not st.get("map_cards"):                       # (a game that marketed one before the points were counted has the card but no number: it stays without one)
+        st["marketed_points"] = 0
+    st["map_cards"] = [*(st.get("map_cards") or []), card]
+
+
+def sponsor_points(state, seat: int, source: str | None, n: int) -> None:
+    """The sponsor `source` gave the seat `n` points (1 for an appeal, 1 for a conservation point, as in the replay's `mapstats.sponsor_gain`): `marketed_points` sums
+    those of the sponsors marketed with the bonus space of map 1 / 1a, in the whole game: everything the card gives (printed, triggered, Pouch, income, final scoring)."""
+    if n and source:
+        st = ensure(state)[seat]
+        if "marketed_points" in st and source in (st.get("map_cards") or ()):
+            st["marketed_points"] += n
 
 
 SPENT_KINDS = ("animals", "buildings", "donations", "range")

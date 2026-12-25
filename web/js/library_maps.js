@@ -292,7 +292,7 @@ export function mount(view, { signal, ready, replaceHash }) {
   }
 
   /* ---------- the rack: a brass label per sheet, in groups (a map with an alternate side has one label: the sheet shows the alternate side first) ---------- */
-  // The groups of the map drawer: Beginner (0, A), Base game (1-8 and their alternate sides), Map Pack 1 (9, 10), Map Pack 2 (11-14, T1)
+  // The groups of the map drawer: Beginner (A, 0), Base game (1-8 and their alternate sides), Map Pack 1 (9, 10), Map Pack 2 (11-14, T1)
   const rackGroup = (id) => { const n = parseInt(id, 10); return id === '0' || id === 'A' ? 'Beginner' : n >= 1 && n <= 8 ? 'Base game' : n === 9 || n === 10 ? 'Map Pack 1' : 'Map Pack 2'; };
   function buildEntries() {
     ENTRIES = [];
@@ -353,7 +353,7 @@ export function mount(view, { signal, ready, replaceHash }) {
   buildWall();
   // the map named in the address (#8a); a malformed address (#%) names none
   const hashId = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
-  fetch('/wall_maps/index.json', { signal }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))).then(async (d) => {
+  fetch('/wall_maps/index.json?v=20261224a', { signal }).then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))).then(async (d) => {
     if (signal.aborted) return;
     MAPS = d.maps; buildRack();
     MI = MAPS.findIndex((m) => m.id === hashId());

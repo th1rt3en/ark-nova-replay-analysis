@@ -96,6 +96,28 @@ def _gain_words(delta: dict) -> list:
     return words
 
 
+SPONSOR_TRADES = {"trade_money": "1 xtoken for 5 money", "trade_x": "5 money for 1 xtoken", "rep_x": "1 xtoken for 1 reputation", "rep_money": "5 money for 1 reputation"}
+
+
+def _one_bonus(e: dict) -> tuple:
+    """(type, amount) of the bonus behind a placement / project bonus effect: {"type": "xtoken", "value": 1} or {"Determination": 1}."""
+    b = e.get("bonus") or {}
+    t, n = (b.get("type"), b.get("value")) if "type" in b else next(iter(b.items()), ("", 0))
+    return str(t or ""), n if isinstance(n, int) else 1
+
+
+def _no_gain(old, act, new, L, who: str, res: str, n: int, sfx: str) -> None:
+    """A gain that gave nothing: an amount of 0 has no line, a full counter is named."""
+    pending = (new.prompt.args.get("pending") if new.prompt is not None else None) or []
+    if n <= 0 or (res == "reputation" and any(e.get("source") == "reputation track" for e in pending)):          # (beyond 15 reputation: the appeal it gives has a line of its own)
+        L.quiet = True
+    elif res in ("xtoken", "x_tokens", "reputation"):
+        limit = f"exceed {new.players[act.player].reputation} reputation" if res == "reputation" else "have more than 5 x-tokens"          # (BGA's words)
+        L.add(f"{who} cannot {limit}{sfx}")
+    else:
+        L.fallback(old, act, new)
+
+
 def _worker_line(L, who: str, source: str) -> None:
     """A new worker, always in the same words with where it came from (owner 2026-12-09): "X gains a new Association worker (reputation bonus)"; the sources: reputation
     bonus, conservation bonus, Full-throated, project bonus, placement bonus, 3rd partner zoo, Hire Association."""
@@ -106,8 +128,12 @@ def _deal_lines(old: GameState, new: GameState, L, names: list) -> None:
     """The starting hands, in the words of the replay (owner 2026-12-13; replay/view.py `_split_keep_and_draw`, web/js/frames.js `barLabel`): one line for both players,
     "A and B draw 8 cards and 2 endgame cards" (with different counts "A draws ..., B draws ..."), the cards as counts for everybody. Map 14's person sponsor, searched out of
     the deck and public, is a line of its own per player, as BGA's "X draws Spokesperson with <SPONSOR-PERSON> (Map 14 effect)". The deal is the step after which every hand
-    holds cards while none did before (the last draft keep, the map choice, ... whatever move the engine deals after)."""
-    if len(old.players) != 2 or any(p.hand or p.endgame_hand for p in old.players) or not all(p.hand for p in new.players):
+    holds cards while none did before (the last draft keep, the map choice, ... whatever move the engine deals after). An Ark960 game that began
+    before 24 December 2026 was dealt its cards before the study time: the end of its draft is the deal for the players."""
+    from ark_nova.engine import ark960
+    if len(old.players) != 2 or not all(p.hand for p in new.players) or ark960.pre_draft(new):
+        return
+    if any(p.hand or p.endgame_hand for p in old.players) and not ark960.pre_draft(old):
         return
     nm = lambda i: names[i] if 0 <= i < len(names) else f"Player {i + 1}"
     counts, persons = [], []
@@ -151,7 +177,7 @@ def _hired(old: GameState, new: GameState, seat: int) -> bool:
 
 BONUS_NAMES = {"Worker": "worker", "Fac": "university", "Partner-Zoo": "partner zoo", "size-2": "free size-2 enclosure", "special-enclosure": "free special enclosure",
                "take-in-range-or-deck": "take a card", "upgrade-card": "action card upgrade", "bonus-sponsor": "Marketing", "bonus-scoring-cards": "scoring cards",
-               "sponsor-person-card": "person sponsor", "animal-magnet": "animal magnet", "cut-down": "cut down", "continent": "continent"}
+               "sponsor-person-card": "person sponsor", "animal-magnet": "animal magnet", "cut-down": "cut down", "continent": "continent", "border-capacity": "border capacity"}
 
 
 def _bonus_words(b: dict) -> str:
@@ -203,7 +229,7 @@ def _source(old: GameState, act: Action) -> str:
         return card(src)
     if src == "map":
         return "placement bonus"
-    if isinstance(src, str) and re.fullmatch(r"map\d+", src):               # ("map1" -> "Map 1 effect", as BGA words map 8 and map 11)
+    if isinstance(src, str) and re.fullmatch(r"map(\d+|T2)", src):               # ("map1" -> "Map 1 effect", as BGA words map 8 and map 11)
         return f"Map {src[3:]} effect"
     return str(src or "").replace("_", " ")
 
@@ -231,6 +257,8 @@ def _hand_change(old: GameState, new: GameState, seat: int) -> tuple:
 def _display_refill(old: GameState, new: GameState, L: Lines, start=None) -> None:
     """The display is replenished; every Wave card among the new ones removes the leftmost card and the display is replenished again: one line for each of those
     steps (replayed from the old deck, which the engine draws from in order). `start`: the cards left in the display when the replenishing begins."""
+    if getattr(getattr(new, "config", None), "manual_display", False):                                    # (the sandbox: the player fills the display)
+        return
     from ark_nova.engine.game import DISPLAY_SIZE, is_wave
     cards = [c for c in old.display if c] if start is None else list(start)
     deck, used, lines = old.main_deck, 0, []
@@ -505,8 +533,9 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         L.add(f"{who} releases {card(a['release'])}" + (f" ({delta['appeal']} appeal)" if delta["appeal"] else ""))
         return
     if k == "sponsor_side" and a.get("op") == "discard_snap":                  # Sponsors, variant 4: the discarded sponsor is secret, the one snapped from the display is public
-        text = f"{who} discards {card(a['card'])} to snap {card(a['take'])}"
-        L.secret(text, f"{who} discards a sponsor to snap {card(a['take'])}", text)
+        snap = f" to snap {card(a['take'])}" if a.get("take") else " (Marketing Sponsors effect)"          # (no sponsor in the display: nothing is snapped)
+        text = f"{who} discards {card(a['card'])}{snap}"
+        L.secret(text, f"{who} discards a sponsor{snap}", text)
         return
     if k == "sponsor_side" and a.get("op") in ("discard_money", "discard_strength"):          # Sponsors, variant 3 (Sunbathing): the discarded card is secret
         what = "4 money" if a["op"] == "discard_money" else "2 strength"
@@ -519,6 +548,11 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         text = f"{who} discards {card(a['card'])}{play} (Marketing Sponsors effect)"
         L.secret(text, f"{who} discards a card{play} (Marketing Sponsors effect)", text)
         return
+    if k == "sponsor_side" and a.get("op") in SPONSOR_TRADES:             # Sponsors, variant 1 (Trade)
+        L.add(f"{who} trades {SPONSOR_TRADES[a['op']]} (Trade effect)")
+        return
+    if k in ("go_extra", "skip_extra", "skip_snap") and not (old.prompt is not None and (old.prompt.args.get("xback") or old.prompt.args.get("repeat"))):
+        L.quiet = True                                                       # (the extra action before a waiting Clever, or a pass: BGA logs nothing, like `skip_effect`; what follows has its own lines)
     if k == "choose_action_card" and a.get("hypnosis"):                         # Hypnosis: one of the first 3 action cards of the other player is used
         other = old.players[1 - seat]
         slot = next((i for i, c in enumerate(other.action_cards) if c.type == a.get("type")), 0)
@@ -663,6 +697,12 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
         _effect_line(old, act, new, L, who, delta)
     elif k == "animals_single":
         L.add(f"{who} chooses to play 1 animal and ignore 1 condition", None, "You choose to play 1 animal and ignore 1 condition")
+    elif k == "self_clever":
+        L.add(f"{who} does nothing and takes another action (Self-clever Association)")
+    elif k == "take_instead":
+        L.add(f"{who} takes a card instead of a donation (Self-clever Association)")
+    elif k in ("go_extra", "skip_extra", "skip_snap"):
+        pass
     elif k == "finish_build" or k in ("finish_sponsors", "finish_animals", "finish_association"):
         pass
     else:
@@ -735,7 +775,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
     if kind == "gain" and e.get("source") == "reputation track":
         src = "reputation bonus"                                            # (the track's X token / conservation / appeal beyond 15)
     elif kind == "gain" and e.get("label"):
-        src = str(e["label"]).capitalize()                                  # an ability's gain: "(Pack)", not the card that has it
+        src = str(e["label"]) if e.get("source") == "mapT2" else str(e["label"]).capitalize()                                  # an ability's gain: "(Pack)", not the card that has it
     sfx = f" ({src})" if src else ""
     seat = act.player
     if kind == "pay_appeal":
@@ -798,6 +838,17 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         t = next((t for t in old.players[seat].tokens if t.id == a["worker"]), None)
         zone = zones.get(t.location, "association") if t is not None else "association"
         L.add(f"{who} take back a worker from the {zone} zone", None, f"You take back a worker from the {zone} zone")
+    elif kind == "trade" and a.get("trade"):
+        L.add(f"{who} trades {'1 xtoken for 5 money' if a['trade'] == 'money' else '5 money for 1 xtoken'}{sfx}")
+    elif kind == "donation":                                                 # Publications: the words of the Association's donation, with the card
+        got = ' and '.join(_gain_words({kk: delta[kk] for kk in delta if kk != "money"}))
+        L.add(f"{who} donates {-delta['money']} money to get {got}{sfx}" if delta["money"] < 0 else f"{who} donates for free to get {got}{sfx}")
+    elif kind == "species_bonus":                                            # map BDW1: the second icon of a species
+        icon = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(e.get("icon") or ""))
+        if _gain_words(delta):
+            L.add(f"{who} gains {' and '.join(_gain_words(delta))} (second {icon} icon)")
+        else:
+            L.quiet = True                                                  # (a snap or Marketing: the effect it becomes logs itself)
     elif kind == "symbiosis" and a.get("ability"):
         L.add(f"{who} activated {a['ability']} (Symbiosis effect)", None, f"You activated {a['ability']} (Symbiosis effect)")
     elif kind == "gain":
@@ -805,7 +856,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         if got:
             L.add(f"{who} gains {' and '.join(got)}{sfx}")
         else:
-            L.fallback(old, act, new)
+            _no_gain(old, act, new, L, who, str(e.get("res") or ""), int(e.get("n") or 0), sfx)
     elif a.get("apply") == "income_sponsor":                              # a sponsor's break income: BGA names the card ("X gains 3 money (Federal Grants)"), whatever it pays
         spk = a.get("source") or e.get("source")
         got = _gain_words(delta)
@@ -836,6 +887,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         top = list(old.main_deck[:x])
         kept = _hand_change(old, new, seat)[0]
         rest = list((Counter(top) - Counter(kept)).elements())
+        some = lambda cards: names_of(cards) or "no card"
         pname = {"animal": "hunter", "any": "perception", "sponsor": "scuba dive"}.get(e.get("filter", "any"), "reveal")
         if not (e.get("revealed") and not a.get("reveal")):                       # (the draw is told when the effect is activated, the choice when it is made)
             L.secret(f"{who} draws {names_of(top)} for {pname} effect", f"{who} draws {n_cards(len(top))} for {pname} effect", f"You draw {names_of(top)} for {pname} effect")
@@ -845,9 +897,9 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
             L.add(f"{who} discards {len(top)} cards from Scuba Dive effect (no sponsor)", None, f"You discard {len(top)} cards from Scuba Dive effect (no sponsor)")
             return
         if pname == "perception":                                              # (the sheet: the opponent sees nothing of a Perception)
-            L.secret(f"{who} keeps {names_of(kept)} and discards {names_of(rest)}", f"{who} keeps {n_cards(len(kept))}", f"You keep {names_of(kept)} and discard {names_of(rest)}")
+            L.secret(f"{who} keeps {some(kept)} and discards {some(rest)}", f"{who} keeps {n_cards(len(kept)) if kept else 'no card'}", f"You keep {some(kept)} and discard {some(rest)}")
         else:                                                                  # Hunter / Scuba Dive: the kept card is public
-            L.secret(f"{who} keeps {names_of(kept)} and discards {names_of(rest)}", f"{who} keeps {names_of(kept)}", f"You keep {names_of(kept)} and discard {names_of(rest)}")
+            L.secret(f"{who} keeps {some(kept)} and discards {some(rest)}", f"{who} keeps {some(kept)}", f"You keep {some(kept)} and discard {some(rest)}")
     elif kind in ("upgrade", "threshold2") and isinstance(a.get("upgrade"), str):
         c = next((c for c in new.players[seat].action_cards if c.type == a["upgrade"]), None)
         L.add(f"{who} upgrades {ACTION_NAMES.get(a['upgrade'], a['upgrade'])}{LEVEL.get(c.level, 'II') if c else 'II'}" + (REP_BONUS if e.get("source") == "reputation track" else ""))
@@ -911,6 +963,14 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
         L.add(f"{who} gains {' and '.join(_gain_words(delta))} ({label})")
     elif kind in ("pbonus", "project_bonus") and _nothing_changed(old, new):          # (a project's bonus too: "project bonus: upgrade / 1 snap / size-2 enclosure" only turned it into its own effect, owner 2026-12-06)
         L.quiet = True                                                      # (a placement bonus that only turns into its own effect (Store, Clever, Digging ...) changes nothing: the effect says it all)
+    elif kind in ("pbonus", "project_bonus") and _one_bonus(e)[0] == "Determination":
+        L.add(f"{who} gets an extra action (Determination)")
+    elif kind in ("pbonus", "project_bonus") and _one_bonus(e)[0] in ("xtoken", "reputation"):          # (nothing gained: the limit)
+        _no_gain(old, act, new, L, who, *_one_bonus(e), " (placement bonus)" if kind == "pbonus" else " (project bonus)")
+    elif kind in ("pbonus", "project_bonus") and _one_bonus(e)[0] == "Clever":
+        L.quiet = True                                                      # (Clever: its own effect says it all, also when the step changed something else)
+    elif kind == "project_bonus" and _one_bonus(e)[0] == "border-capacity":          # (map BDW4: the words of `choose_bonus`)
+        L.add(f"{who} unlocks the border capacity bonus")
     elif kind == "endgame_discard":
         c = a.get("card")
         L.secret(f"{who} discards {card(c) if c else 'a scoring card'} (scoring card)", f"{who} discards 1 scoring card(s)", f"You discard {card(c) if c else 'a scoring card'} (scoring card)")
@@ -1045,7 +1105,7 @@ def _effect_line(old: GameState, act: Action, new: GameState, L: Lines, who: str
                 L.secret(f"{who} draws {names_of(drawn)} from the deck", f"{who} draws {n_cards(len(drawn))} from the deck", f"You draw {names_of(drawn)} from the deck")
     elif kind == "search_sponsor":                                          # maps 8 / 8a: the first sponsor of the deck (public, as BGA's "(Map 8 effect)")
         got = _hand_change(old, new, seat)[0]
-        L.add(f"{who} draws {names_of(got) if got else 'no card'} from the deck (Map 8 effect)")
+        L.add(f"{who} draws {names_of(got) if got else 'no card'} from the deck ({'Promotion Team' if e.get('person') else 'Map 8'} effect)")
     elif kind == "tutor":                                                   # a project's Tutor (P134-P139): the first card of a species from the deck; public like every targeted draw (owner, 2026-12-22; BGA names the card too)
         got = _hand_change(old, new, seat)[0]
         tag = str(e.get("tag", ""))

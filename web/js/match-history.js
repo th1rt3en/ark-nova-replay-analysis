@@ -1,3 +1,5 @@
+import { mapCode } from './map-hover.js';
+
 const el = (tag, cls, ...children) => {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -19,7 +21,7 @@ const localDate = iso => {
   return time;
 };
 const icons = {
-  Result: 'M6 3h8l4 4v14H6z M14 3v5h5 M9 12h6 M9 16h6',
+  Stats: 'M6 3h8l4 4v14H6z M14 3v5h5 M9 12h6 M9 16h6',
   Replay: 'M8 5l12 7-12 7z',
 };
 const makeAction = (label, href) => {
@@ -68,7 +70,7 @@ export async function mountMatchHistory(root) {
     const [icon, label] = outcomes[match.result] || ['·', 'Ended'];
     const symbol = el('span', 'outcome-symbol', icon);
     symbol.setAttribute('aria-hidden', 'true');
-    const actions = el('div', 'history-actions', makeAction('Result', match.end_url), makeAction('Replay', match.replay_url));
+    const actions = el('div', 'history-actions', makeAction('Stats', match.end_url), makeAction('Replay', match.replay_url));
     const elo = el('span', 'history-sub', 'Elo ' + (match.opponent_elo ?? '—') + ' · You ' + (match.your_elo ?? '—'));
     elo.title = 'Current player Elo';
     const opponent = el('td', '', el('span', 'opponent-name', match.opponent || '—'), elo);
@@ -80,13 +82,13 @@ export async function mountMatchHistory(root) {
         (match.end_reason ? ', ' + match.end_reason : ''));
     } else score.textContent = '—';
     if (match.end_reason) score.append(el('span', 'history-sub', '(' + match.end_reason + ')'));
-    const mode = match.mode === 'ark960' ? 'Ark960' : match.mode ? 'Normal' : '—';
+    const mode = match.mode === 'ark960' ? 'Ark960' : match.mode === 'scavenging' ? 'Scavenging' : match.mode ? 'Normal' : '—';
     body.append(el('tr', '', el('td', 'table-id', match.game_id), opponent,
       el('td', 'history-type', match.rated ? 'Rated' : 'Friendly'),
       el('td', mode === 'Ark960' ? 'ark-mode' : '', mode),
       el('td', '', localDate(match.ended_at)), el('td', '', el('span', 'outcome ' + (match.result || ''), symbol, label)),
       score,
-      el('td', 'history-turns', String(match.turns ?? '—')), el('td', 'history-map', match.map ?? '—'),
+      el('td', 'history-turns', String(match.turns ?? '—')), el('td', 'history-map', mapCode(match.map, match.mode === 'ark960', match.game_id)),
       el('td', '', actions)));
   }
   const table = el('table', '', el('thead', '', header), body);

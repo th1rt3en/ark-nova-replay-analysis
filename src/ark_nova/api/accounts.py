@@ -74,12 +74,12 @@ def safe_next(raw) -> str:
     return raw
 
 
-async def json_body(request: Request, allowed_origins: list[str]) -> dict:
+async def json_body(request: Request, allowed_origins: list[str], max_body: int = MAX_BODY) -> dict:
     """The JSON object of a POST from this site (the origin check, the size limit): AccountError otherwise."""
     if not same_origin(request, allowed_origins):
         raise AccountError(403, "bad_origin", "This request did not come from the site.")
     raw = await request.body()
-    if len(raw) > MAX_BODY:
+    if len(raw) > max_body:
         raise AccountError(413, "too_large", "That request is too large.")
     try:
         data = json.loads(raw or b"{}")

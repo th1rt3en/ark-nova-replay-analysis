@@ -1,7 +1,7 @@
 // [module] Right column per player: tracker (score, appeal, income, reputation...), break track, bonus tokens.
 import { $, el, seatColor } from './util.js';
 import { turnSeat } from './frames.js';
-import { FORK, PLAY, S, SHOW_ELO, table } from './state.js';
+import { FORK, PLAY, S, SANDBOX, SHOW_ELO, table } from './state.js';
 import { hides, seatOrder } from './pov.js';
 import { motionOff } from './motion.js';
 import { bindPreview, variantStatsBox, zoneNew } from './cards.js';
@@ -77,6 +77,7 @@ const plainIcon = (id, h) => { const i = el('img', 'icon'); i.src = iconUrl(id);
 // forks, sandbox positions and older archived replay payloads.
 function turnNumber(st) {
   if (st.turn_context) return st.turn_context.display;  // accepted normal starts, including interrupted turns; neutral phases retain the last number
+  if (SANDBOX) return (st.turn || 0) + (st.current_action ? 1 : 0);          // (one player alone: every turn is theirs)
   const t = st.turn || 0, a = st.active_player || 0, first = a ^ (t & 1);
   const done = (seat) => Math.floor((t + (seat === first ? 1 : 0)) / 2);        // (the finished turns of a seat)
   if (st.current_action) return done(a) + 1;

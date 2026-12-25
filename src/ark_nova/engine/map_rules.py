@@ -107,13 +107,19 @@ def crane_adjacent(p, b) -> bool:
     return c is not None and b.type.startswith("size-") and any(c in neighbours(k) for k in build_action.footprint(b.type, b.x, b.y, b.rotation))
 
 
-def crane_effects(p, b) -> list:
-    """The enclosure `b` has just been flipped to its occupied side: when it stands next to the crane the player may reposition it."""
-    return [{"kind": "build", "source": "BDW2", "type": b.type, "rules": {"reposition": [b.x, b.y]}, "optional": True, "double": False, "player": p.seat}] if crane_adjacent(p, b) else []
+def crane_effects(p, b, key: str | None = None, marine_worlds: bool = False) -> list:
+    """The enclosure `b` has just been flipped to its occupied side by the animal `key`: when it stands next to the crane the player may reposition it. The rock / water spaces the animal needs
+    next to its enclosure go into the rules of the effect: the new place must have them too."""
+    from ark_nova.engine.icons import requirement
+    if not crane_adjacent(p, b):
+        return []
+    needs = {name: requirement(key, name, marine_worlds) for name in ("rock", "water")} if key else {}
+    return [{"kind": "build", "source": "BDW2", "type": b.type, "rules": {"reposition": [b.x, b.y], **{k: n for k, n in needs.items() if n}}, "optional": True, "double": False, "player": p.seat}]
 
 
-def crane_targets(state, p, b, level: int | None = None) -> list:
-    """[(x, y, rotation)] where the occupied enclosure `b` may be repositioned: free spaces; the animal's water / rock requirements are not checked again (they were met when the animal was played);
+def crane_targets(state, p, b, level: int | None = None, rules: dict | None = None) -> list:
+    """[(x, y, rotation)] where the occupied enclosure `b` may be repositioned: free spaces with the rock / water spaces next to them that the animal just played needs (`rules`, see `crane_effects`;
+    counted as when an animal is played: a rock / water space under a building does not count, the water under a tunnel does, the Diversity Researcher needs none; owner 2026-12-24);
     it need not touch another building. Spaces with an upgrade flag need the upgraded Build action, as for a new building."""
     bd = board(p.map_id)
     if level is None:
@@ -121,6 +127,8 @@ def crane_targets(state, p, b, level: int | None = None) -> list:
     here = set(build_action.footprint(b.type, b.x, b.y, b.rotation))
     occupied = {c for o in p.buildings if o is not b and build_action.knows_shape(o.type) for c in build_action.footprint(o.type, o.x, o.y, o.rotation)}
     overbuild = "S219" in p.sponsors
+    needs = {k: n for k, n in (rules or {}).items() if k in ("rock", "water") and n} if not overbuild else {}
+    covered = {c for o in p.buildings if o is not b and o.type != "underwater-tunnel" and build_action.knows_shape(o.type) for c in build_action.footprint(o.type, o.x, o.y, o.rotation)}
     out = []
     for (x, y) in sorted(bd.cells):
         for k in range(6):
@@ -130,6 +138,9 @@ def crane_targets(state, p, b, level: int | None = None) -> list:
             if any(bd.terrain[c] != "plain" for c in cells) and not overbuild:
                 continue
             if level < 2 and any(c in bd.flags for c in cells):
+                continue
+            around = {n for c in cells for n in neighbours(c)} - set(cells) - covered if needs else ()
+            if any(sum(bd.terrain.get(n) == kind for n in around) < wanted for kind, wanted in needs.items()):
                 continue
             out.append((x, y, k))
     return out

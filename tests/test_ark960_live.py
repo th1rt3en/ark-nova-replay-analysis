@@ -84,7 +84,7 @@ def test_the_starting_hand_the_base_projects_and_the_track_rewards_are_revealed_
     for p in players:
         v, setup = secret(p)
         mine = v["players"][0]
-        assert mine["hand"] and set(mine["hand"]) == {"?"} and set(mine["endgame_hand"]) == {"?"}                     # the starting hand is dealt but face down: also for its owner
+        assert mine["hand"] == [] and mine["endgame_hand"] == [] and mine["initial_offer"] == []                      # nothing is dealt before the draft is over
         assert len(v["base_projects"]) == 3 and v["conservation_options"] and setup["base_projects"] == v["base_projects"]     # the base projects and the track rewards are known from the start
     spectator = client.get(f"/api/games/{game_id}/state").json()["view"]
     assert len(spectator["base_projects"]) == 3 and spectator["conservation_options"]
@@ -92,7 +92,8 @@ def test_the_starting_hand_the_base_projects_and_the_track_rewards_are_revealed_
         v = p.state()
         assert p.move(v["version"], next(a for a in v["decision"]["actions"] if a["kind"] == "study_ready")).status_code == 200
     v = players[0].state()
-    assert v["view"]["prompt"]["kind"] == "draft" and set(v["view"]["players"][0]["hand"]) == {"?"}               # (the draft: still hidden)
+    assert v["view"]["prompt"]["kind"] == "draft" and v["view"]["players"][0]["hand"] == []               # (the draft: still nothing dealt)
+    decks = v["view"]["main_deck_size"], v["view"]["endgame_deck_size"]
     assert len(v["view"]["base_projects"]) == 3 and v["view"]["conservation_options"]          # (the draft: shown)
     label = keeper.view(game_id, "spectator").get("label") or ""
     assert "ready" not in label.lower()                                                                         # (saying ready is no step of the log)
@@ -106,6 +107,9 @@ def test_the_starting_hand_the_base_projects_and_the_track_rewards_are_revealed_
                 p.move(p.state()["version"], d["actions"][0])
     mine, theirs = (players[0].state()["view"], players[1].state()["view"])
     assert mine["prompt"]["kind"] != "draft"
+    assert (mine["main_deck_size"], mine["endgame_deck_size"]) == (decks[0] - sum(len(p["hand"]) for p in mine["players"]), decks[1] - 4)
+    log = "\n".join(s["step"].get("label") or "" for s in keeper.record(game_id)["steps"])
+    assert "draw 8 cards and 2 endgame cards" in log and log.count("(Map 14 effect)") == sum(str(p["map_id"]) == "14" for p in mine["players"])          # (the deal has its lines, at the end of the draft)
     assert mine["players"][0]["hand"] and "?" not in mine["players"][0]["hand"] and "?" in mine["players"][1]["hand"]       # revealed to its owner only
     assert len(mine["base_projects"]) == 3 and mine["conservation_options"] and theirs["base_projects"] == mine["base_projects"]
     assert len(players[0].c.get(f"/api/games/{game_id}/setup", headers=players[0].h).json()["base_projects"]) == 3
@@ -226,3 +230,53 @@ def test_each_player_chooses_their_own_map_and_the_study_starts_when_both_have_l
     v = players[0].state()["view"]
     assert v["prompt"]["kind"] == "study" and [p["map_id"] for p in v["players"]] == ["2", "4"] and all(p["bonus_layout"] for p in v["players"])
     assert [a["kind"] for a in players[0].state()["decision"]["actions"]] == ["study_ready"]
+
+
+def test_the_person_sponsors_of_lagoon_are_named_when_the_draft_is_over():
+    from ark_nova.live import bgalog
+    from ark_nova.engine.actions import Action
+    from ark_nova.engine.game import apply, legal_actions, new_game
+    st = new_game({"game_mode": "ark960", "marine_worlds_flag": True, "maps": ["14", "14"]}, ["1", "2"], 11)
+    said = []
+    while st.prompt.kind != "initial_discard":
+        a = next(a for a in legal_actions(st) if a.kind != "study_unready")
+        new = apply(st, a)
+        said.append(bgalog.texts(st, a, new, ["Anna", "Ben"])["spectator"])
+        st = new
+    assert not any("draw" in x for x in said[:-1])
+    lines = said[-1].split("\n")
+    assert lines[1] == "Anna and Ben draw 8 cards and 2 endgame cards" and [x.split()[0] for x in lines[2:]] == ["Anna", "Ben"] and all(x.endswith("(Map 14 effect)") for x in lines[2:])
+
+
+@pytest.mark.parametrize("early", [False, True])
+def test_the_replay_deals_after_the_draft_line_by_line(early, monkeypatch):
+    """`early`: a game recorded before 24 December 2026, whose cards were dealt before the study time."""
+    from ark_nova.engine import game
+    from ark_nova.live import archive as arch
+    from ark_nova.live import bgalog
+    from ark_nova.live.fake import FakeKeeper
+    from ark_nova.live.service import LiveService
+    from ark_nova.replay import from_record
+    if early:
+        begin = ark960.begin_study
+        monkeypatch.setattr(ark960, "begin_study", lambda st: (game.deal_cards(st), begin(st)))
+        monkeypatch.setattr(bgalog, "_deal_lines", lambda *a: None)
+    svc = LiveService(FakeKeeper(), engine_version="test")
+    g = svc.create(tail_seed=11, game_mode="ark960", marine_worlds=True, maps=["14", "14"])
+    for t, name in zip(g["tokens"], ("Anna", "Ben")):
+        svc.join(g["game_id"], t, name)
+    while svc._load(g["game_id"]).state.prompt.kind != "initial_discard":
+        for t in g["tokens"]:
+            v = svc.view(g["game_id"], t)
+            a = next((a for a in (v.get("decision") or {}).get("actions") or [] if a["kind"] != "study_unready"), None)
+            if a:
+                svc.move(g["game_id"], t, v["version"], a)
+                break
+    body = from_record.replay_from_record(arch.build_record(svc.keeper.state(g["game_id"]), svc.keeper.record(g["game_id"]), None))
+    steps = body["steps"]
+    sizes = [[len(p["hand"]) for p in s["state"]["players"]] for s in steps]
+    assert all(x == [0, 0] for x in sizes[:-3]) and sizes[-3:] == [[8, 8], [9, 8], [9, 9]] and [s["index"] for s in steps] == list(range(len(steps)))
+    assert steps[-4]["label"].startswith("Ben keeps ") and "\n" not in steps[-4]["label"] and steps[-3]["label"] == "Anna and Ben draw 8 cards and 2 endgame cards"
+    assert [s["label"].split()[0] for s in steps[-2:]] == ["Anna", "Ben"] and all(s["label"].endswith("(Map 14 effect)") for s in steps[-2:])
+    total = {len(s["state"]["main_deck"]) + sum(len(p["hand"]) for p in s["state"]["players"]) for s in steps}
+    assert len(total) == 1 and all(s["state"]["main_deck_size"] == len(s["state"]["main_deck"]) for s in steps)          # (no card is lost or there twice)

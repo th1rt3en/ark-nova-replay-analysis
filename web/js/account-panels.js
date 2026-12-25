@@ -40,6 +40,8 @@ export async function openPanel(kind) {
   body.setAttribute('aria-busy', 'true');
   body.textContent = 'Loading…';
   title.textContent = titles[kind];
+  const settings = kind === 'account-settings';
+  panel.classList.toggle('night', settings); panel.classList.toggle('settings', settings);          // (css/account-settings.css: no title on show, the menu at the left says it)
   content.replaceChildren(body);
   content.scrollTop = 0;
   fitPanel();

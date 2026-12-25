@@ -71,9 +71,10 @@ body.casting{max-width:none;padding:0}
 .casting .access{margin-top:16px}
 .casting #phrase code{overflow-wrap:anywhere;user-select:all;color:var(--blue)}
 .casting #phrase form{margin:0}
-html body.casting #acctbar.ticketbar.ticketbar:not(.inmovebar){position:absolute}
+.topbar{position:relative;z-index:3}
+html body.casting .topbar #acctbar.ticketbar.ticketbar.inmovebar{justify-self:end;margin-left:0}
 .casting dialog.acctdlg{--bg:#232f41;--fg:#fff;--accent:#355677;--border:#5d7188;--err:#ffbabb}
 .casting dialog.acctdlg button.linkbtn{color:var(--blue)}
 @media(max-width:480px){
-  html body.casting #acctbar.ticketbar.ticketbar{transform:scale(.75);transform-origin:top right}
+  html body.casting .topbar #acctbar.ticketbar.ticketbar{transform:scale(.75);transform-origin:right center}
 }

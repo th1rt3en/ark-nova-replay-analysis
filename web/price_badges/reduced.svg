@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 60 152 80" width="608" height="320">
+<!-- the reduced price as on BGA (its .reduced-cost / .original-cost styles, card = 373 x 520): the printed badge at (17, 74) darkened and crossed out, the grey price field longer for the second badge at (80, 74). Drawn over the card by web/js/price.js -->
+<defs><filter id="s" x="-20%" y="-20%" width="150%" height="150%"><feDropShadow dx="2" dy="2" stdDeviation="1.4" flood-color="#2f2f2f" flood-opacity=".95"/></filter><clipPath id="c"><rect x="17" y="74" width="50" height="50" rx="14"/></clipPath></defs>
+<path d="M72 68H133a6 6 0 0 1 6 6V124a6 6 0 0 1-6 6H72Z" fill="#878787" filter="url(#s)"/>
+<path d="M68 68.4H76V129.6H68Z" fill="#878787"/>
+<g clip-path="url(#c)"><rect x="17" y="74" width="50" height="50" opacity=".4"/><path d="M15 126L69 72" stroke="#cacaca" stroke-width="2.7"/></g>
+</svg>

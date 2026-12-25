@@ -280,7 +280,7 @@ function personChain(forward) {
   };
   chainTimer = setTimeout(tick, 120);
 }
-// Fork and sandbox: the open turn's steps before the newest one are never shown (action-bar.js `openTurnStart`, owner 2026-12-02). Stepping back (‹, the turn / round before) lands on
+// Fork (not the sandbox): the open turn's steps before the newest one are never shown (action-bar.js `openTurnStart`, owner 2026-12-02). Stepping back (‹, the turn / round before) lands on
 // the last finished step, any other way (›, autoplay, the log, the timeline, the jump box, the address, Go to the fork) on the newest step. `goFree` is for the page's own moves that pass through
 // them (the Lagoon deal's person sponsors).
 let navBack = false, navFree = false;

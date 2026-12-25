@@ -4,8 +4,8 @@ so picks and bans never run on the game clock. Pure: the service stores the stat
 
 Procedures (`check` normalizes the config):
 - `fixed` {map}: every game on that map.
-- `random_mirror` {pool, no_repeat (on)}: one map drawn for both players per game.
-- `random_each` {pool, no_repeat (off)}: each player gets a map of their own, the two different (BGA's "original").
+- `random_mirror` {pool, no_repeat (on)}: one map drawn for both players per game, when the game starts (owner 2026-12-25: never before, and nobody sees it before).
+- `random_each` {pool, no_repeat (off)}: each player gets a map of their own, the two different (BGA's "original"); drawn when the game starts too.
 - `sydney` {pool, random_bans, player_bans, ban_order, first_banner, no_repeat (on), reverse_rematch (on)}: blind picks per game; the same map = a mirror game and a free pick next,
   different maps = an asymmetric game and the reverse rematch next (forced).
 - `darwin` {pool, random_bans, player_bans, ban_order, first_banner}: before each game the offerer (White in the odd games, Black in the even ones) offers two maps, the other
@@ -23,9 +23,11 @@ from typing import Optional
 from ark_nova import data
 from ark_nova.data.map_support import UNSUPPORTED_MAPS
 from ark_nova.engine import ark960, map_select
+from ark_nova.live import offered
 
 TYPES = ("fixed", "random_mirror", "random_each", "sydney", "darwin", "free_pick", "admin")
 SYMMETRIC = ("fixed", "random_mirror", "admin")            # the procedures that can give both players the same map every game (the only ones Ark960 can be played with)
+DRAWN_AT_START = ("random_mirror", "random_each")
 WHITE_RULES = ("random", "a", "b", "balanced", "higher_seed", "lower_seed")
 FIRST_BANNER = ("white", "black")
 POOL_TYPES = ("random_mirror", "random_each", "sydney", "darwin", "free_pick")
@@ -57,7 +59,7 @@ def playable(map_id: str, marine_worlds: bool) -> bool:
         rec = data.map_by_id(map_id)
     except KeyError:
         return False
-    return bool(rec.get("geometry")) and map_id not in UNSUPPORTED_MAPS and not map_id.startswith("custom-") and (marine_worlds or map_id not in map_select.MARINE_WORLDS_MAPS)
+    return bool(rec.get("geometry")) and map_id not in UNSUPPORTED_MAPS and offered.offered(map_id) and not data.is_draft_map(map_id) and not map_id.startswith("custom-") and (marine_worlds or map_id not in map_select.MARINE_WORLDS_MAPS)
 
 
 def settings_pool(settings: dict) -> list:
@@ -213,9 +215,15 @@ def offerer(st: dict, n: int) -> str:
     return st["white"] if n % 2 == 1 else other(st["white"])
 
 
-def prepare(st: dict, n: int, rand, at: str) -> None:
-    """Game `n` comes up: the maps that need no player are set now (fixed, random, the reverse rematch); the others wait for their step."""
+def prepare(st: dict, n: int, rand, at: str, starting: bool = False) -> None:
+    """Game `n` comes up: the maps that need no player are set now (fixed, the reverse rematch); the others wait for their step. The random ones are drawn only when the
+    game starts (`starting`), anew when it is started again."""
     key = str(n)
+    if st["proc"]["type"] in DRAWN_AT_START:
+        if not starting:
+            return
+        if (st["games"].get(key) or {}).get("how") == "random":
+            del st["games"][key]
     if key in st["games"] and st["games"][key].get("maps"):
         return
     t = st["proc"]["type"]
@@ -326,7 +334,7 @@ def names(ids) -> dict:
 
 def public(st: Optional[dict], n_games: int, side: Optional[str] = None) -> Optional[dict]:
     """What anyone may see: the pool, the bans, the maps of the games decided, the step waiting; a blind pick only as "picked" (the viewer's own pick is shown to that player)."""
-    if st is None:
+    if st is None or st["proc"]["type"] in DRAWN_AT_START:                   # (nothing to show: the map is drawn when the game starts, the game shows it)
         return None
     games = {}
     for k, g in st["games"].items():

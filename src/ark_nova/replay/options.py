@@ -27,6 +27,7 @@ PLACEMENT_BONUS = {
     "kiosk": "kiosk", "Clever": "clever", "upgrade-card": "upgrade", "bonus-sponsor": "marketing token", "bonus-extra-shift": "extra shift",
     "bonus-ignore-conditions": "ignore conditions", "bonus-increased-hand": "hand size", "Snapping": "snap", "Partner-Zoo": "partner zoo",
     "Fac": "university", "animal-magnet": "Animal Magnet", "sponsor-person-card": "person sponsor", "Cut Down": "cut down",
+    "play-animal-discount": "play an animal for 6 money less", "play-animal-appeal": "play an animal for half its appeal more", "play-animal-ignore": "play an animal and ignore 1 condition",          # (map T2)
 }
 VALUED = {"money", "xtoken", "reputation", "appeal", "conservation", "Snapping", "Scavenging", "Worker", "Multiplier"}
 
@@ -87,6 +88,8 @@ def effect_name(e: dict) -> str | None:
         return "Crane: reposition the enclosure"                                  # BDW2
     if kind == "pbonus":
         return placement_bonus_name(e.get("bonus"))
+    if kind == "bonus_animal":                                                    # map T2
+        return placement_bonus_name({"type": e.get("type")})
     if kind == "project_bonus" and isinstance(e.get("bonus"), dict) and len(e["bonus"]) == 1:
         (t, v), = e["bonus"].items()
         return placement_bonus_name({"type": t, "value": v}).replace("Placement bonus", "Project bonus", 1)

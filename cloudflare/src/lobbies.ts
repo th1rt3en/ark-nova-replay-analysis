@@ -4,13 +4,18 @@
 // `src/ark_nova/live/lobbies.py` (`MemoryLobbies`) is the twin of this file in Python for tests and the dev server: keep the two the same.
 import { DurableObject } from "cloudflare:workers";
 
-export const MODES = ["original", "random-mirrored", "free-select", "ark960", "custom-map"];           // ("original" is the Normal game: each player is dealt two maps and keeps one)
-const MODE_LABELS: Record<string, string> = { original: "Normal", "random-mirrored": "Same Map Random", "free-select": "Free Select", ark960: "Ark960", "custom-map": "Custom map" };
+export const MODES = ["original", "random-mirrored", "free-select", "ark960", "custom-map", "scavenging"];           // ("original" is the Normal game: each player is dealt two maps and keeps one)
+const MODE_LABELS: Record<string, string> = { original: "Normal", "random-mirrored": "Same Map Random", "free-select": "Free Select", ark960: "Ark960", "custom-map": "Custom map", scavenging: "Scavenging" };
 export const SEATS = 2;
 export const ONLINE_SECONDS = 45;          // a player whose page asked for the inbox this recently is online
-export const IDLE_SECONDS = 90;            // a lobby whose host (a member) has not been seen for this long is closed (the member is taken out)
+export const IDLE_SECONDS = 90;            // a member who has not been seen for this long is taken out of the lobby; a lobby whose host has not been seen for this long is not listed
+export const HOST_SECONDS = 30 * 60;       // a lobby whose host has not been seen for this long is closed (owner 2026-12-24)
+export const TURN_OPEN_SECONDS = 14 * 86400;       // a turn-based table that has not started is closed this long after it was opened
+export const TURN_TABLES = 10;             // the turn-based tables an account can sit at before they start
+const TURN_START_SECONDS = 6 * 3600;       // a clock that starts with this much or more is a turn-based one (`TURN_START_RANGE` of live/clock.py)
+const KEEP_SEEN_SECONDS = 60;              // the last time a member of an open lobby was seen is stored this often at most (the object sleeps between the calls and forgets its memory)
 export const INVITE_SECONDS = 600;
-export const STARTED_KEEP_SECONDS = 12 * 3600;      // a started lobby stays (members are sent to the table by it, everybody finds the game in the list of the games in progress)
+export const STARTED_KEEP_SECONDS = 12 * 3600;      // a started lobby stays as long as its game runs (everybody finds the game in the list of the games in progress) and this long after its end (op `over`)
 const NOTICE_KEEP = 20;
 
 type MapOptions = { pack1?: boolean; pack2?: boolean; bdw?: boolean; alt?: "include" | "replace" };
@@ -24,6 +29,9 @@ function timeControl(t: any): TimeControl | null {
     return typeof t.speed === "string" ? { speed: t.speed.slice(0, 16) } : null;
 }
 
+/** A turn-based table (the clock runs for days): it does not need its players to be there, see the docstring of live/lobbies.py. */
+const turnClock = (t: TimeControl | null | undefined): boolean => !!t && "start" in t && t.start >= TURN_START_SECONDS;
+
 function mapOptions(o: any, bdwMaps?: boolean): MapOptions {
     const out: MapOptions = {};
     if (o && o.pack1) out.pack1 = true;
@@ -36,17 +44,23 @@ type Account = { id: string; username: string };
 type Seat = Account | null;
 type Invite = { id: string; to_id: string; to_name: string; seat: number; status: "pending" | "declined" | "accepted" | "expired"; at: number };
 type Lobby = {
-    id: string; mode: string; custom_map?: { id: string; name: string } | null; ark_map?: string | null; marine_worlds: boolean; bdw_maps?: boolean /* old lobbies only */; map_options?: MapOptions; peaceful?: boolean; time_control?: TimeControl | null; rated: boolean; status: "open" | "starting" | "started"; created_at: number; started_at?: number;
+    id: string; room?: string | null /* a room: no host, see `quit` */; mode: string; custom_map?: { id: string; name: string } | null; ark_map?: string | null; marine_worlds: boolean; bdw_maps?: boolean /* old lobbies only */; map_options?: MapOptions; peaceful?: boolean; promo_cards?: boolean; time_control?: TimeControl | null; rated: boolean; status: "open" | "starting" | "started"; created_at: number; started_at?: number; over?: number /* when its game ended */; starter?: string /* who started the game */;
     seats: Seat[]; invites: Invite[]; game: { game_id: string; tokens: Record<string, string> } | null;
-};
+} & Scavenged;
+/** Scavenging (`src/ark_nova/live/scavenging.py`): the original game (`public`: what everybody may see, `outcome`: how it ended, for the table), its start (`given`: holds the order of the
+ *  decks, never in a view; null = the site has no log yet, the host brings it when the game starts, `source`; `fetching` = the host is getting it) and the original player each seat of the lobby takes the place of (0 / 1, null = by chance). */
+type Scavenged = { scavenge?: { public: Record<string, unknown>; outcome: Record<string, unknown> }; given?: Record<string, unknown> | null; sides?: (number | null)[]; fetching?: boolean };
 type Args = Record<string, any>;
+const turnBased = (l: Lobby): boolean => !l.room && turnClock(l.time_control);
+const labelOf = (l: Lobby): string => (l.room ? `Map ${l.room}` : MODE_LABELS[l.mode] ?? l.mode);
 
 export class LobbyError extends Error {
     constructor(message: string, public status = 409, public code = "lobby") { super(message); }
 }
 
-export const OPS = ["create", "list", "get", "join", "leave", "kick", "invite", "cancel_invite", "answer", "inbox", "online", "begin_start", "finish_start", "abort_start", "notify", "tell"];
+export const OPS = ["create", "list", "get", "join", "leave", "kick", "invite", "cancel_invite", "answer", "side", "fetching", "source", "inbox", "online", "room", "begin_start", "finish_start", "abort_start", "notify", "tell", "over"];
 const SWEEP_MS = 30_000;                   // while a lobby is open the object wakes this often to close the lobbies whose host left
+const TURN_SWEEP_MS = 3_600_000;           // while only turn-based tables are open (they wait for days, without anybody there)
 
 /** What a socket of a page says about itself: who (a visitor has no account) and the topics it wants to hear about (`list`, `lobby:L3`, `chat:E7`; `inbox` is its account's own). */
 type Attachment = { id: string | null; name: string | null; topics: string[] };
@@ -55,7 +69,8 @@ type Attachment = { id: string | null; name: string | null; topics: string[] };
 // stays per viewer. A player is online while a socket of theirs is open (the older way, a page that asks for the inbox every few seconds, still counts: `seen`).
 export class Lobbies extends DurableObject<Env> {
     private lobbies = new Map<string, Lobby>();
-    private seen = new Map<string, { name: string; at: number }>();       // account id -> the last time its page asked (presence of a page that polls; not stored: a page asks again within seconds)
+    private seen = new Map<string, { name: string; at: number }>();       // account id -> the last time its page asked (presence of a page that polls; stored for the members of the open lobbies only, `save`)
+    private kept = new Map<string, number>();                            // account id -> the `at` of `seen` that is stored
     private notices = new Map<string, any[]>();                          // one-shot messages for the pages
     private next = 0;
     private dirty = false;
@@ -65,11 +80,12 @@ export class Lobbies extends DurableObject<Env> {
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         ctx.blockConcurrencyWhile(async () => {
-            const saved = await ctx.storage.get<{ lobbies: Lobby[]; next: number; notices?: [string, any[]][] }>("state");
+            const saved = await ctx.storage.get<{ lobbies: Lobby[]; next: number; notices?: [string, any[]][]; seen?: [string, { name: string; at: number }][] }>("state");
             if (saved) {
                 this.next = saved.next;
                 for (const l of saved.lobbies) this.lobbies.set(l.id, l);
                 for (const [id, box] of saved.notices ?? []) this.notices.set(id, box);
+                for (const [id, s] of saved.seen ?? []) { this.seen.set(id, s); this.kept.set(id, s.at); }
             }
         });
         ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));          // (the pages' keep-alive does not wake the object)
@@ -98,7 +114,9 @@ export class Lobbies extends DurableObject<Env> {
     }
 
     private async save(): Promise<void> {
-        await this.ctx.storage.put("state", { lobbies: [...this.lobbies.values()], next: this.next, notices: [...this.notices] });
+        const seen = [...this.seen].filter(([id]) => this.lobbyOf(id));
+        this.kept = new Map(seen.map(([id, s]) => [id, s.at]));
+        await this.ctx.storage.put("state", { lobbies: [...this.lobbies.values()], next: this.next, notices: [...this.notices], seen });
     }
 
     // ---- the sockets of the pages ----
@@ -120,7 +138,7 @@ export class Lobbies extends DurableObject<Env> {
         try { data = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message)); } catch { return; }
         if (data && Array.isArray(data.sub)) {                                                    // {sub: ["list", "lobby:L3", "chat:L3"]}: what this page wants to hear about
             const at = (ws.deserializeAttachment() ?? { id: null, name: null, topics: [] }) as Attachment;
-            at.topics = data.sub.filter((t: unknown) => typeof t === "string" && /^[a-z]+(:(?:(?:E|L|TS|TM)\d{1,9}|p\d{10,}))?$/.test(t)).slice(0, 10);
+            at.topics = data.sub.filter((t: unknown) => typeof t === "string" && /^[a-z]+(:(?:(?:E|L|TR|TS|TM|o)\d{1,9}|p\d{10,}))?$/.test(t)).slice(0, 10);
             ws.serializeAttachment(at);
         }
     }
@@ -129,7 +147,8 @@ export class Lobbies extends DurableObject<Env> {
     private async socketGone(ws: WebSocket): Promise<void> {
         const at = (ws.deserializeAttachment() ?? null) as Attachment | null;
         try { ws.close(); } catch { /* closed already */ }
-        if (at && at.id) { this.seen.set(at.id, { name: at.name ?? "", at: this.now() }); this.presenceChanged(at.id); }       // (it is online for another 45 s: a page that moves to another page reconnects within seconds)
+        if (at && at.id) { this.saw(at.id, at.name ?? ""); this.presenceChanged(at.id); }       // (it is online for another 45 s: a page that moves to another page reconnects within seconds)
+        if (this.dirty) { this.dirty = false; await this.save(); }
         await this.schedule();
     }
     /** Somebody went online or away: the lobby they sit in shows their dot. */
@@ -164,12 +183,14 @@ export class Lobbies extends DurableObject<Env> {
     }
     /** The lobbies that wait for their host are checked every 30 s (a host who left is noticed without anybody asking). */
     private async schedule(): Promise<void> {
-        const open = [...this.lobbies.values()].some((l) => l.status !== "started");
-        const set = await this.ctx.storage.getAlarm();
-        if (open && set === null) await this.ctx.storage.setAlarm(Date.now() + SWEEP_MS);
+        const open = [...this.lobbies.values()].filter((l) => l.status !== "started");
+        if (!open.length) return;
+        const at = Date.now() + (open.every(turnBased) ? TURN_SWEEP_MS : SWEEP_MS), set = await this.ctx.storage.getAlarm();
+        if (set === null || set > at) await this.ctx.storage.setAlarm(at);
     }
     async alarm(): Promise<void> {
         const before = this.snapshot(), nb = this.noticeCounts();
+        for (const { at } of this.sockets()) if (at.id && this.lobbyOf(at.id)) this.saw(at.id, at.name ?? "");          // (an open page: remembered, should the object start anew without its sockets)
         this.sweep();
         this.announce(before, nb);
         if (JSON.stringify([...this.snapshot()]) !== JSON.stringify([...before])) this.dirty = true;
@@ -191,13 +212,14 @@ export class Lobbies extends DurableObject<Env> {
     private runOp(op: string, a: Args): any {
         const m: Record<string, (a: Args) => any> = {
             create: (x) => this.create(x.account, x.settings ?? {}), list: (x) => this.list(x.account), get: (x) => this.getView(x.account, x.lobby_id), join: (x) => this.join(x.account, x.lobby_id, x.seat),
-            leave: (x) => this.leave(x.account), kick: (x) => this.kick(x.account, x.lobby_id, x.target_id), invite: (x) => this.invite(x.account, x.lobby_id, x.username, x.seat),
-            cancel_invite: (x) => this.cancelInvite(x.account, x.lobby_id, x.invite_id), answer: (x) => this.answer(x.account, x.invite_id, x.accept), inbox: (x) => this.inbox(x.account),
-            online: (x) => this.online(x.account, x.q ?? ""), begin_start: (x) => this.beginStart(x.account, x.lobby_id), finish_start: (x) => this.finishStart(x.lobby_id, x.game_id, x.tokens),
-            abort_start: (x) => this.abortStart(x.lobby_id), notify: (x) => this.notify(x.topic), tell: (x) => this.tellOp(x.account_id, x.notice),
+            leave: (x) => this.leave(x.account, x.lobby_id ?? null), kick: (x) => this.kick(x.account, x.lobby_id, x.target_id), invite: (x) => this.invite(x.account, x.lobby_id, x.username, x.seat),
+            cancel_invite: (x) => this.cancelInvite(x.account, x.lobby_id, x.invite_id), answer: (x) => this.answer(x.account, x.invite_id, x.accept), side: (x) => this.side(x.account, x.lobby_id, x.side ?? null),
+            fetching: (x) => this.fetching(x.account, x.lobby_id, !!x.on), source: (x) => this.source(x.account, x.lobby_id, x.source), inbox: (x) => this.inbox(x.account),
+            online: (x) => this.online(x.account, x.q ?? ""), room: (x) => this.roomView(x.account, String(x.room ?? "")), begin_start: (x) => this.beginStart(x.account, x.lobby_id), finish_start: (x) => this.finishStart(x.lobby_id, x.game_id, x.tokens),
+            abort_start: (x) => this.abortStart(x.lobby_id), notify: (x) => this.notify(x.topic), tell: (x) => this.tellOp(x.account_id, x.notice), over: (x) => this.over(String(x.game_id ?? "")),
         };
-        const anonymousOk = op === "list" || op === "get";                                    // (anybody may look: `account` is null for a visitor who is not logged in)
-        if (op !== "finish_start" && op !== "abort_start" && op !== "notify" && op !== "tell" && !(a.account && typeof a.account.id === "string" && typeof a.account.username === "string") && !(anonymousOk && !a.account)) throw new LobbyError("send {account}", 422, "bad_request");
+        const anonymousOk = op === "list" || op === "get" || op === "room";                                    // (anybody may look: `account` is null for a visitor who is not logged in)
+        if (op !== "finish_start" && op !== "abort_start" && op !== "notify" && op !== "tell" && op !== "over" && !(a.account && typeof a.account.id === "string" && typeof a.account.username === "string") && !(anonymousOk && !a.account)) throw new LobbyError("send {account}", 422, "bad_request");
         const before = JSON.stringify([...this.lobbies.values()]) + this.next;
         const out = m[op](a);
         if (JSON.stringify([...this.lobbies.values()]) + this.next !== before) this.dirty = true;
@@ -214,12 +236,17 @@ export class Lobbies extends DurableObject<Env> {
 
     /** Somebody else's page wants the topic's sockets woken (Cloud Run tells it that a chat message was written). */
     private notify(topic: string): any {
-        if (typeof topic === "string" && /^[a-z]+:(?:(?:E|L|TS|TM)\d{1,9}|p\d{10,})$/.test(topic)) this.push(topic);
+        if (typeof topic === "string" && /^[a-z]+:(?:(?:E|L|TR|TS|TM|o)\d{1,9}|p\d{10,})$/.test(topic)) this.push(topic);
         return { ok: true };
     }
 
     // ---- presence: an open socket, or (a page that polls) a recent call ----
-    private heartbeat(a: Account): void { this.seen.set(a.id, { name: a.username, at: this.now() }); }
+    private heartbeat(a: Account): void { this.saw(a.id, a.username); }
+    private saw(id: string, name: string): void {
+        const at = this.now();
+        this.seen.set(id, { name, at });
+        if (at - (this.kept.get(id) ?? 0) > KEEP_SEEN_SECONDS && this.lobbyOf(id)) this.dirty = true;
+    }
     private hasSocket(id: string): boolean { return this.sockets().some(({ at }) => at.id === id); }
     private lastSeen(id: string): number { return this.hasSocket(id) ? this.now() : (this.seen.get(id)?.at ?? 0); }
     private isOnline(id: string): boolean { return this.now() - this.lastSeen(id) <= ONLINE_SECONDS; }
@@ -241,12 +268,36 @@ export class Lobbies extends DurableObject<Env> {
     private sweep(): void {
         const now = this.now();
         for (const [id, lob] of [...this.lobbies]) {
-            if (lob.status === "started") { if (now - (lob.started_at ?? 0) > STARTED_KEEP_SECONDS) this.lobbies.delete(id); continue; }
+            if (lob.status === "started") { if (lob.over && now - lob.over > STARTED_KEEP_SECONDS) this.lobbies.delete(id); continue; }
             lob.invites = lob.invites.filter((i) => i.status !== "pending" || now - i.at <= INVITE_SECONDS);
-            const host = lob.seats[0]!;
-            if (now - this.lastSeen(host.id) > IDLE_SECONDS) { this.close(lob, "its host left"); continue; }
-            for (let k = 1; k < SEATS; k++) { const s = lob.seats[k]; if (s && now - this.lastSeen(s.id) > IDLE_SECONDS) lob.seats[k] = null; }
+            if (lob.room) {
+                if (lob.status === "open") { for (let k = SEATS - 1; k >= 0; k--) { const s = lob.seats[k]; if (s && now - this.lastSeen(s.id) > IDLE_SECONDS) this.quit(lob, k); } }
+                else if (lob.seats.every((s) => !s || now - this.lastSeen(s.id) > IDLE_SECONDS)) this.lobbies.delete(id);          // (a start that never came to an end)
+                continue;
+            }
+            if (turnBased(lob)) { if (now - lob.created_at > TURN_OPEN_SECONDS) this.close(lob, "the game was not started in time"); continue; }
+            if (now - this.lastSeen(lob.seats[0]!.id) > HOST_SECONDS) { this.close(lob, "its host left"); continue; }
+            for (let k = 1; k < SEATS; k++) { const s = lob.seats[k]; if (s && now - this.lastSeen(s.id) > (lob.fetching ? HOST_SECONDS : IDLE_SECONDS)) this.empty(lob, k); }
         }
+    }
+    private empty(lob: Lobby, k: number): void {
+        lob.seats[k] = null;
+        if (lob.sides) { lob.sides[k] = null; lob.fetching = false; }
+    }
+    /** A room (`ROOMS` of the twin: a lobby without a host at an address of its own, for the next two players after every start): a player leaves, the other one has the first seat then;
+     *  without players there is no lobby. */
+    private quit(lob: Lobby, k: number): void {
+        lob.seats[k] = null;
+        lob.seats.sort((x, y) => Number(x === null) - Number(y === null));
+        if (!lob.seats[0]) this.lobbies.delete(lob.id);
+    }
+    private room(room: string): Lobby | undefined { return [...this.lobbies.values()].find((l) => l.room === room && l.status === "open"); }
+    /** The lobby of a room as this viewer sees it: the one they sit in, else the open one; null = nobody is there. */
+    private roomView(a: Account | null, room: string): any {
+        this.sweep(); if (a) this.heartbeat(a);
+        const mine = a ? this.lobbyOf(a.id) : undefined;
+        const lob = mine && mine.room === room ? mine : this.room(room);
+        return { lobby: lob ? this.view(lob, a) : null };
     }
     private close(lob: Lobby, why: string): void {
         for (const m of lob.seats.slice(1)) if (m) this.tell(m.id, { type: "closed", lobby: lob.id, message: `The lobby of ${lob.seats[0]!.username} was closed: ${why}.` });
@@ -258,8 +309,17 @@ export class Lobbies extends DurableObject<Env> {
         this.notices.set(id, box.slice(-NOTICE_KEEP));
         this.dirty = true;                                          // (kept in the storage: the object may sleep between the notice and the page's call)
     }
+    /** May the player sit down at one more table: one real-time lobby at a time, `TURN_TABLES` turn-based ones next to it. */
+    private needFree(a: Account, turn: boolean, message: string): void {
+        if (!turn && this.lobbyOf(a.id)) throw new LobbyError(message, 409, "in_lobby");
+        if (turn && [...this.lobbies.values()].filter((l) => turnBased(l) && l.status !== "started" && l.seats.some((m) => m && m.id === a.id)).length >= TURN_TABLES)
+            throw new LobbyError(`You have ${TURN_TABLES} turn-based tables waiting already.`, 409, "too_many");
+    }
+    /** A room has no host; the host of a turn-based table may be away for days (only the host can bring the log of a scavenged game). */
+    private anyoneStarts(lob: Lobby): boolean { return !!lob.room || turnBased(lob) && !(lob.scavenge && !lob.given); }
+    /** The real-time lobby (or room) the player sits in. */
     private lobbyOf(id: string): Lobby | undefined {
-        return [...this.lobbies.values()].find((l) => (l.status === "open" || l.status === "starting") && l.seats.some((m) => m && m.id === id));
+        return [...this.lobbies.values()].find((l) => !turnBased(l) && (l.status === "open" || l.status === "starting") && l.seats.some((m) => m && m.id === id));
     }
     private get(id: string): Lobby {
         const lob = this.lobbies.get(id);
@@ -271,33 +331,41 @@ export class Lobbies extends DurableObject<Env> {
         if (k < 0) throw new LobbyError("You are not in this lobby.", 403, "not_member");
         return k;
     }
-    private needHost(lob: Lobby, a: Account): void { if (this.member(lob, a) !== 0) throw new LobbyError("Only the host can do that.", 403, "not_host"); }
+    private needHost(lob: Lobby, a: Account): void { if (lob.room) throw new LobbyError("This lobby has no host.", 403, "not_host"); if (this.member(lob, a) !== 0) throw new LobbyError("Only the host can do that.", 403, "not_host"); }
     private needOpen(lob: Lobby): void { if (lob.status !== "open") throw new LobbyError("This lobby has started.", 409, "started"); }
 
     private create(a: Account, s: Args): any {
         const mode = s.game_mode || "ark960";
         if (!MODES.includes(mode)) throw new LobbyError(`The game mode must be one of ${JSON.stringify(MODES)}.`, 422, "bad_mode");
         this.sweep(); this.heartbeat(a);
-        if (this.lobbyOf(a.id)) throw new LobbyError("You are in a lobby already: leave it first.", 409, "in_lobby");
+        const room = s.room ? String(s.room).slice(0, 16) : null;
+        const there = room ? this.room(room) : undefined;
+        if (there) return this.joinLobby(there, a);                         // (somebody sits in the room already)
+        this.needFree(a, !room && turnClock(timeControl(s.time_control)), "You are in a lobby already: leave it first.");
         this.next += 1;
-        const lob: Lobby = { id: `L${this.next}`, mode, custom_map: s.custom_map ? { id: String(s.custom_map.id), name: String(s.custom_map.name) } : null, ark_map: s.ark_map ? String(s.ark_map).slice(0, 16) : null, marine_worlds: !!s.marine_worlds, map_options: mapOptions(s.map_options, !!s.bdw_maps), peaceful: !!s.peaceful, time_control: timeControl(s.time_control), rated: !!s.rated, status: "open", created_at: this.now(), seats: [{ id: a.id, username: a.username }, null], invites: [], game: null };
+        const lob: Lobby = { id: `L${this.next}`, room, mode, custom_map: s.custom_map ? { id: String(s.custom_map.id), name: String(s.custom_map.name) } : null, ark_map: s.ark_map ? String(s.ark_map).slice(0, 16) : null, marine_worlds: !!s.marine_worlds, map_options: mapOptions(s.map_options, !!s.bdw_maps), peaceful: !!s.peaceful, promo_cards: !!s.promo_cards, time_control: timeControl(s.time_control), rated: !!s.rated, status: "open", created_at: this.now(), seats: [{ id: a.id, username: a.username }, null], invites: [], game: null };
+        if (mode === "scavenging") {
+            if (!s.scavenge || typeof s.scavenge !== "object" || typeof (s.given ?? null) !== "object") throw new LobbyError("Choose the game to scavenge.", 422, "bad_game");
+            lob.scavenge = s.scavenge; lob.given = s.given ?? null; lob.sides = Array(SEATS).fill(null); lob.fetching = false;
+        }
         this.lobbies.set(lob.id, lob);
         return this.view(lob, a);
     }
 
     private row(lob: Lobby): any {
         const players = lob.seats.filter((m) => m).length;
-        return { id: lob.id, host: lob.seats[0]!.username, players, seats: SEATS, mode: lob.mode, mode_label: MODE_LABELS[lob.mode] ?? lob.mode, marine_worlds: lob.marine_worlds, map_options: mapOptions(lob.map_options, lob.bdw_maps), peaceful: !!lob.peaceful, time_control: lob.time_control ?? null, rated: lob.rated, full: players >= SEATS, created_at: lob.created_at, map: lob.custom_map?.name ?? null, ark_map: lob.ark_map ?? null };
+        return { id: lob.id, host: lob.seats[0]!.username, host_id: lob.seats[0]!.id, players, seats: SEATS, room: lob.room ?? null, mode: lob.mode, mode_label: labelOf(lob), marine_worlds: lob.marine_worlds, map_options: mapOptions(lob.map_options, lob.bdw_maps), peaceful: !!lob.peaceful, promo_cards: !!lob.promo_cards, time_control: lob.time_control ?? null, turn_based: turnBased(lob), rated: lob.rated, full: players >= SEATS, created_at: lob.created_at, map: lob.custom_map?.name ?? null, ark_map: lob.ark_map ?? null, ...(lob.scavenge ? { scavenge: lob.scavenge.public } : {}) };
     }
 
     /** The open lobbies and the games in progress; anybody may look (`a` null = a visitor who is not logged in). */
     private list(a: Account | null): any {
         this.sweep(); if (a) this.heartbeat(a);
-        const rows = [...this.lobbies.values()].filter((l) => l.status === "open").map((l) => this.row(l)).sort((x, y) => y.created_at - x.created_at);
         const mine = a ? this.lobbyOf(a.id) : undefined;
-        const games = [...this.lobbies.values()].filter((l) => l.status === "started" && l.game).sort((x, y) => (y.started_at ?? 0) - (x.started_at ?? 0)).map((l) => {
+        const here = (l: Lobby) => l === mine || turnBased(l) || !l.room && this.now() - this.lastSeen(l.seats[0]!.id) <= IDLE_SECONDS;          // (nobody should wait for a host who is gone: listed again when the host is back)
+        const rows = [...this.lobbies.values()].filter((l) => l.status === "open" && here(l)).map((l) => ({ ...this.row(l), mine: !!a && l.seats.some((m) => m && m.id === a.id) })).sort((x, y) => y.created_at - x.created_at);
+        const games = [...this.lobbies.values()].filter((l) => l.status === "started" && l.game && !l.over).sort((x, y) => (y.started_at ?? 0) - (x.started_at ?? 0)).map((l) => {
             const mineGame = !!a && l.seats.some((m) => m && m.id === a.id);             // (a player of the game goes back to it with their account)
-            return { lobby: l.id, game_id: l.game!.game_id, players: l.seats.map((m) => m!.username), player_ids: l.seats.map((m) => m!.id), mode_label: MODE_LABELS[l.mode] ?? l.mode, marine_worlds: l.marine_worlds, rated: l.rated, started_at: l.started_at, mine: mineGame };
+            return { lobby: l.id, game_id: l.game!.game_id, players: l.seats.map((m) => m!.username), player_ids: l.seats.map((m) => m!.id), mode_label: labelOf(l), marine_worlds: l.marine_worlds, time_control: l.time_control ?? null, rated: l.rated, started_at: l.started_at, mine: mineGame };
         });
         return { lobbies: rows, games, mine: mine ? mine.id : null, modes: MODES };
     }
@@ -312,15 +380,16 @@ export class Lobbies extends DurableObject<Env> {
 
     private view(lob: Lobby, a: Account | null): any {
         const idx = a ? lob.seats.findIndex((m) => m && m.id === a.id) : -1;
-        const k = idx < 0 ? null : idx;
+        const k = idx < 0 ? null : idx, hosted = !lob.room;
         const out: any = {
-            ...this.row(lob), status: lob.status, is_host: k === 0, is_member: k !== null, my_seat: k, you: a ? a.id : null, can_start: k === 0 && lob.seats.every((m) => m) && lob.status === "open",
+            ...this.row(lob), status: lob.status, is_host: hosted && k === 0, is_member: k !== null, my_seat: k, you: a ? a.id : null, can_start: (k === 0 || k !== null && this.anyoneStarts(lob)) && lob.seats.every((m) => m) && lob.status === "open",
             seats_detail: lob.seats.map((m, i) => {
                 const inv = m ? undefined : this.pendingOn(lob, i);                      // (a pending seat shows the invited player, not yet seated)
-                return { index: i, account_id: m ? m.id : null, username: m ? m.username : (inv ? inv.to_name : null), host: i === 0, online: !!m && this.isOnline(m.id), pending: !!inv };
+                return { index: i, account_id: m ? m.id : null, username: m ? m.username : (inv ? inv.to_name : null), host: hosted && i === 0, online: !!m && this.isOnline(m.id), pending: !!inv };
             }),
         };
-        if (k === 0) out.invites = lob.invites.filter((i) => i.status === "pending" || i.status === "declined").map((i) => ({ id: i.id, username: i.to_name, status: i.status, seat: i.seat }));
+        if (lob.sides) { out.sides = [...lob.sides]; out.needs_log = lob.status !== "started" && !lob.given; out.fetching = !!lob.fetching; out.scavenge = { ...lob.scavenge!.public, result: Object.keys(lob.scavenge!.outcome ?? {}).length ? lob.scavenge!.outcome : null }; }          // (the lobby shows how the original game ended, the table does not)
+        if (out.is_host) out.invites = lob.invites.filter((i) => i.status === "pending" || i.status === "declined").map((i) => ({ id: i.id, username: i.to_name, status: i.status, seat: i.seat }));
         if (lob.status === "started" && lob.game) out.game = { game_id: lob.game.game_id };      // (a member's page asks for its seat with its account; the others may watch the table)
         return out;
     }
@@ -333,7 +402,7 @@ export class Lobbies extends DurableObject<Env> {
     private joinLobby(lob: Lobby, a: Account, seat?: number | null): any {
         if (lob.seats.some((m) => m && m.id === a.id)) return this.view(lob, a);
         this.needOpen(lob);
-        if (this.lobbyOf(a.id)) throw new LobbyError("You are in another lobby: leave it first.", 409, "in_lobby");
+        this.needFree(a, turnBased(lob), "You are in another lobby: leave it first.");
         const mine = lob.invites.find((i) => i.status === "pending" && i.to_id === a.id);
         if (seat === undefined || seat === null) seat = mine ? mine.seat : lob.seats.findIndex((m, k) => m === null && !this.pendingOn(lob, k));
         if (!Number.isInteger(seat) || (seat as number) < 0 || (seat as number) >= SEATS) throw new LobbyError("This lobby is full.", 409, "full");
@@ -343,15 +412,18 @@ export class Lobbies extends DurableObject<Env> {
         if (held && held.to_id !== a.id) throw new LobbyError("That seat has an invitation out for another player.", 409, "invited_seat");
         lob.seats[s] = { id: a.id, username: a.username };
         for (const i of lob.invites) if (i.to_id === a.id && i.status === "pending") i.status = "accepted";
+        if (turnBased(lob)) this.tell(lob.seats[0]!.id, { type: "joined", lobby: lob.id, message: `${a.username} joined your turn-based table.` });
         return this.view(lob, a);
     }
 
-    private leave(a: Account): any {
-        const lob = this.lobbyOf(a.id);
-        if (!lob) return { left: false };
+    /** The player leaves the lobby `id`; without one, the real-time lobby they sit in. */
+    private leave(a: Account, id: string | null): any {
+        const lob = id ? this.lobbies.get(id) : this.lobbyOf(a.id);
+        if (!lob || lob.status === "started" || !lob.seats.some((m) => m && m.id === a.id)) return { left: false };
         if (lob.status === "starting") throw new LobbyError("The game is starting.", 409, "starting");
-        if (lob.seats[0]!.id === a.id) this.close(lob, "the host left");
-        else lob.seats[this.member(lob, a)] = null;
+        if (lob.room) this.quit(lob, this.member(lob, a));
+        else if (lob.seats[0]!.id === a.id) this.close(lob, "the host left");
+        else this.empty(lob, this.member(lob, a));
         return { left: true };
     }
 
@@ -361,8 +433,40 @@ export class Lobbies extends DurableObject<Env> {
         const k = lob.seats.findIndex((m) => m && m.id === target);
         if (k < 1) throw new LobbyError("There is nobody to remove there.", 404, "no_member");
         const gone = lob.seats[k]!;
-        lob.seats[k] = null;
+        this.empty(lob, k);
         this.tell(gone.id, { type: "removed", lobby: lob.id, message: `${a.username} removed you from the lobby.` });
+        return this.view(lob, a);
+    }
+
+    /** Scavenging: whose place the player takes, 0 / 1 = the original first / second player, null = by chance (what is left when the other player has chosen). */
+    private side(a: Account, id: string, side: unknown): any {
+        const lob = this.get(id);
+        const k = this.member(lob, a);
+        this.needOpen(lob);
+        if (!lob.sides) throw new LobbyError("Only a scavenged game has players to choose from.", 409, "no_sides");
+        if (side !== null && side !== 0 && side !== 1) throw new LobbyError("side must be 0, 1 or null.", 422, "bad_side");
+        if (side !== null && lob.sides[1 - k] === side) throw new LobbyError("The other player has chosen that side.", 409, "side_taken");
+        lob.sides[k] = side;
+        return this.view(lob, a);
+    }
+
+    /** Scavenging: the host is getting the log of the game from BGA (both players' pages show it), or has stopped. */
+    private fetching(a: Account, id: string, on: boolean): any {
+        const lob = this.get(id);
+        this.needHost(lob, a); this.needOpen(lob);
+        if (!lob.sides) throw new LobbyError("Only a scavenged game needs a log.", 409, "no_sides");
+        if (on && !lob.seats.every((m) => m)) throw new LobbyError("Both seats must be taken before the game can start.", 409, "not_full");
+        lob.fetching = on;
+        return this.view(lob, a);
+    }
+
+    /** Scavenging: the start of the game, read from the log the host has brought: {scavenge, given, marine_worlds, peaceful}, of the same table. */
+    private source(a: Account, id: string, s: any): any {
+        const lob = this.get(id);
+        this.needHost(lob, a); this.needOpen(lob);
+        if (!lob.sides) throw new LobbyError("Only a scavenged game needs a log.", 409, "no_sides");
+        if (!s || !s.scavenge || !s.given || typeof s.given !== "object" || s.scavenge.public?.table_id !== lob.scavenge!.public.table_id) throw new LobbyError("That is the log of another game.", 422, "bad_game");
+        lob.scavenge = s.scavenge; lob.given = s.given; lob.marine_worlds = !!s.marine_worlds; lob.peaceful = !!s.peaceful;
         return this.view(lob, a);
     }
 
@@ -417,20 +521,29 @@ export class Lobbies extends DurableObject<Env> {
     private beginStart(a: Account, id: string): any {
         this.sweep();
         const lob = this.get(id);
-        this.needHost(lob, a); this.needOpen(lob);
+        if (this.anyoneStarts(lob)) this.member(lob, a); else this.needHost(lob, a);
+        this.needOpen(lob);
         if (!lob.seats.every((m) => m)) throw new LobbyError("Both seats must be taken before the game can start.", 409, "not_full");
-        lob.status = "starting";
-        return { mode: lob.mode, custom_map: lob.custom_map ?? null, ark_map: lob.ark_map ?? null, marine_worlds: lob.marine_worlds, map_options: mapOptions(lob.map_options, lob.bdw_maps), peaceful: !!lob.peaceful, time_control: lob.time_control ?? null, rated: lob.rated, seats: lob.seats.map((m) => ({ ...m! })) };
+        if (lob.scavenge && !lob.given) throw new LobbyError("The log of this game still has to be fetched from BGA.", 409, "needs_log");
+        lob.status = "starting"; lob.starter = a.id;
+        return { room: lob.room ?? null, mode: lob.mode, custom_map: lob.custom_map ?? null, ark_map: lob.ark_map ?? null, marine_worlds: lob.marine_worlds, map_options: mapOptions(lob.map_options, lob.bdw_maps), peaceful: !!lob.peaceful, promo_cards: !!lob.promo_cards, time_control: lob.time_control ?? null, rated: lob.rated, seats: lob.seats.map((m) => ({ ...m! })), ...(lob.scavenge ? { scavenge: lob.scavenge, given: lob.given, sides: lob.sides } : {}) };
     }
     private finishStart(id: string, gameId: string, tokens: Record<string, string>): any {
         const lob = this.get(id);
         lob.status = "started"; lob.started_at = this.now(); lob.game = { game_id: gameId, tokens: { ...tokens } };
+        delete lob.given;                                                    // (the table has it now)
+        if (turnBased(lob)) lob.seats.forEach((m, k) => { if (m!.id !== lob.starter) this.tell(m!.id, { type: "started", lobby: lob.id, game_id: gameId, message: `Your turn-based game against ${lob.seats[1 - k]!.username} has started.` }); });
         for (const i of lob.invites) if (i.status === "pending") i.status = "expired";
+        return { ok: true };
+    }
+    /** The game of a started lobby is not played any more: it leaves the list of the games in progress. */
+    private over(gameId: string): any {
+        for (const lob of this.lobbies.values()) if (lob.status === "started" && lob.game?.game_id === gameId && !lob.over) lob.over = this.now();
         return { ok: true };
     }
     private abortStart(id: string): any {
         const lob = this.lobbies.get(id);
-        if (lob && lob.status === "starting") lob.status = "open";
+        if (lob && lob.status === "starting") { lob.status = "open"; lob.fetching = false; }
         return { ok: true };
     }
 }

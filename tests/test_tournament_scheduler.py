@@ -80,14 +80,12 @@ def test_play_times_are_saved_published_and_suggested_then_proposed_and_accepted
     assert w.cat.get(f"/api/series/{sid}/schedule").status_code == 403                               # (only the players and the admins)
     row = next(r for r in _ok(w.bob.get("/api/tournaments/mine"))["series"] if r["series"] == sid)
     assert row["schedule"]["suggestions"] == sched["suggestions"]
-    # Alice proposes the first suggestion for the series, Bobby accepts it in one click
+    # Alice sets the first suggestion for the series: it counts at once
     when = sched["suggestions"][0]["start"]
     _ok(w.alice.post(f"/api/series/{sid}/time", json={"time": when}))
     prop = _ok(w.bob.get(f"/api/series/{sid}/schedule"))["proposal"]
-    assert prop["time"] == when and prop["by"] == "Alice" and prop["by_side"] == "a" and not prop["agreed"] and prop["all_games"]
-    assert w.bob.post(f"/api/series/{sid}/accept_time", json={"time": "2027-01-05T20:00+00:00"}).json()["status"] == "time_changed"
-    assert _ok(w.bob.post(f"/api/series/{sid}/accept_time", json={"time": when}))["proposal"]["agreed"] is True
-    assert w.inbox("Bobby").count("match_time") == 2 and w.inbox("Alice").count("match_time") == 2     # (one notice for the series, not one per game of the Bo3: proposed, then agreed)
+    assert prop["time"] == when and prop["by"] == "Alice" and prop["by_side"] == "a" and prop["agreed"] and prop["all_games"]
+    assert w.inbox("Bobby").count("match_time") == 1 and w.inbox("Alice").count("match_time") == 1     # (one notice for the series, not one per game of the Bo3)
     games = _ok(w.admin.get(f"/api/series/{sid}"))["matches"]
     assert all(m["time"]["agreed"] and m["time"]["at"] == when for m in games)
     # the time passes and nobody played: no penalty, they choose another time

@@ -4,7 +4,7 @@
 // - `mountTimesEditor(root)`: the profile's table, saved as the account's default (GET / POST /api/me/timeslots).
 // - `openTimesDialog(tournamentId, { onChange })`: the tournament page's table in a dialog: it opens with the times published to the tournament, else the default, else
 //   empty; buttons Publish to this tournament, Save as my default, Copy from my default (GET / POST /api/tournaments/<id>/timeslots).
-// - `scheduleBlock(row, { onChange })`: a series of the viewer (a row of GET /api/tournaments/mine, or GET /api/series/<id>/schedule): the proposal with Accept, the times
+// - `scheduleBlock(row, { onChange })`: a series of the viewer (a row of GET /api/tournaments/mine, or GET /api/series/<id>/schedule): the time that is set, the times
 //   both players are free (a click proposes that time to the opponent, POST /api/series/<id>/time) or what is missing before times can be suggested.
 // Everything is drawn as text; every time is shown in the reader's own zone (localtime.js). Styles: css/timeslots.css.
 import { localTime } from './localtime.js';
@@ -185,7 +185,7 @@ export async function openTimesDialog(tournamentId, { onChange = () => {} } = {}
   publish.focus();
 }
 
-const span = (a, b) => {
+export const span = (a, b) => {
   const s = new Date(a), e = new Date(b);
   const day = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(s);
   const t = (x) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(x);
@@ -199,26 +199,19 @@ export function scheduleBlock(x, { onChange = () => {}, say = () => {} } = {}) {
   const p = sch.proposal;
   const act = async (btn, path, body) => { btn.disabled = true; say(''); try { await api('POST', `/series/${encodeURIComponent(x.series)}/${path}`, body); onChange(); } catch (e) { say(e.message); btn.disabled = false; } };
   if (p) {
-    const mineProposed = p.by_side === side, okMe = p.confirmed && p.confirmed[side], okThem = p.confirmed && p.confirmed[other];
-    const line = el('p', { className: 'tsprop' + (p.agreed && !p.passed ? ' agreed' : '') + (p.passed ? ' passed' : '') });
-    const when = el('b', {}, localTime(p.time));
-    if (p.agreed && p.passed) line.append('You agreed on ', when, '. That time has passed: no problem, pick another time below or press Ready on the match page when you are both there.');
-    else if (p.agreed) line.append('Agreed: ', when, p.all_games ? '' : ' (the next game)', '.');
-    else if (mineProposed || okMe) line.append('You proposed ', when, `. Waiting for ${opp} to accept.`);
-    else {
-      line.append(`${p.by || opp} proposed `, when, '. ');
-      if (!okMe) { const b = el('button', { type: 'button', className: 'go' }, 'Accept'); b.onclick = () => act(b, 'accept_time', { time: p.time }); line.append(b); }
-    }
+    const line = el('p', { className: 'tsprop' + (p.passed ? ' passed' : ' agreed') });
+    line.append(p.passed ? 'The time ' : 'Planned for ', el('b', {}, localTime(p.time)), p.passed ? ' has passed: set another one, or sit down in the series lobby when you are both there.'
+      : `${p.all_games ? '' : ' (the next game)'}, set by ${p.by_side === side ? 'you' : p.by || opp}.`);
     box.append(line);
   }
   const pub = sch.published || {};
   if (sch.suggestions && sch.suggestions.length) {
-    box.append(el('p', { className: 'tssub' }, `You are both free${p && !p.passed ? ' (click one to propose another time)' : ' (click one to propose it)'}:`));
+    box.append(el('p', { className: 'tssub' }, `You are both free${p && !p.passed ? ' (click one to change the time)' : ' (click one to set it)'}:`));
     const list = el('div', { className: 'tschips' });
     for (const s of sch.suggestions) {
       const t = span(s.start, s.end);
       const b = el('button', { type: 'button', className: 'tschip' + (p && p.time === s.start ? ' cur' : '') }, el('b', {}, t.day), ` ${t.from}`, el('small', {}, ` free until ${t.to}`));
-      b.onclick = () => { if (confirm(`Propose ${localTime(s.start)} to ${opp}${(x.format || '') && x.format !== 'Bo1' ? ' for every game of the series still to play' : ''}?`)) act(b, 'time', { time: s.start }); };
+      b.onclick = () => { if (confirm(`Set the time to ${localTime(s.start)}${(x.format || '') && x.format !== 'Bo1' ? ' for every game of the series still to play' : ''}?`)) act(b, 'time', { time: s.start }); };
       list.append(b);
     }
     box.append(list);

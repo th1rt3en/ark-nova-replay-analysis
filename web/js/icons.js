@@ -18,6 +18,7 @@ export const ICON_IDS = {
   'bonus:bonus-sponsor': 'r7c6', 'bonus:sponsor-person-card': 'r7c6', 'bonus:Digging': 'r9c13', 'bonus:digging-plain': 'r4c2', 'bonus:Determination': 'r6c7', 'bonus:cut-down': 'r4c1', 'bonus:bonus-scoring-cards': 'r6c4', 'bonus:Fac': 'r10c2', 'bonus:Partner-Zoo': 'r10c14', 'bonus:Multiplier': 'r6c8',
   'bonus:animal-magnet': 'r11c9', 'bonus:Worker': 'r5c13', 'bonus:extra-shift': 'r5c15', 'bonus:Scavenging': 'r4c10', 'bonus:Mark': 'r3c3', 'bonus:Pouch': 'r7c11', 'bonus:kiosk': 'r7c3', 'bonus:upgrade-card': 'r10c5',
   'bonus:continent': 'r9c12', 'bonus:project-support': 'r11c6', 'bonus:bonus-kiosk-pavilion': 'r6c3', 'bonus:shark-attack': 'r5c1', 'bonus:wave': 'r11c14', 'bonus:store': 'r5c2', 'bonus:conceal': 'r5c5',
+  'bonus:play-animal-discount': 'play-animal-discount', 'bonus:play-animal-appeal': 'play-animal-appeal', 'bonus:play-animal-ignore': 'play-animal-ignore',          // (map T2: our own pictures, scripts/build_t2_icons.py; the map draws the whole tile, tile-<id>.webp)
 };
 // BGA's names of the icons (scripts/name_icons.py): the placement bonus of each type shows the icon of the same name
 const BONUS_ICON_NAME = {
@@ -49,12 +50,15 @@ export const HD_ICON = {
   r7c14: 'tile-university-generic.webp', r7c15: 'tile-university-reputation-hand.webp', r8c1: 'tile-university-science-bird.webp', r8c2: 'tile-university-science-herbivore.webp',
   r8c3: 'tile-university-science-marine.webp', r8c4: 'tile-university-science-predator.webp', r8c5: 'tile-university-science-primate.webp', r8c6: 'tile-university-science-reputation.webp',
   r8c7: 'tile-university-science-reptile.webp', r8c8: 'tile-university-science-science.webp',
+  'play-animal-discount': 'play-animal-discount.svg', 'play-animal-appeal': 'play-animal-appeal.svg', 'play-animal-ignore': 'play-animal-ignore.svg',          // (map T2: vector, so the small numbers stay sharp)
   r11c5: 'r11c5.svg', r11c6: 'r11c6.svg',          // the conservation project cards (the gold one: projects in play, the green one: base projects, also the Assertion / project bonus): vector, 2026-12-18
+  'border-capacity': 'border-capacity.svg', ongoing: 'ongoing.svg',          // (map BDW4's blue space: the corner of a map with its border spaces, after the card Expansion Area; the tag of an ongoing effect beside it)
+  'project-card': 'project-card.svg',          // (the green card drawn flat, with a thick outline like the other card icons: map BDW1's project bonus in its pentagon, association.js `slotGlyph`, 2026-12-24)
 };
 export const HD_VERSION = 'hd20261219a';          // (money.webp cut to the square on 2026-12-08: a new version so browsers load it)
 // The page loads the 256 px copies (web/icons_256, scripts/build_icons_256.py; owner 2026-12-12), not the full-size files of web/icons_hd; the vector (.svg) pictures stay in icons_hd.
-const WINTER_SVG = new Set(['r11c5.svg', 'r11c6.svg']);          // (the two conservation project cards in the Winter theme: turquoise shield, icy gold; icons_hd/winter/)
-const WINTER_WEBP = (file) => file === 'conservation.webp' || file === 'pentagon.webp' || file === 'pentagon-slim.webp' || file.startsWith('tile-bonus-');          // (icons_256/winter/: the shield in turquoise, the yellow of the bonus pentagons frosted, changelog 214 / 218)
+const WINTER_SVG = new Set(['r11c5.svg', 'r11c6.svg', 'project-card.svg', 'tile-play-animal-discount.svg', 'tile-play-animal-appeal.svg', 'tile-play-animal-ignore.svg']);          // (the two conservation project cards in the Winter theme: turquoise shield, icy gold; icons_hd/winter/)
+const WINTER_WEBP = (file) => file === 'conservation.webp' || file === 'pentagon.webp' || file === 'pentagon-slim.webp' || file === 'rescue.webp' || file.startsWith('tile-bonus-');          // (icons_256/winter/: the shield in turquoise, the yellow of the bonus pentagons frosted, changelog 214 / 218)
 export const hdUrl = (file) => { const w = S.winterTheme && (WINTER_SVG.has(file) || WINTER_WEBP(file)); return (file.endsWith('.svg') ? (w ? '/icons_hd/winter/' : '/icons_hd/') : (w ? '/icons_256/winter/' : '/icons_256/')) + file + '?v=' + HD_VERSION + (w ? 'w' : ''); };
 export const iconUrl = (id) => HD_ICON[id] ? hdUrl(HD_ICON[id]) : '/icons/' + id + '.webp?v=art20261210';
 export function moneyTile(root, cx, cy, size) {

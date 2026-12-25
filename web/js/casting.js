@@ -89,7 +89,7 @@ function passButton(row) {
       const result = await api('POST', '/casting/registrations/' + encodeURIComponent(mine.id)
         + '/passphrase' + (again ? '/regenerate' : ''), {});
       if (!canCast || viewer !== accountRequest) return;
-      $('phrase-detail').textContent = 'Save the passphrase for ' + row.id + '. It is shown only once.';
+      $('phrase-detail').textContent = 'Save the passphrase for ' + row.name + '. It is shown only once.';
       $('passphrase').textContent = result.passphrase;
       phraseDialog.showModal();
       say('');
@@ -106,7 +106,7 @@ function passButton(row) {
 function withdrawButton(row) {
   const button = action('Withdraw', 'standalone');
   button.onclick = () => {
-    if (!confirm('Withdraw from ' + row.id + '?')) return;
+    if (!confirm('Withdraw from ' + row.name + '?')) return;
     changeRegistration(button, '/casting/registrations/' + encodeURIComponent(row.mine.id) + '/withdraw', {}, '');
   };
   return button;
@@ -128,9 +128,7 @@ async function changeRegistration(button, path, body, message) {
 
 function rowElement(row, max) {
   const players = row.players.filter(Boolean).join(' vs ') || 'Players to be decided';
-  const id = row.kind === 'match'
-    ? el('a', {href:'/match?id=' + encodeURIComponent(row.id)}, 'Match ' + row.id)
-    : el('span', {}, 'Series ' + row.id);
+  const id = el('a', {href:'/match?id=' + encodeURIComponent(row.match || row.id), target:'_blank', rel:'noopener'}, (row.kind === 'match' ? 'Match ' : 'Series ') + row.name);          // (its lobby)
   const meta = el('small', {className:'meta'}, id);
   for (const item of [row.label, row.format].filter(Boolean)) meta.append(' · ', item);
   const identity = el('div', {className:'identity'}, el('div', {className:'name'}, players), meta);
@@ -168,7 +166,7 @@ function rowElement(row, max) {
     if (table) controls.append(actionMenu(row, table));
   }
   return el('article', {className:'match'}, identity,
-    el('div', {className:'schedule'}, row.time ? localTime(row.time) : 'Time to be agreed'),
+    el('div', {className:'schedule'}, row.time ? localTime(row.time) + (row.passed && !row.game_id ? ' (passed)' : '') : 'No time set'),
     progress, state, controls);
 }
 
@@ -187,7 +185,7 @@ async function load() {
       groups.get(key).append(rowElement(row, data.max));
     }
     $('board').replaceChildren(...(groups.size ? groups.values()
-      : [el('p', {className:'empty'}, 'No tournament match to cast right now.')]));
+      : [el('p', {className:'empty'}, 'No match to cast right now. A match appears here once its players have set a time.')]));
   } catch (error) {
     if (canCast && request === boardRequest) $('board').textContent = error.message;
   }

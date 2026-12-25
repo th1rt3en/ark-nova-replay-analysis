@@ -37,10 +37,10 @@ body.viewer a { color: inherit; }
 /* ---- the poster behind everything: spinning rays, two hills (fixed, drawn behind the page) ------------------------------------------------------------------ */
 body.viewer::before { content: ""; position: fixed; left: -400px; top: -2500px; width: 4800px; height: 4800px; border-radius: 50%; z-index: -1; pointer-events: none; will-change: transform;
   background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, .06) 0 6deg, transparent 6deg 15deg); animation: pp-spin 240s linear infinite; }       /* the rays turn slowly about a point beyond the top right corner (2000, -100); no sun */
-#app::before { content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: 150px; z-index: -1; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1920 150' preserveAspectRatio='none'%3E%3Cpath d='M0 70C220 20 420 110 700 70S1200 10 1500 60 1800 90 1920 50V150H0z' fill='%230A3A47'/%3E%3Cpath d='M0 110C300 70 560 140 900 108S1500 70 1920 112V150H0z' fill='%23072C37'/%3E%3C/svg%3E") bottom / 100% 100% no-repeat; }
+/* the hills are dark shades of the page's own colour (--pg2), so every mode has them in its colour; never a fixed colour here. The mask is the outline of the two hills, the picture darkens the front one */
+#app::before { content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: 150px; z-index: -1; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1920 150' preserveAspectRatio='none'%3E%3Cpath d='M0 110C300 70 560 140 900 108S1500 70 1920 112V150H0z' fill-opacity='.24'/%3E%3C/svg%3E") bottom / 100% 100% no-repeat color-mix(in srgb, var(--pg2, var(--teal)) 78%, black); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1920 150' preserveAspectRatio='none'%3E%3Cpath d='M0 70C220 20 420 110 700 70S1200 10 1500 60 1800 90 1920 50V150H0z'/%3E%3Cpath d='M0 110C300 70 560 140 900 108S1500 70 1920 112V150H0z'/%3E%3C/svg%3E") bottom / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1920 150' preserveAspectRatio='none'%3E%3Cpath d='M0 70C220 20 420 110 700 70S1200 10 1500 60 1800 90 1920 50V150H0z'/%3E%3Cpath d='M0 110C300 70 560 140 900 108S1500 70 1920 112V150H0z'/%3E%3C/svg%3E") bottom / 100% 100% no-repeat; }
 body.m-fork #app::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1920 150' preserveAspectRatio='none'%3E%3Cpath d='M0 70C220 20 420 110 700 70S1200 10 1500 60 1800 90 1920 50V150H0z' fill='%23222C66'/%3E%3Cpath d='M0 110C300 70 560 140 900 108S1500 70 1920 112V150H0z' fill='%23181F4C'/%3E%3C/svg%3E"); }       /* (fork: the two hills in indigo) */
 @media (min-width: 900px) { body.m-fork #app::after { background: var(--fork-band); } }       /* (fork: the band behind the top row) */
-body.m-custom:not(.playpage) #app::before, html[data-theme="winter"] body.m-custom #app::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1920 150' preserveAspectRatio='none'%3E%3Cpath d='M0 70C220 20 420 110 700 70S1200 10 1500 60 1800 90 1920 50V150H0z' fill='%236A2F14'/%3E%3Cpath d='M0 110C300 70 560 140 900 108S1500 70 1920 112V150H0z' fill='%2350230F'/%3E%3C/svg%3E"); }       /* (the live game: the two hills in terracotta, like the fork's in indigo) */
 @media (min-width: 900px) { body.m-custom #app::after { background: var(--custom-band); } }       /* (the live game: the band behind the top row) */
 /* Nightfall palette for the standard live-play table. */
 html:not([data-theme="winter"]) body.viewer.playpage.m-custom {
@@ -50,27 +50,57 @@ html:not([data-theme="winter"]) body.viewer.playpage.m-custom {
 html:not([data-theme="winter"]) body.viewer.playpage.m-custom::before {
   background-image: repeating-conic-gradient(from 25deg, #fff1c508 0 7deg, transparent 7deg 17deg);
 }
-/* the chat of the play page (js/chatwin.js, js/chat.js): a window at the bottom, left of the sidebar; closed it is only its header (owner 2026-12-20: first over the sidebar, then next to it) */
-body.viewer .chatwin { position: fixed; right: calc(var(--sidebar-w, 320px) + 26px); bottom: 0; z-index: 36; width: 380px; display: flex; flex-direction: column; box-sizing: border-box; background: var(--paper); border: 2px solid rgba(170, 180, 185, .18); border-bottom: 0; border-radius: 14px 14px 0 0; box-shadow: 0 -3px 16px rgba(0, 0, 0, .5); overflow: hidden; }
+/* the chat window of a table (js/chatwin.js, js/chat.js): at the bottom, left of the sidebar, built like a player's box: an ink header, dashed lines between the messages; closed it is only the
+   header with the newest message, just as wide. `--cube<seat>` / `--cdark<seat>` / `--clight<seat>` (the players' colours) are set by the script */
+body.viewer .chatwin { position: fixed; right: calc(var(--sidebar-w, 320px) + 26px); bottom: 0; z-index: 36; width: 380px; display: flex; flex-direction: column; box-sizing: border-box; background: #17262B; color: #17262B; border: 4px solid #17262B; border-bottom: 0; border-radius: 20px 20px 0 0; box-shadow: 0 -2px 16px rgba(0, 0, 0, .35); overflow: hidden; font: 500 16px/1.35 'Barlow', system-ui, sans-serif; }
 body.viewer .chatwin[hidden] { display: none; }
-body.viewer .chathead { flex: none; height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 0 10px; border: 0; border-radius: 0; background: var(--ink); color: #fff; font: 700 16px 'Barlow', system-ui, sans-serif; text-align: left; cursor: var(--cur-hand, pointer); }
-body.viewer .chathead:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
-body.viewer .chatic { width: 18px; height: 18px; flex: none; color: var(--gold); }
-body.viewer .chatttl { flex: 1; }
-body.viewer .chatchev { width: 16px; height: 16px; flex: none; transition: transform .2s; }
-body.viewer .chatwin.closed .chatchev { transform: rotate(180deg); }
-body.viewer .chatbadge { min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px; background: var(--sun); border: 2px solid #fff; color: #fff; font: 700 13px/16px 'Barlow', system-ui, sans-serif; text-align: center; }
-body.viewer .chatbadge[hidden] { display: none; }
-body.viewer .chatwin.unread .chathead { background: #1d4a3f; }
-body.viewer .chatwin.closed .chatwrap { display: none; }
-body.viewer .chatwrap { box-sizing: border-box; height: 280px; background: var(--paper); border: 0; border-radius: 0; box-shadow: none; padding: 8px 10px 10px; gap: 8px; }
-body.viewer .chatlist { flex: 1 1 0; min-height: 0; max-height: none; background: none; border: 0; border-radius: 0; padding: 2px 4px; color: var(--ink); font-size: 15px; line-height: 1.35; }
-body.viewer .chatform { flex: none; flex-wrap: nowrap; align-items: center; gap: 8px; border-top: 2px dashed rgba(23, 38, 43, .25); padding-top: 8px; }
-body.viewer .chatinput { flex: 1 1 0; width: 0; min-width: 0; margin: 0; height: 34px; box-sizing: border-box; background: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 999px; padding: 0 14px; font: 500 16px 'Barlow', system-ui, sans-serif; }
-body.viewer .chatinput::placeholder { color: #7d8b8e; }
-body.viewer .chatinput:focus { outline: none; box-shadow: 0 0 0 3px var(--gold); }
-body.viewer .chatsend { flex: none; margin: 0; height: 34px; box-sizing: border-box; background: var(--gold); color: var(--ink); border: 3px solid var(--ink); border-radius: 999px; padding: 0 16px; font: 700 17px 'Park Label', system-ui, sans-serif; box-shadow: 0 3px 0 var(--ink); }
-body.viewer .chatnote { flex: none; }
+body.viewer .chathead { flex: none; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 14px; background: #17262B; color: #fff; }
+body.viewer .chatwin button { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit; font: inherit; cursor: var(--cur-hand, pointer); transform: none; }
+body.viewer .chatwin button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+body.viewer .chatwin svg { flex: none; width: 20px; height: 20px; display: block; }
+body.viewer .chatwin .chatline { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; overflow: hidden; text-align: left; }
+body.viewer .chatwin .chatline:focus-visible { outline-offset: -2px; }
+body.viewer .chatttl { font: 400 19px 'Park Head', system-ui, sans-serif; }
+body.viewer .chatlast { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.viewer .chatwin .chatcount { flex: none; height: 31px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 9px; border: 2px solid rgba(255, 255, 255, .4); border-radius: 8px; background: rgba(0, 0, 0, .28); font: 400 18px 'Park Head', system-ui, sans-serif; }
+body.viewer .chatwin .chatcount[hidden] { display: none; }
+body.viewer .chatwin.people .chatcount { border-color: #fff; }
+body.viewer .chatwin .chatchev { flex: none; }
+body.viewer .chatwin.closed .chatchev svg { transform: rotate(180deg); }
+body.viewer .chatwho { font-weight: 700; }
+body.viewer .chatwho svg { display: inline-block; width: 16px; height: 16px; margin-right: 5px; vertical-align: -2px; }
+body.viewer .chatcube { display: inline-block; width: 16px; height: 16px; margin-right: 5px; vertical-align: -2px; background: center / contain no-repeat; }
+body.viewer .seat0 .chatcube { background-image: var(--cube0, url(/cubes/b91b1b.webp)); }
+body.viewer .seat1 .chatcube { background-image: var(--cube1, url(/cubes/1863a5.webp)); }
+body.viewer .chatwho.seat0 { color: var(--cdark0, #b91b1b); }
+body.viewer .chatwho.seat1 { color: var(--cdark1, #1863a5); }
+body.viewer .chatwho.spectator { color: #4a5d63; }
+body.viewer .chatwho.caster { color: #8a4b00; }
+body.viewer .chatline .chatwho { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.viewer .chatline .chatwho.seat0 { color: var(--clight0, #fff); }
+body.viewer .chatline .chatwho.seat1 { color: var(--clight1, #fff); }
+body.viewer .chatline .chatwho:is(.spectator, .caster) { color: #fff; }
+body.viewer .chatline.fresh { animation: chat-fresh 1.6s ease-out; }
+@keyframes chat-fresh { 0%, 35% { box-shadow: inset 0 -3px 0 var(--gold); } 100% { box-shadow: inset 0 -3px 0 transparent; } }
+body.viewer .chatwrap { box-sizing: border-box; flex: none; height: 314px; display: flex; flex-direction: column; gap: 0; padding: 0; background: #E4E7E6; border: 0; border-radius: 0; box-shadow: none; }
+body.viewer .chatlist { flex: 1 1 0; min-height: 0; max-height: none; padding: 5px 14px 8px; background: none; border: 0; border-radius: 0; color: inherit; font-size: 16px; line-height: 1.35; scrollbar-width: thin; scrollbar-color: rgba(23, 38, 43, .35) transparent; }
+body.viewer .chatmsg { padding: 6px 0; }
+body.viewer .chatmsg + .chatmsg { border-top: 2px dashed rgba(23, 38, 43, .2); }
+body.viewer .chatmsg .chatwho { margin-right: 6px; }
+body.viewer .chatform { flex: none; flex-wrap: nowrap; align-items: center; gap: 10px; height: 46px; box-sizing: border-box; margin: 0 14px; border-top: 2px dashed rgba(23, 38, 43, .3); }
+body.viewer .chatform .chatinput { flex: 1 1 0; width: 0; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: 0; color: inherit; font: inherit; }
+body.viewer .chatinput::placeholder { color: #55686d; opacity: 1; }
+body.viewer .chatsend svg { width: 22px; height: 22px; }
+body.viewer .chatnote { flex: none; margin: 0 14px; padding-bottom: 6px; }
+body.viewer .castchatwarn { flex: none; margin: 0 14px; padding: 0 0 6px; border: 0; border-radius: 0; background: none; color: #8a4b00; font: 600 14px/1.25 'Barlow', system-ui, sans-serif; }
+body.viewer .chatpeople { display: none; box-sizing: border-box; background: #E4E7E6; height: 268px; margin: 0; padding: 10px 14px; overflow-y: auto; list-style: none; font-weight: 600; scrollbar-width: thin; scrollbar-color: rgba(23, 38, 43, .35) transparent; }
+body.viewer .chatpeople li { display: flex; align-items: center; gap: 10px; padding: 5px 0; overflow-wrap: anywhere; }
+body.viewer .chatpeople .caster { color: #8a4b00; }
+body.viewer .chatpeople .guests { color: #55686d; }
+body.viewer .chatwin.people .chatpeople { display: block; }
+body.viewer .chatwin.people .chatwrap { height: 46px; }
+body.viewer .chatwin.people .chatwrap > :not(.chatform) { display: none; }
+body.viewer .chatwin.closed :is(.chatwrap, .chatpeople) { display: none; }
 @keyframes pp-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { body.viewer::before, body.viewer::after { animation: none !important; } }
 
@@ -78,7 +108,7 @@ body.viewer .chatnote { flex: none; }
 body.viewer .layout { --sidebar-w: 320px; padding: 0 calc(var(--sidebar-w) + 38px) 0 14px; }
 body.viewer main { padding-bottom: 8px; }
 /* the band behind the top row (move bar pills, Round and Break): fixed, the full width, under them (z 15 < sidebar 20 < move bar 30) and over the scrolling boards */
-@media (min-width: 900px) { #app::after { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 80px; box-sizing: border-box; z-index: 15; pointer-events: none; background: #08303b; border-bottom: 4px solid var(--gold); } }
+@media (min-width: 900px) { #app::after { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 80px; box-sizing: border-box; z-index: 15; pointer-events: none; background: color-mix(in srgb, var(--pg2, var(--teal)) 64%, black); border-bottom: 4px solid var(--gold); } }       /* (the band behind the top row: a dark shade of the page's colour, for every mode) */
 body.viewer .movebar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; margin: 0 -14px 6px; padding: 8px 14px 12px; min-height: 0; box-sizing: border-box;
   background: none; border: 0; border-radius: 0; box-shadow: none; font-size: 1rem; }
 body.viewer .movepill { position: relative; flex: 1 1 0; min-width: 0; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; min-height: 60px; padding: 3px 22px;
@@ -88,7 +118,7 @@ body.viewer .movepill .actionbar { flex: 1 1 auto; margin: 0; min-height: 0; pad
 body.viewer .movepill .actionbar, body.viewer .movepill .actionbar b, body.viewer .movepill .actionbar .who { font: inherit; }       /* (the old rules gave the bar 0.95rem and its bold text weight 900) */
 body.viewer .movepill .actionbar b { color: var(--ink); }
 /* the name and the text after it ("X must choose ...") are two flex items, so the bar's column gap (.7rem) sat between them: pull the name back so that the gap is only a word space */
-body.viewer .movepill .actionbar .who:has(+ b) { margin-right: calc(.27em - .7rem); }
+body.viewer .movepill .actionbar .who:has(+ b), body.viewer .movepill .actionbar b.and { margin-right: calc(.27em - .7rem); }          /* (b.and: "X and Y must choose ...", play.js) */
 /* an amount of money / X tokens / reputation / appeal / conservation, drawn as the icon with the number inside (log-labels.js `amountMarkup`, `amountIcon`): sized for a line of the log (18px, tight lines) and for the move bar (20px, a 60px pill) */
 /* --ah is the icon's height; vertical-align puts the MIDDLE of the icon on the middle of the line's strut (.33em above the baseline in Nunito Sans), so the icon grows the line box evenly
    above and below and does not push the text off the vertical centre of the bar (a fixed -.3em made the line taller above than below: the text sat 1.75px low) */
@@ -196,7 +226,7 @@ body.viewer .card { border-radius: 7px; border-color: var(--ink); }
 /* ---- sidebar: tabs, control panel, info boxes (every one a panel of its own), the log ---------------------------------------------------------------------------------- */
 body.viewer aside.sidebar { top: 90px; right: 12px; width: var(--sidebar-w); height: calc(var(--vh, 1vh) * 100 - 102px); gap: 10px; }          /* below the top row: the head row spans the full width, the sidebar starts under it */
 /* Control | Log: a segmented switch at the top of the sidebar (a dark track with a gold outline, the active half gold) */
-body.viewer .sbtabs { flex: 0 0 auto; gap: 3px; height: 44px; box-sizing: border-box; margin-bottom: 0; padding: 3px; border: 3px solid rgba(244, 182, 63, .5); border-radius: 999px; background: rgba(4, 26, 33, .7); }
+body.viewer .sbtabs { flex: 0 0 auto; gap: 3px; height: 44px; box-sizing: border-box; margin-bottom: 0; padding: 3px; border: 3px solid rgba(244, 182, 63, .5); border-radius: 999px; background: rgb(var(--wall, 4 26 33) / .7); }
 body.viewer .sbtab { flex: 1 1 0; height: auto; box-sizing: border-box; padding: 0; border: 0; border-radius: 999px; background: transparent; color: #A9CBD1; font: 400 17px 'Park Head', system-ui, sans-serif; box-shadow: none; }
 body.viewer .sbtab:hover { color: var(--paper); }
 body.viewer .sbtab.on { background: var(--gold); color: var(--ink); }
@@ -204,7 +234,7 @@ body.viewer .sbtab:focus-visible { outline: 3px solid var(--paper); outline-offs
 /* the sidebar's own ground (desktop): the poster background turns deeper toward the right edge (the wall) and a fading dotted gold rail marks the boundary to the arena; both fixed, under the sidebar and the top row, over the band */
 @media (min-width: 900px) {
   body.viewer .layout::before { content: ""; position: fixed; top: 0; right: 0; bottom: 0; width: calc(var(--sidebar-w) + 40px); z-index: 16; pointer-events: none;
-    background: linear-gradient(90deg, rgba(4, 26, 33, 0) 0, rgba(4, 26, 33, 0) 4%, rgba(4, 26, 33, .5) 30%, rgba(3, 20, 26, .88)); }
+    background: linear-gradient(90deg, rgb(var(--wall, 4 26 33) / 0) 0, rgb(var(--wall, 4 26 33) / 0) 4%, rgb(var(--wall, 4 26 33) / .5) 30%, rgb(var(--wall, 3 20 26) / .88)); }       /* (--wall: the mode's own near-black, style.css; teal on the replay and the live table) */
   body.viewer .layout::after { content: ""; position: fixed; top: 92px; bottom: 8px; right: calc(var(--sidebar-w) + 16px); width: 8px; z-index: 17; pointer-events: none;
     background: radial-gradient(circle, var(--gold) 3px, transparent 3.5px) 0 0 / 8px 16px repeat-y; -webkit-mask: linear-gradient(transparent, #000 6%, #000 94%, transparent); mask: linear-gradient(transparent, #000 6%, #000 94%, transparent); }
   /* the top row now spans the whole width: the move text takes the room that Control | Log used to have, Round and Break end where the sidebar ends */
@@ -490,7 +520,7 @@ body.viewer .forkinfo .muted { color: #52666B; }
 body.viewer .forkinfo button { margin: 2px 4px 2px 0; padding: 3px 12px; border: 3px solid var(--ink); border-radius: 999px; background: #fff; color: var(--ink); font: 700 15px 'Park Label', system-ui, sans-serif; }
 body.viewer .forkinfo button:hover { background: var(--gold); }
 body.viewer .forkinfo .seedinput { width: 100%; box-sizing: border-box; border: 3px solid var(--ink); border-radius: 10px; background: #fff; color: var(--ink); font: 700 16px 'Park Label', system-ui, sans-serif; }
-body.viewer .forkpanel, body.viewer .sbtools { padding: 8px 14px; background: var(--paper); color: var(--ink); border: 4px solid var(--ink); border-radius: 20px; box-shadow: 0 6px 0 var(--ink); font-family: 'Barlow', system-ui, sans-serif; }
+body.viewer .forkpanel { padding: 8px 14px; background: var(--paper); color: var(--ink); border: 4px solid var(--ink); border-radius: 20px; box-shadow: 0 6px 0 var(--ink); font-family: 'Barlow', system-ui, sans-serif; }
 body.viewer .forkpanel .muted { color: #52666B; }
 body.viewer .movepill .abtn { font: inherit; justify-content: center; }
 body.viewer .movepill .abtn { box-sizing: border-box; min-height: 2.04em; }        /* (every button of the move bar as high as one with an amount icon: 40.8 px at 20 px) */
@@ -652,15 +682,7 @@ body.viewer .zootab-arrow:hover { background: var(--gold); border-color: var(--g
 body.viewer .zootab-arrow:active { transform: translateY(1px); }
 body.viewer .zootab-arrow:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 
-/* ---- the account widget (js/account.js) on the viewer pages (mini games): a pill at the right end of the move bar, like the Round and Break pills; its log in / sign up dialog on paper ---- */
-body.viewer #acctbar.inmovebar { position: static; flex: none; align-self: flex-start; height: 60px; box-sizing: border-box; gap: 12px; padding: 0 22px; background: var(--paper); color: var(--ink); border: 4px solid var(--ink); border-radius: 999px; box-shadow: 0 4px 0 var(--ink); font: 700 20px 'Park Label', system-ui, sans-serif; white-space: nowrap; }
-body.viewer #acctbar .acctname { color: var(--ink); text-decoration: none; font-weight: 700; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
-body.viewer #acctbar .acctname:hover { text-decoration: underline; }
-body.viewer #acctbar .acctrating { color: var(--rust); font: 400 22px 'Park Num', system-ui, sans-serif; opacity: 1; }
-body.viewer #acctbar button { font: 700 18px 'Park Label', system-ui, sans-serif; color: var(--ink); background: var(--sun); border: 3px solid var(--ink); border-radius: 999px; padding: 4px 16px; box-shadow: 0 3px 0 var(--ink); }
-body.viewer #acctbar button.linkbtn { background: none; border: 0; box-shadow: none; padding: 0; text-decoration: underline; color: var(--ocean); }
-body.viewer #acctbar button:not(.linkbtn):active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
-body.viewer #acctbar button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+/* ---- the log in / sign up dialog of the account widget (js/account.js, which brings the widget's own styles) on the viewer pages (mini games, Drawing Board): on paper ---- */
 body.viewer dialog.acctdlg { background: var(--paper); color: var(--ink); border: 4px solid var(--ink); border-radius: 18px; box-shadow: 0 6px 0 var(--ink); font-family: 'Barlow', system-ui, sans-serif; }
 body.viewer .acctinput { background: #fff8e1; color: var(--ink); border: 3px solid var(--ink); border-radius: 10px; }
 body.viewer dialog.acctdlg button:not(.linkbtn) { font: 700 18px 'Park Label', system-ui, sans-serif; color: var(--ink); background: var(--sun); border: 3px solid var(--ink); border-radius: 999px; padding: 6px 18px; box-shadow: 0 3px 0 var(--ink); }
@@ -705,6 +727,9 @@ body.viewer .zoo h2 .poveye svg .strike { stroke: color-mix(in srgb, var(--paper
 body.viewer .zoo h2 .poveye.closed { opacity: 1; }
 body.viewer .zoo h2 .poveye:not(.only):hover { filter: brightness(1.2); background: transparent; }
 body.viewer .zoo h2 .poveye.only:hover { background: transparent; }
+/* no eye (live play, spectators, the sandbox, the mini games, the map choice): a ring in its place, as wide as the eye (pov.js `playerRing`): the player's colour, a gap, the outline of the eye */
+body.viewer .zoo h2 .povring { order: -1; flex: none; width: 30px; height: 26px; display: grid; place-items: center; }
+body.viewer .zoo h2 .povring i { display: block; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; background: var(--pc, #888); box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--paper); }
 
 /* ---- numbers in Archivo (thin-numbers.js: the numbers in svg are drawn twice, the copy below carries the dark outline; the first row of the player box) ---- */
 body.viewer .rt.xo b { -webkit-text-stroke: 0; paint-order: normal; text-shadow: none; }
@@ -737,6 +762,8 @@ body.viewer .zoo h2 .maptip .mt-body { padding: 10px 16px 13px; }
 body.viewer .zoo h2 .maptip p { margin: 0; }
 body.viewer .zoo h2 .maptip p + p { margin-top: .45em; }
 body.viewer .zoo h2 .maptip .mt-main { font-weight: 400; font-size: calc(1em + 2px); }
+body.viewer .zoo h2 .maptip .mt-li { position: relative; padding-left: 20px; }          /* (an item of a list: a second line starts under the first word) */
+body.viewer .zoo h2 .maptip .mt-li::before { content: '•'; position: absolute; left: 5px; }
 
 /* ---- conservation track (vector, ctrack.js): the bonus tiles lie on the pentagon row at y 140 of the 2000 x 188 drawing ---- */
 body.viewer .ctrack { display: block; width: 100%; height: auto; border-radius: 0; box-shadow: none; }
@@ -817,6 +844,14 @@ body.viewer .sheet.enter { animation: sheet-out 460ms linear both; }       /* (t
 body.viewer .zoo:not(.nrw).closing .sheet { animation: sheet-in 300ms linear forwards; }
 @keyframes sheet-out { 0% { transform: translateY(-100%); animation-timing-function: cubic-bezier(.2, .75, .35, 1); } 62% { transform: translateY(1.6%); animation-timing-function: ease-in-out; } 82% { transform: translateY(-.5%); animation-timing-function: ease-in-out; } 100% { transform: translateY(0); } }
 @keyframes sheet-in { 0% { transform: translateY(0); animation-timing-function: ease-out; } 16% { transform: translateY(1.2%); animation-timing-function: cubic-bezier(.55, 0, .85, .45); } 100% { transform: translateY(-100%); } }
+/* map 10: the sleeves of the rescued animals on the top edge of the board, as tall as the tabs beside them (zoo.js `rescueSleeves`, `fitSleeves` sets the place and the widths) */
+body.viewer .zoo > .sleeves { position: absolute; top: -38px; display: flex; gap: var(--sl-g, 3px); height: 38px; }
+body.viewer .sleeve { position: relative; flex: none; display: grid; place-items: center; width: var(--sl-w, 0); height: 38px; box-sizing: border-box; overflow: hidden; }
+body.viewer .sleeve:not(.full) { background: rgba(23, 38, 43, .38); border: 2px dashed rgba(248, 250, 252, .55); border-bottom: 0; border-radius: 9px 9px 0 0; }
+body.viewer .sleeve:not(.full) img { display: block; height: 25px; max-width: 100%; object-fit: contain; opacity: .75; }
+body.viewer .sleeve.full { border-radius: 7px 7px 0 0; }
+body.viewer .sleeve.full img { position: absolute; left: 0; top: 0; display: block; width: 100%; height: auto; }
+body.viewer .sleeve.full::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--ink); pointer-events: none; }
 body.viewer .drtab.open i { transform: rotate(180deg); }
 body.viewer .drtab.open i.enter { animation: sheet-arrow-out 460ms cubic-bezier(.2, .75, .35, 1) both; }
 body.viewer .zoo.closing .drtab i { animation: sheet-arrow-in 300ms ease-in forwards; }
@@ -1287,6 +1322,43 @@ body.viewer .draftbox.lbopen .draftnav, body.viewer .draftbox.lbopen .revealbtns
 @keyframes lbRibbon { from { opacity: 0; transform: scale(1.1); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { body.viewer .draftbox.lbopen::before, body.viewer .draftbox.lbopen .draftcard, body.viewer .draftbox.lbopen .drafthead, body.viewer .draftbox.lbopen .draftnav, body.viewer .draftbox.lbopen .revealbtns { animation: none; } }
 
+/* ---- the map choice at the start of a game (js/maplightbox.js, owner 2026-12-24): a lightbox like the action card draft with a stronger dim; the maps edge to edge in one frame, number and name on each, the
+   chosen one in gold, the others a little darker; the magnifier in the corner shows the whole board in the middle. --rim = the edge of the ribbon and of the chosen map ---- */
+body.viewer .draftbox.mapbox { --rim: var(--gold); outline: 0; pointer-events: auto; overflow: hidden; }
+body.viewer .draftbox.mapbox::before { background: radial-gradient(760px 520px at 50% 52%, rgba(244, 182, 63, .2), rgba(8, 40, 50, .76) 64%), rgba(8, 40, 50, .7); }
+body.viewer .mapbox button { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit; cursor: var(--cur-hand, pointer); transform: none; }
+body.viewer .mapbox .mwpop { display: flex; flex-direction: column; align-items: center; gap: 22px; max-width: 100%; color: #fff; }
+body.viewer .mapbox.lbopen .mwpop { animation: lbDim .35s ease-out; }
+body.viewer .mapbox .mwrib { position: relative; z-index: 0; flex: none; padding: 14px 62px 16px; background: var(--rim); color: #fff; font: 400 30px/1.2 'Bowlby One', sans-serif; white-space: nowrap; clip-path: polygon(0 0, 100% 0, calc(100% - 26px) 50%, 100% 100%, 0 100%, 26px 50%); }
+body.viewer .mapbox .mwrib::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ink); clip-path: polygon(9px 4px, calc(100% - 9px) 4px, calc(100% - 31.4px) 50%, calc(100% - 9px) calc(100% - 4px), 9px calc(100% - 4px), 31.4px 50%); }       /* (the ink on top of the coloured ribbon, 4 px smaller all round: the edge follows the notches too) */
+body.viewer .mapbox .mwall { display: grid; grid-template-columns: repeat(var(--c), var(--tw)); gap: 4px; box-sizing: border-box; border: 6px solid var(--ink); border-radius: 18px; background: var(--ink); overflow: hidden auto; scrollbar-width: thin; box-shadow: 0 16px 30px rgba(0, 0, 0, .5); }
+body.viewer .mapbox .mwcell { position: relative; width: var(--tw); height: var(--th); overflow: hidden; }
+body.viewer .mapbox .mwtile { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; text-align: left; }
+body.viewer .mapbox .mwpic { position: absolute; inset: 0; background: center / cover no-repeat; }
+body.viewer .mapbox .mwcap { position: absolute; inset: auto 0 0; display: flex; align-items: baseline; gap: 8px; padding: 24px 10px 8px; background: linear-gradient(transparent, rgba(12, 24, 28, .72) 45%, rgba(12, 24, 28, .92)); white-space: nowrap; line-height: 1.2; }
+body.viewer .mapbox .mwnum { font: 400 calc(var(--fs) * 1.25)/1.2 'Park Num', system-ui, sans-serif; }
+body.viewer .mapbox .mwname { font: 400 var(--fs)/1.2 'Park Head', system-ui, sans-serif; }
+body.viewer .mapbox .mwtile:hover .mwpic { filter: brightness(1.1); }
+body.viewer .mapbox .mwall.has .mwtile:not(.on) .mwpic { filter: brightness(.72); }
+body.viewer .mapbox .mwall.has .mwtile:not(.on):hover .mwpic { filter: brightness(.95); }
+body.viewer .mapbox .mwtile.on::after { content: ""; position: absolute; inset: 0; border: 7px solid var(--rim); pointer-events: none; }
+body.viewer .mapbox .mwtile.on .mwcap { padding: 8px 14px 11px; background: var(--rim); color: var(--ink); }
+body.viewer .mapbox .mwtile:focus-visible { outline: 4px solid #fff; outline-offset: -4px; }
+body.viewer .mapbox .mwzoom { position: absolute; right: 0; top: 0; z-index: 2; width: 46px; height: 42px; display: grid; place-items: center; border-radius: 0 0 0 12px; background: rgba(23, 38, 43, .88); color: #fff; }
+body.viewer .mapbox .mwtile.on + .mwzoom { right: 7px; top: 7px; }
+body.viewer .mapbox .mwzoom svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+body.viewer .mapbox .mwzoom:is(:hover, :focus-visible, .up) { background: #fff; color: var(--ink); outline: 0; }
+body.viewer .mapbox .mwgo { flex: none; padding: 12px 34px; border: 4px solid var(--ink); border-radius: 999px; background: var(--sun); color: #fff; box-shadow: 0 5px 0 var(--ink); font: 400 24px/1.1 'Bowlby One', sans-serif; }
+body.viewer .mapbox .mwgo:hover:enabled { background: #FF7C3A; }
+body.viewer .mapbox .mwgo:disabled { background: #5B6A70; color: #A9B5B9; cursor: var(--cur-arrow, default); }
+body.viewer .mapbox .mwgo:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+body.viewer .mapbox .mwnote { padding: 8px 18px; border-radius: 10px; background: var(--rust); font: 600 18px/1.3 'Barlow', system-ui, sans-serif; }
+body.viewer .mapbox .mwnote[hidden] { display: none; }
+body.viewer .mapbox .mwbig { position: absolute; left: 50%; top: 50%; z-index: 5; transform: translate(-50%, -50%); box-sizing: border-box; border: 6px solid var(--ink); border-radius: 18px; background: var(--ink); overflow: hidden; box-shadow: 0 18px 44px rgba(0, 0, 0, .65); pointer-events: none; }
+body.viewer .mapbox .mwbig .zoo { margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; width: 100%; min-width: 0; }
+body.viewer .mapbox .mwbig .zoo > :not(.zooRow) { display: none; }       /* (the whole board only: no name tab, no played cards) */
+@media (max-width: 600px) { body.viewer .mapbox .mwrib { padding: 11px 42px 13px; font-size: 22px; } }
+
 /* ---- the effect's icon on the headline of a reveal (reveal.js `head`, option "Tile on the tip"): a gold-rimmed tile tilted a little, pinned over the left tip of the ribbon (the ribbon's clip-path would cut it, so the tile is a sibling of `.drafthead` in `.headrow`) ---- */
 body.viewer .draftpop .headrow { position: relative; left: 24px; display: flex; justify-content: center; width: fit-content; max-width: 100%; margin: 0 auto 14px; }
 body.viewer .draftpop .headrow .drafthead { margin: 0; padding-left: 78px; }
@@ -1432,15 +1504,15 @@ body.viewer #settingsModal .ico-panda svg { width: 28px; height: 28px; }
 
 /* ---- Resistance (endgame cards): the hourglass keeps its own proportions (a tall SVG, not forced into the square of the other effect icons) and every card carries a pill with the points it scores now ---- */
 body.viewer .draftpop .headrow .fxicon.tall { width: auto; height: 92px; }
-body.viewer .draftcard .egpts { position: absolute; left: 0; right: 0; top: 28%; z-index: 4; display: flex; pointer-events: none; }      /* (a strip across the picture, a little below its top) */
-body.viewer .draftcard .egpts .pt { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 2px 0; background: rgba(217, 214, 206, .75); box-shadow: 0 2px 6px rgba(0, 0, 0, .25); }      /* (the stone of the page's bars, see parkposter.css --stone, translucent) */
-body.viewer .draftcard .egpts img { height: 38px; width: auto; }
-body.viewer .draftcard .egpts b { font: 400 52px/1 'Park Num', system-ui, sans-serif; color: var(--ink); }
-/* the same strip on the small endgame cards of the hand dock (dock.js): smaller numbers, same look */
-body.viewer #dock .card .egpts { position: absolute; left: 0; right: 0; top: 26%; z-index: 4; display: flex; pointer-events: none; }
-body.viewer #dock .card .egpts .pt { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 1px 0; background: rgba(217, 214, 206, .75); box-shadow: 0 2px 4px rgba(0, 0, 0, .25); }
-body.viewer #dock .card .egpts img { height: 26px; width: auto; }
-body.viewer #dock .card .egpts b { font: 400 36px/1 'Park Num', system-ui, sans-serif; color: var(--ink); }
+/* the strip on an endgame card, big (Resistance), small (the hand dock) and in flight (card-motion.js `ghost`): what the card counts | the points it scores now (egpoints.js). Every size is a share of the card's width (cqw), so it is the same picture on every card */
+body.viewer .draftcard .egpts, body.viewer #dock .card .egpts, #card-motion .cm-card .egpts { position: absolute; left: 0; right: 0; top: 26%; z-index: 4; display: flex; pointer-events: none; container-type: inline-size; box-shadow: 0 2px 4px rgba(0, 0, 0, .25); }
+body.viewer .draftcard .egpts { top: 28%; box-shadow: 0 2px 6px rgba(0, 0, 0, .25); }
+body.viewer .draftcard .egpts .pt, body.viewer #dock .card .egpts .pt, #card-motion .cm-card .egpts .pt { flex: 1 1 0; min-width: 0; height: 22.4cqw; display: flex; align-items: center; justify-content: center; gap: 3.2cqw; background: var(--eg-points, rgba(217, 214, 206, .84)); }      /* (the pale stone of the page's bars, translucent) */
+body.viewer .draftcard .egpts .pt-count, body.viewer #dock .card .egpts .pt-count, #card-motion .cm-card .egpts .pt-count { background: var(--eg-count, rgba(243, 242, 238, .92)); }      /* (a lighter stone) */
+html[data-theme="winter"] { --eg-points: rgba(203, 204, 231, .84); --eg-count: rgba(236, 236, 251, .92); }      /* (the Winter theme: a touch of the lavender of its icy endgame cards) */
+body.viewer .draftcard .egpts img, body.viewer #dock .card .egpts img, #card-motion .cm-card .egpts img { display: block; width: auto; height: 13.4cqw; max-width: none; border-radius: 0; box-shadow: none; }
+body.viewer .draftcard .egpts .pt-count img, body.viewer #dock .card .egpts .pt-count img, #card-motion .cm-card .egpts .pt-count img { height: 12.4cqw; max-width: 14.2cqw; object-fit: contain; }
+body.viewer .draftcard .egpts b, body.viewer #dock .card .egpts b, #card-motion .cm-card .egpts b { display: block; font: 400 17cqw/1 'Park Num', system-ui, sans-serif; color: var(--ink, #17262b); white-space: nowrap; transform: translateY(.044em); }      /* (the digits stand .044em above the middle of their line) */
 
 /* the Hide / Show button is always under the lightbox: the panel is centred in the room above it, not in the whole window */
 body.viewer .draftbox:has(.drafthide) { padding-bottom: 110px; }
@@ -1609,12 +1681,6 @@ body.viewer .moves li .loglines { display: block; }
 body.viewer .moves li .loglines .logline { display: block; }
 body.viewer .moves li .loglines .logline + .logline { margin-top: 5px; padding-top: 5px; border-top: 2px dashed rgba(23, 38, 43, .25); }
 body.viewer .moves li .loglines { flex: 1 1 auto; min-width: 0; }
-
-/* the live points of an endgame card fly with the card (card-motion.js `ghost`): the same strip as in the dock */
-#card-motion .cm-card .egpts { position: absolute; left: 0; right: 0; top: 26%; z-index: 4; display: flex; pointer-events: none; }
-#card-motion .cm-card .egpts .pt { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 1px 0; background: rgba(217, 214, 206, .75); box-shadow: 0 2px 4px rgba(0, 0, 0, .25); }
-#card-motion .cm-card .egpts img { height: 26px; width: auto; }
-#card-motion .cm-card .egpts b { font: 400 36px/1 'Park Num', system-ui, sans-serif; color: var(--ink, #17262b); }
 
 /* the Multiplier token on an action card is BGA's blue x2 disc as it is: no cream circle, outline or shadow around it */
 body.viewer .movepill .abtn.acbtn .actoken[data-action-token="Multiplier"], body.viewer .ppactions .ac .actoken[data-action-token="Multiplier"] { background: none; border: 0; padding: 0; box-shadow: none; }
@@ -2267,10 +2333,13 @@ body.viewer .board .placebtn.okbtn.off, body.viewer .board .placebtn.okbtn.off *
 /* 150: the live cursor of the chosen player on the caster page (cast.js): drawn in the 1920-px layout (it is zoomed with the body), never takes the mouse */
 .castcursor { position: absolute; z-index: 9000; width: 22px; height: 28px; pointer-events: none; transition: left 0.1s linear, top 0.1s linear; }
 .castcursor[hidden] { display: none; }
-.castcursor i { position: absolute; left: 0; top: 0; width: 22px; height: 28px; background: var(--gold, #F2B705); border: 0; clip-path: polygon(0 0, 100% 72%, 55% 70%, 75% 100%, 60% 100%, 42% 74%, 0 100%); filter: drop-shadow(0 0 1px #1F1A17) drop-shadow(0 0 1px #1F1A17); }
-.castcursor .castcursorlabel { position: absolute; left: 24px; top: 22px; white-space: nowrap; padding: 1px 8px; border: 2px solid var(--ink, #1F1A17); border-radius: 999px; background: #FFF8E6; color: var(--ink, #1F1A17); font: 600 14px 'Park Label', system-ui, sans-serif; }
-.castcursor .castcursorlabel:empty { display: none; }
-.casthl { outline: 4px solid var(--gold, #F2B705) !important; outline-offset: 2px; }
+/* the followed player's cursor in their colour (cast.js `cursorColor`), with a halo that breathes behind it */
+.castcursor b { position: absolute; inset: 0; filter: drop-shadow(0 0 1px #1F1A17) drop-shadow(0 0 1px #1F1A17); }
+.castcursor i { position: absolute; inset: 0; border: 0; background: var(--castc, #F2B705); clip-path: polygon(0 0, 100% 72%, 55% 70%, 75% 100%, 60% 100%, 42% 74%, 0 100%); }
+.castcursor u { position: absolute; left: -41px; top: -38px; width: 100px; height: 100px; border-radius: 50%; background: radial-gradient(circle, rgb(var(--castglow, 255 214 90) / .9) 0, rgb(var(--castglow, 255 214 90) / .5) 35%, rgb(var(--castglow, 255 214 90) / 0) 70%); animation: castbreathe 2s ease-in-out infinite alternate; }
+@keyframes castbreathe { from { transform: scale(.62); opacity: .65; } to { transform: scale(1.1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .castcursor u { animation: none; } }
+.casthl { outline: 4px solid var(--castc, #F2B705) !important; outline-offset: 2px; }
 .castchatwarn { margin: 4px 0; padding: 2px 8px; border: 2px solid var(--ink, #1F1A17); border-radius: 10px; background: var(--gold, #F2B705); font: 600 13px 'Park Label', system-ui, sans-serif; }
 /* the casting rows of the settings' Control tab (cast.js `drawBar`, settings.js #castSettings; changelog 154): rows like the others, no zone of their own */
 body.viewer #settingsModal .setcast:not([hidden]) { display: contents; }
@@ -2454,6 +2523,10 @@ html[data-theme="winter"] body.viewer .drafthide:hover { background: #FFFFFF; }
 /* Winter theme: the other orange / gold bits of the lightboxes: the reveals' Confirm pill and the fork draft's Confirm pill are frost white with dark text like Back / Next, the Horse Whisperer tile's rim and the scrollbar thumbs are ice cyan, the simultaneous fork draft's ribbons, swallowtail lines, title badge outline and diamonds follow the ribbon of the other lightboxes (changelog 207) */
 html[data-theme="winter"] body.viewer .draftpop.revealpop .revealbtns .forkmove, html[data-theme="winter"] body.viewer .draftpop.simul .sdconfirm { background: #E6F2FA; color: var(--ink); }
 html[data-theme="winter"] body.viewer .draftpop.revealpop .revealbtns .forkmove:hover:not(:disabled), html[data-theme="winter"] body.viewer .draftpop.simul .sdconfirm:hover:not(:disabled) { background: #FFFFFF; }
+html[data-theme="winter"] body.viewer .draftbox.mapbox { --rim: #A8E6F2; }
+html[data-theme="winter"] body.viewer .draftbox.mapbox::before { background: radial-gradient(760px 520px at 50% 52%, rgba(168, 230, 242, .17), rgba(8, 40, 50, .76) 64%), rgba(8, 40, 50, .7); }
+html[data-theme="winter"] body.viewer .mapbox .mwgo:enabled { background: #E6F2FA; color: var(--ink); }
+html[data-theme="winter"] body.viewer .mapbox .mwgo:hover:enabled { background: #FFFFFF; }
 html[data-theme="winter"] body.viewer .draftpop.hwpop .hwtile { border-color: #A8E6F2; }
 html[data-theme="winter"] body.viewer .draftpop.hwpop .hwscroll::-webkit-scrollbar-thumb { background: #A8E6F2; }
 html[data-theme="winter"] body.viewer .draftpop.revealpop.assertpop { scrollbar-color: #A8E6F2 rgba(6, 30, 38, .6); }
@@ -2477,8 +2550,6 @@ html[data-theme="winter"] body.viewer.m-sand:not(.m-fork):not(.m-mini):not(.m-li
 html[data-theme="winter"] body.viewer.m-sand:not(.m-fork):not(.m-mini):not(.m-lib):not(.m-editor)::before { background: linear-gradient(100deg, transparent 8%, rgba(255,196,84, .36) 21%, transparent 36%), linear-gradient(82deg, transparent 38%, rgba(232,112,138, .30) 51%, transparent 66%), linear-gradient(106deg, transparent 60%, rgba(238,140,48, .30) 74%, transparent 90%), linear-gradient(96deg, transparent 22%, rgba(255,226,150, .18) 31%, transparent 42%); }
 html[data-theme="winter"] body.viewer.m-custom:not(.m-fork):not(.m-mini):not(.m-lib):not(.m-editor) { background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='760' height='560'><circle cx='463' cy='476' r='1.5' fill='%23E2FFF1' fill-opacity='0.50'/><circle cx='601' cy='194' r='0.8' fill='%23E2FFF1' fill-opacity='0.65'/><circle cx='487' cy='190' r='0.8' fill='%23E2FFF1' fill-opacity='0.47'/><circle cx='145' cy='92' r='0.8' fill='%23E2FFF1' fill-opacity='0.55'/><circle cx='405' cy='463' r='0.8' fill='%23E2FFF1' fill-opacity='0.56'/><circle cx='541' cy='64' r='0.8' fill='%23E2FFF1' fill-opacity='0.27'/><circle cx='247' cy='30' r='1.5' fill='%23E2FFF1' fill-opacity='0.41'/><circle cx='605' cy='200' r='0.8' fill='%23E2FFF1' fill-opacity='0.57'/><circle cx='511' cy='4' r='0.8' fill='%23E2FFF1' fill-opacity='0.48'/><circle cx='284' cy='416' r='0.8' fill='%23E2FFF1' fill-opacity='0.60'/><circle cx='322' cy='235' r='1.1' fill='%23E2FFF1' fill-opacity='0.26'/><circle cx='576' cy='110' r='1.5' fill='%23E2FFF1' fill-opacity='0.30'/><circle cx='297' cy='395' r='0.8' fill='%23E2FFF1' fill-opacity='0.73'/><circle cx='701' cy='0' r='0.8' fill='%23E2FFF1' fill-opacity='0.35'/><circle cx='53' cy='481' r='1.5' fill='%23E2FFF1' fill-opacity='0.74'/><circle cx='406' cy='429' r='0.8' fill='%23E2FFF1' fill-opacity='0.53'/><circle cx='203' cy='276' r='1.1' fill='%23E2FFF1' fill-opacity='0.29'/><circle cx='340' cy='15' r='1.5' fill='%23E2FFF1' fill-opacity='0.63'/><circle cx='120' cy='137' r='0.8' fill='%23E2FFF1' fill-opacity='0.60'/><circle cx='11' cy='61' r='1.5' fill='%23E2FFF1' fill-opacity='0.65'/><circle cx='181' cy='192' r='1.5' fill='%23E2FFF1' fill-opacity='0.50'/><circle cx='749' cy='134' r='1.5' fill='%23E2FFF1' fill-opacity='0.57'/><circle cx='119' cy='404' r='1.5' fill='%23E2FFF1' fill-opacity='0.75'/><circle cx='0' cy='276' r='1.1' fill='%23E2FFF1' fill-opacity='0.75'/><circle cx='20' cy='215' r='0.8' fill='%23E2FFF1' fill-opacity='0.45'/><circle cx='616' cy='102' r='0.8' fill='%23E2FFF1' fill-opacity='0.74'/><circle cx='218' cy='452' r='1.1' fill='%23E2FFF1' fill-opacity='0.25'/><circle cx='624' cy='336' r='1.1' fill='%23E2FFF1' fill-opacity='0.44'/><circle cx='76' cy='92' r='0.8' fill='%23E2FFF1' fill-opacity='0.54'/><circle cx='248' cy='15' r='1.1' fill='%23E2FFF1' fill-opacity='0.44'/><circle cx='464' cy='130' r='1.5' fill='%23E2FFF1' fill-opacity='0.67'/><circle cx='138' cy='395' r='0.8' fill='%23E2FFF1' fill-opacity='0.56'/><circle cx='318' cy='233' r='0.8' fill='%23E2FFF1' fill-opacity='0.61'/><circle cx='162' cy='201' r='1.5' fill='%23E2FFF1' fill-opacity='0.69'/><circle cx='618' cy='80' r='1.5' fill='%23E2FFF1' fill-opacity='0.27'/><circle cx='111' cy='39' r='1.1' fill='%23E2FFF1' fill-opacity='0.37'/><circle cx='721' cy='401' r='1.1' fill='%23E2FFF1' fill-opacity='0.46'/><circle cx='610' cy='502' r='1.1' fill='%23E2FFF1' fill-opacity='0.51'/><circle cx='737' cy='70' r='0.8' fill='%23E2FFF1' fill-opacity='0.36'/><circle cx='572' cy='75' r='1.1' fill='%23E2FFF1' fill-opacity='0.36'/><circle cx='208' cy='16' r='0.8' fill='%23E2FFF1' fill-opacity='0.38'/><circle cx='456' cy='255' r='0.8' fill='%23E2FFF1' fill-opacity='0.27'/><circle cx='288' cy='377' r='0.8' fill='%23E2FFF1' fill-opacity='0.30'/><circle cx='141' cy='461' r='1.1' fill='%23E2FFF1' fill-opacity='0.58'/><circle cx='707' cy='534' r='0.8' fill='%23E2FFF1' fill-opacity='0.54'/><circle cx='18' cy='486' r='1.1' fill='%23E2FFF1' fill-opacity='0.60'/><circle cx='34' cy='21' r='0.8' fill='%23E2FFF1' fill-opacity='0.49'/><circle cx='748' cy='318' r='1.1' fill='%23E2FFF1' fill-opacity='0.32'/><circle cx='74' cy='77' r='1.5' fill='%23E2FFF1' fill-opacity='0.52'/><circle cx='754' cy='45' r='0.8' fill='%23E2FFF1' fill-opacity='0.65'/><circle cx='349' cy='360' r='0.8' fill='%23E2FFF1' fill-opacity='0.59'/><circle cx='79' cy='427' r='0.8' fill='%23E2FFF1' fill-opacity='0.68'/><circle cx='586' cy='14' r='1.5' fill='%23E2FFF1' fill-opacity='0.44'/><circle cx='12' cy='73' r='0.8' fill='%23E2FFF1' fill-opacity='0.30'/><circle cx='118' cy='263' r='1.5' fill='%23E2FFF1' fill-opacity='0.61'/><circle cx='397' cy='468' r='1.5' fill='%23E2FFF1' fill-opacity='0.48'/><circle cx='554' cy='85' r='0.8' fill='%23E2FFF1' fill-opacity='0.41'/><circle cx='89' cy='492' r='0.8' fill='%23E2FFF1' fill-opacity='0.37'/><circle cx='715' cy='115' r='1.5' fill='%23E2FFF1' fill-opacity='0.64'/><circle cx='675' cy='497' r='1.1' fill='%23E2FFF1' fill-opacity='0.70'/><circle cx='376' cy='308' r='0.8' fill='%23E2FFF1' fill-opacity='0.59'/><circle cx='207' cy='530' r='0.8' fill='%23E2FFF1' fill-opacity='0.63'/><circle cx='350' cy='452' r='1.5' fill='%23E2FFF1' fill-opacity='0.70'/><circle cx='334' cy='414' r='1.1' fill='%23E2FFF1' fill-opacity='0.35'/><circle cx='441' cy='205' r='0.8' fill='%23E2FFF1' fill-opacity='0.44'/><circle cx='597' cy='324' r='0.8' fill='%23E2FFF1' fill-opacity='0.32'/><circle cx='508' cy='359' r='0.8' fill='%23E2FFF1' fill-opacity='0.61'/><circle cx='283' cy='173' r='0.8' fill='%23E2FFF1' fill-opacity='0.48'/><circle cx='281' cy='219' r='1.5' fill='%23E2FFF1' fill-opacity='0.44'/><circle cx='532' cy='505' r='1.1' fill='%23E2FFF1' fill-opacity='0.61'/><circle cx='639' cy='463' r='1.1' fill='%23E2FFF1' fill-opacity='0.29'/><circle cx='32' cy='284' r='0.8' fill='%23E2FFF1' fill-opacity='0.59'/><circle cx='287' cy='362' r='1.1' fill='%23E2FFF1' fill-opacity='0.57'/><circle cx='577' cy='19' r='0.8' fill='%23E2FFF1' fill-opacity='0.45'/><circle cx='194' cy='25' r='1.1' fill='%23E2FFF1' fill-opacity='0.37'/><circle cx='144' cy='48' r='0.8' fill='%23E2FFF1' fill-opacity='0.47'/><circle cx='645' cy='548' r='1.1' fill='%23E2FFF1' fill-opacity='0.73'/><circle cx='700' cy='202' r='0.8' fill='%23E2FFF1' fill-opacity='0.66'/><circle cx='262' cy='182' r='0.8' fill='%23E2FFF1' fill-opacity='0.63'/><circle cx='547' cy='37' r='0.8' fill='%23E2FFF1' fill-opacity='0.36'/><circle cx='354' cy='552' r='0.8' fill='%23E2FFF1' fill-opacity='0.45'/><circle cx='716' cy='229' r='0.8' fill='%23E2FFF1' fill-opacity='0.46'/><circle cx='739' cy='397' r='0.8' fill='%23E2FFF1' fill-opacity='0.48'/><circle cx='201' cy='6' r='1.5' fill='%23E2FFF1' fill-opacity='0.53'/><circle cx='668' cy='514' r='1.1' fill='%23E2FFF1' fill-opacity='0.48'/><circle cx='666' cy='209' r='0.8' fill='%23E2FFF1' fill-opacity='0.61'/><circle cx='657' cy='126' r='0.8' fill='%23E2FFF1' fill-opacity='0.37'/><circle cx='399' cy='89' r='1.1' fill='%23E2FFF1' fill-opacity='0.52'/><circle cx='328' cy='268' r='0.8' fill='%23E2FFF1' fill-opacity='0.42'/><circle cx='84' cy='38' r='1.5' fill='%23E2FFF1' fill-opacity='0.42'/></svg>") 0 0 / 760px 560px, linear-gradient(180deg, #041716 0%, #082C2C 55%, #0D4240 100%) fixed #082C2C; }
 html[data-theme="winter"] body.viewer.m-custom:not(.m-fork):not(.m-mini):not(.m-lib):not(.m-editor)::before { background: linear-gradient(100deg, transparent 8%, rgba(64,214,150, .36) 21%, transparent 36%), linear-gradient(82deg, transparent 38%, rgba(52,184,196, .28) 51%, transparent 66%), linear-gradient(106deg, transparent 60%, rgba(38,160,104, .32) 74%, transparent 90%), linear-gradient(96deg, transparent 22%, rgba(170,255,210, .16) 31%, transparent 42%); }          /* (the live game: dark green night and curtains like the page's Nightfall palette, owner 2026-12-21; was terracotta) */
-/* (the sandbox's hills at the foot of the page, winter only: amber instead of the replay's teal, drawn like the fork's and the live game's) */
-html[data-theme="winter"] body.m-sand #app::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1920 150' preserveAspectRatio='none'%3E%3Cpath d='M0 70C220 20 420 110 700 70S1200 10 1500 60 1800 90 1920 50V150H0z' fill='%235E420E'/%3E%3Cpath d='M0 110C300 70 560 140 900 108S1500 70 1920 112V150H0z' fill='%2347320B'/%3E%3C/svg%3E"); }       /* (the live game: the two hills in terracotta, like the fork's in indigo) */
 html[data-theme="winter"] body.viewer:not(.m-mini):not(.m-lib):not(.m-editor) #app::before { background: none !important; }          /* (winter: no hills at the foot of the page under the aurora / nebula night, replay, fork, sandbox and live game; owner 2026-12-21) */
 
 /* Winter theme, fork page only: a nebula night in the fork's indigo: two star tiles (different sizes, so they do not repeat in step) over a deep indigo gradient, and in place of the turning sun rays soft clouds of purple and blue light that drift slowly (`body.viewer::before` reused, reduced motion stops it like the rays); the hills and the band behind the top row stay the fork's own (changelog 209) */
@@ -2514,25 +2585,24 @@ html[data-theme="winter"] body.viewer .rsflap.rsgo.rsback:hover { background: #4
 html[data-theme="winter"] body.viewer .brand { width: 53px; height: 62px; margin: 0 4px -2px; border: 0; border-radius: 0; }
 html[data-theme="winter"] body.viewer .brand img { content: url(/brand/logo-winter.svg?v=w20261218a); object-fit: contain; }
 
-/* The one-time Winter theme pop-up (changelog 217, web/js/winternotice.js): always dressed in the winter colours, whatever theme is on (it advertises the theme). */
-body.viewer .wnback { background: rgba(6, 20, 26, .62); }
-body.viewer .wnbox { position: relative; box-sizing: border-box; width: 700px; max-width: 94vw; overflow: hidden; border: 5px solid #A8E6F2; border-radius: 34px; box-shadow: 0 8px 0 #17262B, 0 0 0 5px #17262B; background: linear-gradient(180deg, #071A33, #0A3550 60%, #0D4A5C); color: #E6F2FA; text-align: center; }
-body.viewer .wnaurora { position: absolute; inset: 0; background: radial-gradient(60% 40% at 25% 18%, rgba(79, 224, 178, .45), transparent 70%), radial-gradient(55% 40% at 78% 30%, rgba(154, 125, 235, .40), transparent 70%); }
-body.viewer .wnsnow { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-body.viewer .wnsnow i { position: absolute; top: -10px; border-radius: 50%; background: #fff; opacity: .9; animation: wn-fall linear infinite; }
-@keyframes wn-fall { to { transform: translateY(460px); } }
-body.viewer .wnin { position: relative; padding: 34px 44px 36px; }
-body.viewer .wnlogo { height: 150px; width: auto; display: block; margin: 0 auto; filter: drop-shadow(0 4px 0 #17262B); }
-body.viewer .wnttl { margin-top: 10px; font: 400 31px/1.08 'Bowlby One', sans-serif; text-wrap: balance; color: #fff; text-shadow: 0 3px 0 #17262B; }
-body.viewer .wnsub { margin: 10px 0 16px; font: 400 24px 'Bowlby One', sans-serif; color: #A8E6F2; text-shadow: 0 3px 0 #17262B; }
-body.viewer .wnin p { margin: 0 0 26px; font: 700 19px/1.4 'Nunito Sans', system-ui, sans-serif; color: #DCEBF3; }
-body.viewer .wngo { height: 52px; padding: 0 26px; border-radius: 999px; border: 4px solid #17262B; box-shadow: 0 4px 0 #17262B; background: #E6F2FA; color: #17262B; font: 700 19px 'Roboto', Arial, sans-serif; cursor: var(--cur-hand, pointer); transition: transform .12s, box-shadow .12s, background .12s; }
-body.viewer .wngo:hover { background: #fff; transform: translateY(-2px); box-shadow: 0 6px 0 #17262B; }
-body.viewer .wngo:active { transform: translateY(2px); box-shadow: 0 2px 0 #17262B; }
-body.viewer .wngo:focus-visible, body.viewer .wnx:focus-visible { outline: 3px solid #A8E6F2; outline-offset: 3px; }
-body.viewer .wnx { position: absolute; right: 18px; top: 18px; width: 38px; height: 38px; box-sizing: border-box; padding: 0; display: grid; place-items: center; border-radius: 50%; background: rgba(168, 230, 242, .14); border: 2.5px solid #A8E6F2; color: #A8E6F2; cursor: var(--cur-hand, pointer); transition: background .12s, color .12s; }
-body.viewer .wnx svg { width: 22px; height: 22px; display: block; }
-body.viewer .wnx:hover { background: rgba(168, 230, 242, .3); color: #fff; }
+/* The one-time pop-up at the association board about its available workers (web/js/workernotice.js): the board stays lit, under it a sheet of the lined paper the workers lie on (ice blue with the Winter theme, like the paper). The text stands on the lines: every row is 27 px high. */
+body.viewer .wknote { --wk-paper: #EFF2F3; --wk-line: #C3D0D8; --wk-go: #F4B63F; display: block; background: none; color: var(--ink); opacity: 1; transition: opacity .22s; animation: wk-in .22s ease-out; }
+html[data-theme="winter"] body.viewer .wknote { --wk-paper: #E2EEF8; --wk-line: #B3CBE0; --wk-go: #A8E6F2; }
+@keyframes wk-in { from { opacity: 0; } }
+body.viewer .wknote.bye { position: fixed; inset: 0; z-index: 1000; opacity: 0; pointer-events: none; }
+body.viewer .wklit { position: absolute; border-radius: 5px; box-shadow: 0 0 0 5px var(--ink), 0 0 0 9px var(--wk-paper), 0 0 0 4000px rgba(8, 40, 50, .38); }
+body.viewer .wklit .assoc { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; pointer-events: none; }
+body.viewer .wktip { outline: 0; position: absolute; box-sizing: border-box; width: 500px; max-width: calc(100% - 36px); padding: 27px 28px 28px; display: flex; flex-direction: column; align-items: center; text-align: center; background: repeating-linear-gradient(var(--wk-paper) 0 25px, var(--wk-line) 25px 27px); border: 5px solid var(--ink); border-radius: 22px; box-shadow: 0 7px 0 var(--ink), 0 16px 26px rgba(0, 0, 0, .3); }
+body.viewer .wktip::before { content: ""; position: absolute; left: 38px; top: -20px; width: 30px; height: 30px; box-sizing: content-box; background: var(--wk-paper); border: 5px solid var(--ink); border-right: 0; border-bottom: 0; transform: rotate(45deg); }
+body.viewer .wktip.up::before { top: auto; bottom: -20px; transform: rotate(225deg); }
+body.viewer .wktip h3 { margin: 0; font: 400 25px/27px 'Bowlby One', sans-serif; color: var(--ink); }
+body.viewer .wktip p { margin: 27px 0 22px; font: 700 21px/27px 'Nunito Sans', system-ui, sans-serif; color: var(--ink); }
+body.viewer .wkgo { padding: 12px 32px; border-radius: 999px; border: 4px solid var(--ink); box-shadow: 0 5px 0 var(--ink); background: var(--wk-go); color: var(--ink); font: 700 21px/1.2 'Nunito Sans', system-ui, sans-serif; cursor: var(--cur-hand, pointer); }
+body.viewer .wkgo:hover { filter: brightness(1.07); }
+body.viewer .wkx { position: absolute; right: -19px; top: -19px; width: 44px; height: 44px; box-sizing: border-box; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 4px solid var(--ink); background: #fff; color: var(--ink); cursor: var(--cur-hand, pointer); }
+body.viewer .wkx:hover { background: var(--wk-go); }
+body.viewer .wkx svg { width: 20px; height: 20px; display: block; }
+body.viewer .wkgo:focus-visible, body.viewer .wkx:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 
 /* ---- Winter theme: the cream parts of the Settings window (changelog 219) become ice white; only under the winter flag */
 html[data-theme="winter"] body.viewer #settingsModal .modalhead { color: #F4FAFE; }
@@ -2560,13 +2630,19 @@ body.viewer .draftpop.simul .draftcard.facedown::before { content: "?"; position
 /* live play, the bar while the other player decides (play.js playWaitingBar): their latest log line after "X is playing animals…", quieter, cut with an ellipsis */
 body.viewer .movepill .actionbar .waitlast { display: inline-block; max-width: 55%; margin-left: 14px; padding-left: 14px; border-left: 3px dashed rgba(23, 38, 43, .3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; color: rgba(23, 38, 43, .72); font-weight: 500; }
 
-/* The end of the game is triggered: a warning just under the move bar (endwarn.js); it hangs from the pill, so it stays with the sticky bar, and lets clicks through to the board */
-body.viewer .movepill .endwarn { position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px;
-  max-width: calc(100% - 40px); box-sizing: border-box; padding: 5px 18px 5px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
-  background: #ffe1a8; color: #3b1c06; border: 3px solid #7a2e0a; border-radius: 18px; box-shadow: 0 3px 0 #7a2e0a; font: 800 17px/1.2 'Nunito Sans', system-ui, sans-serif; }
-body.viewer .movepill .endwarn[hidden] { display: none; }
-body.viewer .movepill .endwarn > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-body.viewer .movepill .endwarn .endwarnicon { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #c8401a; color: #fff; font-weight: 900; }
+/* The title "Last turn" across the table for a second (endwarn.js): the emu runs to the finish line; clicks go through to the board */
+body.viewer .lastturn { position: fixed; left: 0; top: 318px; z-index: 80; width: calc(100% - var(--sidebar-w, 320px) - 20px); height: 186px; opacity: 0; visibility: hidden; pointer-events: none; white-space: nowrap; text-align: center;
+  background: linear-gradient(90deg, #0b1c2200, #0b1c22f2 22%, #0b1c22f2 78%, #0b1c2200); transition: opacity .18s, visibility 0s .18s; }
+body.viewer .lastturn.on { opacity: 1; visibility: visible; transition: opacity .14s; }
+body.viewer .lttext { position: absolute; inset: 0; display: grid; align-content: center; padding-right: 70px; transform: scale(.86); }
+body.viewer .lastturn.on .lttext { transform: none; transition: transform .22s cubic-bezier(.2, 1.4, .4, 1); }
+body.viewer .lttext b { font: 400 70px/1.05 'Bowlby One', system-ui, sans-serif; letter-spacing: 1px; color: #fff; }
+body.viewer .lttext small { margin-top: 9px; font: 700 22px/1.2 'Nunito Sans', system-ui, sans-serif; color: #cfdde0; }
+body.viewer .ltdot { display: inline-block; box-sizing: border-box; width: 15px; height: 15px; margin-right: 8px; border: 2px solid #cfe2f3; border-radius: 50%; vertical-align: -1px; }
+body.viewer .ltemu { position: absolute; top: 4px; right: 250px; width: auto; height: 178px; transform: translateX(-330px); }
+body.viewer .lastturn.on .ltemu { transform: none; transition: transform .45s ease-out; }
+body.viewer .ltline { position: absolute; top: -10px; right: 130px; width: 24px; height: 206px; background: repeating-conic-gradient(#101d22 0 25%, #f4f7f8 0 50%) 0 0 / 24px 24px; }
+@media (prefers-reduced-motion: reduce) { body.viewer .lastturn :is(.lttext, .ltemu) { transform: none; transition: none; } }
 
 /* Winter theme: the click-selected card ("Leaf tag", `.marked`) turns from green to a cooler glacier teal, tag and tint alike (owner 2026-12-18). Only the replay has this tag (its free click highlight): the fork, the sandbox and live play draw a selected card with the orange frame and seal of their own rules, which this does not change. */
 html[data-theme="winter"] body.viewer .card.marked,
@@ -2618,3 +2694,12 @@ body.viewer .irrback.livewin .irrhead .irrtitle { white-space: normal; }
 
 /* live play, normal theme (owner 2026-12-20): no replay hills at the foot of the page; the Nightfall palette and the Adventure Playground have none */
 html:not([data-theme="winter"]) body.viewer.playpage.m-custom #app::before { background: none; }
+
+/* a scavenged game: the original one under the categories of the results (results.js scavengedBox) */
+body.viewer .gsorig { margin: 26px 24px 0; padding: 13px 16px 12px; display: grid; gap: 5px; border-radius: 12px; background: #0a3540; box-shadow: inset 0 0 0 2px var(--ink); font: 500 17px/1.3 Barlow, system-ui, sans-serif; color: #b9d0d4; }
+body.viewer .gsorig small { font: 700 14px Barlow, system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #7FE0CF; }
+body.viewer .gsor, body.viewer .gsof { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+body.viewer .gsor > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.viewer .gsor.w { color: #fff; font-weight: 700; }
+body.viewer .gsof { margin-top: 3px; padding-top: 7px; border-top: 1px solid rgba(185, 208, 212, .25); }
+body.viewer .gsof a { color: #7FE0CF; font-weight: 700; }

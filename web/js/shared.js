@@ -11,7 +11,7 @@ import { CT_BONUS_DX, CT_H, conservationTrackSvg, pentagonShape } from './ctrack
 import { REP16_X, REP_W, reputationTrackSvg } from './reptrack.js';
 import { WCT_BONUS_DX, WCT_CUBE_Y, WCT_H, winterConservationSvg, winterReputationSvg } from './wintertracks.js';
 import { fitDisplay } from './layout.js';
-import { sbButton, sbEdit, sbMeta, sbPickProjects, sbSlotButtons } from './sandbox.js';
+import { sbMeta } from './sandbox.js';
 import { drawHdBonus, hdBonus, marketingTile, shieldNumberTransform, GROW, SHIELD_DY } from './bonusart.js';
 
 
@@ -25,6 +25,10 @@ const FOLDER_PLACES = ['San Diego, USA', 'Frankfurt, GER', 'Johannesburg, SA', '
 const CT_X = (n) => (88 + 182.4 * n) / 2000;                        // (as a fraction of the width)                       // centre of the space n on the picture (2000 px wide version)
 const ctBonusX = (dx) => ({ 5: [1000 - dx, 1000 + dx], 8: [88 + 182.4 * 8 - dx, 88 + 182.4 * 8 + dx] });
 const CT_BONUS_X = ctBonusX(CT_BONUS_DX), WCT_BONUS_X = ctBonusX(WCT_BONUS_DX);       // where the two random bonus tiles lie under the arrows (the Winter theme: BGA's winter picture has its side arrows closer to the shield)
+const REP_CELL_X = [163, 163, 406, 568, 703, 811, 919, 1027, 1135, 1242, 1351, 1459, 1567, 1675, 1783, 1891];       // centres of the cells 1..15 (+ the first one again) of the reputation track on the 2000 px wide picture
+// where the values of the two tracks lie, as fractions of their width, and the places of the bonuses (sandbox-edit.js)
+export const TRACK_X = { cons: Array.from({ length: 11 }, (_, n) => CT_X(n)), get rep() { return REP_CELL_X.map((x) => x / REP_W); },
+  bonus: (th, i) => (th === '99' ? REP16_X / REP_W : (S.winterTheme ? WCT_BONUS_X : CT_BONUS_X)[th][i] / 2000) };
 // a bonus tile of the conservation track: the bonus tokens (bonus-...) are whole tiles of the icon sheet; the others (university, partner zoo, money, X tokens...)
 // are drawn like the placement bonuses of the zoo map: the yellow pentagon with the icon, and the amount for money and X tokens
 export function bonusTile(name, value, po) {
@@ -80,28 +84,22 @@ function conservationTrack(st) {
   for (const th of ['5', '8']) {   // (known from the start of the game, also during the action card draft)
     const left = (st.conservation_options || {})[th] || [];
     (first[th] || []).forEach((opt, i) => {
-      if (SANDBOX && !S.replay.setup && sbMeta().unset['b' + th][i]) {                            // not set yet: randomize / choose
-        const b = sbSlotButtons(th, i);
-        b.style.left = (BX[th][i] / 2000 * 100) + '%';
-        wrap.append(b);
-        return;
-      }
       if (!left.some((o) => JSON.stringify(o) === JSON.stringify(opt))) return;
       const [name] = Object.keys(opt);
       const t = bonusTile(name, opt[name]);
       if (!t) return;
-      t.dataset.ctopt = th; t.dataset.ctname = name;          // (assoc-motion.js: a bonus token taken from here glides from this tile to the info box)
+      t.dataset.ctopt = th; t.dataset.ctname = name; t.dataset.ctslot = String(i);          // (assoc-motion.js: a bonus token taken from here glides from this tile to the info box)
       t.style.left = (BX[th][i] / 2000 * 100) + '%';
       wrap.append(t);
     });
   }
   st.players.forEach((p, seat) => {
-    if (p.conservation > 10) return;                                   // past the end of this track
-    const same = st.players.filter((q) => q.conservation === p.conservation);
+    if (SANDBOX ? seat !== 0 : p.conservation > 10) return;                                   // past the end of this track
+    const cons = Math.min(10, p.conservation), same = SANDBOX ? [p] : st.players.filter((q) => q.conservation === p.conservation);          // (the sandbox: one cube, past 10 it waits at the end of the track so that it can be dragged back)
     const cube = blockedCube(0, seatRawColor(seat), undefined, 'cylinders');
     cube.setAttribute('class', 'trackcube'); cube.dataset.track = 'cons'; cube.dataset.seat = String(seat);          // (assoc-motion.js glides it when the score changes)
-    cube.style.left = ((CT_X(p.conservation) + (same.length > 1 ? (seat - 0.5) * 0.03 : 0)) * 100) + '%';
-    cube.style.top = 'calc(' + ((winter ? WCT_CUBE_Y(p.conservation) : 57) / TH * 100) + '% - 18px)';          // 18 px above the centre of the shield, so the cube stands on the shield and the number stays readable
+    cube.style.left = ((CT_X(cons) + (same.length > 1 ? (seat - 0.5) * 0.03 : 0)) * 100) + '%';
+    cube.style.top = 'calc(' + ((winter ? WCT_CUBE_Y(cons) : 57) / TH * 100) + '% - 18px)';          // 18 px above the centre of the shield, so the cube stands on the shield and the number stays readable
     wrap.append(cube);
   });
   return wrap;
@@ -166,8 +164,7 @@ export function renderShared(st) {
   const repWrap = el('div', 'reptrackwrap');
   repWrap.append(track);
   // a cube per player on the stretch of the track they can draw from (the cell with their reputation lies under the last folder in reach)
-  const repX = [163, 163, 406, 568, 703, 811, 919, 1027, 1135, 1242, 1351, 1459, 1567, 1675, 1783, 1891];       // centres of the cells 1..15 (+ the first one again) on the 2000 px wide picture
-  const repCubes = st.players.map((p, seat) => ({ seat, x: repX[Math.max(0, Math.min(15, p.reputation))] / REP_W, rep: p.reputation }));
+  const repCubes = st.players.map((p, seat) => ({ seat, x: REP_CELL_X[Math.max(0, Math.min(15, p.reputation))] / REP_W, rep: p.reputation })).filter((c) => !SANDBOX || c.seat === 0);
   repCubes.forEach((c, i) => {
     const same = repCubes.filter((o) => o.x === c.x);
     const cube = blockedCube(0, seatRawColor(c.seat), undefined, 'cylinders');
@@ -185,22 +182,17 @@ export function renderShared(st) {
     const t = bonusTile(name, value, repPent());
     if (!t) continue;
     t.classList.add('repreward');
-    t.style.left = (repX[+rep] / REP_W * 100) + '%';
+    t.style.left = (REP_CELL_X[+rep] / REP_W * 100) + '%';
     repWrap.append(t);
   }
   // Marine Worlds: the bonus drawn for 16 reputation (a point gained at 15 may be traded for it) sits above the appeal space at the end of the track, until it is taken
   const bonus16 = S.replay.marine_worlds && ((st.conservation_options || {})['99'] || [])[0];
-  if (SANDBOX && !S.replay.setup && S.replay.marine_worlds && sbMeta().unset.b99 && sbMeta().unset.b99[0]) {
-    const b = sbSlotButtons('99', 0);
-    b.classList.add('rep16');
-    b.style.left = (REP16_X / REP_W * 100) + '%';
-    repWrap.append(b);
-  } else if (bonus16) {
+  if (bonus16) {
     const [name] = Object.keys(bonus16);
     const t = bonusTile(name, bonus16[name], repPent());
     if (t) {
       t.classList.add('rep16');
-      t.dataset.ctopt = '99'; t.dataset.ctname = name;
+      t.dataset.ctopt = '99'; t.dataset.ctname = name; t.dataset.ctslot = '0';
       t.style.left = (REP16_X / REP_W * 100) + '%';
       repWrap.append(t);
     }
@@ -210,7 +202,7 @@ export function renderShared(st) {
   icon.src = iconUrl('r3c10'); icon.alt = 'Action card upgrade requirements';
   disc.append(icon, el('span', 'repupbox', 'II'));
   req.append(disc);
-  req.style.left = ((repX[9] + repX[10]) / 2 / REP_W * 100) + '%';
+  req.style.left = ((REP_CELL_X[9] + REP_CELL_X[10]) / 2 / REP_W * 100) + '%';
   repWrap.append(req);
   box.append(repWrap);
   const dispcol = el('div', 'sect displaycol');                      // (no heading: the display is easy to recognise)
@@ -220,19 +212,7 @@ export function renderShared(st) {
   // projects played during the game: the newest enters on the left and pushes the others right; a third one pushes the oldest off to the discard
   col.append(projectPanel(st, st.projects_in_play, 2, 'conservation-project', 'Conservation projects in play'));
   col.append(associationBoard(st));
-  if (SANDBOX && !S.replay.setup) {                                            // the sandbox starts with empty base project slots: two buttons in the centre set them
-    const unset = sbMeta().unset.projects;
-    const panel = projectPanel(st, st.base_projects.map((k, n) => (unset[n] ? null : k)), 3, 'conservation-project-base', 'Base conservation projects', true);
-    const taken = st.base_projects.filter((k, n) => !unset[n]);
-    [...panel.querySelectorAll('.projslot')].forEach((slotEl, n) => {            // each empty slot has its own two buttons
-      if (!unset[n]) return;
-      const over = el('div', 'sbcenter');
-      over.append(sbButton('Randomize', 'Draw this base project at random', () => sbEdit('set_projects', { slots: [n], keys: [null] })),
-                  sbButton('Choose…', 'Choose this base project', async () => { const keys = await sbPickProjects(1, taken); if (keys) sbEdit('set_projects', { slots: [n], keys }); }));
-      slotEl.classList.add('sbhost');
-      slotEl.append(over);
-    });
-    col.append(panel);
-  } else col.append(projectPanel(st, (S.replay.base_projects || []).length ? S.replay.base_projects : [null, null, null], 3, 'conservation-project-base', 'Base conservation projects', true));
+  const bases = SANDBOX ? st.base_projects : S.replay.base_projects || [];          // (the sandbox changes them at any time)
+  col.append(projectPanel(st, bases.length ? bases : [null, null, null], 3, 'conservation-project-base', 'Base conservation projects', true));
   root.append(col);
 }

@@ -15,6 +15,8 @@
   Cache-Control: public, max-age=2592000, stale-while-revalidate=604800
 /icons/*
   Cache-Control: public, max-age=2592000, stale-while-revalidate=604800
+/animal_faces/*.webp
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=604800
 /badges/*
   Cache-Control: public, max-age=2592000, stale-while-revalidate=604800
 /workers/*

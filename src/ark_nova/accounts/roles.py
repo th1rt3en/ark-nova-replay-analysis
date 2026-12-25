@@ -10,7 +10,7 @@ import json
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
-from ark_nova.accounts.service import AccountError, lookup_name
+from ark_nova.accounts.service import AccountError, avatar_url, lookup_name
 from ark_nova.accounts.store import Account, AccountStore
 
 ROLES = ("admin", "caster")
@@ -107,6 +107,7 @@ class RoleService:
         result = self.store.directory_page(lookup_name(q)[:40], role, sort, descending, max(0, min(page, 100000)), 20)
         for row in result["accounts"]:
             row["roles"] = sorted((row["roles"] or "").split(",")) if row["roles"] else []
+            row["avatar_url"] = avatar_url(row["account_id"], row.pop("avatar", ""))
         return result
 
     def search(self, actor: Optional[Account], q, limit: int = 10) -> list[dict]:

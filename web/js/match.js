@@ -1,94 +1,237 @@
-// [module] The page of a tournament match (web/match.html?id=TM12, docs/casting_plan.md section 4): who plays, the series, the time (in the reader's own time zone; every time
-// needs both players' confirmation), Ready (renewed every 30 s while the page is open; the game starts when both are ready and the page goes to the table), the result.
-// The casters who signed up (`m.casters`: given to the players, the casters and the admins only, null for anybody else).
-// GET /api/matches/<id>, POST .../time {time}, .../confirm_time {time}, .../ready {ready}. Everything is drawn as text.
-// The map procedure of the series (`m.maps`, tournaments/mapproc.py): the bans, the maps of this game, the step it waits for (ban / blind pick / offer / take) with a map
-// chooser for the player whose step it is, POST .../map_step {kind, maps, side}; an admin can make the step for a player (side) or set the maps, POST .../maps {a, b, reason}.
+// [module] The lobby of a tournament series (web/match.html?id=TM12, docs/casting_plan.md section 4), in the look of a custom game's lobby (lobby.js; the shared parts: lobby-parts.js): the time above
+// the seats, the casters above the series chat. The two seats belong to the two players of the series: their names are there from the start and only they can sit down. A seat is renewed every 30 s
+// while the page is open and lapses after 2 minutes; whoever sits can click Ready, and when both are ready the game starts and the page goes to the table. A tab per game of the series: the
+// game to play now is the active one, and when it is over the page moves on to the next (`m.next`). The time is for every game of the series still to play, set by either player, binding for nobody (it is there for the casters).
+// GET /api/matches/<id>, POST .../seat {on}, .../ready {ready}, /api/series/<id>/time {time}. Everything is drawn as text. The casters who signed up (`m.casters`) are given to
+// the players, the casters and the admins only, null for anybody else.
+// The map procedure of the series (`m.maps`, tournaments/mapproc.py; null for random maps, which are drawn when the game starts): a panel below the lobby with the bans, the maps of this game and
+// the step it waits for (ban / blind pick / offer / take), POST .../map_step {kind, maps, side}; an admin can make the step for a player (side) or set the maps, POST .../maps {a, b, reason}.
 import { fromLocalInput, localTime, toLocalInput } from './localtime.js';
+import { drawRules, drawSeat } from './lobby-parts.js';
 import { mountChat } from './chat.js';
-import { scheduleBlock } from './timeslots.js';
 import { onPush, pushReady } from './push.js';
+import { byMap } from './maporder.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const id = new URLSearchParams(location.search).get('id') || '';
+let id = new URLSearchParams(location.search).get('id') || '';
 const RENEW_MS = 30000, POLL_MS = 5000, SAFETY_MS = 60000;      // (every 5 s without the push socket; with it the hub says when the match or its series changed)
-let m = null, wantReady = false, renewTimer = null;
+let m = null, seated = false, renewTimer = null, busy = false;
 
-async function call(method, path, body) {
-  const res = await fetch('/api/matches/' + encodeURIComponent(id) + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+async function api(method, path, body) {
+  const res = await fetch('/api' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.message || 'Something went wrong.'), { status: res.status });
   return data;
 }
+async function call(method, path, body) {
+  const v = await api(method, '/matches/' + encodeURIComponent(id) + path, body);
+  if (v.maps && /^random/.test(v.maps.type || '')) v.maps = null;           // (random maps are drawn when the game starts: nothing to choose, nothing to show before)
+  return v;
+}
 const say = (text) => { $('msg').textContent = text || ''; };
-const STATUS = { open: 'Open: it can be played whenever both players are ready.', waiting: 'Waiting for the game before it in the series.', starting: 'Starting…',
-  started: 'Being played.', finished: 'Finished.', cancelled: 'Cancelled.', not_needed: 'Not needed: the series was decided before this game.' };
+const table = (game) => '/play.html?game=' + encodeURIComponent(game);
+const name = (side) => m.players[side].username;
+const otherOf = (side) => (side === 'a' ? 'b' : 'a');
+const live = () => ['open', 'waiting'].includes(m.status);
+const sitting = (side) => !!((m.seated || {})[side] || m.ready[side]);
+const mapsPending = () => !!m.maps && (!!m.maps.step || !(m.maps.game || {}).maps);
+const canSit = () => m.status === 'open' && m.venue !== 'bga' && !mapsPending();
+const logIn = () => { const b = document.querySelector('#acctbar button'); if (b) b.click(); };
 
 function render() {
-  const a = m.players.a.username, b = m.players.b.username, you = m.you || {};
-  document.title = `${m.id} ${a} – ${b} - Park Nova`;
-  $('title').textContent = `${m.tournament.name || 'Tournament'}: ${m.id}`;
-  $('sub').textContent = m.label || '';
-  $('players').textContent = `${a} against ${b}`;
-  const av = ['a', 'b'].filter((x) => m.players[x].availability).map((x) => `${m.players[x].username} can play: ${m.players[x].availability}`);
-  $('time').title = av.join('\n');
-  $('availline').textContent = av.join(' · ');
-  $('seriesline').textContent = m.series ? `Game ${m.series.game_no} of the series ${m.series.id} (${m.series.format}), score ${m.series.score.a}-${m.series.score.b}` : '';
-  $('status').textContent = STATUS[m.status] || m.status;
-  const s = m.settings || {};
-  $('settings').textContent = [s.game_mode && `Mode ${s.game_mode}`, s.marine_worlds === 'coin' ? 'Marine Worlds or not: a coin flip, shown when the game before ends' : s.marine_worlds === true && 'Marine Worlds', s.peaceful && 'Peaceful mode', s.rules && (s.rules.upgrade_order || []).length && `Upgrade ${s.rules.upgrade_order.join(', then ')} first`, s.rules && (s.rules.no_upgrade || []).length && `No upgrade: ${s.rules.no_upgrade.join(', ')}`, s.time_control === 'none' ? 'No clock' : s.time_control && 'Own time control',
-    s.first_player === 'player_a' ? `${a} goes first in game 1` : s.first_player === 'white' ? 'White goes first in game 1' : 'First player drawn by chance'].filter(Boolean).join(' · ');
-
-  const t = m.time;
-  if (!t.at) $('time').textContent = 'No time set.';
-  else {
-    const who = (side) => (t.confirmed[side] ? '✓ ' : '… ') + m.players[side].username;
-    $('time').textContent = `${localTime(t.at)} — ${t.agreed ? 'agreed' : 'proposed'} (${who('a')}, ${who('b')})`;
-  }
-  $('timeform').hidden = !you.can_set_time;
-  if (you.can_set_time && document.activeElement !== $('when')) $('when').value = toLocalInput(t.at);
-  $('confirm').hidden = !(you.side && t.at && !t.confirmed[you.side] && ['open', 'waiting'].includes(m.status));
-
-  drawSched(you);
+  const a = name('a'), b = name('b'), you = m.you || {}, s = m.series;
+  const code = s ? s.code || s.id : m.id;
+  document.title = `${code} ${a} – ${b} - Park Nova`;
+  $('title').textContent = m.tournament.name || 'Tournament';
+  if (m.tournament.id) $('back').href = '/tournament?id=' + encodeURIComponent(m.tournament.id);
+  $('players').replaceChildren(s ? 'Series ' : 'Match ', el('span', { className: 'code' }, code));
+  drawTabs(s);
+  drawSeats(you);
+  drawActions(you);
+  drawTime(you);
+  drawCasters(you);
+  drawTiles();
   renderMaps(a, b, you);
   renderBga(a, b, you);
-  $('playbox').hidden = !you.can_ready;
-  const other = you.side === 'a' ? 'b' : 'a';
-  if (you.can_ready) {
-    $('readyline').textContent = `You: ${m.ready[you.side] ? 'ready' : 'not ready'} · ${m.players[other].username}: ${m.ready[other] ? 'ready' : 'not ready'}`;
-    $('ready').textContent = wantReady ? 'Not ready any more' : 'I am ready';
+  $('more').hidden = $('mapbox').hidden && $('bgabox').hidden;
+  drawChat(you);
+}
+
+// ---- a tab per game: the game to play now is the active one, the others cannot be opened (the page moves on by itself: `load`)
+function drawTabs(s) {
+  const games = (s && s.matches) || [];
+  $('games').hidden = games.length < 2;
+  $('games').replaceChildren(...games.map((g) => {
+    const on = g.id === m.id, tab = el('button', { type: 'button', role: 'tab', disabled: !on }, `Game ${g.game_no}`);
+    tab.setAttribute('aria-selected', String(on));
+    return tab;
+  }));
+}
+
+// ---- the seats and the button -----------------------------------------------------------------------------------------------------------------
+let seatsKey = '';
+function drawSeats(you) {
+  const visitor = !window.arkAccount, r = m.result, playing = ['starting', 'started'].includes(m.status);
+  const key = JSON.stringify([m.players, m.ready, m.seated, m.status, r, you.side, visitor, canSit()]);
+  if (key === seatsKey) return;                                             // (redrawn only when something changed: a button keeps the focus)
+  seatsKey = key;
+  $('seats').replaceChildren(...['a', 'b'].map((side, index) => {
+    const p = m.players[side], sits = sitting(side) || playing || !!r, mine = you.side === side;
+    const at = r ? (r.players || []).findIndex((x) => x.account_id === p.id) : -1, points = at < 0 ? null : r.players[at].score;
+    const text = r ? [r.winner == null ? 'Draw' : r.winner === at ? 'Won' : 'Lost', points != null ? `${points} ${Math.abs(points) === 1 ? 'point' : 'points'}` : '']
+      : [playing ? 'Playing' : m.ready[side] ? 'Ready' : sits ? 'Seated' : 'Not seated yet', mine ? 'You' : ''];
+    const seat = drawSeat({ index, username: p.username, avatar_url: p.avatar_url, elo: p.elo, account_id: sits && !r ? p.id : null, online: true }, text.filter(Boolean).join(' · '));
+    seat.classList.toggle('free', !sits);
+    if (r && r.winner === at && at >= 0) seat.classList.add('won');
+    if (!sits && canSit() && (mine || visitor)) {
+      const take = el('button', { type: 'button', className: 'quiet join' }, mine ? 'Take your seat' : 'Take this seat');
+      take.onclick = () => { if (!mine) { say(`Log in as ${p.username} to take this seat.`); logIn(); return; } sit(true); };
+      seat.append(el('div', { className: 'seat-action' }, take));
+    }
+    return seat;
+  }));
+}
+
+const HOW = { points: 'on points', true_tie: 'on a true tie (the player who went second wins)', conceded: 'by concession', overtime: 'on time', admin: 'set by an admin', bga: 'on BGA', default: 'by default' };
+const GAME_STATUS = { cancelled: 'This game was cancelled.', not_needed: 'The series was decided before this game.' };
+function drawActions(you) {
+  const out = [], go = $('createbtn'), note = (t) => out.push(el('span', { className: 'note' }, t)), link = (t, href, away) => out.push(el('a', { href, ...(away ? { target: '_blank', rel: 'noopener' } : {}) }, t));
+  let next = null;
+  if (m.status === 'started' && m.game_id) next = [you.side ? 'Go to your table' : 'Watch the game', table(m.game_id)];
+  if (m.result) {
+    const r = m.result;
+    note(`${r.winner == null ? 'A draw' : `${r.players[r.winner].username} won`} ${HOW[r.outcome] || ''}${r.outcome === 'admin' && r.admin && r.admin.reason ? ` (${r.admin.reason})` : ''}`.trim() + '.');
+    if (r.bga_url) link('BGA table', r.bga_url, true);
+    if (r.result_url) link('Stats', r.result_url);
+    if (r.replay_url) link('Replay', r.replay_url);
+  } else if (m.status === 'starting' || busy === 'start') note('Setting up the table…');
+  else if (GAME_STATUS[m.status]) note(GAME_STATUS[m.status]);
+  else if (m.status === 'waiting') note('The game before this one comes first.');
+  else if (m.status === 'open') {
+    if (m.venue === 'bga') note('This game is played on BGA: report its table below.');
+    else if (mapsPending()) note('Ban or pick your maps below first.');
+    else if (you.side && sitting(you.side)) {
+      out.push(el('button', { type: 'button', className: 'quiet leave', onclick: () => sit(false) }, 'Leave seat'));
+    } else if (!window.arkAccount) note('Log in to take your seat.');
   }
-  $('gameline').replaceChildren();
-  if (m.game_id && m.status === 'started') {
-    $('gameline').append(you.side ? el('a', { className: 'btnlink', href: '/play.html?game=' + encodeURIComponent(m.game_id) }, 'Go to your table')
-      : el('a', { className: 'btnlink', href: '/play.html?game=' + encodeURIComponent(m.game_id) }, 'Watch the game'));
+  $('actions').replaceChildren(...out);
+  drawReady(you);
+  go.hidden = !next;
+  if (next) { go.textContent = next[0]; go.href = next[1]; }
+}
+
+// Ready: a dot per player, filled with a tick when that player has clicked it, as in the action card draft; both ready = the game starts. Only a player who sits can click it.
+function drawReady(you) {
+  const b = $('readybtn'), show = !!you.side && canSit() && busy !== 'start', mine = show && m.ready[you.side];
+  b.hidden = !show;
+  if (!show) return;
+  b.disabled = !sitting(you.side) || mine;
+  b.classList.toggle('waiting', mine);
+  $('readylabel').textContent = mine ? 'Waiting…' : 'Ready';
+  ['a', 'b'].forEach((side, k) => $('readydots').children[k].classList.toggle('ok', !!m.ready[side]));
+  b.setAttribute('aria-label', `${mine ? 'You are ready' : 'Ready'}. ${name(otherOf(you.side))} is ${m.ready[otherOf(you.side)] ? 'ready' : 'not ready yet'}.`);
+}
+$('readybtn').onclick = async () => {
+  if (busy) return;
+  busy = m.ready[otherOf(m.you.side)] ? 'start' : 'ready';
+  say(''); drawActions(m.you);
+  await send('/ready', { ready: true });
+  busy = false;
+  if (m) render();
+};
+
+async function send(path, body) {
+  try {
+    m = await call('POST', path, body);
+    if (toTable()) return;
+    render();
+  } catch (e) { stopSeat(); say(e.message); load(true); }
+}
+function toTable() {                                                       // (whoever sat here when the game started goes to the table by itself)
+  if (!seated || m.status !== 'started' || !m.game_id) return false;
+  location.href = table(m.game_id);
+  return true;
+}
+function stopSeat() { seated = false; clearInterval(renewTimer); renewTimer = null; }
+async function sit(on) {
+  if (busy) return;
+  busy = 'seat';
+  say(''); stopSeat(); seated = on;
+  if (on) renewTimer = setInterval(() => send('/seat', { on: true }), RENEW_MS);       // (a seat, and the Ready with it, lapses after 2 minutes without a renewal: a player who left does not start a game)
+  await send('/seat', { on });
+  busy = false;
+  if (m) render();
+}
+
+// ---- the time: either player (or an admin) sets it, it counts at once and binds nobody: it tells the casters when the game is planned -----------------------
+let editing = false;
+function drawTime(you) {
+  const t = m.time, by = ['a', 'b'].find((x) => m.players[x].id === t.set_by), can = you.can_set_time && live(), over = t.at && Date.now() - new Date(t.at).getTime() > 2 * 3600 * 1000;
+  const form = can && (!t.at || editing);
+  $('time').textContent = t.at ? localTime(t.at) : live() ? 'No time set yet' : 'No time was set';
+  $('timenote').textContent = !live() ? '' : over ? 'This time has passed.' : t.at ? `Set by ${by ? (by === you.side ? 'you' : name(by)) : 'an admin'}` : can ? 'Tells the casters when you plan to play.' : '';
+  if (form && $('timeform').hidden) $('when').value = toLocalInput(t.at);
+  $('timeform').hidden = !form;
+  $('timeback').hidden = $('cleartime').hidden = !t.at;
+  $('timeedit').hidden = !(can && t.at && !editing);
+}
+async function sendTime(time) {                                            // (one time for every game of the series still to play)
+  say('');
+  try {
+    if (m.series) await api('POST', `/series/${encodeURIComponent(m.series.id)}/time`, { time }); else await call('POST', '/time', { time });
+    editing = false; $('when').value = '';
+  } catch (e) { say(e.message); }
+  load(true);
+}
+$('timeedit').onclick = () => { editing = true; drawTime(m.you); $('when').focus(); };
+$('timeback').onclick = () => { editing = false; drawTime(m.you); };
+$('timeform').onsubmit = (e) => {
+  e.preventDefault();
+  const at = fromLocalInput($('when').value);
+  if (!at) say('Choose a day and a time.');
+  else if (new Date(at) < new Date()) say('This time has passed: choose a later one.');
+  else sendTime(at);
+};
+$('cleartime').onclick = () => sendTime(null);
+
+// ---- the casters, the settings, the chat ---------------------------------------------------------------------------------------------------------
+function drawCasters(you) {
+  const ok = m.cast_by || [], waiting = (m.casters || []).filter((c) => c.status !== 'approved').map((c) => c.username);
+  $('casters').replaceChildren(...(ok.length ? [el('b', {}, ok.join(', '))] : waiting.length ? [] : [el('b', { className: 'none' }, 'No casters yet')]),
+    ...(waiting.length ? [el('span', { className: 'wait' }, `${ok.length ? ' ' : ''}${waiting.join(', ')} (not approved yet)`)] : []));
+  $('cursornote').hidden = !(you.side && ok.length);                       // (a player's cursor goes to the casters, docs/casting_plan.md 7.5)
+  $('cursornote').textContent = 'They see your cursor. Do not watch their stream.';
+}
+const MAP_RULE = { fixed: 'Fixed map', random_each: 'Random · one each', sydney: 'Sydney system', darwin: 'Darwin system', free_pick: 'Each player picks', admin: 'Set by an admin' };
+const MODES = { ark960: 'Ark960', original: 'Normal', 'random-mirrored': 'Same Map Random', 'free-select': 'Free Select', 'custom-map': 'Custom map' };          // (only when the server does not name it)
+let tilesKey = '';
+function drawTiles() {
+  const s = m.settings || {}, rules = s.rules || {}, key = JSON.stringify([s, m.mode_label, m.series && m.series.map_rule]);
+  if (key === tilesKey) return;
+  tilesKey = key;
+  drawRules({ mode: s.game_mode, mode_label: m.mode_label || MODES[s.game_mode] || 'Ark Nova', time_control: s.time_control === 'none' ? null : s.time_control || { speed: 'normal' }, rated: true, marine_worlds: s.marine_worlds, promo_cards: !!s.promo_cards,
+    map_options: { ...(s.map_options || {}), ...(s.bdw_maps ? { bdw: true } : {}) }, peaceful: s.peaceful, map_text: m.series ? MAP_RULE[m.series.map_rule] : '' });
+  const dd = $('ruleset').querySelectorAll('dd');
+  if (s.marine_worlds === 'coin') dd[2].textContent = 'Coin flip';         // (shown when the game before has ended)
+  const special = [(rules.upgrade_order || []).length && `Upgrade ${rules.upgrade_order.join(', then ')} first`, (rules.no_upgrade || []).length && `No upgrade: ${rules.no_upgrade.join(', ')}`].filter(Boolean);
+  if (special.length) {
+    const tile = $('ruleset').lastElementChild.cloneNode(true);
+    tile.querySelector('dt').textContent = 'Special rule'; tile.querySelector('dd').textContent = special.join(' · ');
+    $('ruleset').append(tile);
   }
-  const castBy = m.cast_by || [];                                          // (the approved casters: public, owner 2026-12-17)
-  $('castby').hidden = !castBy.length;
-  $('castby').textContent = castBy.length ? `Cast by ${castBy.join(', ')}` : '';
-  $('castbox').hidden = !Array.isArray(m.casters);
-  $('cursornote').hidden = !you.side;                                      // (a player's cursor goes to the casters, docs/casting_plan.md 7.5)
-  if (Array.isArray(m.casters)) {
-    $('casters').replaceChildren(...(m.casters.length ? m.casters.map((c) => el('li', {}, `${c.username}: ${c.status === 'approved' ? 'approved' : 'waiting for approval'}${c.series ? ' (whole series)' : ''}`))
-      : [el('li', { className: 'muted' }, 'Nobody yet.')]));
+}
+let chatKey = '', chat = null;
+function drawChat(you) {
+  const ok = !!m.series && !!(you.side || you.admin), key = `${ok}|${(window.arkAccount || {}).username || ''}|${m.series ? m.series.id : ''}`;
+  if (key === chatKey) return;
+  chatKey = key;
+  if (chat) { chat.stop(); chat = null; }
+  if (ok) {                                                                 // (the series chat: its two players and the admins)
+    chat = mountChat($('serieschat'), { kind: 'series', id: m.series.id, me: () => (window.arkAccount ? { name: window.arkAccount.username, kind: m.you.side ? 'player' : 'admin', seat: m.you.side ? (m.you.side === 'a' ? 0 : 1) : null } : null) });
+    return;
   }
-  $('allgames').hidden = !m.series;
-  const chatOk = m.series && (you.side || you.admin);                       // (the series chat: its two players and the admins)
-  $('chatbox').hidden = !chatOk;
-  if (chatOk && chatFor !== m.series.id) { chatFor = m.series.id; mountChat($('serieschat'), { kind: 'series', id: m.series.id }); }
-  const r = m.result;
-  $('result').replaceChildren();
-  if (r) {
-    const win = r.winner === null || r.winner === undefined ? 'A draw' : `${r.players[r.winner].username} won`;
-    const how = { points: 'on points', true_tie: 'on a true tie (the player who went second wins)', conceded: 'by concession', overtime: 'on time', admin: 'set by an admin',
-      bga: r.reported && r.reported.by === 'archive' ? 'on BGA (from the organizers\u2019 sheet)' : `on BGA${r.reported && r.reported.verified ? ' (checked against BGA)' : r.reported && r.reported.auto ? ' (not answered in 48 hours)' : r.reported && r.reported.by_admin ? ' (reported by an admin)' : ' (confirmed by the other player)'}`,
-      default: 'by default' }[r.outcome] || '';
-    const why = r.outcome === 'admin' && r.admin && r.admin.reason ? ` (${r.admin.reason})` : '';
-    $('result').append(el('h2', {}, 'Result'), el('p', {}, `${win} ${how}${why}: ${r.players.map((p) => `${p.username} ${p.score ?? '–'}`).join(' · ')}`),
-      r.replay_url || r.bga_url || r.result_url ? el('p', {}, ...[r.bga_url ? el('a', { href: r.bga_url, target: '_blank', rel: 'noopener' }, `BGA table ${r.game_id}`) : null,
-        r.result_url ? el('a', { href: r.result_url }, 'Result') : null, r.replay_url ? el('a', { href: r.replay_url }, 'Replay') : null].filter(Boolean).flatMap((a, i) => i ? [' · ', a] : [a])) : '');
-  }
+  $('serieschat').replaceChildren(el('p', { className: 'private' }, 'Only the two players and the admins can read this chat.'));
 }
 
 // a game played on BGA (the venue "bga", docs/tournament_bga_play.md): the report form, the report that waits for the other player, confirm / dispute / take back
@@ -104,12 +247,12 @@ function renderBga(a, b, you) {
     const pts = rep.scores ? ` (${rep.scores.a}-${rep.scores.b})` : '';
     kids.push(el('p', {}, `${by} reported BGA table `, el('a', { href: 'https://boardgamearena.com/table?table=' + rep.table, target: '_blank', rel: 'noopener' }, rep.table), `: ${won}${pts}. `,
       rep.status === 'disputed' ? el('b', {}, `Disputed${rep.dispute ? ': ' + rep.dispute : ''} — an admin settles it.`) : 'Waiting for the other player.'));
-    const row = el('p', {});
+    const row = el('p', { className: 'rowbtns' });
     if (you.can_answer) {
       row.append(el('button', { type: 'button', className: 'go', onclick: () => answer(true) }, 'Confirm'), ' ');
-      if (you.side) row.append(el('button', { type: 'button', className: 'danger', onclick: () => { const why = prompt('What is wrong with this report?'); if (why !== null) answer(false, why); } }, 'Dispute'));
+      if (you.side) row.append(el('button', { type: 'button', className: 'gh', onclick: () => { const why = prompt('What is wrong with this report?'); if (why !== null) answer(false, why); } }, 'Dispute'));
     }
-    if (you.can_withdraw) row.append(el('button', { type: 'button', onclick: () => answer(false) }, 'Take my report back'));
+    if (you.can_withdraw) row.append(el('button', { type: 'button', className: 'gh', onclick: () => answer(false) }, 'Take my report back'));
     if (row.childNodes.length) kids.push(row);
   }
   $('bgareport').replaceChildren(...kids);
@@ -135,30 +278,10 @@ $('bgaform').onsubmit = async (e) => {
 
 const PROC = { fixed: 'Fixed map', random_mirror: 'Random map, the same for both', random_each: 'A random map for each player', sydney: 'Sydney system (blind picks, reverse rematch)',
   darwin: 'Darwin system (one player offers two maps, the other takes one)', free_pick: 'Each player picks a map', admin: 'The admin sets the maps' };
-const HOW = { fixed: 'fixed', random: 'drawn at random', mirror: 'both picked it: a mirror game', asymmetric: 'different picks: the next game is the reverse rematch', rematch: 'the reverse rematch',
+const HOW_MAP = { fixed: 'fixed', random: 'drawn at random', mirror: 'both picked it: a mirror game', asymmetric: 'different picks: the next game is the reverse rematch', rematch: 'the reverse rematch',
   offer: 'offered and taken', pick: 'picked', admin: 'set by the admin', override: 'set by an admin' };
 const VERB = { ban: 'ban a map', pick: 'pick a map (blind: hidden until both have picked)', offer: 'offer two maps', take: 'take one of the two maps on offer' };
 let mapKey = '';
-// the series' scheduler for its players (js/timeslots.js): the proposal with Accept and the times both are free; asked again when the time changes, at most once a minute otherwise
-let schedKey = '', schedAt = 0;
-async function drawSched(you) {
-  const box = $('schedline');
-  if (!m.series || !you.side || !['open', 'waiting'].includes(m.status)) { box.hidden = true; return; }
-  const key = JSON.stringify([m.series.id, m.time]);
-  if (key === schedKey && Date.now() - schedAt < 60000) return;
-  schedKey = key; schedAt = Date.now();
-  try {
-    const res = await fetch('/api/series/' + encodeURIComponent(m.series.id) + '/schedule', { cache: 'no-store' });
-    if (!res.ok) { box.hidden = true; return; }
-    const sch = await res.json();
-    const other = you.side === 'a' ? 'b' : 'a';
-    const block = scheduleBlock({ series: m.series.id, side: you.side, opponent: m.players[other].username, format: m.series.format, schedule: sch }, { onChange: () => { schedKey = ''; load(); }, say });
-    const link = el('a', { href: '/tournament?id=' + encodeURIComponent(m.tournament.id) }, 'Your play times');
-    box.replaceChildren(block, el('p', { className: 'muted small' }, 'Suggested times come from the play times both of you published on the tournament page: ', link, '.'));
-    box.hidden = false;
-  } catch (e) { box.hidden = true; }
-}
-let chatFor = '';
 
 function renderMaps(a, b, you) {
   const mp = m.maps;
@@ -170,8 +293,8 @@ function renderMaps(a, b, you) {
   const bans = (mp.bans || []).map((x) => `${nm(x.map)} (${x.by === 'random' ? 'drawn' : who(x.by)})`);
   $('mapbans').textContent = [bans.length && `Banned: ${bans.join(', ')}`, mp.played && mp.played.length && `Played: ${mp.played.map(nm).join(', ')}`].filter(Boolean).join(' · ');
   const g = mp.game || {};
-  $('mapgame').textContent = g.maps ? `This game: ${a} on ${nm(g.maps.a)}, ${b} on ${nm(g.maps.b)} (${HOW[g.how] || g.how})`
-    : g.offer ? `On offer: ${g.offer.map(nm).join(' and ')}` : g.your_pick ? `Your pick: ${nm(g.your_pick)} (hidden from ${who(you.side === 'a' ? 'b' : 'a')} until they pick)` : '';
+  $('mapgame').textContent = g.maps ? `This game: ${a} on ${nm(g.maps.a)}, ${b} on ${nm(g.maps.b)} (${HOW_MAP[g.how] || g.how})`
+    : g.offer ? `On offer: ${byMap(g.offer).map(nm).join(' and ')}` : g.your_pick ? `Your pick: ${nm(g.your_pick)} (hidden from ${who(you.side === 'a' ? 'b' : 'a')} until they pick)` : '';
   const st = mp.step;
   const sides = st ? (st.side ? [st.side] : st.sides || []) : [];
   const mine = st && you.side && sides.includes(you.side);
@@ -184,7 +307,7 @@ function renderMaps(a, b, you) {
     const form = $('mapform');
     form.replaceChildren();
     if (mine || forPlayer) {
-      const opts = st.kind === 'take' ? st.offer : mp.available || [];
+      const opts = byMap(st.kind === 'take' ? st.offer : mp.available || []);
       const pick = () => el('select', {}, ...opts.map((x) => el('option', { value: x }, nm(x))));
       const s1 = pick(), s2 = st.kind === 'offer' ? pick() : null;
       if (s2 && opts.length > 1) s2.selectedIndex = 1;
@@ -200,7 +323,8 @@ function renderMaps(a, b, you) {
     const adm = you.admin && ['open', 'waiting'].includes(m.status) && mp.choices && mp.game !== undefined;
     $('mapadmin').hidden = !adm;
     if (adm) {
-      const all = mp.choices;
+      const all = byMap(mp.choices);
+      $('mapaname').textContent = a; $('mapbname').textContent = b;
       for (const sel of [$('mapa'), $('mapb')]) sel.replaceChildren(...all.map((x) => el('option', { value: x }, nm(x))));
     }
   }
@@ -210,64 +334,46 @@ $('mapadmin').onsubmit = async (e) => {
   try { m = await call('POST', '/maps', { a: $('mapa').value, b: $('mapb').value, reason: $('mapreason').value || null }); say(''); mapKey = ''; render(); } catch (err) { say(err.message); }
 };
 
-async function load() {
+async function load(keep = false) {
   try {
     m = await call('GET', '');
-    $('box').hidden = false;
-    say('');
-    if (m.status === 'started' && m.game_id && m.you && m.you.side && wantReady) { location.href = '/play.html?game=' + encodeURIComponent(m.game_id); return; }
-    if (m.status !== 'open') stopReady();
+    $('matchbox').hidden = false; $('gone').hidden = true;
+    if (!keep && !busy) say('');
+    if (toTable()) return;
+    if (m.next && m.next.id !== id) {                                      // (this game is over, or its turn has not come: the lobby shows the game to play now)
+      stopSeat(); id = m.next.id; history.replaceState(null, '', '/match?id=' + encodeURIComponent(id));
+      return load(keep);
+    }
+    if (!['open', 'starting'].includes(m.status)) stopSeat();
     render();
-  } catch (e) { say(e.status === 404 ? 'No such match.' : e.message); }
+  } catch (e) {
+    if (!e.status) console.error(e);
+    if (m && e.status !== 404) { say(e.message); return; }
+    $('matchbox').hidden = true; $('gone').hidden = false; $('gone').textContent = e.status === 404 ? 'There is no such series.' : e.message;
+  }
 }
+const away = () => document.hidden && !seated;                              // (a player who sits is taken to the table even when the page is in the background)
 
-async function sendReady(on) {
-  try {
-    m = await call('POST', '/ready', { ready: on });
-    if (on && m.status === 'started' && m.game_id) { location.href = '/play.html?game=' + encodeURIComponent(m.game_id); return; }
-    render();
-  } catch (e) { say(e.message); stopReady(); }
-}
-function stopReady() { wantReady = false; clearInterval(renewTimer); renewTimer = null; }
-
-$('ready').onclick = () => {
-  wantReady = !wantReady;
-  clearInterval(renewTimer);
-  if (wantReady) renewTimer = setInterval(() => sendReady(true), RENEW_MS);           // (a Ready lapses after 2 minutes without a renewal: a player who left does not start a game)
-  sendReady(wantReady);
-};
-$('timeform').onsubmit = async (e) => {
-  e.preventDefault();
-  const at = fromLocalInput($('when').value);
-  if (!at) { say('Choose a day and a time.'); return; }
-  try {
-    if ($('seriestime').checked && m.series) {
-      const res = await fetch('/api/series/' + encodeURIComponent(m.series.id) + '/time', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ time: at }), cache: 'no-store' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || 'Something went wrong.');
-      m = await call('GET', '');
-    } else m = await call('POST', '/time', { time: at });
-    render(); say('');
-  } catch (err) { say(err.message); }
-};
-$('cleartime').onclick = async () => { try { m = await call('POST', '/time', { time: null }); render(); } catch (err) { say(err.message); } };
-$('confirm').onclick = async () => { try { m = await call('POST', '/confirm_time', { time: m.time.at }); render(); } catch (err) { say(err.message); load(); } };
-document.addEventListener('account-changed', load);
-window.addEventListener('pagehide', () => {                      // (leaving the page takes the Ready back at once; else it lapses after 2 minutes)
-  if (wantReady) fetch('/api/matches/' + encodeURIComponent(id) + '/ready', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{"ready":false}' }).catch(() => {});
+document.addEventListener('account-changed', () => { seatsKey = ''; load(); });
+window.addEventListener('pagehide', () => {                      // (leaving the page takes the seat back at once; else it lapses after 2 minutes)
+  if (seated) fetch('/api/matches/' + encodeURIComponent(id) + '/seat', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{"on":false}' }).catch(() => {});
 });
+window.addEventListener('pageshow', (e) => { if (e.persisted) { stopSeat(); load(); } });          // (back from another page: the seat was given up when leaving)
 
-if (!id) say('No match id in the address.');
+if (!id) { $('gone').hidden = false; $('gone').textContent = 'There is no such series.'; }
 else {
   load();
-  onPush('match:' + id, () => { if (!document.hidden) load(); });
-  let pushedSeries = '';
+  let pushedMatch = '', pushedSeries = '';
   let last = Date.now();
-  const listen = () => { if (m && m.series && m.series.id !== pushedSeries) { pushedSeries = m.series.id; onPush('series:' + pushedSeries, () => { if (!document.hidden) load(); }); } };
+  const listen = () => {
+    if (id !== pushedMatch) { pushedMatch = id; onPush('match:' + id, () => { if (!away()) load(true); }); }
+    if (m && m.series && m.series.id !== pushedSeries) { pushedSeries = m.series.id; onPush('series:' + pushedSeries, () => { if (!away()) load(true); }); }
+  };
+  listen();
   setInterval(() => {
     listen();
-    if (document.hidden || Date.now() - last < (pushReady() ? SAFETY_MS : POLL_MS) - 100) return;
-    last = Date.now(); load();
+    if (away() || Date.now() - last < (pushReady() ? SAFETY_MS : POLL_MS) - 100) return;
+    last = Date.now(); load(true);
   }, POLL_MS);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = Date.now(); load(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = Date.now(); load(true); } });
 }

@@ -288,9 +288,9 @@ def test_the_fork_switch_closes_every_fork_route():
 
     from ark_nova.api.main import create_app
     from ark_nova.config import Settings
-    app = create_app(dataclasses.replace(Settings.from_env(), disabled_features=frozenset({"fork"})))
+    app = create_app(dataclasses.replace(Settings.from_env(), disabled_features=frozenset({"fork"})), Idx(), Logs({}))          # (an empty index: no BigQuery, no Google login)
     c = TestClient(app)
     for method, path in (("post", "/api/tables/123/fork"), ("post", "/api/fork/apply"), ("post", "/api/tables/123/forks"), ("get", "/api/tables/123/forks/1/replay")):
         r = c.post(path, json={}) if method == "post" else c.get(path)
         assert r.status_code == 404 and r.json()["status"] == "coming_soon", path
-    assert c.get("/api/tables/123/replay").json().get("status") != "coming_soon"
+    assert c.get("/api/tables/123/replay").json()["status"] == "not_logged"              # (the replay's route answers)

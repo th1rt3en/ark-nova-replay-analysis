@@ -86,7 +86,7 @@ function face(key, hidden, points) {
   const img = el('img'); img.src = largeOf(info(key)); img.alt = key; img.loading = 'lazy';
   c.append(img);
   bindPreview(c, largeOf(info(key)), true);                                    // (the enlarged card on hover, in the middle of the screen; owner 2026-12-17)
-  const pb = pointsBadge(points);
+  const pb = pointsBadge(points, key);
   if (pb) c.append(pb);
   return c;
 }

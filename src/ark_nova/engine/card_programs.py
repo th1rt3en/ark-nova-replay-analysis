@@ -30,7 +30,7 @@ GAIN_PER_ICON = {
 # sponsors with their own code in effects.on_play: Basic Research, Release of Patents, Explorer, Waza Special Assignment, Waza Small Animal
 # Program (passive, see animals_action), Reconstruction
 SPECIAL_PROGRAMS = {"S207", "S222", "S262", "S227", "S228", "S280", "S229", "S230", "S203", "S206", "S219",
-                    "S258", "S259", "S260", "S264", "S267", "S268", "S269"}
+                    "S258", "S259", "S260", "S264", "S267", "S268", "S269", "S282"}
 EXTRA_REQUIREMENTS = {}      # requirements the card data lacks (Reconstruction has none: user)
 # printed gains where the card data is wrong or missing (read off the logs): sponsor -> {appeal, reputation, conservation}
 PRINTED_OVERRIDE = {"S256": {"appeal": 4}, "S265": {}, "S278": {"appeal": 4, "reputation": 1, "conservation": 2}}
@@ -87,6 +87,9 @@ TRIGGERS = {
     "S269": [("Australia", "self", ("enlarge",))],
     "S275": [("Pet", "any", ("gain", {"money": 2}))],
 }
+PERSON_TRIGGERS = {"S282": {"appeal": 1, "money": 2}}      # Promotion Team: for every person sponsor played into any zoo, itself included (owner 2026-12-23); not an icon, so not in TRIGGERS
+
+
 def sell_price(n: int) -> int:
     """Sunbathing sells a card for 4 money (the 3 money seen in the logs is Commercial Harbor's own ability)."""
     return 4 * n

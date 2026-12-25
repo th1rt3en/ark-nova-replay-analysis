@@ -2,8 +2,13 @@
 // seat"). The host can remove the other player, click the empty seat to invite an online player into it (the seat then shows the invited player behind a white filter until they
 // accept; if they decline it looks empty again) and start the game once both seats are taken. When the host has started it every member goes to the table (play.html) by itself,
 // the others get a link to watch it. The page polls the lobby.
+// A turn-based table (`view.turn_based`, a clock of days) stays open while its players are away: either of them starts the game once both seats are taken, and a player can sit at several.
+// A room (`window.LOBBY_ROOM`, web/reconstruction/play-t2.html, play-bdw1.html ... play-bdw4.html; `view.room`) is a lobby without a host: whoever opens the address sees the same two seats, either player starts the game. While
+// nobody sits there it has no id (live/lobbies.py `ROOMS`).
 import { mountChat } from './chat.js';
+import { drawRules, drawSeat, face } from './lobby-parts.js';
 import { onPush, pushReady } from './push.js';
+import { bringLog, logWindow } from './scavenge-log.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,12 +21,11 @@ function fitLobby() {
 fitLobby();
 addEventListener('resize', fitLobby);
 new ResizeObserver(fitLobby).observe(document.documentElement);
-const PRESET_CLOCKS = { fast: [5, 20], normal: [10, 30] };
-const clockLabel = (t) => { const [m, i] = t.speed ? (PRESET_CLOCKS[t.speed] || [10, 30]) : [t.start / 60, t.increment]; return `${m} min + ${i} s`; };
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const id = new URLSearchParams(location.search).get('id') || '';
+const ROOM = window.LOBBY_ROOM || '';
+let id = ROOM ? '' : new URLSearchParams(location.search).get('id') || '';
 const POLL_MS = 2000, SAFETY_MS = 30000;                  // (without a push socket a member sees a change within about two seconds; with one the page asks only as a safety net)
-let timer = 0, view = null, invitingSeat = null, searchBox = null, gone = false, chatMounted = false, starting = false, inviteText = '';
+let timer = 0, view = null, invitingSeat = null, searchBox = null, gone = false, chatMounted = false, chat = null, stopList = null, starting = false, inviteText = '';
 
 async function call(path, body) {
   const res = await fetch('/api/lobbies' + path, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
@@ -40,34 +44,24 @@ function over(text) {                                                  // the lo
   $('chatbox').hidden = true;
 }
 
+function setView(v) {                                                   // (a room gets an id when the first player sits down, and a new one after every start)
+  view = v;
+  if (!ROOM || (v.id || '') === id) return;
+  id = v.id || ''; chatMounted = false; guest = undefined;
+  if (stopList) stopList();
+  stopList = id ? onPush('lobby:' + id, () => refresh()) : null;
+}
+
 async function act(path, body) {
   say('');
-  try { view = await call(path, body); draw(); } catch (e) { say(e.message); if (e.status === 404) refresh(); }
+  try { setView(await call(path, body)); draw(); } catch (e) { say(e.message); if (e.status === 404) refresh(); }
 }
 
 function seatFrame(s) {
-  const seat = el('article', { className: 'place' + (s.index ? ' second' : '') });
-  const portrait = el('span', { className: 'portrait' });
-  portrait.setAttribute('aria-hidden', 'true');
-  if (s.username) {
-    portrait.textContent = Array.from(s.username)[0].toUpperCase();
-  } else {
-    portrait.innerHTML = '<svg width="55%" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3"><circle cx="24" cy="14" r="8"/><path d="M8 41a16 16 0 0 1 32 0"/></svg>';
-  }
-  if (s.account_id) {
-    const presence = el('span', { className: s.online ? 'presence online' : 'presence', title: s.online ? 'Online' : 'Away' });
-    presence.setAttribute('aria-label', presence.title);
-    portrait.append(presence);
-  }
-  const role = s.host ? 'Host' : 'Seat ' + (s.index + 1);
-  const ownSeat = s.account_id && s.account_id === view.you;
-  const detail = s.pending ? 'Invitation pending' : s.elo != null ? 'Elo ' + s.elo : !s.account_id ? 'Available' : '';
-  const identity = el('div', { className: 'identity' },
-    el('small', {}, role + (ownSeat ? ' · You' : '')),
-    el('strong', {}, s.username || 'Open seat'));
-  if (detail) identity.append(el('span', {}, detail));
-  seat.innerHTML = '<svg class="land" aria-hidden="true" viewBox="0 0 270 80" preserveAspectRatio="none"><use href="#pg-badge-scene"/></svg>';
-  seat.append(portrait, identity);
+  const who = [s.host ? 'Host' : '', s.account_id && s.account_id === view.you ? 'You' : ''].filter(Boolean).join(' · ');
+  const seat = drawSeat(s, s.pending ? 'Invitation pending' : !s.account_id ? 'Available' : who);
+  const dot = seat.querySelector('.presence');
+  if (dot) dot.title = dot.getAttribute('aria-label');
   return seat;
 }
 
@@ -106,7 +100,7 @@ function seatCard(s) {
     if (declined.length) seat.append(el('span', { className: 'declined' }, declined.map((d) => d.username + ' declined the invitation.').join(' ')));
   } else if (!view.is_member) {                                         // a visitor takes the seat by clicking it
     const take = el('button', { type: 'button', className: 'quiet join' }, 'Take this seat');
-    take.onclick = () => { if (!window.arkAccount) { say('Log in to join a lobby.'); const b = document.querySelector('#acctbar button'); if (b) b.click(); return; } act('/' + id + '/join', { seat: s.index }); };
+    take.onclick = () => { if (!window.arkAccount) { say('Log in to join a lobby.'); const b = document.querySelector('#acctbar button'); if (b) b.click(); return; } act(view.room ? '/room/' + view.room + '/join' : '/' + id + '/join', { seat: s.index }); };
     seat.append(el('div', { className: 'seat-action' }, take));
   } else seat.append(el('span', { className: 'note' }, 'Waiting for a player to join.'));
   return seat;
@@ -137,66 +131,104 @@ function inviteForm(index) {
   return [input, list, el('div', { className: 'row' }, cancel)];
 }
 
-function drawSettings() {
-  const mode = view.mode;
-  const map = view.map || (view.ark_map && view.ark_map !== 'choose' ? 'Map ' + view.ark_map : '');
-  const selection = map || (view.ark_map === 'choose' || mode === 'free-select' ? 'Each player chooses' :
-    mode === 'original' ? 'Standard maps' : 'Random · mirrored');
-  const options = view.map_options || {};
-  const alternate = { include: '1–8 and 1a–8a', replace: '1a–8a' };
-  const enabled = value => value ? 'Enabled' : 'Disabled';
-  const fields = [
-    ['Clock', view.time_control ? clockLabel(view.time_control) : 'Untimed', '#ffab72', 0],
-    ['Ranking', view.rated ? 'Rated' : 'Friendly', '#f4d27a', 1],
-    ['Expansion', view.marine_worlds ? 'Marine Worlds' : 'Base', '#8fc6f0', 2],
-    ['Peaceful', enabled(view.peaceful), '#f0a0ea', 3],
-    ['Map selection', selection, '#7fe0cf', 4],
-    ['Alternate maps', alternate[options.alt] || '1–8', '#b5e37a', 5],
-    ['Map Pack 1', enabled(options.pack1), '#b8a4f5', 6],
-    ['Map Pack 2', enabled(options.pack2), '#ff8fa3', 7],
-  ];
-  if (options.bdw) fields.push(['BDW maps', 'Enabled', '#9fe3c0', 7]);
-  $('mode-label').textContent = view.mode_label;
-  $('ruleset').replaceChildren(...fields.map(([label, value, color, icon]) => {
-    const rule = el('div', { className: 'rule' });
-    rule.style.setProperty('--t', color);
-    rule.innerHTML = '<svg aria-hidden="true" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><use href="#room-rule-' + icon + '"/></svg>';
-    rule.append(el('div', {}, el('dt', {}, label), el('dd', {}, value)));
-    return rule;
-  }));
+const drawSettings = () => drawRules(view);
+
+// Scavenging: one panel with two halves and Random between them. Each half: the original player with the points at the outer edge, an arrow shape to who plays in that place now (picture and
+// name on the player's colour, or Free). A player takes the place of the one they click (the other place is left to the other player); Random = decided when the game starts (no names there).
+function drawSides() {
+  const box = $('sides'), g = view.scavenge;
+  box.hidden = !g || !view.sides;
+  if (box.hidden) return;
+  const mine = view.my_seat, open = view.is_member && view.status === 'open', r = g.result || {};
+  const button = (side, className, ...parts) => {
+    const theirs = side !== null && mine !== null && view.sides[1 - mine] === side, chosen = mine !== null && view.sides[mine] === side;
+    const b = el('button', { type: 'button', className: className + (chosen ? ' on' : ''), disabled: !open || theirs }, ...parts);
+    b.setAttribute('aria-pressed', String(chosen));
+    b.onclick = () => act('/' + id + '/side', { side });
+    return b;
+  };
+  const text = (className, value) => el('b', { className: className + (value.length > 11 ? ' long' : '') }, value);
+  const half = (side) => {
+    const p = g.players[side], k = view.sides.findIndex((s, i) => s === side && view.seats_detail[i].account_id), s = k < 0 ? null : view.seats_detail[k];
+    const old = el('span', { className: 'old' }, text('nm', p && p.name ? p.name : side ? 'Second player' : 'First player'));               // (the names come with the log; the Elo is not shown, it should not influence the choice: owner 2026-12-25)
+    const points = r.scores && r.scores[side];
+    if (r.conceded === side) old.append(el('span', { className: 'pts' }, 'Conceded'));
+    else if (points != null) old.append(el('span', { className: 'pts' + (r.winner === side ? ' won' : '') }, el('b', {}, String(points)), Math.abs(points) === 1 ? ' point' : ' points'));
+    return button(side, 'half s' + side + (s ? ' p' + k : ''), old, el('span', { className: 'new' }, face(s, 'pic'), s ? text('taker', s.username) : el('span', { className: 'open' }, 'Free')));
+  };
+  box.replaceChildren(half(0), button(null, 'rnd', 'Random'), half(1));
 }
+
+// The host starts the game. A Scavenging game the site has no log of: one that is in this browser goes along, else the window asks the host to fetch it (`view.fetching`: both players see it).
+async function startGame() {
+  starting = true; say(''); draw();
+  try { if (view.needs_log && !await bringLog(view)) { await act('/' + id + '/fetching', { on: true }); starting = false; draw(); return; } } catch (e) { starting = false; draw(); say(e.message); return; }
+  await startTable();
+}
+async function startTable() {
+  starting = true;
+  let error = '';
+  try { setView(await call('/' + id + '/start', {})); } catch (e) { error = e.message; }
+  starting = view.status === 'started';
+  if (error) { const v = await call('/' + id + '/fetching', { on: false }).catch(() => call('/' + id).catch(() => null)); if (v) view = v; }
+  draw();
+  if (error && view.status === 'open') say(error);
+}
+
+// Somebody took a seat while the host looks at another tab: the title of this tab flashes until the host comes back (or the player leaves again). No sound (owner 2026-12-24).
+const TITLE = document.title;
+let guest, titleTimer = 0;
+function stopTitle() { clearInterval(titleTimer); titleTimer = 0; document.title = TITLE; }
+function joinTitle() {
+  const other = view.is_host || (view.room && view.is_member) ? view.seats_detail.find((s) => s.account_id && s.account_id !== view.you) : null, was = guest;
+  guest = other ? other.account_id : null;
+  if (was === undefined || was === guest) return;                                   // (the first look at the lobby, or nothing new)
+  if (titleTimer) stopTitle();
+  if (!other || !(document.hidden || !document.hasFocus())) return;
+  const text = '\u{1F514} ' + other.username + ' joined';
+  let on = true;
+  document.title = text;
+  titleTimer = setInterval(() => { on = !on; document.title = on ? text : TITLE; }, 1000);
+}
+window.addEventListener('focus', () => { if (titleTimer) stopTitle(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && titleTimer) stopTitle(); });
+
+const chatMe = () => (view && window.arkAccount ? { name: window.arkAccount.username, kind: view.is_member ? 'player' : 'spectator', seat: view.my_seat ?? null } : null);          // (who writes in the chat)
 
 function draw() {
   if (!view || gone) return;
   if (view.status === 'started' && view.game && view.is_member) { location.href = '/play.html?game=' + encodeURIComponent(view.game.game_id); return; }      // (the seat belongs to the account: no key in the link)
-  $('title').textContent = `${view.host}’s table`;
+  const leads = view.room ? view.is_member : view.is_host || (view.turn_based && view.is_member && !view.needs_log);                         // (who may start the game)
+  $('title').textContent = view.room ? 'Map ' + view.room : `${view.host}’s table`;
   $('count').textContent = `${view.players} / ${view.seats} players`;
   drawSettings();
+  drawSides();
   const refocus = searchBox && document.activeElement === searchBox, caret = refocus ? searchBox.selectionStart : 0;
   $('seats').replaceChildren(...view.seats_detail.map(seatCard));
   if (refocus && searchBox && searchBox.isConnected) { searchBox.focus(); searchBox.setSelectionRange(caret, caret); }
-  const actions = [];
+  const actions = [];                                                   // (in the header, beside Start game; whoever can start the game sees no text, the seats and the button say it: owner 2026-12-25)
   const start = $('createbtn');
-  start.hidden = !view.is_host;
-  if (view.is_host) {
+  start.hidden = !leads;
+  if (leads) {
     const busy = starting || view.status === 'starting';
     start.disabled = busy || !view.can_start;
     start.classList.toggle('busy', busy);
     start.textContent = busy ? 'Starting the game…' : 'Start game';
-    start.onclick = async () => { starting = true; draw(); await act('/' + id + '/start', {}); if (!(view.status === 'started' && view.game)) { starting = false; draw(); } };
-    actions.push(el('span', { className: 'note' }, busy ? 'Setting up the table: you will be taken to it in a moment.' : view.can_start ? 'Both players are here. You can start the game.' : 'Waiting for a second player.'));
-  } else if (view.is_member) actions.push(el('span', { className: 'note' }, view.status === 'starting' ? 'The host started the game. Setting up the table…' : 'Waiting for ' + view.host + ' to start the game.'));
+    start.onclick = startGame;
+  } else if (view.is_member) actions.push(el('span', { className: 'note' }, view.status === 'starting' ? 'The host started the game. Setting up the table…' : view.fetching ? view.host + ' is fetching the log from BGA.' : 'Waiting for ' + view.host + ' to start the game.'));
   if (view.is_member) {
     const leave = el('button', { type: 'button', className: 'quiet leave' }, view.is_host ? 'Close lobby' : 'Leave lobby');
-    leave.onclick = async () => { await call('/leave', {}).catch(() => {}); location.href = '/adventure-playground'; };
+    leave.onclick = async () => { await call('/leave', { lobby_id: id }).catch(() => {}); if (ROOM) { view = null; refresh(); } else location.href = '/adventure-playground'; };
     actions.push(leave);
   } else {
     if (view.status === 'started' && view.game) actions.push(el('a', { href: '/play.html?game=' + encodeURIComponent(view.game.game_id) }, 'This game has started: watch it'));
-    else if (view.status === 'open' && view.players < view.seats) actions.push(el('span', { className: 'note' }, window.arkAccount ? 'Take the open seat to join ' + view.host + '.' : 'Log in to take the open seat.'));
+    else if (view.status === 'open' && view.players < view.seats) actions.push(el('span', { className: 'note' }, window.arkAccount ? (view.host ? 'Take the open seat to join ' + view.host + '.' : 'Take a seat to join.') : 'Log in to take ' + (view.players ? 'the open seat.' : 'a seat.')));
     else if (view.full) actions.push(el('span', { className: 'note' }, 'Both seats are occupied.'));
   }
   $('actions').replaceChildren(...actions);
-  if (!chatMounted) { chatMounted = true; $('chatbox').hidden = false; mountChat($('chat'), { kind: 'lobbies', id }); }
+  logWindow(view, { cancel: () => act('/' + id + '/fetching', { on: false }), start: startTable, refresh });
+  if (!id) $('chatbox').hidden = true;                                              // (an empty room)
+  else if (!chatMounted) { chatMounted = true; $('chatbox').hidden = false; if (chat) chat.stop(); chat = mountChat($('chat'), { kind: 'lobbies', id, me: chatMe }); }
 }
 
 async function refresh() {
@@ -204,19 +236,24 @@ async function refresh() {
   if (gone) return;
   try {
     const keep = searchBox && document.activeElement === searchBox;
-    const v = await call('/' + id);
-    const sig = (x) => JSON.stringify([x.status, x.players, x.is_member, x.seats_detail.map((s) => [s.account_id, s.username, s.pending, s.elo, s.online]), x.invites, x.can_start]);
-    if (!keep || !view || sig(v) !== sig(view)) { view = v; draw(); } else view = v;
+    const v = await call(ROOM && !(view && view.is_member) ? '/room/' + ROOM : '/' + id);
+    const sig = (x) => JSON.stringify([x.status, x.players, x.is_member, x.seats_detail.map((s) => [s.account_id, s.username, s.pending, s.elo, s.online, s.avatar_url]), x.invites, x.can_start, x.sides, x.needs_log, x.fetching]);
+    if (!keep || !view || sig(v) !== sig(view)) { setView(v); draw(); } else setView(v);
+    joinTitle();
   } catch (e) {
-    if (e.status === 404) { over('This lobby is closed.'); return; }
+    if (e.status === 404 && ROOM && view && view.is_member) { view = null; refresh(); return; }          // (the seat is gone: back to the room)
+    if (e.status === 404) { over(ROOM ? e.message : 'This lobby is closed.'); return; }
   }
-  if (!document.hidden) timer = setTimeout(refresh, pushReady() ? SAFETY_MS : POLL_MS);       // (with the push socket the hub says when the lobby changed; a tab in the background does not ask on its own)
+  if (!document.hidden) timer = setTimeout(refresh, pushReady() ? SAFETY_MS : POLL_MS);       // (with the push socket the hub says when the lobby changed)
+  else if (view && view.is_member) stay();
 }
+// A member's tab in the background: the open socket says that the player is still there, without one the page asks now and then, so the lobby stays open and listed.
+function stay() { timer = setTimeout(() => { if (document.hidden && pushReady()) stay(); else refresh(); }, SAFETY_MS); }
 
-if (!/^L\d+$/.test(id)) over('There is no such lobby.');
+if (!ROOM && !/^L\d+$/.test(id)) over('There is no such lobby.');
 else {
   refresh();
-  onPush('lobby:' + id, () => refresh());                                            // (the hub says that this lobby changed, or that somebody in it went online / away)
+  onPush(ROOM ? 'list' : 'lobby:' + id, () => refresh());                                            // (the hub says that this lobby changed, or that somebody in it went online / away)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   document.addEventListener('lobby-notice', () => refresh());                        // (a message, e.g. "you were removed", arrives: look at the lobby at once)
   document.addEventListener('account-changed', () => { chatMounted = false; refresh(); });

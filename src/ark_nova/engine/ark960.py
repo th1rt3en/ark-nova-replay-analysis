@@ -214,7 +214,7 @@ def applicable(map_id: str, cfg: dict | None = None) -> bool:
     """Whether the mode can be played on the map: it has a geometry, it is not excluded, and its bonuses can meet its rules at all (enough bonuses for the columns and rows asked, enough
     hexes to put them on)."""
     cfg = cfg or config()
-    if str(map_id) in {str(m) for m in cfg["excluded_maps"]} or str(map_id) in UNSUPPORTED_MAPS:
+    if str(map_id) in {str(m) for m in cfg["excluded_maps"]} or str(map_id) in UNSUPPORTED_MAPS or data.is_draft_map(map_id):
         return False
     try:
         geo = data.map_by_id(map_id)["geometry"]
@@ -593,15 +593,14 @@ def extras_for(map_id: str, tail_seed: int, cfg: dict | None = None) -> dict:
 
 # ---- the game: setup order and the study time --------------------------------------------------------------------------------------------------
 #
-# After the map is drawn (map_select) the starting hands and the endgame cards are dealt (but kept face down: they, the base projects and the rewards of the conservation and reputation
-# tracks are revealed when the action card draft is over, `pre_draft`); then both players study the map
+# After the map is drawn (map_select) both players study the map
 # (`study`: `seconds` is what the clients count down; each player says `study_ready` and may take it back with `study_unready` until the other one is ready too: when both
-# are ready the study is over; the engine does not measure time), then the draft (Marine Worlds) and the initial discard.
+# are ready the study is over; the engine does not measure time), then the draft (Marine Worlds), then the deal and the initial discard as in every mode (owner 2026-12-24: the cards
+# were dealt face down before the study time until then). The base projects and the rewards of the conservation and reputation tracks are known from the start (owner 2026-12-21).
 
 def pre_draft(state) -> bool:
-    """Whether the game is still before the end of the action card draft (the study time and the draft itself; without Marine Worlds there is no draft: the study time only). What the
-    players know then: the map and the action card offers; the starting hands, the base projects and the rewards of the conservation and reputation tracks are revealed when the
-    draft is over (`live/projection.py` hides them until then)."""
+    """Whether the game is still before the end of the action card draft (the study time and the draft itself; without Marine Worlds there is no draft: the study time only). Nothing is dealt
+    yet then; a game that began before 24 December 2026 has its cards already, and `live/projection.py` hides them until the draft is over."""
     if state.config.game_mode != MODE or state.phase is not Phase.SETUP:
         return False
     if state.prompt is not None and state.prompt.kind == "study":
@@ -639,4 +638,4 @@ def apply_study(state, action) -> None:
         if state.config.draft_action_cards:
             draft.begin(state)
         else:
-            game.start_initial_discard(state)
+            game.after_draft(state)

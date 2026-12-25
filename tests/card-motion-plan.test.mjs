@@ -123,7 +123,7 @@ test('other seat: a project played from the hidden hand is not a discard, from t
 
 test('targeted draws: university, monkey gang, management plan, map 8, map 14 workers, Waza', () => {
   const yes = ['P draws Reindeer for gaining a new university with <SEARCH-HERBIVORE>', 'P draws Mantled Guereza for monkey gang effect', 'P draws 1 card for monkey gang effect',
-    'P draws Moose with <HERBIVORE> (Herbivore Management Plan)', 'P draws 1 <BIRD> card: ? (Bird Management Plan)', 'P draws Science Museum from the deck (Map 8 effect)', 'P draws 1 card from the deck (Map 8 effect)',
+    'P draws Moose with <HERBIVORE> (Herbivore Management Plan)', 'P draws 1 <BIRD> card: ? (Bird Management Plan)', 'P draws Science Museum from the deck (Map 8 effect)', 'P draws Engineer from the deck (Promotion Team effect)', 'P draws 1 card from the deck (Map 8 effect)',
     'P draws Hydrologist with <SPONSOR-PERSON> (2nd worker bonus)', 'P draws Expert On Asia with <SPONSOR-PERSON> (1st worker bonus)', 'P draws Expert In Predators with <SPONSOR-PERSON> (last worker bonus)',
     'P draws Sharknose Goby from the deck (Waza Special Assignement effect)', 'P draws 1 card from the deck (Waza Special Assignement effect)', 'P draws X with <SPONSOR-PERSON> (Map 14 effect)'];
   for (const t of yes) assert.equal(targetedCount(t), 1, t);
@@ -228,4 +228,39 @@ test('plainPlan / plainOther: thematic kinds become a plain draw or discard', ()
   const other = plainOther({ display: [], deck: 1, targeted: 1, discard: 1, sun: 2, glide: 1, pouch: 1, projects: [], egDeck: 0, egDiscard: 0 });
   assert.deepEqual([other.deck, other.targeted, other.discard, other.sun, other.glide, other.pouch], [2, 0, 5, 0, 0, 0]);
   assert.equal(plainPlan(null), null);
+});
+// ---- live play: the page never gets the discard pile (`viewer` marks such a view)
+const live = (over = {}, p0 = {}, p1 = {}) => { const pl = (x) => ({ hand: [], under: {}, pouched: [], animals: [], sponsors: [], stored: [], rescued: [], released: [], tokens: [], endgame_hand: [], ...x });
+  return { viewer: '0', main_discard: [], display: [], projects_in_play: [], players: [pl(p0), pl(p1)], ...over }; };
+test('live: a display card that lies nowhere else was discarded (Shark Attack, wave, break)', () => {
+  assert.deepEqual(displayChanges(live({ display: ['A1', 'A2'] }), live({ display: [null, 'A2'] })).leaving, ['A1']);
+});
+test('live: a display card that went to a player is no discard', () => {
+  const a = live({ display: ['A1', 'A2'] });
+  assert.deepEqual(displayChanges(a, live({ display: ['A2'] }, { hand: ['A1'] })).leaving, []);
+  assert.deepEqual(displayChanges(a, live({ display: ['A2'] }, {}, { animals: ['A1'] })).leaving, []);
+  assert.deepEqual(displayChanges(a, live({ display: ['A2'] }, {}, { rescued: ['A1'] })).leaving, []);
+  assert.deepEqual(displayChanges(a, live({ display: ['A2'] }, {}, { hand: ['?'] }), (k) => k === 'A1').leaving, []);
+  assert.deepEqual(displayChanges(live({ display: ['A1', 'A2'] }, {}, { tokens: [{ location: 'A1_Lion' }] }), live({ display: ['A2'] }, {}, { hand: ['?'] })).leaving, []);          // (a marked card goes to the owner of the mark)
+});
+test('live: own discards, Sunbathing and Undo', () => {
+  const a = live({}, { hand: ['A1', 'A2'] }), b = live({}, { hand: ['A2'] });
+  assert.deepEqual(movementPlan(a, b, 0, 'You discard Lion').departures, [{ key: 'A1', kind: 'discard' }]);
+  assert.equal(movementPlan(a, b, 0, 'You discard Lion for the Sunbathing ability and gained 4 money').departures[0].kind, 'sun');
+  assert.deepEqual(movementPlan(a, b, 0, 'Ann took back the last step').departures, []);
+  assert.deepEqual(movementPlan(a, live({}, { hand: ['A2'], stored: ['A1'] }), 0, '').departures, []);
+});
+test('live: the hidden hand of the other player', () => {
+  const a = live({}, {}, { hand: ['?', '?', '?'] }), plan = (b, text) => otherPlan(a, b, 0, [], text, 'Ben');
+  assert.equal(plan(live({}, {}, { hand: ['?'] }), 'Ben discards 2 cards').discard, 2);
+  assert.equal(plan(live({}, {}, { hand: ['?', '?'] }), 'Ben discards 1 cards for the Sunbathing ability and gained 4 money').sun, 1);
+  assert.equal(plan(live({}, {}, { hand: ['?', '?'], stored: ['?'] }), 'Ben stores 1 card').discard, 0);
+  assert.equal(plan(live({}, {}, { hand: ['?'] }), 'Ben restarted the turn').discard, 0);
+});
+test('live: the words of Pilfering', () => {
+  const n = ['Ann', 'Bob'], one = [{ from: 1, to: 0, give: 1, get: 1 }];
+  assert.deepEqual(parsePilfer('Bob gave 1 card for the Pilfering effect', n), one);
+  assert.deepEqual(parsePilfer('You gave Lion for the Pilfering effect', n, 1), one);
+  assert.deepEqual(parsePilfer('You get Lion from Bob for the Pilfer effect', n, 0), one);
+  assert.deepEqual(parsePilfer('Bob gave 5 money for the Pilfering effect', n), []);
 });

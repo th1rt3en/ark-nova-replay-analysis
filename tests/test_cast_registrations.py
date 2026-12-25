@@ -36,6 +36,8 @@ def test_only_a_caster_who_does_not_play_registers():
     assert "cast_request" in w.inbox("Carol")
     row = next(x for x in dave.get("/api/casting/board").json()["rows"] if x["id"] == mid)
     assert row["mine"] == {"id": reg, "status": "pending", "shown_at": None} and row["players"] == ["Alice", "Bobby"] and row["started"] is False
+    assert row["time"] is None and w.alice.get("/api/casting/board").json()["rows"] == []      # (without a time it is there for the caster who asked, for nobody else)
+    assert w.bob.post(f"/api/matches/{mid}/time", json={"time": "2026-12-19T19:00:00Z"}).status_code == 200
     assert w.alice.get("/api/casting/board").json()["rows"][0]["plays"] is True
 
 

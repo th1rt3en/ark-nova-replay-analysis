@@ -1,0 +1,129 @@
+/* The pages in the look of the Adventure Playground (22 December 2026): the tournament list and a tournament's page (body.m-cup, css/tournament.css), the terms and the page after Google
+   sign-in. Loaded after css/playground.css, whose band, panels (.pn .ph .pb), dialogs and notices they share. Drawn for 1920 px and zoomed to the window (js/page-fit.js). */
+html:has(body.pgpage) { background: #082e38; }
+body.pgpage {
+  --line: #69bba5; --mut: #b9cfd3; --shade: #071f27; --ti: #99eed1;
+  --btn1: #77d1c5; --btn2: #61bcb3; --btnl: #8ad6cb; --btns: #3b8f89; --btnt: #142f32;
+  font: 400 19px/1.45 'Segoe UI', Arial, sans-serif; color: #eef6f3;
+}
+body.pgpage::after { display: block; height: 32vh; height: calc(var(--vh1, 1vh) * 32); background: url(/assets/land/teal.svg) bottom / 100% 100% no-repeat; }
+.pgpage.m-cup {
+  --band: #10291b; --line: #d9b04a; --mut: #c0d3c3; --shade: #081a10; --ti: #f4d27a;
+  --btn1: #efca69; --btn2: #dba942; --btnl: #f7dd97; --btns: #8f6a1c; --btnt: #2b1f05;
+  background: radial-gradient(ellipse at 63% 10%, #3f7a45, #1f5232 58%, #0f2f1e);
+}
+html:has(body.m-cup) { background: #0f2f1e; }
+body.m-cup::after { background-image: url(/assets/land/green.svg); }
+
+/* the band: back, the logo with the page's name, the account ticket */
+.pgpage .pgbar { grid-template-columns: minmax(150px, 1fr) minmax(0, auto) minmax(150px, 1fr); border-color: var(--line); }
+.pgpage .pgbar .back { display: grid; place-items: center; justify-self: start; width: 60px; height: 60px; padding: 6px; box-sizing: border-box; border-radius: 12px; }
+.pgpage .pgbar .back circle { fill: var(--ti); }
+.pgpage .pgbar .back path { stroke: var(--band); }
+.pgpage .pgbar .back:hover svg { filter: brightness(1.1); }
+.pgpage .pgbar h1 { display: flex; align-items: center; gap: 20px; min-width: 0; font: 700 38px/1.1 Outfit, system-ui, sans-serif; letter-spacing: 3px; text-transform: uppercase; color: var(--ti); text-shadow: none; }
+.pgpage .pgbar h1 img { flex: none; box-sizing: border-box; width: 60px; height: 60px; padding: 3px; border-radius: 50%; background: #6e9aa3; }
+.pgpage .pgbar h1 span { overflow: hidden; text-overflow: ellipsis; }
+
+.pgpage main { position: relative; z-index: 1; flex: 1; box-sizing: border-box; width: 100%; padding: 26px 32px 34px; display: flex; flex-direction: column; gap: 24px; }
+.pgpage p { margin: 0; }
+.pgpage .mut { color: var(--mut); }
+.pgpage .pgmsg { margin: 0; padding: 12px 20px; border: 1px solid #ffb4bc77; border-radius: 12px; background: #3a1420d9; color: #ffd0d5; font: 600 19px/1.35 'Park Label', Arial, sans-serif; }
+
+/* the panels */
+.pgpage .pn { --acc: #91e4cd; --c: #262c40; --c2: #1b2233; box-sizing: border-box; min-width: 0; box-shadow: 0 4px 0 var(--shade), 0 13px 22px #0007, inset 0 0 0 1px #ffffff16; }
+.m-cup .pn { --acc: #f0ce74; --c: #23382a; --c2: #17271d; }
+.pgpage .pn.blue { --acc: #a3d8ff; --c: #29456e; --c2: #1b2b4a; }
+.pgpage .pn.plum { --acc: #ffb6d4; --c: #5a3153; --c2: #38293e; }
+.pgpage .ph { height: auto; min-height: 74px; box-sizing: border-box; gap: 15px; padding: 8px 26px; border-radius: 17px 17px 0 0; }
+.pgpage .ph .ic { width: 37px; height: 37px; border: 0; }
+.pgpage .ic svg { width: 21px; height: 21px; fill: none; stroke: #142030; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.pgpage .ph h2 { min-width: 0; font: 800 35px/1 'Playground Heading', system-ui, sans-serif; letter-spacing: 1.2px; overflow-wrap: anywhere; }
+.pgpage .ph h2 a { color: inherit; text-decoration: none; }
+.pgpage .ph h2 a:hover { color: var(--acc); }
+.pgpage .ph .count { font: 700 17px 'Playground Text', system-ui, sans-serif; }
+.pgpage .pb { flex: 1; min-height: 0; padding: 20px 26px; scrollbar-width: thin; scrollbar-color: #ffffff44 transparent; }
+
+/* the buttons: one main action, the others quiet */
+.pgpage :is(button, a).go { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 50px; padding: 8px 24px; border: 1px solid var(--btnl); border-radius: 10px; background: linear-gradient(var(--btn1), var(--btn2)); color: var(--btnt);
+  box-shadow: 0 2px 0 var(--btns), 0 5px 10px #0006; font: 700 20px/1.1 'Park Label', Arial, sans-serif; text-transform: uppercase; letter-spacing: .07em; text-decoration: none; white-space: normal; transition: none; }
+.pgpage :is(button, a).go:hover:not(:disabled) { filter: brightness(1.06); transform: none; box-shadow: 0 2px 0 var(--btns), 0 5px 10px #0006; }
+.pgpage :is(button, a).go:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 1px 0 var(--btns); }
+.pgpage button.go:disabled { opacity: .5; cursor: default; }
+.pgpage :is(button, a).gh { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 46px; padding: 6px 20px; border: 1px solid #ffffff4d; border-radius: 10px; background: #ffffff12; color: #fff; font: 600 18px/1.1 'Park Label', Arial, sans-serif; text-decoration: none; }
+.pgpage :is(button, a).gh:hover:not(:disabled) { background: #ffffff22; }
+.pgpage :is(a.lk, .tx a) { color: var(--ti); text-underline-offset: .17em; }
+.pgpage .rowbtns { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; }
+
+/* ---- after Google sign-in (account-welcome.html, js/account-pages.js) ------------------------------------------------------------------- */
+.pgpage .acctpage { margin: auto; width: min(760px, 100%); }
+.pgpage .fo { display: grid; gap: 18px; padding: 26px 32px 28px; margin: 0; }
+.pgpage .fo .rowbtns { justify-content: flex-end; }
+.pgpage .fo.start .rowbtns { justify-content: flex-start; }
+.pgpage .fo.start > p { font-size: 21px; }
+.gm { display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-radius: 12px; background: #0003; border: 1px solid #ffffff24; }
+.gm svg { flex: none; width: 34px; height: 34px; }
+.gm div { min-width: 0; }
+.gm b { display: block; overflow-wrap: anywhere; }
+.gm small { font-size: 17px; }
+.gm a { margin-left: auto; flex: none; }
+.fo .acctfield { display: block; font: 600 18px/1.4 'Segoe UI', Arial, sans-serif; }
+.fo input.acctinput { display: block; box-sizing: border-box; width: 100%; min-height: 52px; margin: 7px 0 0; padding: 8px 15px; border: 1px solid #60758b; border-radius: 9px; background: #142134; color: #f5fbff; font: 400 21px 'Segoe UI', Arial, sans-serif; }
+.fo .acctinput::placeholder { color: #a7bbce; opacity: 1; }
+.fo .hint { margin-top: -8px; font-size: 17px; color: var(--mut); }
+.fo .hint.good { color: #8fe3b4; }
+.fo .hint.bad, .fo .acctmsg, .fo .acctwarn { color: #ffb4bc; }
+.fo .acctbga { display: grid; gap: 10px; font-size: 17px; }
+.fo .acctopt { display: flex; gap: 16px; align-items: center; padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: #0003; font-size: 19px; cursor: pointer; }
+.fo .acctopt input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: #77d1c5; }
+.fo .acctopt small { display: block; font-size: 17px; color: var(--mut); }
+.fo .acctonce { color: #ffd9a8; }
+.fo .small { font-size: 17px; }
+
+/* ---- terms and privacy (terms.html, js/terms.js): the index left, the chosen text right; one below the other on a phone or without the script ---- */
+.termsbox { margin: auto; display: grid; gap: 24px; width: min(1454px, 100%); }
+.termsbox .index { display: none; }
+.termsbox .txt { max-width: 74ch; font-size: 20px; line-height: 1.55; }
+.txt > * + * { margin-top: 14px !important; }
+.txt ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; }
+.txt li { position: relative; padding-left: 22px; }
+.txt li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 8px; height: 8px; border-radius: 50%; background: var(--acc); }
+.termsbox .intro { font-size: 17px; color: var(--mut); }
+@media (min-width: 981px) {
+  .termsbox.on { grid-template-columns: 430px minmax(0, 1000px); height: min(840px, calc(var(--vh1, 1vh) * 100 - 150px)); min-height: 560px; }
+  .termsbox.on .index { display: flex; }
+  .termsbox.on > .intro { display: none; }
+  .termsbox.on .pn { min-height: 0; }
+  .termsbox.on .pb { overflow: auto; }
+  .index .pb { display: grid; gap: 4px; align-content: start; padding: 18px 14px 18px 0; }
+  .index button { display: flex; gap: 14px; align-items: center; border: 0; border-left: 4px solid transparent; border-radius: 0 10px 10px 0; background: none; color: #ffffffb8; font: 600 20px/1.3 'Park Label', Arial, sans-serif; text-align: left; padding: 13px 16px; }
+  .index button:hover { color: #fff; background: #ffffff0f; }
+  .index button[aria-selected=true] { color: #fff; border-left-color: var(--acc); background: #ffffff17; }
+  .index svg { flex: none; width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .index .intro { padding: 22px 16px 0 20px; }
+}
+
+@media (max-width: 980px) {
+  body.pgpage { font-size: 16px; }
+  .pgpage .pgbar { grid-template-columns: 60px minmax(0, 1fr) auto; }
+  .pgpage .pgbar h1 { justify-self: center; gap: 10px; font-size: 24px; letter-spacing: 1px; white-space: nowrap; }
+  .pgpage .pgbar h1 img { width: 44px; height: 44px; }
+  .pgpage main { padding: 16px 16px 28px; gap: 16px; }
+  .pgpage .ph { min-height: 58px; padding: 8px 16px; }
+  .pgpage .ph h2 { font-size: 26px; }
+  .pgpage .pb { padding: 14px 16px; }
+  .pgpage .fo { padding: 18px 16px 20px; gap: 14px; }
+  .pgpage :is(button, a).go { font-size: 17px; min-height: 46px; }
+  .fo input.acctinput { font-size: 17px; }
+  .termsbox { gap: 16px; }
+  .termsbox .txt { font-size: 17px; }
+}
+@media (max-width: 520px) {
+  .pgpage .pgbar { grid-template-columns: 52px minmax(0, 1fr) auto; padding-inline: 6px; }
+  .pgpage .pgbar .back { width: 48px; height: 48px; }
+  .pgpage .pgbar h1 { font-size: 17px; white-space: normal; text-align: center; }
+  .pgpage .pgbar h1 img { display: none; }
+  .gm { flex-wrap: wrap; }
+  .gm div { flex: 1 1 180px; }
+  .gm a { margin-left: 50px; }
+}

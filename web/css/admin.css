@@ -346,19 +346,26 @@ td.lbl{white-space:pre-line}
 .wide{grid-column:1/-1}
 .wzpills label,.wztile{display:flex;align-items:center;padding:9px 12px;gap:4px;border:1px solid #617089;border-radius:8px;cursor:pointer;background:#192335;flex:auto}
 .wztile{justify-content:space-between}
+/* the tiebreakers: the number in the circle is the place in the order, an empty circle is not used */
+.wzchips{display:flex;flex-wrap:wrap;gap:10px}
+#wizard .wzchip{display:inline-flex;align-items:center;gap:10px;margin:0;padding:9px 16px 9px 10px;border:1px solid #617089;border-radius:8px;background:#192335;font-weight:600}
+#wizard .wzchip.on{background:#22474a;border-color:var(--mint)}
+.wzchipn{display:grid;place-items:center;flex:none;box-sizing:border-box;width:26px;height:26px;border:2px solid #617089;border-radius:50%;font-size:16px;line-height:1;font-weight:800}
+.wzchip.on .wzchipn{border-color:var(--mint);background:var(--mint);color:#10231f}
 :is(.wzpills label,.wztile):has(:checked){background:#22474a;border-color:var(--mint)}
 .wzstep small,.wztile small,.wzpills small{display:block;font-weight:400}
 .wzsummary{display:grid;grid-template-columns:1fr 2fr}
 .wzreview{overflow:auto}
 @media(max-width:650px){
-  html body #acctbar.ticketbar.ticketbar{transform:scale(.75);transform-origin:top right}
+  html body .topbar #acctbar.ticketbar.ticketbar{transform:scale(.75);transform-origin:right center}
   #tour-content .tour-block{padding:12px}
   .game-clock{padding:14px}
   .game-lookup{grid-template-columns:minmax(0,1fr) auto}
   .wzstep{padding:14px}
   .wzstepname{font-size:13px}
 }
-html body #acctbar.ticketbar.ticketbar:not(.inmovebar){position:absolute}
+.topbar{position:relative;z-index:3}
+html body .topbar #acctbar.ticketbar.ticketbar.inmovebar{justify-self:end;margin-left:0}
 main form{margin:0}
 main .game-controls .row{flex:1 1 330px}
 .wzfacts div{display:grid;gap:4px;padding-right:10px}
@@ -411,3 +418,21 @@ main input[type=text]{background:#101b2c;color:#f4f7ff;border-color:#72859c}
 .directory-table .grant-select{background:#32435b}
 .roles-pagination button[aria-current=page]{box-shadow:inset 0 -2px var(--mint)}
 #roles-page #msg:focus{outline:none}
+.directory-table .user-picture{width:40px;height:40px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:10px}
+.directory-table td button{margin:4px 0 0 8px}
+/* the windows with a question (js/admin.js `ask`) */
+.askdlg{width:min(560px,94vw);max-height:92dvh;padding:0;overflow:auto}
+.askdlg form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:22px 24px}
+.askdlg p{margin:0}
+.askdlg fieldset{margin:0;padding:0;border:0;display:grid;gap:7px;min-width:0}
+.askdlg legend{padding:0 0 7px;font-weight:600}
+.askdlg .askopt{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:8px;background:#101b2c;cursor:pointer;font-weight:400;overflow-wrap:anywhere}
+.askdlg .askopt:has(:checked){background:#22474a}
+.askdlg .askerr{color:#ffb5b8}
+.askdlg .askerr:empty{display:none}
+.askbtns{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+main .askbtns button{min-height:42px;padding:7px 18px}
+#newstage .check,#newstage .wide{flex-basis:100%!important}
+#newstage .formend{align-items:end}
+#newstage .formend label{flex:0 1 210px}
+#touracts{margin:14px 0 6px}

@@ -80,7 +80,7 @@ def test_illegal_and_unimplemented():
         apply(s, Action(0, "choose_action_card", {"type": "cards", "spend": 0}))
 
 
-from tests._logsel import FULL, sweep  # noqa: E402
+from tests._logsel import FAST_COUNT, FULL, sweep  # noqa: E402
 from ark_nova.replay.config import _sample_maps as _maps_index  # noqa: E402
 # (the subset is chosen among the logs whose maps the index gives, data_manual/sample_maps.json: a log without them is replayed on guessed maps and cannot
 # be compared. Chosen from every log before 2026-11-25, the subset drifted onto unmapped games as log_examples/ grew: 3,264 turns instead of ~6,400)
@@ -131,6 +131,8 @@ def test_engine_agrees_with_the_log_turn_by_turn():
             pytest.skip(f"only {checked} turns of {len(paths)} logs were compared (the full corpus has at least 55000): the problems were checked, not the corpus size")
     else:                                                  # the fixed subset of tests/_logsel.py: the same ratchet on fewer games (exact numbers: any new problem fails)
         assert len(problems) <= SMOKE_LIMIT, problems[:3]
+        if len(paths) < FAST_COUNT - 1:                    # (a working copy with only part of the logs, or of their maps in data_manual/sample_maps.json: the problems were checked, not the number of turns)
+            pytest.skip(f"only {checked} turns of {len(paths)} logs were compared (the fixed subset has {FAST_COUNT} logs), without a problem")
         assert checked >= SMOKE_CHECKED
 
 
@@ -276,12 +278,6 @@ def test_sponsor_requirements_and_unimplemented_effects():
     s2.players[0].hand = ["S209"]                                                          # Technology Institute: fixed gain of 1 X token
     s2 = apply(apply(s2, Action(0, "choose_action_card", {"type": "sponsors", "spend": 0})), Action(0, "play_sponsor", {"card": "S209", "from_display": False}))
     assert s2.players[0].x_tokens == 1
-    s3 = _sponsor_state()
-    s3.players[0].hand = ["S282"]
-    s3.players[0].action_cards[4].level = 2
-    s3 = apply(s3, Action(0, "choose_action_card", {"type": "sponsors", "spend": 0}))
-    with pytest.raises(NotImplementedError):
-        apply(s3, Action(0, "play_sponsor", {"card": "S282", "from_display": False}))    # Promotion Team: not implemented yet
 
 
 def _play(s, key, hand=None, spend=0):

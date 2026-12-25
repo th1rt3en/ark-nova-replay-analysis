@@ -17,6 +17,14 @@ export function localShort(iso) {
   return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d);
 }
 
+/** The day and the time without the year ("19 Dec, 20:00"), for the cards and the steps of a tournament. */
+export function localDayTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d);
+}
+
 /** The local date of a time ("19 Dec 2026"). */
 export function localDate(iso) {
   if (!iso) return '';

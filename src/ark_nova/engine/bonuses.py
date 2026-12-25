@@ -7,7 +7,7 @@ until the step ends. Kinds: `upgrade` (flip an action card), `threshold2` (conse
 from itertools import combinations
 
 from ark_nova import data
-from ark_nova.engine import gamestats, recorder, ruleset
+from ark_nova.engine import bonus_animal, gamestats, recorder, ruleset
 from ark_nova.engine.actions import Action
 from ark_nova.engine.state import Token, played
 
@@ -321,7 +321,7 @@ def archaeologist_cells(state, p) -> list:
     from ark_nova.engine import map_rules
     bd = _board(p)
     covered = map_rules.covered_cells(p)
-    return sorted(c for c, l in bd.bonuses.items() if c not in covered and l and all(b and b["type"] != "conceal" for b in l))
+    return sorted(c for c, l in bd.bonuses.items() if c not in covered and l and all(b and b["type"] != "conceal" and not bonus_animal.lost(state, b) for b in l))
 
 
 _MOVE_SPEC = {"reptile-house": "Reptile House", "large-bird-aviary": "Large Bird Aviary", "small-aquarium": "Aquarium", "large-aquarium": "Aquarium"}
@@ -414,7 +414,7 @@ def legal(state, e: dict, i: int, seat: int) -> list:
     elif k == "rep_bonus":                              # Marine Worlds: the bonus on 16 reputation, instead of the point gained at 15
         out += [Action(seat, "choose_effect", {"index": i, "rep_bonus": j}) for j in range(len(state.conservation_options.get("99", [])))]
         out.append(Action(seat, "skip_effect", {"index": i}))
-    elif k == "search_sponsor":                         # maps 8 / 8a: the first sponsor of the deck joins the hand
+    elif k == "search_sponsor":                         # maps 8 / 8a: the first sponsor of the deck joins the hand (Promotion Team: the first person, `person`)
         out.append(Action(seat, "choose_effect", {"index": i, "apply": "search_sponsor"}))
     elif k == "species_bonus":                          # BDW1: the second icon of a species: 5 money, Snapping or Marketing
         from ark_nova.engine import map_rules
@@ -530,7 +530,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         apply_bonus(state, p.seat, bonus, origin="species bonus")
     elif k == "search_sponsor":
         from ark_nova.engine.cards import search_deck
-        found = None if e.get("nothing") else search_deck(state.main_deck, ("sponsor", None))          # (the replay harness: the log shows no draw, the card taken is one that no line shows)
+        found = None if e.get("nothing") else search_deck(state.main_deck, ("person" if e.get("person") else "sponsor", None))          # (the replay harness: the log shows no draw, the card taken is one that no line shows)
         if found:
             p.hand.append(found)
             recorder.mark(state, "search")  # (a targeted draw: the board of its own line in the fork / sandbox / live play, so the card arrives with "draws ..." and the page plays the search, recorder.py)
@@ -557,7 +557,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
     elif k == "income_sponsor":
         from ark_nova.engine import breaks
         inc = breaks.sponsor_income(state, p, only=[e["source"]])
-        _g()._gain(state, p.seat, money=inc["money"], x_tokens=inc["xtoken"], appeal=inc["appeal"], conservation=inc["conservation"])
+        _g()._gain(state, p.seat, money=inc["money"], x_tokens=inc["xtoken"], appeal=inc["appeal"], conservation=inc["conservation"], source=e["source"])
     elif k == "archaeologist":
         cell = tuple(a.get("cell") or ())
         if cell not in archaeologist_cells(state, p):

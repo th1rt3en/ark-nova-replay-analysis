@@ -1,5 +1,5 @@
 {
-    "_comment": "Marine Worlds reprint variants. `patches` fix upstream data in place; `variants.marine_worlds` holds field overrides applied on top of the base card when the game has Marine Worlds (BGA log ids ending in _MW). S274 (Victory Column) and S281 (Arcade) are part of the base game on BGA (upstream marks them marine_worlds/promo), so they are patched to source 'base'. A341 (Capybara) and S282 (Promotion Team) are not in the game on BGA: patched to inactive (never in a deck).",
+    "_comment": "Marine Worlds reprint variants. `patches` fix upstream data in place; `variants.marine_worlds` holds field overrides applied on top of the base card when the game has Marine Worlds (BGA log ids ending in _MW). S274 (Victory Column) and S281 (Arcade) are part of the base game on BGA (upstream marks them marine_worlds/promo), so they are patched to source 'base'. A341 (Capybara) and S282 (Promotion Team) are not in the game on BGA: patched to inactive (in a deck only with the option `promo_cards` of our own games); the endgame effect of S282 is read off the card.",
     "patches": {
         "A482": {
             "water": 1
@@ -51,7 +51,30 @@
             "active": false
         },
         "S282": {
-            "active": false
+            "active": false,
+            "effects": [
+                {
+                    "effectType": "immediate",
+                    "effectDesc": "sponsors.s282_desc1",
+                    "display": true,
+                    "fontSize": "md",
+                    "text": "Find a **person** Sponsor card."
+                },
+                {
+                    "effectType": "passive",
+                    "effectDesc": "sponsors.s282_desc2",
+                    "display": true,
+                    "fontSize": "md",
+                    "text": "Each time a **person** Sponsor card is played into **any** **zoo** , gain {Money-2} and {Appeal-1} ."
+                },
+                {
+                    "effectType": "endgame",
+                    "effectDesc": "sponsors.s282_desc3",
+                    "display": false,
+                    "fontSize": "md",
+                    "text": "If you have 5 **person** Sponsor cards, gain {ConservationPoint-1} ."
+                }
+            ]
         },
         "P129": {
             "slots": [

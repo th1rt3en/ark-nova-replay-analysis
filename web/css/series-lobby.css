@@ -1,0 +1,111 @@
+/* The lobby of a tournament series (match.html, js/match.js; 25 December 2026): a custom game's lobby (css/lobby-room.css) in the colours of the tournament pages (css/pg-pages.css), with two low
+   panels on top: the time above the seats, the casters above the chat, the same height. Loaded last. */
+body.series-lobby { font: 500 20px/1.35 'Playground Text', Arial, sans-serif; }
+.series-lobby { --seat0: #f2c866; --seat1: #7fd8b8; --in: #13251a; --edge: #4d6a55; }
+body.series-lobby main.room { display: grid; grid-template-columns: minmax(0, 1fr) 455px; grid-template-rows: auto minmax(min-content, 1fr); align-items: stretch; flex: none; height: auto;
+  min-height: calc(94 * var(--vh1) - 125px); gap: calc(14px + var(--tight)) 26px; padding: 0 36px; margin: calc(var(--vh1) * 3.4) auto 0; }
+.series-lobby .pgmsg { position: relative; margin: 40px 36px; }
+.series-lobby .room .ph { padding-block: 0; }
+.series-lobby #players .code { font: 700 32px/1 Outfit, sans-serif; letter-spacing: .5px; }
+
+/* a colour for each of the four panels: the seats green and gold, the time copper, the casters plum, the chat blue; the buttons and lines of a panel go with it */
+.series-lobby .room #creating { --c: #2a4a35; --c2: #1a3024; }
+.series-lobby .room #timebox { --acc: #ffb487; --c: #6a3e2a; --c2: #452718; --mut: #eccfc0; --in: #321b10; }
+.series-lobby .room #castbox { --acc: #ffb6d4; --c: #64365c; --c2: #42294a; --mut: #e4cbe0; }
+.series-lobby .room #chatbox { --acc: #a3d8ff; --c: #2b4c7a; --c2: #1c3055; --mut: #c3d6ea; --in: #14233f; }
+.series-lobby #timebox .quiet { border-color: #e0a98a; }
+.series-lobby #timebox .join { border-color: #ffd0b0; background: linear-gradient(#ffb487, #ee9563); color: #33170a; }
+
+/* the tabs of the games, standing on the header's line: the active one opens into the panel */
+.series-lobby .games { align-self: flex-end; display: flex; gap: 6px; margin: 0 0 -1px 12px; }
+.series-lobby .games button { min-width: 118px; height: 50px; padding: 0 22px; border: 1px solid #ffffff2e; border-bottom-color: var(--acc); border-radius: 11px 11px 0 0; background: #0f1f16; color: #86a08d; opacity: 1; font: 700 20px/1 Outfit, sans-serif; cursor: default; }
+.series-lobby .games [aria-selected=true] { border-color: var(--acc); border-bottom-color: #274531; background: #274531; color: var(--acc); }
+
+/* the two low panels */
+.series-lobby .strip .ph { min-height: 0; height: 58px; }
+.series-lobby .strip .ph .ic { width: 32px; height: 32px; }
+.series-lobby .strip .ph h2 { font-size: 27px; }
+.series-lobby .strip .line { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; min-height: 60px; box-sizing: border-box; padding: 9px 27px; font: 400 19px/1.3 'Segoe UI', Arial, sans-serif; color: var(--mut); overflow-wrap: anywhere; }
+.series-lobby .strip .line b { font: 700 26px/1.2 Outfit, sans-serif; color: #fff; }
+.series-lobby .strip .line b.none { color: var(--mut); }
+.series-lobby .strip .line span:empty { display: none; }
+#timeform { display: flex; align-items: center; gap: 14px; margin: 0 0 0 auto; }
+#timeform input { box-sizing: border-box; height: 42px; min-width: 0; padding: 4px 12px; border: 1px solid #e0a98a80; border-radius: 9px; background: #26160f; color: #fff; font: 400 20px 'Segoe UI', Arial, sans-serif; color-scheme: dark; }
+#timeform .again { padding: 4px; border: 0; background: none; color: var(--mut); font: 700 18px/1.2 'Playground Text', Arial, sans-serif; text-decoration: underline; text-underline-offset: 4px; }
+#timeform .again:hover { color: #fff; }
+.series-lobby #cursornote { font-size: 16px; }
+.series-lobby .strip .acts { gap: 12px; }
+.series-lobby .strip .quiet { padding: 9px 16px; }
+
+/* the seats, the settings and the buttons in the tournament's green and gold */
+.series-lobby .room .place { --tone: var(--seat0); border-color: var(--edge); background: linear-gradient(#2f4b38, #1f3427); box-shadow: 0 5px 8px #06120b55; }
+.series-lobby .room .second { --tone: var(--seat1); }
+.series-lobby .room .place.free { background: #182a1f; }
+.series-lobby .room .place.won { border-color: var(--seat0); }
+.series-lobby .room .portrait { width: clamp(64px, calc(17 * var(--vh1) - 62px), 140px); box-shadow: 0 0 0 7px #12241a, 0 10px 12px #06120b99, inset 0 3px 4px #ffffff55; }
+.series-lobby .room .presence { border-color: #12241a; }
+.series-lobby .room .free .portrait { background: #35513f; color: #b9d3c0; }
+.series-lobby .room .free .portrait > img { opacity: .55; }
+.series-lobby .room .place { gap: 12px; padding: 14px 16px; }
+.series-lobby .room :is(.identity span, .acts) { color: var(--mut); }
+.series-lobby .room .acts a { color: var(--ti); text-underline-offset: .17em; }
+.series-lobby .room .quiet { border-color: #8aa893; background: var(--in); color: #e6f1e8; text-decoration: none; }
+.series-lobby .room .join { border-color: var(--btnl); background: linear-gradient(var(--btn1), var(--btn2)); color: var(--btnt); }
+.series-lobby .room .leave { color: #ffb4bc; border-color: currentColor; }
+.series-lobby .room :is(#createbtn, #readybtn) { min-height: 44px; height: calc(var(--vh1) * 6.1); gap: 21px; padding: 0 24px; border-color: var(--btnl); background: linear-gradient(var(--btn1), var(--btn2)); color: var(--btnt); box-shadow: 0 2px 0 var(--btns), 0 5px 10px #0006; font-size: 22px; white-space: nowrap; }
+.series-lobby #creating #createbtn:hover { box-shadow: 0 2px 0 var(--btns), 0 5px 10px #0006; }
+/* Ready, with a dot per player (the action card draft's Confirm): dark with a tick in the player's colour once they are ready */
+.series-lobby .room #readybtn { flex: none; gap: 14px; margin-left: 0; }
+.series-lobby .room #readybtn:disabled { opacity: 1; border-color: #6f8a77; background: #3d5746; color: #c3d6c9; box-shadow: none; }
+.series-lobby .room #readybtn.waiting { border-color: var(--acc); background: #12241a; color: #e6f1e8; }
+#readybtn .dots { display: flex; gap: 7px; }
+#readybtn i { display: grid; place-items: center; box-sizing: border-box; width: 26px; height: 26px; border: 3px solid #12241a; border-radius: 50%; background: #ffffff59; }
+#readybtn.waiting i { border-color: #8aa893; background: none; }
+#readybtn i.ok { border-color: #12241a; background: #12241a; }
+#readybtn.waiting i.ok { border-color: var(--dot); }
+#readybtn i:first-child { --dot: var(--seat0); } #readybtn i:last-child { --dot: var(--seat1); }
+#readybtn i.ok::after { content: ''; width: 11px; height: 6px; border: solid var(--dot); border-width: 0 0 3px 3px; transform: translateY(-1px) rotate(-45deg); }
+.series-lobby .room :is(.rules, .modeArt.hexes) { border-color: #ffffff2b; }
+.series-lobby .room .rule { color: var(--mut); }
+
+/* the chat */
+.series-lobby .room .chatlist:empty::before { color: var(--mut); }
+.series-lobby .room .chattime { color: #a9c1dc; }
+.series-lobby .room .chatmsg.seat0 { --dot: var(--seat0); }
+.series-lobby .room .chatmsg.seat1 { --dot: var(--seat1); }
+.series-lobby .room .chatmsg.seat0 .chatname { color: #f6d78c; }
+.series-lobby .room .chatmsg.seat1 .chatname { color: #9fe6cb; }
+.series-lobby .room .chatmsg.admin .chatname { color: #ffb6d4; }
+.series-lobby .room .chatform { border-color: #6d8db5; background: var(--in); }
+.series-lobby .room .chatinput::placeholder { color: #bccde1; }
+.series-lobby .room .chatsend { background: #a3d8ff; color: #152639; }
+.series-lobby .room .private { margin: auto; padding: 0 24px; text-align: center; color: var(--mut); }
+
+/* below the lobby: the map procedure (bans and picks) and a game played on BGA */
+.series-lobby .room .gpage { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); margin-top: 6px; }
+
+@media (max-width: 979px) {
+  body.series-lobby main.room { display: flex; flex-direction: column; min-height: 0; margin: 0; padding: 12px; gap: 14px; }
+  body.series-lobby { font-size: 16px; }
+  .series-lobby .room .pn { flex: none; }
+  .series-lobby #players .code { font-size: 22px; }
+  .series-lobby .games { order: 9; flex: 1 0 100%; margin: 0 0 -1px; }
+  .series-lobby .games button { flex: 1; min-width: 0; height: 42px; font-size: 17px; }
+  .series-lobby .strip .ph { height: auto; min-height: 50px; padding-block: 8px; }
+  .series-lobby .strip .ph h2 { width: auto; font-size: 22px; }
+  .series-lobby .strip .line { min-height: 0; padding: 12px 16px; font-size: 16px; }
+  .series-lobby .strip .line b { font-size: 20px; }
+  .series-lobby #timebox { order: 1; } .series-lobby #castbox { order: 3; } .series-lobby #creating { order: 2; } .series-lobby #chatbox { order: 4; } .series-lobby #more { order: 5; }
+  .series-lobby .room .portrait { width: 56px; }
+  .series-lobby .room :is(#createbtn, #readybtn) { min-height: 40px; height: auto; font-size: 15px; padding: 0 14px; }
+  #timeform { margin-left: 0; }
+  .series-lobby .pgmsg { margin: 16px; }
+}
+@media (max-width: 510px) {
+  #timeform { flex-wrap: wrap; } #timeform input { flex: 1; }
+  .series-lobby .room #creating .ph { padding-block: 12px 0; }
+  .series-lobby .room #creating .acts { flex: 1 0 100%; justify-content: space-between; text-align: left; }
+  .series-lobby .room #creating .acts:has(.leave) { flex: none; }
+  .series-lobby .room #creating .acts:empty { display: none; }
+  .series-lobby .room .identity strong { font-size: 19px; }
+}

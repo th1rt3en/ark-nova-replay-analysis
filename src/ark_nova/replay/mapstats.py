@@ -19,11 +19,13 @@ Keys by map (base ids, "a" variants share their map's keys):
 """
 from __future__ import annotations
 
+import functools
 from collections import defaultdict
+
+from ark_nova import data
 
 QUADRANT = ("money", "appeal", "reputation", "hunters")      # mapStatus / MAP_13_INCOME index 0..3
 QUARTER_PAYS = {"money": 3, "appeal": 2, "reputation": 1}
-POINT_KEYS = ("appeal", "appeal_initial", "appeal_final", "appeal_income", "appeal_enlargement", "conservation")
 RESEARCH_CELL = (0, 11)
 
 
@@ -80,8 +82,27 @@ def _large_played(before: dict | None, after: dict | None) -> bool:
     return d["large"] == 1 and d["medium"] == 0 and d["small"] == 0
 
 
-def sponsor_points(stat: dict | None) -> int:
-    return sum(int(v) for k, v in (stat or {}).items() if k in POINT_KEYS and isinstance(v, (int, float)))
+@functools.lru_cache(maxsize=1)
+def _sponsor_names() -> dict:
+    """Every sponsor's name in lower case -> its key."""
+    return {str(c["name"]).lower(): c["key"] for c in data.cards_by_key().values() if c.get("card_type") == "sponsor"}
+
+
+def sponsor_gain(ty: str, a: dict) -> tuple:
+    """(sponsor key, points) of a log event that pays a sponsor's appeal / conservation, 1 point each; (None, 0) for any other event. BGA names the card of every such gain (printed, triggered,
+    income, final scoring): `card_id`, or its name in `card_name` / `source`. Only a Pouch has a line of its own (Expert on Australia): `pouch` is the card it goes under."""
+    bonuses = a.get("bonuses")
+    if not isinstance(bonuses, dict):
+        return None, 0
+    points = sum(int(bonuses.get(k) or 0) for k in ("appeal", "conservation"))
+    if ty == "getBonuses":
+        card = str(a.get("card_id") or "")
+        key = card[:4] if card else _sponsor_names().get(str(a.get("card_name") or a.get("source") or "").lower())
+    elif ty == "discardCards":
+        key = str(a.get("pouch") or "")[:4]
+    else:
+        return None, 0
+    return (key, points) if points and key in _sponsor_names().values() else (None, 0)
 
 
 WANTED = {"1": ("tower_appeal", "tower_marketed"), "4": ("harbor_money",), "5": ("income_map",), "6": ("ignore_animals", "clever_map"),
@@ -91,8 +112,8 @@ WANTED = {"1": ("tower_appeal", "tower_marketed"), "4": ("harbor_money",), "5": 
 
 def from_engine(stats: list, maps: list) -> list | None:
     """The same table from the engine's statistics (`GameState.stats[i]["map"]`, counted by the engine where the rule is played: a fork, a live game). None
-    for statistics made before the engine counted them. Map 1's points of the sponsors marketed with the tower are not counted by the engine: the key is
-    left out when such a sponsor was played (the table shows no number), 0 otherwise."""
+    for statistics made before the engine counted them. Map 1's points of the sponsors marketed with the tower: `marketed_points`, 0 without such a
+    sponsor; the key is left out (the table shows no number) when one was marketed before the engine counted them (22 December 2026)."""
     if not stats or len(stats) != len(maps) or any("first" not in st for st in stats):
         return None
     out = []
@@ -101,22 +122,22 @@ def from_engine(stats: list, maps: list) -> list | None:
         own = st.get("map") or {}
         for k in WANTED.get(_base_map(m), ()):
             d[k] = own.get(k, 0)
-        if _base_map(m) == "1" and not d.get("tower_marketed"):
-            d["tower_marketed_points"] = 0
+        if _base_map(m) == "1" and (not d["tower_marketed"] or "marketed_points" in st):
+            d["tower_marketed_points"] = st.get("marketed_points", 0)
         out.append(d)
     return out
 
 
-def map_stats(raw_log: dict, player_ids: list, maps: list, steps: list | None = None, sponsor_stats: dict | None = None) -> list:
-    return _scan(raw_log, player_ids, maps, steps, sponsor_stats)[0]
+def map_stats(raw_log: dict, player_ids: list, maps: list, steps: list | None = None) -> list:
+    return _scan(raw_log, player_ids, maps, steps)[0]
 
 
 def waza_large_events(raw_log: dict, player_ids: list, maps: list) -> list:
     """[(event order, seat)] of every use of the WAZA Large Animals Program: a large animal played with it while the animal needed an ignored condition (a played ignore token is never one)."""
-    return _scan(raw_log, player_ids, maps, None, None)[1]
+    return _scan(raw_log, player_ids, maps, None)[1]
 
 
-def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None, sponsor_stats: dict | None):
+def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None):
     pids = [str(p) for p in player_ids]
     base = [_base_map(m) for m in maps]            # (1a -> 1: a map and its variant share the statistics; '6a-legacy' is map 6a as BGA played it earlier, the same statistics)
     steps = steps or []
@@ -143,7 +164,7 @@ def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None, spons
     arch_pick = [False for _ in seats]                     # the Archaeologist's choice of a placement bonus is open (its takeBonus may name no source)
     map_status = [[False] * 4 for _ in seats]
     quad_seen: set = set()                                 # (seat, move, quadrant): instant triggers seen once
-    marketed = [[] for _ in seats]
+    marketed = [set() for _ in seats]                      # map 1: the sponsors the seat marketed with the map bonus space
     totals = [defaultdict(int) for _ in seats]
     waza_events: list = []
 
@@ -211,6 +232,10 @@ def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None, spons
                 pass
             continue
         # ---- events of a seat
+        if marketed[s]:                                                # map 1: everything these sponsors give from now on
+            key, points = sponsor_gain(ty, a)
+            if key in marketed[s]:
+                put(s, "tower_marketed_points", points)
         if ty == "getBonuses":
             src = a.get("source") or ""
             bonuses = a.get("bonuses") if isinstance(a.get("bonuses"), dict) else {}
@@ -261,7 +286,7 @@ def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None, spons
                 waza_large[s] = True
             if pending_market[s] == "map bonus space" and base[s] == "1":
                 put(s, "tower_marketed")
-                marketed[s].append(card_id[:4])
+                marketed[s].add(card_id[:4])
             pending_market[s] = None
             if pending_person[s] and base[s] == "14":
                 put(s, "person_free")
@@ -295,5 +320,5 @@ def _scan(raw_log: dict, player_ids: list, maps: list, steps: list | None, spons
         for k in wanted:
             d.setdefault(k, 0)
         if base[i] == "1":
-            d["tower_marketed_points"] = sum(sponsor_points((sponsor_stats or {}).get(key)) for key in marketed[i])
+            d.setdefault("tower_marketed_points", 0)
     return out, waza_events

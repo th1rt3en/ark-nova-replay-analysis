@@ -10,20 +10,21 @@ import { associationStrip, bonusPanel, slotGlyph } from './association.js';
 import { curState, orientParam, povParam } from './pov.js';
 import { cardMarks, cardName, orderedKeys } from './cards.js';
 import { ACTION_ICON, ICON_IDS, iconUrl, pic } from './icons.js';
-import { autoEffectAct, sharkActs, snapPickOpen, sponsorChoice, sponsorGated } from './action-bar.js';
+import { closedAnimal, openAnimal, autoEffectAct, sharkActs, snapPickOpen, sponsorChoice, sponsorGated } from './action-bar.js';
 import { revealBar } from './reveal.js';
 import { heldDeadSkip, secondSnap, undoTarget, markAutoRun, snapPrompt, snapWho, snapViewActive, cardSnapOpen, deadEffect, blockedBuild, optionalOnly, passAllOptional, forkActs, projectCancel, stepCancel, CARD_PICKS, GATED_PICKS, MAP_PICKS, promptSentence, incomeBarOn, takeAllowed, animalsChoicePending, bpickInfo, cardPickAct, pastStep, pickCardOf, refreshBar, turnButtons, speciesChoiceOpen, assocViewOf } from './action-bar.js';
 const FINISH_KINDS = new Set(['finish_animals', 'finish_build', 'finish_sponsors', 'finish_association']);          // (the end of a level II action: a Pass)
 import { parkChoice } from './park.js';
 import { placementBonusName } from './bonus-names.js';
-import { firstPlayerText, playLive, playTurnButtons, playWaitingBar, studyBar } from './play.js';
+import { playLive, playTurnButtons, playWaitingBar, studyBar } from './play.js';
 import { renderDock } from './dock.js';
 import { CARD_TOKEN_ICON } from './side-panel.js';
 import { render, renderZoos } from './main.js';
 import { bonusTile } from './shared.js';
 import { SLOT_NAMES, slotTargets } from './projects.js';
 import { amountIcon, labelNode } from './log-labels.js';
-import { sbMeta, sbReady, sbSetupBar } from './sandbox.js';
+import { closeMapLightbox, mapLightbox, mapMust } from './maplightbox.js';
+import { sbChanging, sbMeta, sbPlaceBar, sbReplenishBar, sbSave, sbSetupBar } from './sandbox.js';
 import { buildMoveList, go, goFree } from './playback.js';
 import { clearFork, forkLink, saveFork, seedText } from './forksave.js';
 import { expandLagoonDeal, lagoonDealBoards } from './lagoon-deal.js';
@@ -340,7 +341,7 @@ export function takeBack(target, undo = false) {                          // (`u
   S.autoHold = target;                                                     // (taken back: placement bonuses that resolve by themselves wait, their buttons are shown, action-bar.js `isAutoBonus`)
   stageBreaks(S.replay);
   buildMoveList();
-  saveFork();
+  saveFork(); if (SANDBOX) sbSave();
   go(target);
   if (sold) {                                                              // Undo of a Commercial Harbor sale: back in the sale with the sold card selected (not before the sale)
     const seat = sold.player, i = orderedKeys(seat + ':hand', curState().players[seat].hand).indexOf(sold.args.card);
@@ -375,10 +376,11 @@ export function commitSteps(steps) {
   markAutoRun(first);                                                      // (a choice in a view a placement bonus opened: one Undo with the click, action-bar.js)
   stageBreaks(S.replay);
   buildMoveList();
-  saveFork();                                                               // (a fork: its steps in the tab's storage, so F5 keeps them; forksave.js)
+  saveFork(); if (SANDBOX) sbSave();                                                               // (a fork: its steps in the tab's storage, so F5 keeps them; forksave.js)
   S.forkBusy = false;
   if (all.length === subbed.length && showEngineEnd(S.replay.steps.length - 1, (i) => go(i, 99))) return;          // (a move that ends the game: the final scoring show, endshow.js; the sandbox too since 2026-11-25, owner: a game against the bot ends with it)
   const split = all.length > subbed.length, last = S.replay.steps.length - 1;
+  if (S.sbQuiet) { goFree(last); return; }          // (an edit of the sandbox: nothing to walk through)
   if (!split && all[0] && all[0].sub && S.animations !== 'none') { goFree(first, 0, true); passSteps(first, last); return; }          // (the board walks through the move's lines with the bar: bar-pass.js)
   (split ? goFree : go)(split ? first : last, 0, true);          // (a split deal is entered at its first step: playback.js `personChain` plays the sponsors on)
   if (!split) passSteps(first, last);          // (the bar shows what the move did, line by line, before the next prompt: bar-pass.js)
@@ -410,35 +412,45 @@ function actionStopped(why) {
   });
 }
 export async function playFork(action) {
-  if (action && action.blocked) { await actionStopped(action.blocked); return; }
+  S.notPlayed = false;
+  if (action && action.blocked) { S.notPlayed = true; await actionStopped(action.blocked); return; }
   if (PLAY) { const r = await playLive(action); S.sponsorPick = null; S.snapPick = null; return r; }          // (the Sponsors pick stays open while the move is made, and closes once it is: Undo back to the step shows the choice again, and the choice does not flash in between; owner 2026-12-11)
   if (S.forkBusy || S.step < S.forkAt) return;
+  let draw = SANDBOX && S.drawPlan && S.drawPlan.length && action.kind === 'take_cards' && action.args.mode === 'deck' ? [S.drawPlan.shift()] : null;          // (the sandbox: the cards a move draws, chosen by the player, sandbox-pick.js `pickDraw`; `S.drawPlan`: chosen for several takes at once)
   parkChoice(action);                                                       // (a free action: the open decision comes back after it, park.js)
   const assocView = assocViewOf(action);                                    // (a university: its Cancel / Undo reopen the choice it came from)
   S.forkBusy = true;
   renderForkMoves();
   try {
     const move = { player: action.player, kind: action.kind, args: action.args };
-    const res = SANDBOX
-      ? await fetch('/api/sandbox/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: S.replay.steps[S.step].engine_state, meta: sbMeta(), action: move }) })
+    const board = S.replay.steps[S.step].engine_state;
+    const sand = (extra) => fetch('/api/sandbox/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: board, meta: sbMeta(), action: { ...move, ...extra } }) });
+    let res = SANDBOX
+      ? await sand(!draw ? { ask: true } : draw.some(Boolean) ? { draw } : {})
       : await fetch('/api/fork/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: S.replay.steps[S.step].engine_state, action: move, names: S.replay.players.map((p) => p.name) }) });
-    const body = await res.json().catch(() => ({}));
+    let body = await res.json().catch(() => ({}));
+    if (SANDBOX && res.ok && body.draw) {                                   // (the move draws cards: a silhouette for each, then the move is played)
+      draw = await (await import('./sandbox-pick.js')).pickDraw(body.draw, board);
+      if (!draw) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.notPlayed = true; refreshBar(); return; }          // (closed: nothing was played)
+      res = await sand(draw.some(Boolean) ? { draw } : {});
+      body = await res.json().catch(() => ({}));
+    }
     if (!res.ok) throw new Error(body.message || 'the move could not be played');
     const steps = SANDBOX ? body.steps : [body];
     if (!SANDBOX) body.action = move;                                      // (the move that made the step: what an export plays again)
     const first = steps[0];
-    if (!(await confirmTokens(first))) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; refreshBar(); return; }          // (declined: nothing was played)
-    if (first.irreversible && !S.irrRun && action.kind !== 'confirm_turn' && ['turn', 'final_turns'].includes(S.replay.steps[S.step].state.phase)) {          // (a fork changes nothing until the step is added: the move was only computed; the Confirm of a turn is the commitment itself, it warns nothing: live play too)
+    if (!(await confirmTokens(first))) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.notPlayed = true; refreshBar(); return; }          // (declined: nothing was played)
+    if (first.irreversible && !draw && !S.irrRun && action.kind !== 'confirm_turn' && ['turn', 'final_turns'].includes(S.replay.steps[S.step].state.phase)) {          // (a fork changes nothing until the step is added: the move was only computed; the Confirm of a turn is the commitment itself, it warns nothing: live play too)
       S.forkBusy = false;
       const ok = await warnIrreversible(first.irreversible_reason);
-      if (!ok) { S.soleRun = null; S.keepSpend = 0; refreshBar(); return; }          // (declined: nothing was played, so no run of a move played by itself (action-bar.js `tickSole`) and no X tokens to carry over (`t1Bar`))
+      if (!ok) { S.soleRun = null; S.keepSpend = 0; S.notPlayed = true; refreshBar(); return; }          // (declined: nothing was played, so no run of a move played by itself (action-bar.js `tickSole`) and no X tokens to carry over (`t1Bar`))
       S.forkBusy = true;
     }
     S.assocPending = assocView;
     commitSteps(steps);
     S.sponsorPick = null; S.snapPick = null;
   } catch (err) {
-    S.forkBusy = false; S.soleRun = null; S.keepSpend = 0;                 // (the move failed: see the declined warning above)
+    S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.notPlayed = true;                 // (the move failed: see the declined warning above)
     renderForkMoves(err.message);
   }
 }
@@ -493,6 +505,7 @@ function forkBarDraw() {
   if (pastStep()) return;
   startAutoPlace();                                                          // (a bar redrawn without the boards: the bonus's placement starts here too)                                                  // (a finished step: action-bar.js `doneBar` has drawn its text)
   const bar = $('actionbar'), cur = S.replay.steps[S.step], acts = cur.actions || [];
+  if (!(SANDBOX && (S.replay.setup || sbChanging())) && !(PLAY && acts.some((a) => a.kind === 'choose_map'))) closeMapLightbox();          // (the maps are chosen)
   const DISCARDING = new Set(['endgame_discard', 'adapt', 'break_discard']);          // effects that send the selected cards away: the selection is drawn as a trash mask, not as a check mark
   const effKinds = new Map((((cur.options && cur.options.effects) || [])).map((e) => [e.index, e.kind]));
   for (const a of acts) if (a.kind === 'choose_effect' && typeof a.args.card === 'string' && /^F\d{3}/.test(a.args.card) && !effKinds.has(a.args.index)) effKinds.set(a.args.index, 'endgame_discard');          // (the other seat's endgame discard beside this seat's take: only its moves say what it is)
@@ -506,7 +519,7 @@ function forkBarDraw() {
   const dispSel = [...cardMarks].map((m) => /^display#(\d+)$/.exec(m)).filter(Boolean).map((x) => (curState().display || [])[+x[1]]);
   document.body.classList.toggle('takepick', dispSel.some((k) => k && acts.some((a) => a.kind === 'take_cards' && a.args.card === k)));
   document.body.classList.toggle('snappick', dispSel.some((k) => k && acts.some((a) => a.kind === 'take_cards' && a.args.card === k) && (!acts.some((a) => a.kind === 'take_cards' && a.args.card === k && a.args.mode !== 'snap') || (snapPickOpen() && cur.options && cur.options.take && cur.options.take.remaining !== undefined))));          // (the card is only snappable: the seal shows Snapping's icon, not the draw icon; owner 2026-12-09)          // a display card selected to be taken (Cards action, placement / reputation bonus, the break's takes): the orange seal with the draw icon (parkposter.css), not the green check
-  const playing = acts.some((a) => a.kind === 'play_animal' || a.kind === 'play_sponsor' || (a.kind === 'association_task' && a.args.task === 'conservation' && a.args.project));
+  const playing = acts.some((a) => (a.kind === 'play_animal' && !closedAnimal(a)) || a.kind === 'play_sponsor' || (a.kind === 'association_task' && a.args.task === 'conservation' && a.args.project));
   document.body.classList.toggle('playpick', playing && !sunpick && !document.body.classList.contains('takepick'));          // a card picked to be played (an animal, a sponsor, a conservation project; hand or display): the draft's orange frame and star seal, not the green check (owner 2026-12-10)
   const effPick = (kind) => acts.some((a) => a.kind === 'choose_effect' && (typeof a.args.card === 'string' || typeof a.args.hand === 'string' || typeof a.args.display === 'string') && effKinds.get(a.args.index) === kind);
   document.body.classList.toggle('pouchpick', effPick('pouch'));          // (Pouch and Digging: the cards go away, but like Sunbathing they get the orange seal with the ability's icon, not the trash mask; owner 2026-12-12)
@@ -516,11 +529,9 @@ function forkBarDraw() {
   document.body.classList.toggle('sharkpick', sharkActs().length > 0);          // (Shark Attack: the animal picked to be eaten gets the seal with the Shark Attack icon, parkposter.css; owner 2026-12-12)
   document.body.classList.toggle('marketpick', S.marketMode !== null && acts.some((a) => a.kind === 'choose_effect' && a.args.index === S.marketMode && typeof a.args.card === 'string'));          // (a sponsor of the hand picked for Marketing: the orange seal with the Marketing icon, parkposter.css; owner 2026-12-12)
   document.body.classList.toggle('discarding', !sunpick && acts.some((a) => a.kind === 'discard_cards' || (a.kind === 'choose_effect' && DISCARDING.has(effKinds.get(a.args.index)))));
-  if (SANDBOX && S.replay.setup) { if (bar) sbSetupBar(bar); return; }          // the seat and the maps first
-  if (SANDBOX && !sbReady()) {                                             // the empty spaces first
-    if (bar) { bar.hidden = false; bar.replaceChildren(el('b', '', 'Set the base projects and the conservation bonuses (the empty spaces of the board) to start playing.')); }
-    return;
-  }
+  if (SANDBOX && S.replay.setup) { if (bar) sbSetupBar(bar); return; }          // the map first
+  if (SANDBOX && S.placement && S.placement.sb) { if (bar) sbPlaceBar(bar); return; }          // a building of the "+" is being placed
+  if (SANDBOX && cur.replenish) { if (bar) sbReplenishBar(bar); return; }          // the display first
   if (FORK && bar) for (const a of acts) if (['confirm_turn', 'undo_last', 'restart_turn'].includes(a.kind)) S.forkClaimed.add(a);          // (a fork and the sandbox play turns like a live game: the engine waits at `confirm_turn`; the fork's Undo / Restart step back in the page, `turnButtons`, so the engine's own are never listed)
   if (PLAY && bar) {                                                       // a live game: the confirm / undo / restart are legal actions of their own
     for (const a of acts) if (['confirm_turn', 'undo_last', 'restart_turn'].includes(a.kind)) S.forkClaimed.add(a);
@@ -528,28 +539,24 @@ function forkBarDraw() {
     const study = acts.find((a) => a.kind === 'study_ready' || a.kind === 'study_unready');
     if (study) { S.forkClaimed.add(study); studyBar(bar, study); return; }                  // (Ark960: the viewer studies the map before the draft)
     const picks = acts.filter((a) => a.kind === 'choose_map');
-    if (picks.length) {                                                    // the maps are chosen in the bar: click a map to see it, then confirm
+    if (picks.length) {                                                    // the maps are chosen in a lightbox (maplightbox.js); the bar only says who must choose
       for (const a of picks) S.forkClaimed.add(a);
       bar.hidden = false;
       if (!picks.some((a) => a.args.map === S.play.mapPick)) S.play.mapPick = picks.length === 1 ? picks[0].args.map : null;
-      bar.replaceChildren(el('b', '', firstPlayerText() + (S.play.study ? 'Choose the map of your zoo (its placement bonuses will be at random places): click a map to see it, then lock it in' : 'Choose the map of your zoo: click a map to see its layout, then confirm')));
-      const list = el('div', 'sbmaps');
-      for (const a of picks) {
-        const b = el('button', 'forkmove sbmapbtn' + (a.args.map === S.play.mapPick ? ' on' : ''), 'Map ' + a.args.map + ((S.replay.map_names || {})[a.args.map] ? ': ' + S.replay.map_names[a.args.map] : ''));
-        b.type = 'button'; b.disabled = S.forkBusy; b.onclick = () => { S.play.mapPick = a.args.map; render(); };          // (the board below shows the map)
-        list.append(b);
-      }
-      bar.append(list);
-      const chosenMap = picks.find((a) => a.args.map === S.play.mapPick);
-      if (chosenMap) {
-        const ok = el('button', 'forkmove forkconfirm', (S.play.study ? 'Lock in map ' : 'Confirm map ') + chosenMap.args.map);
-        ok.type = 'button'; ok.disabled = S.forkBusy; ok.onclick = () => playFork(chosenMap);
-        bar.append(ok);
-      }
+      bar.replaceChildren(...mapMust(S.play.seat));
+      const names = S.replay.map_names || {}, images = S.replay.map_images || {};
+      mapLightbox({
+        seat: S.play.seat, chosen: S.play.mapPick, busy: S.forkBusy, error: S.forkError,
+        maps: picks.map((a) => ({ id: a.args.map, name: names[a.args.map] || '', image: images[a.args.map] })),
+        view: (id) => (S.replay.map_views || {})[id],
+        onPick: (id) => { S.play.mapPick = id; render(); },                 // (the board below shows the map too)
+        onConfirm: () => { const a = picks.find((x) => x.args.map === S.play.mapPick); if (a && !S.forkBusy) playFork(a); },
+      });
       return;
     }
   }
   if (!bar) return;
+  if (SANDBOX && !acts.length && !S.forkError && cur.state && cur.state.phase === 'over') { bar.hidden = false; bar.replaceChildren(el('b', '', 'Game over · ' + (cur.state.result && cur.state.result.scores ? cur.state.result.scores[S.pov] : cur.state.players[S.pov].score) + ' points')); return; }          // (the sandbox has no results page: the points stand in the bar)
   if (!acts.length && !S.forkError) {                                              // (the engine offers nothing: a fork still steps back in the page, so its Undo / Restart are drawn and the game cannot get stuck; 963140897 #402.2, owner 2026-12-15)
     if (FORK && !(PLAY || SANDBOX) && cur.state && !bar.querySelector('.turnbtn')) forkTurnButtons(bar, cur.state, acts);
     return;
@@ -565,7 +572,7 @@ function forkBarDraw() {
   for (const a of acts) {                                                          // the tiles of the association board that are clicked there
     if (a.kind === 'association_task' && ((a.args.task === 'partner' && a.args.continent) || (a.args.task === 'university' && a.args.kind))) S.forkClaimed.add(a);
   }
-  if (S.assocMode) for (const a of acts) if (a.kind === 'association_task') S.forkClaimed.add(a);      // (while a partner zoo / university is chosen, the other tasks are not offered)
+  if (S.assocMode) for (const a of acts) if (['association_task', 'self_clever', 'take_instead'].includes(a.kind)) S.forkClaimed.add(a);      // (while a partner zoo / university is chosen, the other tasks are not offered, nor "Take Another Action" / the card instead of a donation)
   bar.querySelectorAll('.abtn.gen:not(.off)').forEach((n) => n.remove());          // (the greyed "No playable animal" / "Nothing to Choose" stays: Animals at strength 5 with no animal to play, only Undo / Restart left; owner 2026-12-15)                    // (the kinds of action are listed as buttons of their own below)
   bar.hidden = false;
   const st = cur.state, seat = cur.options ? cur.options.seat : acts.length ? acts[0].player : 0;
@@ -807,7 +814,8 @@ function forkBarDraw() {
   }
   const spGated = sponsorGated();                                                  // (the Sponsors choice: a sponsor is chosen after Play a sponsor; until then its moves are claimed but not offered)
   if (spGated) for (const a of acts) if (a.kind === 'play_sponsor') S.forkClaimed.add(a);
-  const handActs = S.snapMode ? [] : acts.filter((a) => a.args && a.args.card && !a.args.from_display && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength' && a.args.op !== 'discard_play' && !(spGated && a.kind === 'play_sponsor'));
+  for (const a of acts) if (closedAnimal(a)) S.forkClaimed.add(a);                  // (map T2: the animal of a placement bonus is chosen once its button was clicked)
+  const handActs = S.snapMode ? [] : acts.filter((a) => a.args && a.args.card && !a.args.from_display && !closedAnimal(a) && ['play_animal', 'play_sponsor', 'sponsor_side'].includes(a.kind) && a.args.op !== 'discard_snap' && a.args.op !== 'discard_money' && a.args.op !== 'discard_strength' && a.args.op !== 'discard_play' && !(spGated && a.kind === 'play_sponsor'));
   const dispActs = S.snapMode ? [] : acts.filter((a) => a.args && a.args.card && (a.args.from_display || (a.kind === 'take_cards' && a.args.mode !== 'deck')) && takeAllowed(a) && !(spGated && a.kind === 'play_sponsor'));          // (the break's income bar: only the take that was opened)
   const discardActs = acts.filter((a) => a.kind === 'discard_cards');
   const marketActs = acts.filter((a) => a.kind === 'choose_effect' && typeof a.args.card === 'string' && ((cur.options && cur.options.effects) || []).some((e) => e.index === a.args.index && e.kind === 'marketing'));
@@ -1140,6 +1148,16 @@ function forkBarDraw() {
     c.onclick = () => { S.animalEnc = null; for (const m of [...cardMarks]) if (/:hand#|^display#|:stored#/.test(m)) cardMarks.delete(m); render(); };
     return c;
   };
+  const animalIdx = openAnimal();
+  if (animalIdx !== null && !chosen.length) {                                       // map T2's placement bonus: an animal of the hand is chosen, or passed; Cancel back to the other effects (none when this is the only one)
+    ownBar(handActs[0].player, 'may play an animal from hand');
+    for (const a of acts.filter((x) => x.kind === 'skip_effect' && x.args.index === animalIdx)) { S.forkClaimed.add(a); bar.append(btn(a, 'Pass', false)); }
+    if (S.pickOpen !== null) {
+      const back = el('button', 'forkmove passbtn skipcancel', 'Cancel');
+      back.type = 'button'; back.onclick = () => { S.pickOpen = null; render(); };
+      bar.append(back);
+    }
+  }
   if (chosen.length) {                                                              // one selected card: its moves (a single one is a confirm button)
     const k = chosen[0][0], mine = chosen[0][1].filter((a, i, all) => all.findIndex((b) => b.kind === a.kind && b.player === a.player && JSON.stringify(b.args) === JSON.stringify(a.args)) === i);          // (the same move listed twice, e.g. the take of two card hexes of one building pending at once: one move, one Confirm; owner 2026-12-11)
     const openEff = S.takeOpen !== null && S.takeOpen !== undefined && incomeBarOn(cur.options) ? ((cur.options.effects || []).find((e) => e.index === S.takeOpen) || null) : null;

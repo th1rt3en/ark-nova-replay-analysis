@@ -22,8 +22,8 @@ async function loadRecordedGame() {
 
 async function start() {
   if (!/^(E\d+|p\d{10,})$/.test(game)) throw new Error('No game was specified.');
-  const [replay, { S }, { resultsAvailable, resultsPanel, fitResults }, { applyIconNames }, icons, names] = await Promise.all([
-    loadRecordedGame(), import('./state.js'), import('./results.js'), import('./icons.js'),
+  const [replay, { S }, { resultsAvailable, resultsPanel, fitResults }, { applyIconNames }, { fitScale }, icons, names] = await Promise.all([
+    loadRecordedGame(), import('./state.js'), import('./results.js'), import('./icons.js'), import('./layout.js'),
     fetch('/icons/icons.json').then(response => response.json()).catch(() => ({})),
     fetch('/icons/names.json').then(response => response.json()).catch(() => ({})),
   ]);
@@ -36,6 +36,20 @@ async function start() {
   S.iconNames = names;
   for (const [id, info] of Object.entries(icons)) S.iconSizes[id] = info.size;
 
+  // The page has the scale of the other pages (1920 px wide, zoomed to the window) from the start, not only after the first resize event; the observer also sees
+  // a window that changes its size without one while the tab opens.
+  let seen = '';
+  const fit = () => {
+    const now = document.documentElement.clientWidth + 'x' + innerHeight;
+    if (now === seen) return;
+    seen = now;
+    fitScale();
+    requestAnimationFrame(fitResults);
+  };
+  fit();
+  addEventListener('resize', fit);
+  new ResizeObserver(fit).observe(document.documentElement);
+
   function draw() {
     const previous = root.contains(document.activeElement) ? document.activeElement : null;
     const label = previous?.getAttribute('aria-label') || previous?.textContent;
@@ -46,21 +60,10 @@ async function start() {
     }
     requestAnimationFrame(fitResults);
   }
-  document.title = 'Game results · ' + game + ' - Park Nova';
+  document.title = 'Stats · ' + game + ' - Park Nova';
   message.hidden = true;
   root.hidden = false;
   draw();
 }
 
 start().catch(error => { message.textContent = error.message || 'The game statistics could not be loaded.'; });
-
-// The chat of the table, the same window as the play page: it goes on after the end and is kept for good (live/chat.py). A player of a game without accounts still has the seat token.
-if (/^(E\d+|p\d{10,})$/.test(game) && document.querySelector('#chatroot')) {
-  Promise.all([import('./chat.js'), import('./chatwin.js')]).then(([{ mountChat }, { chatWindow }]) => {
-    let token = null;
-    try { token = localStorage.getItem('playToken.' + game); } catch (e) { /* private window */ }
-    let chat = null;
-    const onUnread = chatWindow(() => chat);
-    chat = mountChat(document.querySelector('#chatroot'), { kind: 'tables', id: game, token, onUnread });
-  });
-}

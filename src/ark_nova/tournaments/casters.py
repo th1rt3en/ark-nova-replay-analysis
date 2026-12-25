@@ -139,27 +139,42 @@ class CasterService:
 
     # ---- the caster ------------------------------------------------------------------------------------------------------------------------
     def board(self, acc) -> dict:
-        """casting.html: the matches (on their own) and series that can be cast, with the caster's own registration."""
+        """casting.html: the series, and the matches on their own, whose players have set a time (owner 2026-12-25), with the caster's own registration: the games being played, then the next
+        time first, then the times that have passed (a time binds nobody: such a series stays until it is over). One without a time is only there for a caster who has asked for it already."""
         self._caster(acc)
+        with self.docs.reading():
+            return self._board(acc)
+
+    def _board(self, acc) -> dict:
         mine = {}
         for r, _ in self.docs.list("registration", account=acc.id, limit=1000):
             if r["status"] in ACTIVE or r["ref_id"] not in mine:
                 mine[r["ref_id"]] = {"id": r["id"], "status": r["status"], "shown_at": r.get("pass_shown_at")}
         tnames = {t["id"]: t["name"] for t, _ in self.docs.list("tournament")}
-        rows = []
-        for kind in ("series", "match"):
-            for d, _ in self.docs.list(kind, limit=1000):
-                if (kind == "match" and (d.get("series_id") or d["status"] not in OPEN_MATCH)) or (kind == "series" and d["status"] != "open"):
-                    continue
-                matches = self._matches_of(kind, d)
-                rows.append({"kind": kind, "id": d["id"], "tournament": {"id": d["tournament_id"], "name": tnames.get(d["tournament_id"])}, "label": d.get("label"),
-                             "format": d.get("format"), "status": d["status"], "players": [d["account_a"], d["account_b"]],
-                             "time": d.get("match_time") if kind == "match" else next((x.get("match_time") for x in matches if x.get("match_time")), None),
-                             "approved": max([self._count(d, x["id"]) for x in matches] or [0]),
-                             "mine": mine.get(d["id"]), "plays": acc.id in (d["account_a"], d["account_b"]),
-                             "started": any(x["status"] == "started" or x.get("games") for x in matches) or (kind == "series" and any(
-                                 (self.docs.get("match", i) or ({}, 0))[0].get("status") == "finished" for i in d["match_ids"])),
-                             "game_id": next((x["game_id"] for x in matches if x["status"] == "started" and x.get("game_id")), None)})
+        now, rows = self.m._now_iso()[:16], []
+        todo = {}                                                          # (the games still to play or being played, by series; a game on its own under its own id)
+        for st in OPEN_MATCH:
+            for d, _ in self.docs.list("match", status=st, limit=5000):
+                todo.setdefault(d.get("series_id") or d["id"], []).append(d)
+        wanted = {i for i, ms in todo.items() if any(x.get("match_time") for x in ms) or mine.get(i, {}).get("status") in ACTIVE}
+        series = {d["id"]: d for d, _ in self.docs.list("series", status="open", limit=5000)} if any(todo[i][0].get("series_id") for i in wanted) else {}
+        for ref in wanted:                                                 # (only what has a time is looked at any further, and nothing more is read for it)
+            matches = sorted(todo[ref], key=lambda x: x.get("game_no") or 0)
+            kind = "series" if matches[0].get("series_id") else "match"
+            d = series.get(ref) if kind == "series" else matches[0]
+            if d is None:
+                continue
+            when = next((x["match_time"] for x in matches if x.get("match_time")), None)
+            game = next((x["game_id"] for x in matches if x["status"] == "started" and x.get("game_id")), None)
+            own = mine.get(ref)
+            rows.append({"kind": kind, "id": d["id"], "name": d.get("code") or d["id"], "tournament": {"id": d["tournament_id"], "name": tnames.get(d["tournament_id"])}, "label": d.get("label"),
+                         "format": d.get("format"), "status": d["status"], "players": [d["account_a"], d["account_b"]], "time": when, "passed": bool(when) and when[:16] < now,
+                         "match": next((x["id"] for x in matches if x["status"] != "waiting"), matches[0]["id"] if matches else None),
+                         "approved": max([self._count(d, x["id"]) for x in matches] or [0]),
+                         "mine": own, "plays": acc.id in (d["account_a"], d["account_b"]),
+                         "started": any(x["status"] == "started" or x.get("games") for x in matches) or (kind == "series" and len(matches) < len(d["match_ids"])),          # (a game of it is over)
+                         "game_id": game})
+        rows.sort(key=lambda r: (0 if r["game_id"] else 3 if not r["time"] else 2 if r["passed"] else 1, r["time"] or ""))
         names = self.m._names([p for r in rows for p in r["players"]])
         for r in rows:
             r["players"] = [names.get(p, p) for p in r["players"]]
@@ -184,7 +199,7 @@ class CasterService:
         reg = {"id": self.docs.next_id("registration"), "tournament_id": target["tournament_id"], "target_kind": kind, "ref_id": target["id"], "account_a": acc.id,
                "status": "pending", "requested_at": now, "decided_by": None, "decided_at": None, "pass_hash": None, "pass_shown_at": None}
         self.docs.put("registration", reg["id"], reg, 0, now)
-        what = f"the series {target['id']}" if kind == "series" else f"the match {target['id']}"
+        what = f"the series {target.get('code') or target['id']}" if kind == "series" else f"the match {target['id']}"
         self.m._tell(self._admins(except_ids=(target["account_a"], target["account_b"], acc.id)),
                      {"type": "cast_request", "registration": reg["id"], "message": f"{acc.username} asks to cast {what}: see /admin"})
         return reg
@@ -217,6 +232,8 @@ class CasterService:
         now = datetime.fromtimestamp(self.m.clock(), timezone.utc)
         for r in regs:
             players = self._players(r)
+            target = self.docs.get(r["target_kind"], r["ref_id"])
+            games = self._matches_of(r["target_kind"], target[0]) if target else []
             caster = self.accounts.by_id(r["account_a"])
             warnings = []
             try:
@@ -226,7 +243,7 @@ class CasterService:
                 pass
             if caster is None or not self.roles.has(caster, "caster"):
                 warnings.append("The account no longer has the caster role.")
-            out.append({"id": r["id"], "status": r["status"], "kind": r["target_kind"], "for": r["ref_id"], "tournament_id": r["tournament_id"], "requested_at": r["requested_at"],
+            out.append({"id": r["id"], "status": r["status"], "kind": r["target_kind"], "for": r["ref_id"], "match_id": games[0]["id"] if games else None, "tournament_id": r["tournament_id"], "requested_at": r["requested_at"],
                         "caster": names.get(r["account_a"], r["account_a"]), "players": [names.get(p, p) for p in players], "warnings": warnings,
                         "can_decide": acc.id not in players and acc.id != r["account_a"]})
         return out

@@ -1,10 +1,11 @@
-// [module] The admin's step-by-step tournament wizard (docs/tournament_revamp_plan.md, the setup flow): start (blank or a template) -> stages -> formats -> maps ->
+// [module] The admin's step-by-step tournament wizard (docs/tournament_revamp_plan.md, the setup flow): start (groups, league, knockout or a saved template) -> stages -> formats -> maps ->
 // settings and policies -> sign-up -> review and create. One object `W` holds the whole definition; every step edits it in place (fields the forms do not show, e.g. a
 // template's per-role map procedures, are kept as they are). "Next" asks the server to check what is filled in so far (POST /api/tournaments/preview with the stages,
 // the players and, once reached, the settings and the sign-up); an error stops there and is shown above the buttons. The last step creates it all at once
 // (POST /api/tournaments/build: checked again by the server, so a mistake creates nothing). Everything is drawn as text (never innerHTML).
-// The look is the Park Poster one of the rest of the site (css/admin_wizard.css): a paper panel, a step tracker, labelled fields, switch tiles, pill choices, one card per stage.
+// Styles: css/admin.css (.wz...).
 import { fromLocalInput, toLocalInput } from '/js/localtime.js';
+import { SHOW_BDW } from '/js/mapopts.js';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k !== null && k !== undefined && k !== false)); return n; };
 async function api(method, path, body) {
@@ -15,7 +16,7 @@ async function api(method, path, body) {
 }
 
 const STEPS = [
-  ['Start', 'Name the tournament and start from scratch or from a past one.'],
+  ['Start', 'Name the tournament and choose what it starts with. You can add and change stages in the next step.'],
   ['Stages', 'The stages in the order they are played. A playoff, a determination or a tiebreak takes its players from a stage before it.'],
   ['Formats', 'How long each series is. A head start (the better place starts 1-0) is only for a Grand Final or a determination match.'],
   ['Maps', 'Choose the map pool and the selection procedure for each stage.'],
@@ -29,7 +30,7 @@ const TYPES = { round_robin: ['Round robin', 'groups, everyone meets everyone'],
 const FROM_TYPES = ['playoff', 'determination', 'tiebreak'];
 const TABLE_TYPES = ['round_robin', 'league'];
 const FORMATS = ['Bo1', 'Bo2', 'Bo3', 'Bo5', 'Bo7'];
-const PROCS = { '': 'Each game draws its maps', fixed: 'A fixed map', random_mirror: 'Random, the same map for both', random_each: 'Random, a map for each', sydney: 'Sydney: bans, then random',
+const PROCS = { '': 'Each game draws its maps', fixed: 'A fixed map', random_mirror: 'Random, the same map for both', random_each: 'Random, a map for each', sydney: 'Sydney: bans, then blind picks',
   darwin: 'Darwin: one offers two, the other takes one', free_pick: 'Each player picks', admin: 'Set by an admin' };
 const WHITE = { random: 'By chance', a: 'Player A', b: 'Player B', balanced: 'Balanced', higher_seed: 'Higher seed', lower_seed: 'Lower seed' };
 const TIEBREAKERS = { series_wins: 'Series won', game_diff: 'Game record', game_wins: 'Games won', h2h: 'Head-to-head', sb_series: 'Sonneborn-Berger', sb_game: 'S-B per game',
@@ -37,10 +38,13 @@ const TIEBREAKERS = { series_wins: 'Series won', game_diff: 'Game record', game_
 const MODES = { 'random-mirrored': 'Same random map', original: 'A map for each', 'free-select': 'Players pick', ark960: 'Ark960' };
 const CLOCKS = { normal: 'Normal', slow: 'Slow', fast: 'Fast', none: 'Untimed' };
 
+// what a new tournament starts with: one stage of the kind (more are added in the next step)
+const STARTS = { groups: { type: 'round_robin', name: 'Groups', config: { groups: 2, formats: { default: 'Bo3' } } }, league: { type: 'league', name: 'League', config: { opponents: 4, formats: { default: 'Bo3' } } },
+  knockout: { type: 'single_elim', name: 'Knockout', config: { formats: { default: 'Bo3' } } } };
 let W = null, step = 0, reached = 0, templates = [], msg = { text: '', ok: false };
 
 // (players: how many are expected, empty = not known yet, the sign-up decides; example: the number the checks and the review use then)
-function fresh() { return { name: '', players: 8, example: 8, settings: {}, stages: [{ type: 'single_elim', name: 'Knockout', config: { formats: { default: 'Bo3' } } }], registration: null }; }
+function fresh() { return { name: '', players: 8, example: 8, settings: {}, stages: [structuredClone(STARTS.knockout)], registration: null, _start: 'knockout', _template: '' }; }
 const say = (text, ok) => { msg = { text: text || '', ok: !!ok }; const n = $('wzmsg'); if (n) { n.textContent = msg.text; n.className = 'wzmsg' + (msg.ok ? ' ok' : ''); n.hidden = !msg.text; } };
 const cfgOf = (st) => (st.config = st.config || {});
 const stageName = (st, i) => st.name || (TYPES[st.type] || [st.type])[0] || `Stage ${i + 1}`;
@@ -52,6 +56,26 @@ function setFmt(st, role, v) {
   if (v === null || v === '') delete c.formats[role]; else c.formats[role] = v;
 }
 const gamesOf = (f) => (f && typeof f === 'object' ? f.games : Number((/^bo(\d+)$/i.exec(f || '') || [])[1]) || null);
+
+// A new order of the stages (moved, or one taken out): a stage names an earlier one by its place in the list, so every such place is written anew. A stage whose source is gone:
+// `from` is empty until the admin chooses another one, `sources` loses that part (none left: the stage starts from all the entrants).
+function reorder(next) {
+  const old = W.stages, lost = [];
+  const at = (i) => next.indexOf(old[i]);
+  for (const st of next) {
+    const c = cfgOf(st);
+    if (typeof c.from === 'number') { const k = at(c.from); if (k < 0) delete c.from; else c.from = k; }
+    if (c.sources) {
+      const kept = c.sources.map((x) => ({ ...x, stage: at(Number(x.stage)) })).filter((x) => x.stage >= 0);
+      if (kept.length < c.sources.length) lost.push(st);
+      if (kept.length) c.sources = kept; else delete c.sources;
+    }
+  }
+  W.stages = next;
+  draw();
+  say(lost.map((st) => `${stageName(st, next.indexOf(st))} took players from the stage you removed. It takes them from ${cfgOf(st).sources ? 'the other stages' : 'all the entrants'} now.`).join(' '));
+}
+const swapped = (i, k) => { const l = [...W.stages]; [l[i], l[k]] = [l[k], l[i]]; return l; };
 
 // ---- the pieces --------------------------------------------------------------------------------------------------------------------------
 // a field: its label above the control, an optional hint under it
@@ -104,27 +128,49 @@ const smallBtn = (label, onclick, props = {}) => { const b = el('button', { type
 
 // ---- the steps ---------------------------------------------------------------------------------------------------------------------------
 function stepStart() {
-  const opts = { '': ['Blank', 'one knockout stage to start from'], ...Object.fromEntries(templates.map((t) => [t.key, [t.name, t.stages.map((s) => s.name).join(' → ') + (t.based_on && t.based_on.length ? ` · like ${t.based_on.join(', ')}` : '')]])) };
-  const list = el('div', { className: 'wztemplates' }, pills(opts, () => W._template || '', async (v) => {
-    if (!v) { W = { ...fresh(), name: W.name, players: W.players }; draw(); return; }
-    try {
-      const t = await api('GET', '/tournaments/templates/' + encodeURIComponent(v));
-      W = { name: W.name || t.name, players: t.open_signup ? undefined : t.players || W.players, example: t.players || 8, settings: structuredClone(t.settings || {}), stages: structuredClone(t.stages || []), registration: W.registration, _template: v };
-      draw(); say(t.note ? 'Template loaded. ' + t.note : 'Template loaded: change anything in the next steps.', true);
-    } catch (e) { say(e.message); }
-  }));
+  const opts = { groups: ['Groups', 'everyone meets everyone in their group'], league: ['League', 'one table, each player meets some of the others'], knockout: ['Knockout', 'lose a series and you are out'],
+    template: ['Template', 'a tournament you saved'] };
+  const start = pills(opts, () => W._start, (v) => {
+    if (W._template) W.settings = {};                                                        // (the rules came with the template)
+    W._start = v; W._template = '';
+    if (STARTS[v]) W.stages = [structuredClone(STARTS[v])];
+    say(''); draw();
+  });
   return [grid(field('Tournament name', text(() => W.name, (v) => { W.name = v; }, { maxLength: 80, placeholder: 'Spring Cup 2027' }), null, true),
     field('Players expected', num(() => W.players, (v) => { W.players = v; }, { min: 2, max: 1024, placeholder: 'not known yet' }), 'optional: only for the checks and the review')),
-  group('Start from', list)];
+  group('Start from', start, W._start === 'template' ? templatePicker() : null)];
+}
+// the saved templates: choose one (its stages and rules are filled in) or delete it
+function templatePicker() {
+  if (!templates.length) return el('p', { className: 'wznote' }, 'No templates yet. To save one, open a tournament and press Save as template in its Overview.');
+  const list = pick(Object.fromEntries([['', 'Choose a template'], ...templates.map((t) => [t.key, `${t.name} (${t.stages.map((s) => s.name).join(' → ')})`])]), () => W._template || '', async (v) => {
+    if (!v) { W._template = ''; draw(); return; }
+    try {
+      const t = await api('GET', '/tournaments/templates/' + encodeURIComponent(v));
+      W.settings = t.settings || {}; W.stages = t.stages; W._template = v; delete W._house;
+      draw(); say('Template loaded: change anything in the next steps.', true);
+    } catch (e) { list.value = W._template || ''; say(e.message); }
+  });
+  const del = smallBtn('Delete this template', async () => {
+    if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Press again to delete it'; return; }
+    try {
+      await api('POST', `/tournaments/templates/${encodeURIComponent(W._template)}/delete`, {});
+      templates = templates.filter((t) => t.key !== W._template);
+      W.settings = {}; W._template = '';
+      draw(); say('The template was deleted.', true);
+    } catch (e) { say(e.message); }
+  }, { className: 'wzsmall danger' });
+  return el('div', { className: 'wzgroup' }, field('Template', list), W._template ? el('div', { className: 'row' }, del) : null);
 }
 
 function stepStages() {
   const cards = W.stages.map((st, i) => {
     const c = cfgOf(st);
     const fields = [field('Name', text(() => st.name, (v) => { st.name = v; }, { maxLength: 60 })),
-      field('Kind', pick(TYPES, () => st.type, (v) => { st.type = v; if (FROM_TYPES.includes(v) && typeof c.from !== 'number') c.from = Math.max(0, i - 1); }, draw))];
+      field('Kind', pick(TYPES, () => st.type, (v) => { st.type = v; if (!FROM_TYPES.includes(v)) delete c.from; else if (typeof c.from !== 'number') c.from = Math.max(0, i - 1); }, draw))];
     if (FROM_TYPES.includes(st.type)) {
-      fields.push(i ? field('Players from', pick(Object.fromEntries(W.stages.slice(0, i).map((s, k) => [String(k), `${k + 1}. ${stageName(s, k)}`])), () => String(c.from ?? i - 1), (v) => { c.from = Number(v); }))
+      const known = typeof c.from === 'number' && c.from < i, before = W.stages.slice(0, i).map((s, k) => [k + ' ', `${k + 1}. ${stageName(s, k)}`]);          // (keys with a space: a plain number would jump in front of the empty choice)
+      fields.push(i ? field('Players from', pick(Object.fromEntries([...(known ? [] : [['', 'Choose a stage']]), ...before]), () => (known ? c.from + ' ' : ''), (v) => { if (v) c.from = Number(v); else delete c.from; }, draw))
         : el('div', { className: 'wzwarn' }, 'This kind takes its players from a stage before it: move it down or add a stage first.'));
     }
     if (st.type === 'league') fields.push(field('Opponents each', num(() => c.opponents, (v) => { c.opponents = v; }, { min: 1, max: 30, placeholder: '4' })));
@@ -135,9 +181,9 @@ function stepStages() {
     if (st.type === 'round_robin') toggles.push(tile('Everyone twice', 'two legs', () => c.legs === 2, (v) => { if (v) c.legs = 2; else delete c.legs; }));
     if (st.type === 'single_elim') toggles.push(tile('Match for third place', 'the two semifinal losers', () => c.third_place, (v) => { c.third_place = v; }, draw));
     if (c.sources) toggles.push(el('div', { className: 'wznote' }, `Takes players from ${c.sources.map((x) => 'stage ' + (Number(x.stage) + 1)).join(' and ')}, as the template says.`));
-    const acts = [smallBtn('↑', () => { [W.stages[i - 1], W.stages[i]] = [W.stages[i], W.stages[i - 1]]; draw(); }, { disabled: !i, title: 'Move up', ariaLabel: 'Move up' }),
-      smallBtn('↓', () => { [W.stages[i + 1], W.stages[i]] = [W.stages[i], W.stages[i + 1]]; draw(); }, { disabled: i === W.stages.length - 1, title: 'Move down', ariaLabel: 'Move down' }),
-      smallBtn('Remove', () => { W.stages.splice(i, 1); draw(); }, { disabled: W.stages.length < 2, className: 'wzsmall danger' })];
+    const acts = [smallBtn('↑', () => reorder(swapped(i, i - 1)), { disabled: !i, title: 'Move up', ariaLabel: 'Move up' }),
+      smallBtn('↓', () => reorder(swapped(i, i + 1)), { disabled: i === W.stages.length - 1, title: 'Move down', ariaLabel: 'Move down' }),
+      smallBtn('Remove', () => reorder(W.stages.filter((x) => x !== st)), { disabled: W.stages.length < 2, className: 'wzsmall danger' })];
     return card(i, stageName(st, i), (TYPES[st.type] || [])[1], el('div', { className: 'wzcardbody' }, grid(...fields), toggles.length ? el('div', { className: 'wztiles' }, ...toggles) : null), acts);
   });
   const add = el('button', { type: 'button', className: 'wzadd' }, '+ Add a stage');
@@ -159,7 +205,8 @@ function tiebreakChips(c) {
   const chosen = () => c.standings.tiebreakers || [];
   return el('div', { className: 'wzchips' }, ...Object.entries(TIEBREAKERS).map(([k, t]) => {
     const at = chosen().indexOf(k);
-    const b = el('button', { type: 'button', className: 'wzchip' + (at >= 0 ? ' on' : ''), title: at >= 0 ? 'Click to take it out' : 'Click to add it at the end' }, at >= 0 ? el('span', { className: 'wzchipn' }, String(at + 1)) : null, t);
+    const b = el('button', { type: 'button', className: 'wzchip' + (at >= 0 ? ' on' : ''), title: at >= 0 ? 'Click to take it out' : 'Click to add it at the end' }, el('span', { className: 'wzchipn' }, at >= 0 ? String(at + 1) : ''), t);
+    b.setAttribute('aria-pressed', String(at >= 0));
     b.onclick = () => { const l = chosen(); c.standings.tiebreakers = at >= 0 ? l.filter((x) => x !== k) : [...l, k]; draw(); };
     return b;
   }));
@@ -186,7 +233,7 @@ function mapOptions(s) {
     group('Map pool',
       el('div', { className: 'wztiles' }, tile('Map Pack 1', 'maps 9 and 10', () => (s.map_options || {}).pack1, (v) => { mo().pack1 = v; }),
         tile('Map Pack 2', 'maps 11-14 and T1', () => (s.map_options || {}).pack2, (v) => { mo().pack2 = v; }),
-        tile('Board Design Workshop', 'BDW1-BDW4', () => (s.map_options || {}).bdw, (v) => { mo().bdw = v; })),
+        SHOW_BDW ? tile('Board Design Workshop', 'BDW1-BDW4', () => (s.map_options || {}).bdw, (v) => { mo().bdw = v; }) : null),
       line('Alternative maps', pills({ '': 'Not used', include: 'Added', replace: 'Instead of 1-8' }, () => (s.map_options || {}).alt || '', (v) => { if (v) mo().alt = v; else delete mo().alt; }, null, true))),
   ];
 }
@@ -238,7 +285,8 @@ function gameOptions(state, refresh) {
       grid(field('First player of game 1', pick({ random: 'By chance', player_a: 'The player listed first', white: 'White' }, () => s.first_player || 'random', (v) => { s.first_player = v; }))),
       line('Clock', pills(CLOCKS, () => tcNow, (v) => { if (v === 'normal') delete s.time_control; else s.time_control = v === 'none' ? 'none' : { speed: v }; }, null, true)),
       el('div', { className: 'wztiles' }, tile('Marine Worlds', 'the expansion\'s cards, maps and projects', () => s.marine_worlds, (v) => { s.marine_worlds = v; }),
-        tile('Peaceful mode', 'hostile animals use their peaceful effects', () => s.peaceful, (v) => { if (v) s.peaceful = true; else delete s.peaceful; }))),
+        tile('Peaceful mode', 'hostile animals use their peaceful effects', () => s.peaceful, (v) => { if (v) s.peaceful = true; else delete s.peaceful; }),
+        tile('Promo cards', 'Capybara and Promotion Team are in the deck', () => s.promo_cards, (v) => { if (v) s.promo_cards = true; else delete s.promo_cards; }))),
     group('Policies',
       line('A true tie', pills({ second: ['Second player wins', 'the player who went second'], draw: ['A draw', 'half a point each'] },
         () => (s.policies || {}).true_tie || 'second', (v) => { if (v === 'second') delete pol().true_tie; else pol().true_tie = v; })),
@@ -271,7 +319,7 @@ function rulesSummary() {
   const s = W.settings, mo = s.map_options || {}, pol = s.policies || {}, ru = s.rules || {};
   const packs = ['base maps', mo.pack1 && 'Map Pack 1', mo.pack2 && 'Map Pack 2', mo.bdw && 'BDW', mo.alt === 'include' && 'alternative maps', mo.alt === 'replace' && 'alternative maps instead of 1-8'].filter(Boolean);
   return [
-    ['Games', [{ 'random-mirrored': 'the same random map for both', original: 'a random map for each player', 'free-select': 'the players pick their maps', ark960: 'Ark960' }[s.game_mode || 'random-mirrored'], s.marine_worlds ? 'Marine Worlds' : 'no Marine Worlds', s.peaceful && 'peaceful', `${CLOCKS[s.time_control === 'none' ? 'none' : (s.time_control && s.time_control.speed) || 'normal']} clock`, 'every game rated'].filter(Boolean).join(' · ')],
+    ['Games', [{ 'random-mirrored': 'the same random map for both', original: 'a random map for each player', 'free-select': 'the players pick their maps', ark960: 'Ark960' }[s.game_mode || 'random-mirrored'], s.marine_worlds ? 'Marine Worlds' : 'no Marine Worlds', s.peaceful && 'peaceful', s.promo_cards && 'promo cards', `${CLOCKS[s.time_control === 'none' ? 'none' : (s.time_control && s.time_control.speed) || 'normal']} clock`, 'every game rated'].filter(Boolean).join(' · ')],
     ['Map pool', packs.join(', ')],
     ['House rules', [ru.upgrade_order && `upgrade ${ru.upgrade_order.join(', then ')} first`, ru.no_upgrade && `never upgrade ${ru.no_upgrade.join(', ')}`].filter(Boolean).join(' · ') || 'none'],
     ['True tie', pol.true_tie === 'draw' ? 'a draw' : 'the second player wins'],
@@ -291,7 +339,7 @@ function stepReview() {
       const t = el('table', { className: 'wztable' });
       t.append(el('tr', {}, ...['Stage', 'Players', 'Rounds', 'Series', 'Byes', 'Games at most'].map((h) => el('th', {}, h))));
       for (const s of d.stages) t.append(el('tr', {}, el('td', {}, s.name), el('td', {}, String(s.players)), el('td', {}, s.note || (s.rounds || []).map((r) => `${r.name} (${r.series})`).join(', ')),
-        el('td', {}, String(s.series)), el('td', {}, String(s.byes)), el('td', {}, String(s.per_player_games))));
+        el('td', {}, String(s.series)), el('td', {}, String(s.byes)), el('td', {}, String(s.games_most))));
       const dl = el('dl', { className: 'wzsummary' }, ...rulesSummary().flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
       box.replaceChildren(el('div', { className: 'wzbig' }, W.name || '(no name)'), facts,
         W.players === undefined ? el('p', { className: 'wznote' }, `The number of players is not known yet: the numbers here are an example with ${d.players}. The stages are drawn from the players who are in when you draw them.`) : '',
@@ -306,7 +354,7 @@ const DRAW = [stepStart, stepStages, stepFormats, stepMaps, stepRules, stepSignu
 
 // the check before moving on: what is filled in so far, by the server
 async function check(from) {
-  if (from === 0) { if (!W.name) throw new Error('Give the tournament a name.'); if (W.players !== undefined && !(W.players >= 2)) throw new Error('Give 2 or more expected players, or leave it empty.'); return; }
+  if (from === 0) { if (!W.name) throw new Error('Give the tournament a name.'); if (W._start === 'template' && !W._template) throw new Error('Choose a template, or start from groups, a league or a knockout.'); if (W.players !== undefined && !(W.players >= 2)) throw new Error('Give 2 or more expected players, or leave it empty.'); return; }
   const p = payload();
   await api('POST', '/tournaments/preview', { stages: p.stages, players: p.players, ...(from >= 4 ? { settings: p.settings } : {}), ...(from >= 5 ? { registration: p.registration } : {}) });
 }
@@ -324,9 +372,13 @@ async function go(i) {
   step = i; say(''); draw();
 }
 
+// Every choice draws the window anew: the scroll position and the focus stay, only another step starts at the top.
+let drawnStep = -1;
+const controls = (box) => [...box.querySelectorAll('button, input, select')];
 function draw() {
-  const box = $('wizard');
-  box.scrollTop = 0;
+  const box = $('wizard'), same = drawnStep === step, top = same ? box.scrollTop : 0;
+  const at = same ? controls(box).indexOf(document.activeElement) : -1, had = at >= 0 ? document.activeElement.tagName : '';
+  drawnStep = step;
   const [title, hint] = STEPS[step];
   const last = step === STEPS.length - 1;
   const back = el('button', { type: 'button', disabled: !step }, '← Back');
@@ -357,6 +409,9 @@ function draw() {
   box.replaceChildren(el('div', { className: 'wzhead' }, el('h3', {}, 'New tournament'), close), tracker(),
     el('div', { className: 'wzstep' }, el('h4', {}, title), el('p', { className: 'wzhint' }, hint), ...DRAW[step]()),
     m, el('div', { className: 'wzfoot' }, back, el('span', { className: 'wzcount' }, `Step ${step + 1} of ${STEPS.length}`), next));
+  const now = at >= 0 ? controls(box)[at] : null;
+  if (now && now.tagName === had && !now.classList.contains('danger')) now.focus({ preventScroll: true });
+  box.scrollTop = top;
 }
 
 export function mountWizard() {
@@ -364,7 +419,7 @@ export function mountWizard() {
   if (!open) return;
   open.onclick = async () => {
     if (!W) W = fresh();
-    if (!templates.length) templates = (await api('GET', '/tournaments/templates').catch(() => ({ templates: [] }))).templates || [];
+    templates = (await api('GET', '/tournaments/templates').catch(() => ({ templates: [] }))).templates || [];
     if ($('adminui').hidden || $('wizard').open) return;
     draw(); $('wizard').showModal();
     $('wizard').scrollTop = 0;

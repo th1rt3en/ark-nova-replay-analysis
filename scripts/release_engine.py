@@ -3,7 +3,7 @@
     python scripts/release_engine.py --note "confirm / undo / restart turn" [--note "..."]
 
 Refuses a version that ends in -dev, one that is already in the manifest, and a working tree whose rule code or data changed since the last release with the same version number
-(bump `ENGINE_VERSION` first). Every release abandons the running live tables (docs/live_game_plan.md decision 15): batch the rule changes.
+(bump `ENGINE_VERSION` first). Running live games go on under the new rules from the position they are in (`LiveService._carry_over`); a release must be able to read the states of the one before it.
 """
 import argparse
 import datetime

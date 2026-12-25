@@ -37,6 +37,12 @@ TEXTS = {
     "14": ("Draw a random person sponsor from the deck for each worker you unlock, including your first worker at the start of the game.",
            "Keep 5 instead of 4 cards from your starting hand."),
     "T1": "Active if the <T1-BONUS> bonus is unlocked: Once during your turn, you may discard a card from your hand to increase the strength of an action by <STRENGTH:1>.",
+    "T2": ("If it is your turn, play one Animal card from your hand and:",
+           "• <T2-DISCOUNT> pay 6 less money", "• <T2-APPEAL> additionally gain half of its appeal (rounded down)", "• <T2-IGNORE> ignore one condition of your choice"),          # (a line that starts with a bullet: an item of a list)
+    "BDW1": ("Second icon of a species: Gain <MONEY:5>, <SNAPPING> or <MARKETING>.", "Losing and re-gaining the icon triggers the effect again."),
+    "BDW2": ("You may always build next to the <CRANE>, even if it doesn’t touch your other buildings.",
+             "When flipping a standard enclosure next to the <CRANE> to its occupied side, you may reposition it anywhere on the map. Rock and water requirements still apply."),
+    "BDW3": ("You may cover water and rock spaces: Pay <MONEY:1> per water or rock space you cover this way.", "Income: Gain <MONEY:1> per pair of connected water and rock spaces."),
 }
 
 

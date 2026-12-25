@@ -1,4 +1,5 @@
-// The account widget: the red ticket in the top right corner (Log in / Sign up, or the account menu), on every page that includes this module (docs/accounts_plan.md).
+// The account widget in the top right corner (Log in / Sign up, or the account menu), on every page that includes this module (docs/accounts_plan.md): the red ticket on the park's front page, a round
+// picture with a grey ring everywhere else (owner 2026-12-25).
 // It asks GET /api/auth/me and shows nothing when the accounts are not switched on (404).
 import { localDate } from '/js/localtime.js';
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -18,12 +19,20 @@ const bar = el('div', { id: 'acctbar' });
 const dlg = el('dialog', { id: 'acctdlg', className: 'acctdlg' });
 let account = null;
 let accountChangedLocally = false;
-const movebar = document.querySelector('body.viewer .movebar, body.pgx .pgbar');                  // the viewer pages (the play page, the mini games) and the Adventure Playground's band: the widget sits at the right end of the top row
+const topbar = document.querySelector('header.topbar');                         // the strip of the admin and the casting page
+const movebar = topbar || document.querySelector('body.viewer .movebar, body.pgx .pgbar');        // the viewer pages (the play page, the mini games), the Adventure Playground's band and those strips: the widget sits at the right end of the top row
 if (movebar) { bar.classList.add('inmovebar'); movebar.append(bar); }
-const PILL = !!document.querySelector('body.minigame');                         // the Arcade's mini games keep their pill (name, rating, Log out); every other page has the ticket (owner 2026-12-18)
+// The strip is as high as the band of the Adventure Playground, which is laid out at 1920 px and zoomed to the window (lobby.js `fitLobby`); the rest of these pages is not zoomed (owner 2026-12-22).
+if (topbar) {
+  const fit = () => { const w = document.documentElement.clientWidth, k = w >= 980 ? w / 1920 : 1; topbar.style.zoom = k === 1 ? '' : k.toFixed(4); };
+  fit();
+  new ResizeObserver(fit).observe(document.documentElement);
+}
+const PARK = document.body.classList.contains('parkmap');                       // the park's front page keeps the red ticket, which was made for it; every other page has the round picture (owner 2026-12-25)
+if (!PARK) bar.classList.add('ticketbar', 'roundbar');                              // (from the start: the empty widget is never drawn as a box while the account is asked for)
 
 // ---- the ticket (owner 2026-12-18, option B of "Account ticket menu mock"): the same red admission ticket logged in or out, no name and no text. Logged out a click opens
-// Log in / Sign up; logged in the player's picture replaces the person sign (`account.avatar_url`, once pictures can be uploaded) and a click (the star) opens the menu.
+// Log in / Sign up; logged in the player's picture (`account.avatar_url`, account-picture.js) or the letter of the name replaces the person sign and a click (the star) opens the menu.
 // The styles come with this module (`TICKET_CSS`), so every page with the widget draws it the same way.
 const TICKET_CSS = `
 @font-face { font-family: 'Tix Head'; font-weight: 800; font-display: swap; src: url(/fonts/bricolage-grotesque-800.woff2) format('woff2'); }
@@ -59,6 +68,23 @@ html body .account #acctbar.ticketbar.ticketbar { position: relative; top: auto;
 #acctbar #acctmenu .live { margin-left: auto; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #5FD07A; box-shadow: 0 0 0 3px rgba(95, 208, 122, .25); }
 @media (prefers-reduced-motion: reduce) { #acctbar.ticketbar > button.tk, #acctbar.ticketbar > button.tk svg { transition: none; } }
 `;
+// ---- the round picture of every other page (owner 2026-12-25): flat, a grey ring that gets lighter on hover and while the menu is open; the letter or the person sign in it when there is no picture.
+// The class `ticketbar` stays (the pages place the widget by it), `roundbar` comes with it.
+const RING = '#6E9AA3', DISC = '#174552', PALE = '#E4F4F6';
+const ROUND_CSS = `
+@font-face { font-family: 'Acct Letter'; font-weight: 700; font-display: swap; src: url(/fonts/nunito-sans-latin-700-normal.woff2) format('woff2'); }
+html body #acctbar.ticketbar.roundbar:not(.inmovebar) { top: 10px; right: 24px; }
+html body #acctbar.ticketbar.roundbar.inmovebar { margin-right: 10px; }          /* (as far from the edge as the question mark at the other end of the Adventure Playground's band) */
+#acctbar.ticketbar.roundbar > button.tk, #acctbar.ticketbar.roundbar > button.tk:hover, #acctbar.ticketbar.roundbar > button.tk:active { width: 60px; height: 60px; border-radius: 50%; transform: none; }
+#acctbar.ticketbar.roundbar > button.tk svg, #acctbar.ticketbar.roundbar > button.tk:hover svg, #acctbar.ticketbar.roundbar > button.tk:active svg { width: 100%; height: 100%; filter: none; }
+#acctbar.roundbar .ring { stroke: ${RING}; transition: stroke .12s; }
+#acctbar.roundbar > button.tk:hover .ring, #acctbar.roundbar > button.tk[aria-expanded="true"] .ring { stroke: #C1E3F2; }
+#acctbar.ticketbar.roundbar > button.tk:focus-visible { border-radius: 50%; }
+#acctbar.roundbar #acctmenu::before { right: 19px; }
+html body.mapeditor #acctbar.ticketbar.roundbar { top: 5px; }          /* (the Drawing Board's strip is lower) */
+html body.mapeditor #acctbar.ticketbar.roundbar > button.tk { width: 48px; height: 48px; }
+html body.mapeditor #acctbar.roundbar #acctmenu::before { right: 13px; }
+`;
 const SVGNS = 'http://www.w3.org/2000/svg';
 const ICON = {
   history: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7v5l3 2"/>',
@@ -72,18 +98,49 @@ const ICON = {
 };
 const icon = (k) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const PERSON = '<g transform="translate(22 13) scale(1.35)"><circle cx="12" cy="8" r="4.6" fill="#FFF7E6" stroke="#17262B" stroke-width="1.8"/><path d="M3.5 21.5c1-5 4.5-7 8.5-7s7.5 2 8.5 7z" fill="#FFF7E6" stroke="#17262B" stroke-width="1.8" stroke-linejoin="round"/></g>';
+const PERSON = '<g transform="translate(20.2 8.5) scale(1.65)"><circle cx="12" cy="8" r="4.6" fill="#FFF7E6" stroke="#17262B" stroke-width="1.8"/><path d="M3.5 21.5c1-5 4.5-7 8.5-7s7.5 2 8.5 7z" fill="#FFF7E6" stroke="#17262B" stroke-width="1.8" stroke-linejoin="round"/></g>';
 const picture = (url, cx, cy, r, id) => `<clipPath id="${id}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath><image href="${esc(url)}" x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#17262B" stroke-width="2"/>`;
+// a player without a picture: the first letter of the name in a circle; `letterColor` = the player's colour in the Picture box and the lists of tables, on the ticket and in its menu it is a pale
+// tint of the ticket (owner 2026-12-22)
+const LETTER_COLORS = ['#F4B63F', '#6FD3A8', '#9EC9F2', '#F0A6CF', '#F2B59E', '#C5ADF2', '#B5E37A'];
+export const nameLetter = (name) => (Array.from(String(name || '?'))[0] || '?').toUpperCase();
+export const letterColor = (name) => LETTER_COLORS[[...String(name)].reduce((a, c) => a + c.charCodeAt(0), 0) % LETTER_COLORS.length];
+const letter = (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#FFD9CB" stroke="#17262B" stroke-width="2"/><text x="${cx}" y="${cy + r * 0.38}" text-anchor="middle" font-family="'Tix Head', system-ui, sans-serif" font-weight="800" font-size="${r * 1.12}" fill="#17262B">${esc(nameLetter(account.username))}</text>`;
+// A letter in the middle of its circle in all directions: by the ink of the glyph, not by its advance width and the line (an L or a J would sit off the middle). Measured with the font that is
+// there: `centreLetters` moves the letters again when the font has arrived.
+const LETTER_FONT = "'Acct Letter', system-ui, sans-serif";
+const ruler = PARK ? null : document.createElement('canvas').getContext('2d');
+function inkAt(ch, cx, cy, size) {
+  ruler.font = `700 200px ${LETTER_FONT}`; ruler.textAlign = 'left';
+  const t = ruler.measureText(ch), v = ch === 'Q' ? ruler.measureText('O') : t, k = size / 200;          // (a Q by its round body: with its tail it looks too high)
+  return [cx - (t.actualBoundingBoxRight - t.actualBoundingBoxLeft) / 2 * k, cy + (v.actualBoundingBoxAscent - v.actualBoundingBoxDescent) / 2 * k];
+}
+const centreLetters = () => { for (const t of bar.querySelectorAll('text[data-at]')) { const [x, y] = inkAt(t.textContent, ...t.dataset.at.split(' ').map(Number)); t.setAttribute('x', x.toFixed(2)); t.setAttribute('y', y.toFixed(2)); } };
+// the round picture, `size` px wide: the player's picture, the first letter of the name or (logged out) the person sign on a dark disc, and the ring
+function roundSvg(size, ring, id) {
+  const c = size / 2, r = c - ring / 2;
+  const disc = `<circle cx="${c}" cy="${c}" r="${r}" fill="${DISC}"/>`;
+  let face;
+  if (!account) face = `<g transform="translate(${c} ${c}) scale(${size * 0.0245}) translate(-12 -12.45)" fill="${PALE}"><circle cx="12" cy="8" r="4.6"/><path d="M3.5 21.5c1-5 4.5-7 8.5-7s7.5 2 8.5 7z"/></g>`;
+  else if (account.avatar_url) face = `<clipPath id="${id}"><circle cx="${c}" cy="${c}" r="${r}"/></clipPath><image href="${esc(account.avatar_url)}" x="${c - r}" y="${c - r}" width="${2 * r}" height="${2 * r}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/>`;
+  else {
+    const ch = nameLetter(account.username), fs = size * 0.48, [x, y] = inkAt(ch, c, c, fs);
+    face = `<text data-at="${c} ${c} ${fs}" x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-family="${LETTER_FONT}" font-weight="700" font-size="${fs}" text-rendering="geometricPrecision" fill="${PALE}">${esc(ch)}</text>`;
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">${disc}${face}<circle class="ring" cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${RING}" stroke-width="${ring}"/></svg>`;
+}
+const faceSvg = (open) => (PARK ? ticketSvg(open) : roundSvg(60, 2.5, 'tkpic'));
 function ticketSvg(open) {
-  const face = account && account.avatar_url ? picture(account.avatar_url, 38, 29, 17, 'tkpic') : PERSON;
+  const face = !account ? PERSON : account.avatar_url ? picture(account.avatar_url, 40, 29, 22, 'tkpic') : letter(40, 29, 22);          // (logged in without a picture: the letter, so it never looks like logged out)
   const star = 'M92 24.5l1.3 2.7 3 .4-2.2 2.1.5 3-2.6-1.4-2.7 1.4.5-3-2.1-2.1 3-.4z';
   return `<svg width="108" height="58" viewBox="0 0 108 58" aria-hidden="true"><path d="M9 2H70A8 8 0 0 0 86 2H99A7 7 0 0 1 106 9V49A7 7 0 0 1 99 56H86A8 8 0 0 0 70 56H9A7 7 0 0 1 2 49V9A7 7 0 0 1 9 2Z" fill="#D2553A" stroke="#17262B" stroke-width="3" stroke-linejoin="round"/>`
-    + `<path d="M78 14V44" stroke="#8E2E19" stroke-width="2.2" stroke-dasharray="3 3.4"/><path d="M12 10H64" stroke="#fff" stroke-width="2" opacity=".35" stroke-linecap="round"/>${face}`
+    + `<path d="M78 14V44" stroke="#8E2E19" stroke-width="2.2" stroke-dasharray="3 3.4"/>${face}`
     + `<path d="${star}" fill="${open ? '#E9A81B' : '#FFF7E6'}" stroke="#17262B" stroke-width="1.2" stroke-linejoin="round"${open ? ' transform="translate(92 28.8) scale(1.35) translate(-92 -28.8)"' : ''}/></svg>`;
 }
 function headPicture() {
+  if (!PARK) return roundSvg(40, 2, 'hdpic');
   if (account.avatar_url) return `<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">${picture(account.avatar_url, 20, 20, 18, 'hdpic')}</svg>`;
-  return `<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#D2553A" stroke="#0E181B" stroke-width="2"/><g transform="translate(8 8)" fill="none" stroke="#FFF7E6" stroke-width="2.2" stroke-linecap="round">${ICON.person}</g></svg>`;
+  return `<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">${letter(20, 20, 18)}</svg>`;
 }
 
 let menu = null, games = null, gamesAt = 0, invites = [];
@@ -92,7 +149,7 @@ function closeMenu(focusTicket) {
   if (!menu) return;
   menu.remove(); menu = null;
   const tk = bar.querySelector('button.tk');
-  if (tk) { tk.setAttribute('aria-expanded', 'false'); tk.innerHTML = ticketSvg(false); if (focusTicket) tk.focus(); }
+  if (tk) { tk.setAttribute('aria-expanded', 'false'); tk.innerHTML = faceSvg(false); if (focusTicket) tk.focus(); }
 }
 async function loadGames() {
   if (games && Date.now() - gamesAt < 15000) return;
@@ -102,7 +159,7 @@ async function loadGames() {
 function drawMenu() {
   if (!menu || !account) return;
   const roles = account.roles || [];
-  const live = (games || []).filter((g) => g.status === 'live' && g.play_url).slice(0, 3);
+  const live = (games || []).filter((g) => g.status === 'live' && g.play_url).slice(0, 8);          // (several turn-based games can go on at the same time)
   const row = (k, text, opts = {}) => {
     const tag = opts.href ? 'a' : 'button';
     return `<${tag} class="it${opts.cls ? ' ' + opts.cls : ''}" role="menuitem" ${opts.href ? `href="${esc(opts.href)}"` : 'type="button"'}${opts.act ? ` data-act="${opts.act}"` : ''}>${icon(k)}<span>${esc(text)}${opts.sub ? `<span class="sub">${esc(opts.sub)}</span>` : ''}</span>${opts.tail || ''}</${tag}>`;
@@ -125,7 +182,7 @@ async function openMenu() {
   menu = el('div', { id: 'acctmenu', role: 'menu', ariaLabel: 'Account' });
   bar.append(menu);
   const tk = bar.querySelector('button.tk');
-  tk.setAttribute('aria-expanded', 'true'); tk.innerHTML = ticketSvg(true);
+  tk.setAttribute('aria-expanded', 'true'); tk.innerHTML = faceSvg(true);
   drawMenu();
   const first = menu.querySelector('.it'); if (first) first.focus();
   await loadGames();
@@ -159,22 +216,9 @@ document.addEventListener('pointerdown', (e) => { if (menu && !bar.contains(e.ta
 function renderBar() {
   closeMenu();
   bar.replaceChildren();
-  if (PILL) {                                                                    // (the mini games: name, rating and Log out in the move bar, parkposter.css)
-    if (account) {
-      bar.append(el('span', { className: 'acctname' }, account.username), el('span', { className: 'muted small acctrating' }, ` rating ${account.rating}`));
-      const out = el('button', { type: 'button', className: 'linkbtn' }, 'Log out');
-      out.onclick = logOut;
-      bar.append(out);
-    } else {
-      const b = el('button', { type: 'button' }, 'Log in / Sign up');
-      b.onclick = () => open('login');
-      bar.append(b);
-    }
-    return;
-  }
   bar.classList.add('ticketbar');
   const tk = el('button', { type: 'button', className: 'tk' });
-  tk.innerHTML = ticketSvg(false);
+  tk.innerHTML = faceSvg(false);
   if (account) {
     tk.setAttribute('aria-label', 'Account menu'); tk.setAttribute('aria-haspopup', 'menu'); tk.setAttribute('aria-expanded', 'false');
     tk.onclick = () => (menu ? closeMenu() : openMenu());
@@ -184,7 +228,8 @@ function renderBar() {
   }
   bar.append(tk);
 }
-if (!PILL) document.head.append(el('style', { id: 'acctticketcss' }, TICKET_CSS));
+document.head.append(el('style', { id: 'acctticketcss' }, PARK ? TICKET_CSS : TICKET_CSS + ROUND_CSS));
+if (!PARK && document.fonts) document.fonts.load("700 28px 'Acct Letter'").then(centreLetters, () => {});
 
 // the two pictures of the eye button of a password field: the password is hidden (click to show it) / shown (click to hide it)
 const EYE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -316,17 +361,20 @@ async function showSignup() {
 
 // The BGA player id of a new player (optional, owner 2026-12-18: asked by id, no longer matched by the username): typed or pasted as the profile address,
 // looked up (POST /api/auth/bga) to show whose id it is, and confirmed with "This is me". Shared with the Google welcome page (account-pages.js).
-export function bgaField() {
-  const f = field('BGA player id (optional)', { autocomplete: 'off', maxLength: 200, placeholder: 'e.g. 89107474, or the link to your BGA profile' });
+// `brief` (account-welcome.html, one form): only the field with one line under it, and a found player on two lines.
+export function bgaField({ brief = false } = {}) {
+  const f = field('BGA player id (optional)', { autocomplete: 'off', maxLength: 200, placeholder: brief ? 'e.g. 89107474, or the link to your profile' : 'e.g. 89107474, or the link to your BGA profile' });
   const found = el('div', { className: 'acctbga', hidden: true });
   const st = { pick: null, value: '', player: null, me: null };
-  const box = el('div', { className: 'acctchoice' },
+  const hint = brief ? el('p', { className: 'hint' }, 'The number at the end of your profile address on boardgamearena.com. Without it you start at 100.') : null;
+  const box = brief ? el('div', { className: 'acctchoice', style: 'display:contents' }, f.row, hint, found) : el('div', { className: 'acctchoice' },
     el('p', {}, 'Enter your BGA player id to take over your starting Elo: your current BGA Elo or your peak Elo minus 100, whichever is higher. Without an id you start at the default rating of 100.'),
     f.row, el('p', { className: 'muted small' }, 'To find it, open your profile on boardgamearena.com: the id is the number at the end of the address (boardgamearena.com/player?id=89107474). You can paste the whole address.'), found);
   async function lookUp() {
     const v = f.input.value.trim();
     if (v === st.value) return;
     st.value = v; st.player = null; st.pick = null; st.error = '';
+    if (hint) hint.hidden = !!v;
     if (!v) { found.hidden = true; return; }
     found.hidden = false; found.replaceChildren(el('p', { className: 'muted small' }, 'Looking it up...'));
     try {
@@ -339,8 +387,8 @@ export function bgaField() {
       if (!pl.available) { st.error = 'An account already uses that BGA player id.'; found.replaceChildren(el('p', { className: 'acctwarn' }, `BGA player ${pl.name} (${facts}) already has an account here.`)); return; }
       st.me = el('input', { type: 'checkbox' });
       st.me.onchange = () => { st.pick = st.me.checked ? pl.bga_player_id : null; };
-      found.replaceChildren(el('label', { className: 'acctopt' }, st.me, el('span', {}, 'This is me: ', el('b', {}, pl.name), ` · ${facts}`)),
-        el('p', { className: 'acctwarn' }, 'This BGA player id sets your starting Elo, once: it cannot be changed afterwards. Give only your own.'));
+      found.replaceChildren(el('label', { className: 'acctopt' }, st.me, brief ? el('span', {}, 'This is me: ', el('b', {}, pl.name), el('small', {}, facts)) : el('span', {}, 'This is me: ', el('b', {}, pl.name), ` · ${facts}`)),
+        el('p', { className: brief ? 'acctonce' : 'acctwarn' }, brief ? 'This can be set once and not changed later. Give only your own.' : 'This BGA player id sets your starting Elo, once: it cannot be changed afterwards. Give only your own.'));
     } catch (e) {
       if (st.value !== v) return;
       st.error = e.message; found.replaceChildren(el('p', { className: 'acctwarn' }, e.message));

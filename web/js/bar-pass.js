@@ -39,7 +39,7 @@ export function passSteps(from, to) {
     if (S.step !== run.at) { stopPass(); return; }                         // (the viewer went elsewhere)
     if (run.k >= lines.length) { const end = run.at !== to; stopPass(); if (end) goFree(to, 0, true); for (const f of enders) f(); return; }
     const [l, s, i] = lines[run.k++];
-    if (i !== S.step) { run.at = i; goFree(i, 0, true); }                   // (a move's sub-steps: the board walks with its lines, fork.js `expandSubSteps`)
+    if (i !== S.step) { goFree(i, 0, true); run.at = S.step; }                   // (a move's sub-steps: the board walks with its lines, fork.js `expandSubSteps`; a line inside a merged run leads to the end of the run, playback.js `go`: that is where the bar is, not "the viewer went elsewhere")
     box.replaceChildren(labelNode(shortDraw(l), s));
     document.body.classList.add('barpass');
     const t0 = performance.now(), hold = BASE_MS / Math.max(.1, Number(S.animationSpeed) || 1);

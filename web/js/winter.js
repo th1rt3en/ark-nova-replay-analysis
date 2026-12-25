@@ -8,7 +8,7 @@ import { HANDSHAKE } from './handshake.js';
 // Enclosures and buildings: web/enclosures/winter/ (scripts/build_enclosure_sprites.py --theme winter) holds a winter twin of every sprite with the
 // regular one's anchor, size and cells. `encWinter` maps a regular image name to its twin (only twins whose geometry matches; anything else stays regular).
 const ENC_V = '?v=art20261112';
-const WINTER_V = '?v=winter20261218d';          // (its own cache tag: bump it when a winter sprite changes; ENC_V stays the regular one's)
+const WINTER_V = '?v=winter20261224d';          // (its own cache tag: bump it when a winter sprite changes; ENC_V stays the regular one's)
 let encWinter = null, encLoading = null;
 export function setWinterEnclosures(winterJson) {                  // (main.js, when the page opens with the theme on: the winter sprites.json fetched with the regular one)
   const m = {}, w = (winterJson && winterJson.sprites) || {};
@@ -50,8 +50,8 @@ function swapAssocBoards() {
 document.addEventListener('wintertheme', swapAssocBoards);
 
 // The zoo maps (board.js `zooBoard`): BGA's winter picture where BGA has one and the owner wanted it (web/maps/winter/, scripts/build_winter_maps.py, changelog 188):
-// 1a, 2a, 3a, 4 (= 4a, the same board), 5a, 6 (= 6a), 7a, 8a, T1, and our own 11, 12, 14. Any other map (1-3, 5, 7-10, 13, BDW, custom) keeps its regular picture. With the theme off: the regular address.
-const WINTER_MAPS = { '1a': '1a', '2a': '2a', '3a': '3a', 4: '4', '4a': '4', '5a': '5a', 6: '6', '7a': '7a', '8a': '8a', T1: 'T1', 11: '11', 12: '12', 13: '13', 14: '14' };          // (11, 12, 14: assembled by us from BGA's winter hexes; 13: drawn by us, scripts/build_winter_map13.py)
+// 0, A, 1a, 2a, 3a, 4 (= 4a, the same board), 5a, 6 (= 6a), 7a, 8a, T1, and our own 1, 2, 3, 5, 7, 8, 9-14, T2, BDW1-4. Only custom maps keep their regular picture. With the theme off: the regular address.
+const WINTER_MAPS = { 0: '0', A: 'A', 1: '1', 2: '2', 3: '3', 5: '5', 7: '7', 8: '8', '1a': '1a', '2a': '2a', '3a': '3a', 4: '4', '4a': '4', '5a': '5a', 6: '6', '7a': '7a', '8a': '8a', T1: 'T1', 11: '11', 12: '12', 13: '13', 14: '14', 9: '9', 10: '10', T2: 'T2', BDW1: 'BDW1', BDW2: 'BDW2', BDW3: 'BDW3', BDW4: 'BDW4' };          // (1, 2, 3, 5, 7, 8, 9-14, T2, BDW1-4: put together by us from BGA's winter art, scripts/build_winter_maps.py)
 export const mapImageUrl = (url) => {
   const m = /^\/maps\/map-([^./]+)\.jpg$/.exec(url || '');
   return S.winterTheme && m && WINTER_MAPS[m[1]] ? '/maps/winter/map-' + WINTER_MAPS[m[1]] + '.jpg' + WINTER_V : url;
@@ -145,4 +145,4 @@ const ICE_CARD = /\/(cards|cards_large)\/([APSF]\d+(?:_(?:ns|sw|MW))?)\.webp(?=$
 export const winterCardUrl = (url) => (S.winterTheme && url ? url.replace(ICE_CARD, (m, dir, key) => '/' + dir + '/ice/' + key + '.webp' + WINTER_CARD_V) : url);
 // The project strips (the project areas): web/project_strips/ice/ holds the turquoise copies.
 export const winterStripUrl = (url) => (S.winterTheme && url ? url.replace(/\/project_strips\/(P\d+(?:_MW)?\.webp)/, (m, f) => '/project_strips/ice/' + f + WINTER_CARD_V) : url);
-const WINTER_CARD_V = '?v=ice20261219a';
+const WINTER_CARD_V = '?v=ice20261225a';

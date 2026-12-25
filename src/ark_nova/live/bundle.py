@@ -18,7 +18,7 @@ PACKAGES = ("data", "engine", "live", "parser", "replay", "storage")
 MODULES = ("__init__.py", "names.py")
 ONLY = {"storage": {"__init__.py", "index.py", "cache.py"}}                  # (replay/view.py reads TableRecord; the rest of storage (GCS, BigQuery, uploads) is the server's)
 LEAVE_OUT = {"live/service.py", "live/keeper.py", "live/registry.py", "live/archive.py", "live/lobbies.py", "live/chat.py",
-             "live/presence.py", "live/fake.py"}                              # the server's side of live play: never imported by predict
+             "live/presence.py", "live/fake.py", "live/offered.py"}                              # the server's side of live play: never imported by predict
 
 
 def files() -> list[tuple[str, Path]]:

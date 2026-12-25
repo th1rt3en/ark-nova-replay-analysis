@@ -125,9 +125,9 @@ const OPS: Record<string, Op> = {
     "acct.delete": async (db, a) => {
         const id = str(a.id);
         await db.batch([
-            db.prepare("UPDATE accounts SET username = 'Deleted player', username_lower = ?, password_hash = '', recovery_hash = '', deleted_at = ?, email = '', email_lower = '', email_confirmed_at = '' WHERE id = ?")
+            db.prepare("UPDATE accounts SET username = 'Deleted player', username_lower = ?, password_hash = '', recovery_hash = '', deleted_at = ?, email = '', email_lower = '', email_confirmed_at = '', avatar = '' WHERE id = ?")
                 .bind("deleted:" + id, str(a.at), id),
-            ...["sessions", "auth_identities", "email_tokens"].map((t) => db.prepare(`DELETE FROM ${t} WHERE account_id = ?`).bind(id)),
+            ...["sessions", "auth_identities", "email_tokens", "account_avatars"].map((t) => db.prepare(`DELETE FROM ${t} WHERE account_id = ?`).bind(id)),
         ]);
         return null;
     },
@@ -151,7 +151,7 @@ const OPS: Record<string, Op> = {
         const [count, rows] = await db.batch([
             db.prepare("SELECT COUNT(*) AS total " + where).bind(q, role),
             db.prepare(`SELECT a.id AS account_id, a.username, a.rating, a.created_at, a.last_login_at,
-    a.email_confirmed_at != '' AS confirmed,
+    a.email_confirmed_at != '' AS confirmed, a.avatar, COALESCE((SELECT v.blocked FROM account_avatars v WHERE v.account_id = a.id), 0) AS avatar_blocked,
     (SELECT group_concat(r.role) FROM account_roles r WHERE r.account_id = a.id AND r.revoked_at = '') AS roles ${where}
                 ORDER BY (${column} = ''), ${column} ${direction}, a.username_lower, a.id LIMIT ?3 OFFSET ?4`)
                 .bind(q, role, num(a.size), num(a.page) * num(a.size)),
@@ -229,6 +229,41 @@ const OPS: Record<string, Op> = {
         return out.meta.changes > 0 ? first(db, "SELECT * FROM custom_maps WHERE id = ?", str(a.id)) : null;
     },
     "cmap.delete": async (db, a) => (await db.prepare("DELETE FROM custom_maps WHERE id = ? AND account_id = ?").bind(str(a.id), str(a.account_id)).run()).meta.changes > 0,
+
+    // ---- profile pictures (migrations/0010_avatars.sql): the same statements as SqliteStore in src/ark_nova/accounts/store.py
+    "avatar.reserve": async (db, a) => {
+        const id = str(a.account_id);
+        const out = await db.prepare(`INSERT INTO account_avatars (account_id, changes_day, changes) VALUES (?1, ?2, 1) ON CONFLICT (account_id) DO UPDATE SET
+            changes = CASE WHEN changes_day = excluded.changes_day THEN changes + 1 ELSE 1 END, changes_day = excluded.changes_day
+            WHERE blocked = 0 AND (changes_day != excluded.changes_day OR changes < ?3)`).bind(id, str(a.day), num(a.limit)).run();
+        if (out.meta.changes > 0) return "ok";
+        return (await first(db, "SELECT blocked FROM account_avatars WHERE account_id = ?", id) as { blocked: number } | null)?.blocked ? "blocked" : "limit";
+    },
+    "avatar.save": async (db, a) => {
+        const id = str(a.account_id);
+        const out = await db.batch([
+            db.prepare("UPDATE account_avatars SET data = ?, updated_at = ? WHERE account_id = ? AND blocked = 0 AND EXISTS (SELECT 1 FROM accounts WHERE id = account_id AND deleted_at = '')").bind(str(a.data), str(a.at), id),
+            db.prepare("UPDATE accounts SET avatar = ? WHERE id = ? AND changes() > 0").bind(str(a.avatar), id),
+        ]);
+        return out[1].meta.changes > 0;
+    },
+    "avatar.remove": async (db, a) => {
+        const id = str(a.account_id);
+        await db.batch([db.prepare("UPDATE accounts SET avatar = ? WHERE id = ? AND deleted_at = ''").bind(str(a.avatar ?? ""), id), db.prepare("UPDATE account_avatars SET data = '' WHERE account_id = ?").bind(id)]);
+        return null;
+    },
+    "avatar.block": async (db, a) => { await db.prepare("INSERT INTO account_avatars (account_id, blocked) VALUES (?, ?) ON CONFLICT (account_id) DO UPDATE SET blocked = excluded.blocked").bind(str(a.account_id), num(a.blocked)).run(); return null; },
+    "avatar.get": (db, a) => first(db, "SELECT a.avatar, v.data FROM accounts a JOIN account_avatars v ON v.account_id = a.id WHERE a.id = ?", str(a.account_id)),
+    "avatar.named": async (db, a) => {
+        const names = strs(a.names), parts: string[][] = [];
+        if (!names.length) return [];
+        for (let i = 0; i < names.length; i += 90) parts.push(names.slice(i, i + 90));
+        const res = await db.batch(parts.map((p) => db.prepare(`SELECT username_lower, id, avatar FROM accounts WHERE avatar != '' AND username_lower IN (${p.map(() => "?").join(", ")})`).bind(...p)));
+        return res.flatMap((r) => r.results);
+    },
+    // one use of a counter with a limit (the checks of the pictures per month): false, and nothing counted, when the limit is reached
+    "counter.take": async (db, a) => num(a.limit) >= 1 && (await db.prepare("INSERT INTO counters (name, value) VALUES (?, 1) ON CONFLICT (name) DO UPDATE SET value = value + 1 WHERE value < ?").bind(str(a.name), num(a.limit)).run()).meta.changes > 0,
+
     // ---- roles (migrations/0006_roles.sql): a revoked role keeps its row (revoked_at set); the last admin cannot be revoked, checked in the statement that revokes
     "role.of": async (db, a) => (await db.prepare("SELECT role FROM account_roles WHERE account_id = ? AND revoked_at = '' ORDER BY role").bind(str(a.account_id)).all<{ role: string }>()).results.map((r) => r.role),
     "role.holders": async (db) => (await db.prepare("SELECT account_id, role, granted_by, granted_at FROM account_roles WHERE revoked_at = '' ORDER BY role, granted_at, account_id").all()).results,

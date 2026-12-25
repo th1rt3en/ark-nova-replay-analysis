@@ -171,7 +171,7 @@ def clear_at_break(state) -> None:
 
 # ---- a game played in the page: Venom has to be paid in full (owner 2026-12-22, C2 of the audit) ----------------------
 
-SEARCH = 400              # positions looked at before the search for a way to pay gives up (then the move counts as one without a way)
+SEARCH = 60               # moves tried before the search for a way to pay gives up (then the move counts as one without a way); was 400: up to 5 s for one check, the answers were the same in 1,957 positions
 PLACES = 12               # building places looked at per position (those that cover a bonus first)
 PICKS = 4                 # ways to discard looked at per position; also the answers of the other player
 
@@ -255,6 +255,7 @@ def can_settle(state, seat: int, known: set, seen: set | None = None, depth: int
         return True
     from ark_nova.engine.game import IllegalAction, apply
     seen = set() if seen is None else seen
+    state.checkpoint = None                                       # (`state` is the search's own copy; Undo is no way to pay, and copying the checkpoint with every move took most of the time)
     _hide(state, seat, known)
     order = itertools.count()
     heap, looked = [(-state.players[seat].money, next(order), state)], 0

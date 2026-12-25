@@ -139,43 +139,46 @@
       <section id="tour-content" class="panel">
         <header class="panel-head"><h2 id="tour-heading"></h2><a id="tpublic">Public page ↗</a></header>
         <div class="tour-block" data-section="Overview" hidden>
-<dl id="stats" class="tour-info"></dl><h3>Behind schedule</h3>  <p class="muted small">Series past their deadline, a map step waiting more than a day, no time agreed after 3 days, or a series an override reached after it had started. Nothing happens by itself: extend, step in or set the result.</p>
+<dl id="stats" class="tour-info"></dl><div class="row" id="touracts"></div><h3>Behind schedule</h3>  <p class="muted small">Series past their deadline, a map step waiting more than a day, no time agreed after 3 days, or a series an override reached after it had started. Nothing happens by itself: extend, step in or set the result.</p>
   <div id="toverdue"></div>
         </div>
         <div class="tour-block" data-section="Stages" hidden>
   <form id="newstage" class="row">
-    <input id="sname" placeholder="Stage name, e.g. Final Four" maxlength="80" required>
-    <select id="stype" title="A manual stage gets its series by hand; the others are drawn from the confirmed entrants"><option value="manual">Manual</option><option value="league">League</option>
+    <label>Stage name<input id="sname" placeholder="Final Four" maxlength="80" required></label>
+    <label>Kind<select id="stype"><option value="manual">Manual (series by hand)</option><option value="league">League</option>
       <option value="round_robin">Round robin (groups)</option><option value="single_elim">Single elimination</option><option value="double_elim">Double elimination</option>
-      <option value="playoff">Playoff (top N of a table)</option><option value="determination">Determination match (two places)</option><option value="tiebreak">Tiebreak matches</option></select>
-    <input id="srounds" type="number" min="0" max="64" value="1" title="Number of rounds (manual stage; a drawn stage makes its own)" aria-label="Number of rounds">
-    <input id="sformat" placeholder="Format, e.g. Bo3" size="8" maxlength="8" title="The series format of a drawn stage">
-    <input id="sopp" type="number" min="1" max="64" placeholder="Opponents (4)" title="League: opponents per entrant" style="width:8em">
-    <input id="sgroups" type="number" min="1" max="64" placeholder="Groups" title="Round robin: number of groups" style="width:6em">
-    <label title="Round robin: everyone plays everyone twice"><input type="checkbox" id="slegs"> Two legs</label>
-    <label title="Single elimination: a match for third place"><input type="checkbox" id="sthird"> Third place</label>
-    <input id="sgf" placeholder="Grand Final, e.g. Bo7" size="10" maxlength="8" title="Double elimination: the Grand Final format">
-    <label title="Double elimination: the upper bracket's winner starts the Grand Final 1-0"><input type="checkbox" id="sgfhead"> 1-0 head start</label>
-    <select id="sfrom" title="Playoff, determination, tiebreak: the round robin or league it is made from"></select>
-    <input id="stop" type="number" min="1" max="1024" placeholder="Top (4)" title="Playoff: the top N of every table go on" style="width:6em">
-    <input id="sranks" placeholder="Places, e.g. 2,3" size="10" maxlength="12" title="Determination: the two places that meet (the better one first); a head start goes to it">
-    <input id="ssources" placeholder="Players from, e.g. TG2:1 TG3:winners" size="24" maxlength="200" title="Any drawn stage: take its players from stages before (a table's places, or a determination stage's winners), in seed order; empty = the confirmed entrants">
-    <select id="spoints" title="Round robin / league: the points"><option value="auto">Points: by the format</option><option value="series">Points: 1 per series won</option><option value="games">Points: 1 per game won</option></select>
-    <input id="stb" placeholder="Tiebreakers: series_wins game_diff h2h sb_series" size="40" maxlength="200" title="Round robin / league, in order: series_wins, game_diff, game_wins, h2h, sb_series, sb_game, buchholz, tiebreak_match, coin">
-    <label title="Every series of the stage uses the map procedure set in the series form below"><input type="checkbox" id="smaps"> Maps as in the series row</label>
-    <input id="spreviewn" type="number" min="2" max="1024" placeholder="Players" title="Preview: the number of players (empty = the entrants)" style="width:6em">
-    <button type="button" id="spreview" title="What the stages so far and this one would make: rounds, series, byes, games (nothing is created)">Preview</button>
-    <button type="submit" class="go">Add stage</button>
+      <option value="playoff">Playoff (top of a table)</option><option value="determination">Determination match</option><option value="tiebreak">Tiebreak matches</option></select></label>
+    <label data-for="manual">Rounds<input id="srounds" type="number" min="0" max="64" value="1"></label>
+    <label data-for="playoff determination tiebreak">Players from<select id="sfrom"></select></label>
+    <label data-for="league round_robin single_elim double_elim playoff determination tiebreak">Series<select id="sformat"><option>Bo1</option><option>Bo2</option><option>Bo3</option><option>Bo5</option><option>Bo7</option></select></label>
+    <label data-for="league">Opponents each<input id="sopp" type="number" min="1" max="64" placeholder="4"></label>
+    <label data-for="round_robin">Groups<input id="sgroups" type="number" min="1" max="64" placeholder="1"></label>
+    <label data-for="playoff">Top of every table<input id="stop" type="number" min="1" max="1024" placeholder="4"></label>
+    <label data-for="determination">Places that meet<input id="sranks" placeholder="2,3" maxlength="12"></label>
+    <label data-for="double_elim">Grand Final<select id="sgf"><option value="">Same as the series</option><option>Bo1</option><option>Bo3</option><option>Bo5</option><option>Bo7</option></select></label>
+    <label data-for="league round_robin">Points<select id="spoints"><option value="auto">By the format</option><option value="series">1 per series won</option><option value="games">1 per game won</option></select></label>
+    <label data-for="league round_robin" class="wide">Tiebreakers, in order<input id="stb" placeholder="series_wins game_diff h2h sb_series" maxlength="200"></label>
+    <label data-for="league round_robin single_elim double_elim" class="wide">Players from earlier stages (empty: all entrants)<input id="ssources" placeholder="TG2:1 TG3:winners" maxlength="200"></label>
+    <label data-for="round_robin" class="check"><input type="checkbox" id="slegs"> Everyone twice</label>
+    <label data-for="single_elim" class="check"><input type="checkbox" id="sthird"> Match for third place</label>
+    <label data-for="double_elim" class="check" id="sgfheadrow"><input type="checkbox" id="sgfhead"> Grand Final: 1-0 head start</label>
+    <label data-for="league round_robin single_elim double_elim playoff determination tiebreak" class="check"><input type="checkbox" id="smaps"> Maps as set under Series &amp; matches</label>
+    <div class="row formend">
+      <label data-for="league round_robin single_elim double_elim playoff determination tiebreak">Players in the preview<input id="spreviewn" type="number" min="2" max="1024" placeholder="the entrants"></label>
+      <button type="button" id="spreview">Preview</button>
+      <button type="submit" class="go">Add stage</button>
+    </div>
   </form>
   <div id="stagepreview"></div>
   <div id="tstages"></div>
         </div>
         <div class="tour-block" data-section="Entrants" hidden>
-  <p class="muted small">The players sign up themselves on the public page. Adding a player here is an exception (it ignores the sign-up dates and the cap).</p>
+  <p class="muted small">The players sign up themselves on the public page. Adding a player here is an exception (it ignores the sign-up dates and the cap). Without a player ID the name is a placeholder: it can be seeded and drawn, and plays once you add the ID.</p>
   <form id="newentrant" class="row">
-    <input id="ename" placeholder="Player (username)" maxlength="40" required>
+    <input id="ename" placeholder="Player name" aria-label="Player name" maxlength="40" autocomplete="off" required>
+    <input id="epid" placeholder="Player ID (optional)" aria-label="Player ID" maxlength="12" autocomplete="off">
     <input id="eseed" type="number" step="any" placeholder="Seed (optional)" aria-label="Seed">
-    <button type="submit" class="go">Add a player by hand</button>
+    <button type="submit" class="go">Add player</button>
   </form>
   <form id="seedform" class="row" title="Seeds are computed once, when you press the button, and stored with how they were made; edit one by hand afterwards in the table">
     <select id="seedsrc"></select>
@@ -249,7 +252,7 @@
       <p>Manage a tournament game. Admins can intervene only in games they aren’t playing in.</p>
     </header>
     <form class="game-lookup" id="gameopen">
-      <label for="gameid">Game ID<input id="gameid" type="search" maxlength="12" autocomplete="off" placeholder="e.g. E42" required></label>
+      <label for="gameid">Game ID<input id="gameid" type="search" maxlength="24" autocomplete="off" placeholder="e.g. p2612250001" required></label>
       <button class="primary">Open game</button>
       <p id="gmsg" role="status"></p>
     </form>

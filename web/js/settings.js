@@ -20,9 +20,9 @@ export const MUSIC = AMBIENCE;                                             // th
 const syncAmbience = () => setAmbience(S.music, Math.min(1, S.soundVolume * S.musicVolume * 2));          // (Volume x Ambience volume; both at 50 %, the defaults, play the file at 0.5: about 10 LU under the card and step sounds)
 export const SPEEDS = [0.5, 1, 1.5, 2, 3, 4];                                  // the autoplay speeds, the steps of the slider (1 = the default)
 export const HAND_SCALES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];            // the sizes of the cards in the hand (1 = the default size)
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(keepForLive({ speed: S.speed, animationSpeed: S.animationSpeed, animations: S.animations, timeline: S.showTimeline, egLive: S.endgameLive, discounts: S.applyDiscounts, hand: S.handScale, bpreview: S.previewBuilding, hoverEnlarge: S.hoverEnlarge, encBorders: S.encBorders, winterTheme: S.winterTheme, actionStrip: S.actionStrip, handMode: S.handMode, noSnake: S.noSnake, animalSounds: S.animalSounds, stepSound: S.stepSound, soundsV: SOUNDS_V, volume: Math.round(S.soundVolume * 100), volBack: Math.round(S.volBack * 100), snakeSounds: S.snakeSounds, animalFor: S.animalFor, shoebillKey: S.shoebillKey, animalVolume: Math.round(S.animalVolume * 100), music: S.music, musicVolume: Math.round(S.musicVolume * 100), s274: S.s274, vcSeason: S.vcSeason, zoos: S.zooLayout, boardSwitch: S.boardSwitch, played: S.playedMode, drawerFull: S.drawerFull, logPos: S.logPos, logOrder: S.logOrder, alertSound: S.alertSound }))); } catch (e) { /* no storage */ } };
-// Live play forces three settings (no timeline, no endgame live count, no placement preview): what it writes back is the stored value of those, so the replay and the fork keep the player's choice.
-const keepForLive = (o) => { if (PLAY) { const raw = read(); o.timeline = raw.timeline; o.egLive = raw.egLive; o.bpreview = raw.bpreview; } return o; };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(keepForLive({ speed: S.speed, animationSpeed: S.animationSpeed, animations: S.animations, timeline: S.showTimeline, egLive: S.endgameLive, discounts: S.applyDiscounts, hand: S.handScale, bpreview: S.previewBuilding, hoverEnlarge: S.hoverEnlarge, encBorders: S.encBorders, workerStrip: S.workerStrip, winterTheme: S.winterTheme, actionStrip: S.actionStrip, handMode: S.handMode, noSnake: S.noSnake, animalSounds: S.animalSounds, stepSound: S.stepSound, soundsV: SOUNDS_V, volume: Math.round(S.soundVolume * 100), volBack: Math.round(S.volBack * 100), snakeSounds: S.snakeSounds, animalFor: S.animalFor, shoebillKey: S.shoebillKey, animalVolume: Math.round(S.animalVolume * 100), music: S.music, musicVolume: Math.round(S.musicVolume * 100), s274: S.s274, vcSeason: S.vcSeason, zoos: S.zooLayout, boardSwitch: S.boardSwitch, played: S.playedMode, drawerFull: S.drawerFull, logPos: S.logPos, logOrder: S.logOrder, alertSound: S.alertSound }))); } catch (e) { /* no storage */ } };
+// Live play forces three settings (no timeline, no endgame live count, no placement preview): what it writes back is the stored value of those, so the replay and the fork keep the player's choice. The sandbox forces the timeline on, the same way.
+const keepForLive = (o) => { if (SANDBOX) o.timeline = read().timeline; if (PLAY) { const raw = read(); o.timeline = raw.timeline; o.egLive = raw.egLive; if (!S.cast.on) o.bpreview = raw.bpreview; } return o; };
 document.addEventListener('drawerfull', () => save());
 /* (no 'kelayout' save: see above) */                    // (the Key events graph of the results: order and open types, results.js `keSave`)                  // (the size button of the drawer, zoo.js: narrow beside the map / expanded over it)
 let mvolSlider = null;                                                     // the Ambience volume slider (set by winterAmbience)
@@ -45,7 +45,7 @@ export function toggleMute() {
 }
 export const settingsOpen = () => { const m = $('settingsModal'); return !!m && !m.hidden; };
 let tabJump = null;                                                        // set by setupSettings: switches the open pop-up to the tab with this number
-export function openSettingsTab(i) {                                       // (the Winter theme pop-up's button, winternotice.js: 1 = Board)
+export function openSettingsTab(i) {                                       // (the button of the pop-up workernotice.js: 1 = Board)
   const m = $('settingsModal');
   if (!m || !tabJump) return;
   if (m.hidden) { const g = $('settings'); if (g && g.offsetParent !== null) toggleSettings(); else m.hidden = false; }
@@ -104,15 +104,16 @@ export const settingsChip = (k) => chip(k);
 const applyTheme = () => { if (S.winterTheme) document.documentElement.dataset.theme = 'winter'; else delete document.documentElement.dataset.theme; };                              // (cast.js builds its rows of the Control tab with it)
 export function setupSettings() {
   const st = read();
-  S.previewBuilding = !PLAY && st.bpreview !== false;                     // default: on; never in a live game (nothing may be tried out on the board there)
+  S.previewBuilding = (!PLAY || S.cast.on) && st.bpreview !== false;       // default: on; never for a player or a spectator of a live game (nothing may be tried out on the board there), a caster has it (event `castmode`)
   S.hoverEnlarge = st.hoverEnlarge !== false;                             // "Show enlarged card upon hover" (owner 2026-12-17), default: on; a long press on a touch screen still opens it (cards.js `showPreview`)
   S.actionStrip = st.actionStrip === true && !MINIGAME;                    // default: off (the action cards pinned under each board, zoo.js `actionStrip`)
   S.encBorders = st.encBorders === true;                                  // default: off
+  S.workerStrip = st.workerStrip === true;                                // default: off ("Show workers on association board")
   S.winterTheme = st.winterTheme === true;                                // default: off (BGA's winter skin, every mode)
   applyTheme();
   S.applyDiscounts = st.discounts !== false;                              // default: on
   S.endgameLive = !PLAY && st.egLive !== false;                           // default: on; never in a live game
-  S.showTimeline = !PLAY && st.timeline === true;                          // default: off; never in a live game
+  S.showTimeline = SANDBOX || (!PLAY && st.timeline === true);              // default: off; never in a live game; always in the sandbox (owner 2026-12-24)
   S.alertSound = st.alertSound === true;                                   // "Alert sound" (live play: a sound when it is your turn), default: off
   S.logPos = st.logPos === 'below' && !MINIGAME ? 'below' : 'tab';         // default: the log is a tab of its own (sidebar.js `placeLog`)
   { const o = st.logOrder || {}, pick = (v, d) => (v === 'oldest' || v === 'newest' ? v : d); S.logOrder = { tab: pick(o.tab, 'oldest'), below: pick(o.below, 'newest') }; }      // default: oldest first as a tab, newest first below the boxes
@@ -218,6 +219,10 @@ export function setupSettings() {
   const sw = el('input'); sw.type = 'checkbox'; sw.className = 'setswitch'; sw.checked = S.showTimeline;
   sw.onchange = () => { S.showTimeline = sw.checked; save(); applyTimeline(); };
   tlRow.append(el('span', 'setlabel', 'Timeline in the control panel'), sw);
+  if (SANDBOX) {                                                           // (locked: a padlock, the switch on and greyed out, sandbox-board.css)
+    sw.disabled = true; tlRow.classList.add('setlock');
+    sw.insertAdjacentHTML('beforebegin', '<svg class="setpad" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>');
+  }
   const egRow = el('label', 'setrow');                                    // the live count of the endgame points of the sponsors (and, for a player whose cards are shown, of the endgame cards)
   const egsw = el('input'); egsw.type = 'checkbox'; egsw.className = 'setswitch'; egsw.checked = S.endgameLive;
   egsw.onchange = () => { S.endgameLive = egsw.checked; save(); document.dispatchEvent(new Event('eglive')); };
@@ -241,11 +246,22 @@ export function setupSettings() {
   pvLabel.append(helpMark('Map placement preview', pvNote));
   pvRow.append(pvLabel, pvsw);
   const lock = (row, sw) => { sw.checked = false; sw.disabled = true; row.classList.add('off'); row.inert = true; row.setAttribute('aria-disabled', 'true'); };          // a setting that live play does not allow: off, greyed out, cannot be reached
-  if (PLAY) { lock(egRow, egsw); lock(pvRow, pvsw); }
+  if (PLAY) lock(egRow, egsw);
+  if (PLAY && !S.cast.on) {
+    lock(pvRow, pvsw);
+    document.addEventListener('castmode', () => {                          // (the caster view opened, cast.js: the building preview as in a replay, owner 2026-12-22)
+      S.previewBuilding = pvsw.checked = read().bpreview !== false;
+      pvsw.disabled = false; pvRow.classList.remove('off'); pvRow.inert = false; pvRow.removeAttribute('aria-disabled');
+    }, { once: true });
+  }
   const ebRow = el('label', 'setrow');                                    // a border round every enclosure (board.js ENC_BORDER)
   const ebsw = el('input'); ebsw.type = 'checkbox'; ebsw.className = 'setswitch'; ebsw.checked = S.encBorders;
   ebsw.onchange = () => { S.encBorders = ebsw.checked; save(); document.dispatchEvent(new Event('encborders')); };
   ebRow.append(el('span', 'setlabel', 'Show enclosure borders'), ebsw);
+  const wsRow = el('label', 'setrow');                                    // the available workers of both players in the donation column of the association board (workerstrip.js)
+  const wssw = el('input'); wssw.type = 'checkbox'; wssw.className = 'setswitch'; wssw.checked = S.workerStrip;
+  wssw.onchange = () => { S.workerStrip = wssw.checked; save(); document.dispatchEvent(new Event('workerstrip')); };
+  wsRow.append(el('span', 'setlabel', 'Show workers on association board'), wssw);
   const wtRow = el('label', 'setrow');                                    // BGA's winter skin (applyTheme)
   const wtsw = el('input'); wtsw.type = 'checkbox'; wtsw.className = 'setswitch'; wtsw.checked = S.winterTheme;
   wtsw.onchange = () => { S.winterTheme = wtsw.checked; if (S.winterTheme) winterAmbience(); save(); applyTheme(); document.dispatchEvent(new Event('wintertheme')); document.dispatchEvent(new Event('nosnake')); };          // ('nosnake': every card picture is drawn again, for the winter card photos)
@@ -263,9 +279,9 @@ export function setupSettings() {
   dcLabel.append(helpMark('Apply discounts to animals', dcNote));
   dcRow.append(dcLabel, dcsw);
   const handRow = el('div', 'setrow setslide');                            // the size of the cards in the hand: a slider with seven steps
-  handRow.append(el('span', 'setlabel', 'Hand card size'), knobSlider(HAND_SCALES, S.handScale, 'Size of the cards in the hand', (v) => { S.handScale = v; applyHandScale(); save(); }));
+  handRow.append(el('span', 'setlabel', 'Card size in hand'), knobSlider(HAND_SCALES, S.handScale, 'Card size in hand', (v) => { S.handScale = v; applyHandScale(); save(); }));
   const modeRow = el('div', 'setrow');                                    // how the hand is shown: a fan at the screen edge, or a floating tray (dock.js)
-  const sel = el('select', 'setselect'); sel.setAttribute('aria-label', 'Cards in hand');
+  const sel = el('select', 'setselect'); sel.setAttribute('aria-label', 'Hand layout');
   for (const [v, t] of [['tray', 'Floating container'], ['fan', 'Fan at the screen edge']]) { const o = el('option', '', t); o.value = v; sel.append(o); }
   sel.value = S.handMode;
   sel.onchange = () => {
@@ -273,7 +289,7 @@ export function setupSettings() {
     if (S.handMode !== 'tray' && S.playedMode === 'tray') { S.playedMode = 'drawer'; psel.value = 'drawer'; document.dispatchEvent(new Event('playedmode')); }   // the played-cards tray lives in the hand dock: back to the default
     syncPlayedOptions(); save(); document.dispatchEvent(new Event('handmode'));
   };
-  modeRow.append(el('span', 'setlabel', 'Cards in hand'), dropdown(sel));
+  modeRow.append(el('span', 'setlabel', 'Hand layout'), dropdown(sel));
   const playedRow = el('div', 'setrow');                                  // where the played cards are shown (zoo.js)
   const psel = el('select', 'setselect'); psel.setAttribute('aria-label', 'Played cards');
   const syncPlayedOptions = () => {                                       // the tabbed and the top / bottom layouts list only "Cards next to the map"; the side-by-side layout lists the first three (the tray is greyed without the floating hand)
@@ -392,7 +408,7 @@ export function setupSettings() {
   orderRow.append(el('span', 'setlabel', 'Log order'), dropdown(osel));
   const castBox = el('div', 'setcast'); castBox.id = 'castSettings'; castBox.hidden = true;          // the casting rows of a tournament game (cast.js `drawBar`: the players' note, the caster's unlock / cursor / leave), empty elsewhere
   const tabs = el('div', 'settabs'); tabs.setAttribute('role', 'tablist');       // Control | Board | Cards | Sound: the rows are grouped on four tabs; the one last used stays open while the page is open
-  const panels = [['Control', [[animRow, 'anim'], [animationRow, 'stopwatch'], [egRow, 'shield'], ...(PLAY ? [] : [[tlRow, 'time'], [speedRow, 'speed']]), [logRow, 'log'], [orderRow, 'order'], [castBox, null]]], ['Board', [[zooRow, 'boards'], [bswRow, 'swap'], [modeRow, 'hand'], [playedRow, 'played'], [asRow, 'actions'], [pvRow, 'lens'], [ebRow, 'frame'], [wtRow, 'snowflake']]], ['Cards', [[handRow, 'played'], [dcRow, 'discount'], [heRow, 'lens'], [statueRow, 'statue'], [snakeRow, 'panda']]], ['Sound', [[volRow, 'sound'], [musicRow, 'music'], [mvolRow, 'mvol'], ...(PLAY ? [[alertRow, 'bell']] : []), [stepRow, 'note'], [sndRow, 'paw']]]].map(([name, rows], i) => {
+  const panels = [['Control', [[animRow, 'anim'], [animationRow, 'stopwatch'], [egRow, 'shield'], ...(PLAY ? [] : [[tlRow, 'time'], [speedRow, 'speed']]), [logRow, 'log'], [orderRow, 'order'], [castBox, null]]], ['Board', [[zooRow, 'boards'], [bswRow, 'swap'], [playedRow, 'played'], [asRow, 'actions'], [wsRow, 'people'], [pvRow, 'lens'], [ebRow, 'frame'], [wtRow, 'snowflake']]], ['Cards', [[modeRow, 'hand'], [handRow, 'played'], [dcRow, 'discount'], [heRow, 'lens'], [statueRow, 'statue'], [snakeRow, 'panda']]], ['Sound', [[volRow, 'sound'], [musicRow, 'music'], [mvolRow, 'mvol'], ...(PLAY ? [[alertRow, 'bell']] : []), [stepRow, 'note'], [sndRow, 'paw']]]].map(([name, rows], i) => {
     const pn = el('div', 'setpanel'); pn.setAttribute('role', 'tabpanel'); for (const [r, k] of rows) { if (k) r.prepend(chip(k)); pn.append(r); }
     const b = el('button', 'settab', name); b.type = 'button'; b.setAttribute('role', 'tab');
     b.onclick = () => showTab(i);

@@ -1,40 +1,41 @@
-// The Account section of the own profile page (docs/email_sso_plan.md 3.4): the email address (change it: a link goes to the new one), the password (set or change it:
+// The account parts of the account settings (settings-page.js arranges them) (docs/email_sso_plan.md 3.4): the picture (account-picture.js), the email address (change it: a link goes to the new one), the password (set or change it:
 // the other devices are logged out) and Google (link or unlink; unlinking needs a password, so the account keeps a way in).
 import { call, el, field, googleUrl } from './account.js';
+import { mountPicture } from './account-picture.js';
 
-export async function mountSettings(root, { refresh = () => location.reload(), returnTo } = {}) {
+export async function mountSettings({ refresh = () => location.reload(), returnTo } = {}) {
   let s;
   try { s = await call('account'); } catch (e) { return null; }
   const row = (...k) => el('div', { className: 'acctrow' }, ...k);
   const msg = () => { const m = el('p', { className: 'small', role: 'alert' }); m.hidden = true; return m; };
   const tell = (m, text, bad) => { m.textContent = text; m.hidden = !text; m.className = 'small' + (bad ? ' acctmsg' : ''); };
 
+  // ---- picture
+  const picBox = el('div', { className: 'acctsection' });
+  mountPicture(picBox);
+
   // ---- email
-  const emailBox = el('div', { className: 'acctsection' }, el('h3', {}, 'Email'));
+  const emailBox = el('div', { className: 'acctsection' });
   const em = msg();
-  const change = el('button', { type: 'button', className: 'linkbtn' }, 'Change');
-  emailBox.append(row(el('span', {}, s.email || '(none)', s.email && !s.email_confirmed ? ' (not confirmed)' : ''), s.has_password ? change : ''), em);
-  if (!s.has_password) emailBox.append(el('p', { className: 'muted small' }, 'Set a password first to change the address.'));
-  change.onclick = () => {
+  if (s.has_password) {
     const ne = field('New email address', { type: 'email', autocomplete: 'email', required: true, maxLength: 254 });
     const pw = field('Your password', { type: 'password', autocomplete: 'current-password', required: true });
     const go = el('button', { type: 'submit' }, 'Send a link to the new address');
     const form = el('form', { className: 'acctform' }, ne.row, pw.row, go);
-    change.hidden = true;
-    emailBox.insertBefore(form, em);
+    emailBox.append(form, em);
     form.onsubmit = async (e) => {
       e.preventDefault(); go.disabled = true; tell(em, '');
       try {
         await call('email', { email: ne.input.value, password: pw.input.value });
-        form.remove();
         tell(em, `We sent a link to ${ne.input.value}. The address changes when you open it (within 24 hours).`);
-      } catch (err) { tell(em, err.message, true); go.disabled = false; }
+        form.reset();
+      } catch (err) { tell(em, err.message, true); }
+      go.disabled = false;
     };
-    ne.input.focus();
-  };
+  } else emailBox.append(el('p', { className: 'muted small' }, 'Set a password first to change the address.'));
 
   // ---- password
-  const pwBox = el('div', { className: 'acctsection' }, el('h3', {}, 'Password'));
+  const pwBox = el('div', { className: 'acctsection' });
   const pm = msg();
   const cur = s.has_password ? field('Current password', { type: 'password', autocomplete: 'current-password', required: true }) : null;
   const p1 = field(s.has_password ? 'New password (at least 10 characters)' : 'Password (at least 10 characters)', { type: 'password', autocomplete: 'new-password', required: true, minLength: 10 });
@@ -55,7 +56,7 @@ export async function mountSettings(root, { refresh = () => location.reload(), r
   };
 
   // ---- Google
-  const gBox = el('div', { className: 'acctsection' }, el('h3', {}, 'Google'));
+  const gBox = el('div', { className: 'acctsection' });
   const gm = msg();
   if (s.google) {
     const un = el('button', { type: 'button', className: 'linkbtn' }, 'Unlink');
@@ -66,8 +67,7 @@ export async function mountSettings(root, { refresh = () => location.reload(), r
     };
   } else if (s.google_available) {
     gBox.append(row(el('span', { className: 'muted' }, 'Not linked. Link it to log in with one click.'), el('a', { href: googleUrl('link', returnTo), className: 'acctgoogle' }, 'Link Google')), gm);
-  } else gBox.hidden = true;
+  }
 
-  root.replaceChildren(emailBox, pwBox, gBox);
-  return s;
+  return { ...s, parts: { picture: picBox, email: emailBox, password: pwBox, google: s.google || s.google_available ? gBox : null } };
 }

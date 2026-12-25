@@ -176,7 +176,19 @@ def test_a_lobby_whose_host_left_goes_away(monkeypatch):
     bob.get("/api/lobbies/inbox")
     carol.get("/api/lobbies/inbox")
     carol.post(f"/api/lobbies/{lob['id']}/join", json={"seat": 1})
-    clock[0] += 200                                                                                   # nobody asks for 200 s: the host is gone
+    url = f"/api/lobbies/{lob['id']}"
+    clock[0] += 200                                                                                   # nobody asks for 200 s: the lobby is not listed any more, but it stays open
+    assert bob.get("/api/lobbies").json()["lobbies"] == [] and bob.get(url).status_code == 200
+    assert [x["id"] for x in alice.get("/api/lobbies").json()["lobbies"]] == [lob["id"]]              # (the host is back: it is listed again)
+    assert [x["id"] for x in bob.get("/api/lobbies").json()["lobbies"]] == [lob["id"]]
+    carol.post(f"{url}/join", json={"seat": 1})                                                       # (Carol was away for more than 90 s: her seat was empty again)
+    for _ in range(20):                                                                               # Carol stays, Alice is not seen for 28 minutes
+        clock[0] += 85
+        assert carol.get("/api/lobbies/inbox").json()["notices"] == []
+    assert carol.get(url).status_code == 200
+    clock[0] += 85
+    carol.get(url)
+    clock[0] += 85                                                                                    # more than 30 minutes: the host is gone
     told = carol.get("/api/lobbies/inbox").json()["notices"]                                          # (the page asks: Carol is seen, Alice is not)
     assert [n["type"] for n in told] == ["closed"]
     assert carol.get("/api/lobbies").json()["lobbies"] == []
@@ -307,3 +319,17 @@ def test_the_options_list_the_maps_ark960_can_be_chosen_on():
     assert "0" not in maps and "A" not in maps
     assert maps["3"]["group"] == "base" and maps["3a"]["group"] == "alt" and maps["9"]["group"] == "pack1" and maps["T1"]["group"] == "pack2"
     assert maps["13"]["mw"] is True and maps["1"]["mw"] is False
+
+
+def test_the_list_and_the_lobby_carry_the_pictures_of_the_players():
+    w = World()
+    host, guest = w.browser("Alice"), w.browser("Bob")
+    asked = []
+    w.app.state.lobbies.pictures = lambda names: asked.append(sorted(names)) or {"Alice": "/api/avatars/P1/x.jpg"}
+    lob = _lobby(host)
+    assert guest.get("/api/lobbies").json()["lobbies"][0]["avatar_url"] == "/api/avatars/P1/x.jpg"
+    guest.post(f"/api/lobbies/{lob['id']}/join", json={})
+    seats = host.get(f"/api/lobbies/{lob['id']}").json()["seats_detail"]
+    assert [x.get("avatar_url") for x in seats] == ["/api/avatars/P1/x.jpg", None] and asked[-1] == ["Alice", "Bob"]
+    w.app.state.lobbies.pictures = lambda names: 1 / 0                    # (a store that does not answer: the list comes without pictures)
+    assert host.get("/api/lobbies").json()["lobbies"][0].get("avatar_url") is None

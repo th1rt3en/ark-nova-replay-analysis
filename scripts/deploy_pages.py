@@ -88,8 +88,15 @@ TOURNAMENT_PAGES = {"tournament.html", "match.html", "casting.html", "admin.html
 PUBLIC_PAGES = {"observation-tower.html", "replay.html", "import.html", "site-stats.html", "online.html"} | ({"fork.html"} if FORK_PUBLIC else set()) | PLAYGROUND_PAGES | TOURNAMENT_PAGES      # (fork.html: only while FORK_PUBLIC; site-stats.html: the site statistics, moved from stats.html on 2026-12-15 so that emufriends.pet/stats can redirect to the stats dashboard, owner 2026-12-01; it shows nothing without the admin secret, INTERNAL_SECRET; online.html sends there)
 
 
+# Maps that are not released (owner 2026-12-25): their pictures stay out of the production copy too. Empty the list for a map that is released (and see src/ark_nova/live/offered.py).
+HIDDEN_MAPS = ("BDW1", "BDW2", "BDW3", "BDW4", "T2")
+
+
 def only_replay(site: Path) -> None:
-    """The production copy while ONLY_REPLAY is on: every page but PUBLIC_PAGES is replaced by pages/hidden.html; the replay's logo is a plain picture."""
+    """The production copy while ONLY_REPLAY is on: every page but PUBLIC_PAGES is replaced by pages/hidden.html; the replay's logo is a plain picture; no pictures of HIDDEN_MAPS."""
+    for map_id in HIDDEN_MAPS:
+        for picture in (site / "maps").rglob(f"map-{map_id}.*"):
+            picture.unlink()
     hidden = (ROOT / "pages" / "hidden.html").read_text(encoding="utf-8")
     for page in site.rglob("*.html"):
         name = page.relative_to(site).as_posix()

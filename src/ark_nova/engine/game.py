@@ -14,7 +14,7 @@ from itertools import combinations
 
 from ark_nova import data
 from ark_nova.data import map_quirks
-from ark_nova.engine import ark960, gamestats, ruleset, turns, draft, map_select, map_rules, breaks, endgame, icons, marks, sponsor_variants, venom, animals_action, association, bonuses, build_action, card_programs, cards_action, effects, sponsors_action, tracks, recorder, order
+from ark_nova.engine import ark960, gamestats, ruleset, turns, draft, map_select, map_rules, breaks, endgame, icons, marks, sponsor_variants, venom, animals_action, association, bonus_animal, bonuses, build_action, card_programs, cards_action, effects, sponsors_action, tracks, recorder, order
 from ark_nova.engine.board import board, board_of, neighbours
 from ark_nova.engine.actions import Action
 from ark_nova.engine.cards import ensure_main_deck, search_deck
@@ -37,11 +37,11 @@ class IllegalAction(Exception):
     pass
 
 
-def deck_cards(deck: str, marine_worlds: bool) -> list[str]:
-    """Card keys of one of the three decks ('main', 'endgame', 'base_project') for a game."""
+def deck_cards(deck: str, marine_worlds: bool, promo: bool = False) -> list[str]:
+    """Card keys of one of the three decks ('main', 'endgame', 'base_project') for a game. `promo`: with the promo cards (`GameConfig.promo_cards`), which are inactive otherwise."""
     keys = []
     for key, card in data.cards_by_key().items():
-        if card["deck"] != deck or not card["active"]:
+        if card["deck"] != deck or not (card["active"] or (promo and card["source"] == "promo")):
             continue
         if card["source"] == "marine_worlds" and not marine_worlds:
             continue
@@ -98,7 +98,7 @@ def initial_state(config: GameConfig, seed: SeedSpec) -> GameState:
         config=config,
         seed=seed,
         rng=0,
-        main_deck=build_deck(deck_cards("main", config.marine_worlds), seed.main_order, rng),
+        main_deck=build_deck(deck_cards("main", config.marine_worlds, config.promo_cards), seed.main_order, rng),
         endgame_deck=build_deck(deck_cards("endgame", config.marine_worlds), seed.endgame_order, rng),
         conservation_options={th: list(bs) for th, bs in (config.conservation_bonuses or {}).items()},
         board_tokens=association.initial_board(config.marine_worlds),
@@ -127,9 +127,8 @@ def start_game(config: GameConfig, seed: SeedSpec) -> GameState:
 
 
 def continue_setup(state: GameState) -> None:
-    """The maps are known: the action card draft (Marine Worlds) or the initial deal comes next. Ark960: the cards are dealt first, then the study time (`engine/ark960.py`)."""
+    """The maps are known: the action card draft (Marine Worlds) or the initial deal comes next. Ark960: the study time comes first (`engine/ark960.py`)."""
     if state.config.game_mode == ark960.MODE:
-        deal_cards(state)
         ark960.begin_study(state)
     elif state.config.draft_action_cards:
         draft.begin(state)
@@ -147,11 +146,14 @@ def assign_maps(state: GameState, maps: list) -> None:
 
 def new_game(options: dict, player_ids: list, tail_seed: int = 0) -> GameState:
     """A new game from the options of the lobby: `{"game_mode": "original" | "random-mirrored" | "free-select" (default random-mirrored),
-    "marine_worlds_flag": true | false (default true), "maps_to_exclude": [3, "3a", 11, "T1"] (default []), "map_options": {"pack1": bool, "pack2": bool, "bdw": bool, "alt": "off" | "include" | "replace"} (default: the maps 1-8), "bdw_maps": the old flag of the BDW maps = map_options.bdw, "peaceful": true | false (default false: the hostile abilities, see GameConfig.peaceful), "maps": [map of seat 0, map of seat 1] (chosen before the table, by a tournament's map procedure: `map_select.begin_given`)}`. The 3 base projects are drawn at random; a Marine
+    "marine_worlds_flag": true | false (default true), "maps_to_exclude": [3, "3a", 11, "T1"] (default []), "map_options": {"pack1": bool, "pack2": bool, "bdw": bool, "alt": "off" | "include" | "replace"} (default: the maps 1-8), "bdw_maps": the old flag of the BDW maps = map_options.bdw, "promo_cards": true | false (default false: Capybara and Promotion Team in the deck), "peaceful": true | false (default false: the hostile abilities, see GameConfig.peaceful), "maps": [map of seat 0, map of seat 1] (chosen before the table, by a tournament's map procedure: `map_select.begin_given`)}`. The 3 base projects are drawn at random; a Marine
     Worlds game drafts the action cards after the maps. "rules": the ruleset of the game (engine/ruleset.py, default none)."""
-    unknown = set(options) - {"game_mode", "marine_worlds_flag", "maps_to_exclude", "confirm_turns", "strict_actions", "custom_map", "bdw_maps", "map_options", "peaceful", "maps", "rules", "ark_choose"}
+    unknown = set(options) - {"game_mode", "marine_worlds_flag", "maps_to_exclude", "confirm_turns", "strict_actions", "custom_map", "bdw_maps", "map_options", "peaceful", "promo_cards", "maps", "rules", "ark_choose", "opening"}
     if unknown:
         raise ValueError(f"unknown options {sorted(unknown)}")
+    if options.get("opening") is not None:                                # (a game that was played before, played again from its start: engine/opening.py)
+        from ark_nova.engine import opening
+        return opening.begin(options, player_ids, tail_seed)
     mw = bool(options.get("marine_worlds_flag", True))
     rng = Rng(tail_seed + 104729)
     base = deck_cards("base_project", mw)
@@ -162,7 +164,7 @@ def new_game(options: dict, player_ids: list, tail_seed: int = 0) -> GameState:
     config = GameConfig(marine_worlds=mw, player_ids=list(player_ids), maps=[], base_projects=sorted(base[:3]), game_mode=mode, conservation_bonuses=bonuses.draw_conservation_bonuses(Rng(tail_seed + 31337), mw),
                         maps_to_exclude=[str(m) for m in options.get("maps_to_exclude") or []], draft_action_cards=mw, confirm_turns=bool(options.get("confirm_turns", False)), strict_actions=bool(options.get("strict_actions", False)),
                         custom_map=options.get("custom_map"), map_options=map_select.normalize(options.get("map_options"), bool(options.get("bdw_maps", False))),
-                        peaceful=bool(options.get("peaceful", False)), rules=ruleset.normalize(options.get("rules")), ark_choose=bool(options.get("ark_choose", False)) and mode == ark960.MODE)
+                        peaceful=bool(options.get("peaceful", False)), promo_cards=bool(options.get("promo_cards", False)), rules=ruleset.normalize(options.get("rules")), ark_choose=bool(options.get("ark_choose", False)) and mode == ark960.MODE)
     if options.get("maps") is not None:
         map_select.check_given(config, options["maps"])
         state = initial_state(config, SeedSpec(tail_seed=tail_seed))
@@ -178,8 +180,9 @@ def deal_initial(state: GameState) -> None:
 
 
 def after_draft(state: GameState) -> None:
-    """The action card draft is over: the initial deal, unless the cards were dealt before it (Ark960, `state.study`)."""
-    if state.study is not None:
+    """The action card draft is over (Ark960 without Marine Worlds: the study time): the initial deal. An Ark960 game that began before 24 December 2026 was dealt its cards before the
+    study time: it keeps them."""
+    if any(p.hand for p in state.players):
         start_initial_discard(state)
     else:
         deal_initial(state)
@@ -324,11 +327,18 @@ def venom_stopped(state: GameState, acts: list[Action] | None = None) -> list[Ac
     """The moves refused because the 2 money for Venom could not be paid after them (engine/venom.py `stopped`; a game played in the page only)."""
     if state.prompt is None or not played(state.config) or _STOP_CHECK.get() or _CHECKING.get() or not venom.owes(state.players[state.active_player]):
         return []
+    memo = None if _APPLYING.get() else _LEGAL_MEMO.get()                    # (inside `legal_memo` the search runs once per position: `legal_actions` and the page's list of moves both ask)
+    key = ("venom", id(state))
+    if memo is not None and key in memo and memo[key][0] is state:
+        return list(memo[key][1])
     token = _STOP_CHECK.set(_STOP_CHECK.get() + 1)
     try:
-        return venom.stopped(state, acts if acts is not None else _legal_all(state))
+        out = venom.stopped(state, acts if acts is not None else _legal_all(state))
     finally:
         _STOP_CHECK.reset(token)
+    if memo is not None:
+        memo[key] = (state, out)
+    return list(out)
 
 
 def venom_unpaid(state: GameState) -> bool:
@@ -813,7 +823,7 @@ def _gain(state: GameState, seat: int, *args, **kwargs) -> None:
 
 
 def _gain_now(state: GameState, seat: int, money: int = 0, appeal: int = 0, x_tokens: int = 0, reputation: int = 0,
-          conservation: int = 0, s2_bonus: bool = True) -> None:
+          conservation: int = 0, s2_bonus: bool = True, source: str | None = None) -> None:
     """Resource gains with the track rules: appeal 113 and X tokens 5 (gains above a limit are lost), reputation up to 15 with the
     track bonuses on the way (excess reputation becomes appeal), conservation up to 41 (the 2/5/8/10 choices are not implemented)."""
     p = state.players[seat]
@@ -823,13 +833,16 @@ def _gain_now(state: GameState, seat: int, money: int = 0, appeal: int = 0, x_to
         money += sponsor_variants.S2_BONUS[ca["level"]]
     p.money += money
     gamestats.money(state, seat, money)
+    appeal_before = p.appeal
     p.appeal = tracks.clamp_appeal(p.appeal + appeal)
+    gamestats.sponsor_points(state, seat, source, p.appeal - appeal_before)          # (`source`: the sponsor that gives the gain)
     x_before = p.x_tokens
     p.x_tokens = min(MAX_X_TOKENS, p.x_tokens + x_tokens)
     gamestats.xtokens(state, seat, p.x_tokens - x_before)
     if conservation:
         old = p.conservation
         p.conservation = tracks.clamp_conservation(old + conservation)
+        gamestats.sponsor_points(state, seat, source, p.conservation - old)
         for t in tracks.BONUS_THRESHOLDS:
             if old < t <= p.conservation:
                 bonuses.threshold_reached(state, seat, t)
@@ -943,6 +956,10 @@ PLACEMENT_VIA_BONUSES = ("bonus-sponsor", "Worker", "upgrade-card", "Partner-Zoo
 def apply_placement_bonus(state: GameState, seat: int, b: dict, at_once: bool = False, origin: str | None = None) -> None:
     """The effect of one placement bonus that is gained (covered by a building, or chosen with the Archeologist). `origin`: the words of a card take's source in the
     prompt ("Archaeologist"; none = "placement bonus"), text only (bonuses.py `apply_bonus` has the same key)."""
+    if b["type"] in bonus_animal.TYPES:                            # map T2: an animal of the hand is played at once; covered in a break the bonus is lost
+        if not bonus_animal.lost(state, b):
+            bonuses.defer(state, bonus_animal.effect(b, seat))
+        return
     _gain(state, seat, money=b["value"] if b["type"] == "money" else 0, x_tokens=b["value"] if b["type"] == "xtoken" else 0,
           reputation=b["value"] if b["type"] == "reputation" else 0)
     if b["type"] == "extra-shift" or (b["type"] == "Worker" and state.players[seat].map_id == "11"):      # Extra Shift takes a worker back from the association board (the hex of map 11, 13 of 13 in the logs, and custom maps). `Worker` on map 11 is the old name of the hex; the notepad Worker hires
@@ -1039,8 +1056,9 @@ def _put_building(state: GameState, seat: int, t: str, x: int, y: int, k: int, d
     if fee:
         _pay(state, p, fee, "buildings")
     gains = [] if "S280" in p.sponsors else build_action.placement_bonuses(bd, cells) * (2 if double else 1)      # Reconstruction: no bonuses
+    gains = [b for b in gains if not bonus_animal.lost(state, b)]          # (map T2: covered in a break)
     for b in gains:
-        if b is None or b["type"] not in ("money", "xtoken", "reputation", "take-in-range-or-deck", "Clever", "conceal", "Digging", "digging-plain", "extra-shift", "Mark", "store", "wave", "shark-attack", "adapt", "Multiplier", "Scavenging", "kiosk", "pavilion") + PLACEMENT_VIA_BONUSES:
+        if b is None or b["type"] not in ("money", "xtoken", "reputation", "take-in-range-or-deck", "Clever", "conceal", "Digging", "digging-plain", "extra-shift", "Mark", "store", "wave", "shark-attack", "adapt", "Multiplier", "Scavenging", "kiosk", "pavilion") + PLACEMENT_VIA_BONUSES + bonus_animal.TYPES:
             raise NotImplementedError(f"placement bonus {b and b['type']} is not implemented yet")
     before = [(b.type, b.x, b.y, b.rotation) for b in p.buildings]
     areas_before = map_rules.quarters_done(p)
@@ -1051,7 +1069,7 @@ def _put_building(state: GameState, seat: int, t: str, x: int, y: int, k: int, d
     recorder.mark(state, "build")                        # (fork / sandbox: a board per log line, recorder.py)
     if t in ("reptile-house", "large-bird-aviary") or first_aquarium:      # animals played before may move into the new enclosure
         bonuses.defer(state, {"kind": "move_in", "building": [x, y], "optional": True, "player": seat})
-    arch_n = sum(1 for c in cells if c in bd.border for b in bd.bonuses.get(c, []) if b) if "S221" in p.sponsors and "S280" not in p.sponsors else 0          # (the Excavation Site's doubling is for the building's own bonuses: the Archeologist's one is not doubled, 650000006 turn 19)
+    arch_n = sum(1 for c in cells if c in bd.border for b in bd.bonuses.get(c, []) if b and not bonus_animal.lost(state, b)) if "S221" in p.sponsors and "S280" not in p.sponsors else 0          # (the Excavation Site's doubling is for the building's own bonuses: the Archeologist's one is not doubled, 650000006 turn 19)
     focus_before = order.ids(state)                                    # (a game played in the page: what the placement makes is resolved with it, engine/order.py)
     if len(gains) > 1 or (gains and arch_n):                            # several placement bonuses under one building (or one and the Archeologist's extra one): the player chooses the order (each is an effect of its own: an upgrade from the Archeologist's pick may lift the cap of 9 reputation first, 647695434 turn 44)
         for b in gains:
@@ -1161,7 +1179,7 @@ def play_sponsor_outside_action(state: GameState, seat: int, k: str) -> list:
     gains = []
     if played(state.config):                                                  # (a game played in the page: these are effects with a button, see `_play_sponsor`)
         gains, rep_, appeal_, cons_ = printed_gain_effects(k, rep_, appeal_, cons_), 0, 0, 0
-    _gain(state, seat, money=own.get("money", 0), x_tokens=own.get("xtoken", 0), appeal=appeal_, reputation=rep_, conservation=cons_)
+    _gain(state, seat, money=own.get("money", 0), x_tokens=own.get("xtoken", 0), appeal=appeal_, reputation=rep_, conservation=cons_, source=k)
     out = effects.on_play(state, seat, k) + gains
     if in_break:                                                  # played during the break (a placement bonus of the income): its instant effect and its income both count, resolved right now
         out = out + breaks.income_effects(k, seat)
@@ -1192,6 +1210,13 @@ def _resume_after_effects(state: GameState) -> None:
     resume = state.prompt.args["resume"]
     seat = resume["seat"] if resume["kind"] == "end" else state.prompt.player
     kind = resume["kind"]
+    if kind == "end" and (state.current_action or {}).get("late"):       # map T2: an animal was played among the last effects of the action: its "after finishing" effects follow, then its extra action
+        ca, state.current_action = state.current_action, None
+        if ca.get("extra"):
+            resume["extra"] = _join_extra(resume.get("extra"), ca["extra"])
+        if ca.get("after"):
+            effects.open_prompt(state, seat, ca["after"], resume)
+            return
     if kind == "end" and resume.get("again"):
         _end_turn(state)
     elif kind == "end":
@@ -1207,7 +1232,14 @@ def _resume_after_effects(state: GameState) -> None:
             effects.open_prompt(state, seat, later, resume)
             return
         pre_card = bool((state.current_action or {}).get("pre_card"))
+        gained = (state.current_action or {}).get("extra")                 # (map T2: the animal of a placement bonus covered in this window gives an extra action)
         state.current_action = None
+        if gained and pre_card:                                            # before the action card is chosen: the extra action comes after the action
+            carry = resume["args"].setdefault("carry", {})
+            carry["extra"] = _join_extra(carry.get("extra"), gained)
+        elif gained and resume["prompt_kind"] == "confirm_turn":           # after the action: it is taken now, the turn's Confirm follows it
+            _after_action(state, resume["player"], gained)
+            return
         if pre_card and not state.config.confirm_turns and any(c is None for c in state.display):          # the token was used before the card is chosen: the gaps stay where they are (the folder numbers of the cards that follow count them) and the new cards come at the end of the turn (885456549 turn 71, 765376473 turn 61)
             pass
         else:
@@ -1519,7 +1551,12 @@ def flush_refill(state: GameState) -> None:
 
 def _refill_display(state: GameState) -> None:
     """Close the gaps (cards move towards slot 1) and add new cards at the end. Marine Worlds: every Wave card that is revealed removes the
-    leftmost card of the display (to the discard pile), and the display is refilled again."""
+    leftmost card of the display (to the discard pile), and the display is refilled again. `manual_display` (the sandbox): only the gaps are closed."""
+    if state.config.manual_display:
+        cards = [c for c in state.display if c]
+        state.display = cards + [None] * (DISPLAY_SIZE - len(cards))
+        recorder.mark(state, "refill")
+        return
     while True:
         cards = [c for c in state.display if c]
         missing = DISPLAY_SIZE - len(cards)
@@ -1627,11 +1664,14 @@ def _go_extra(state: GameState, action: Action) -> None:
 
 def add_extra(state: GameState, new: dict) -> None:
     """An animal / bonus gives an extra action: the first one is the next action, further ones wait behind it."""
-    cur = state.current_action.get("extra")
+    state.current_action["extra"] = _join_extra(state.current_action.get("extra"), new)
+
+
+def _join_extra(cur: dict | None, new: dict) -> dict:
     if cur is None:
-        state.current_action["extra"] = new
-    else:
-        cur.setdefault("more", []).append(new)
+        return new
+    cur.setdefault("more", []).append(new)
+    return cur
 
 
 def _skip_extra(state: GameState, action: Action) -> None:
@@ -1749,6 +1789,7 @@ _TURN_HANDLERS = {
     ("association_tasks", "finish_association"): lambda st, act: association.finish(st, act),
     ("association_tasks", "self_clever"): lambda st, act: association.self_clever(st, act),
     ("association_tasks", "take_instead"): lambda st, act: association.take_instead(st, act),
+    ("effects", "play_animal"): lambda st, act: bonus_animal.play(st, act),
     ("effects", "place_building"): lambda st, act: effects.resolve_build(st, act),
     ("effects", "take_cards"): lambda st, act: effects.resolve_take(st, act),
     ("effects", "choose_effect"): lambda st, act: effects.resolve_choice(st, act),

@@ -27,6 +27,18 @@
   let lastNote = 0;                                       // the time of the last console note while looking for the board
   let ui = null, dlg = null;
 
+  // Scavenging: the Adventure Playground opens the review page with `#ark-scavenging=<its address>`. The log then goes back to that site by itself, without the button.
+  const SITES = /^https:\/\/((develop\.)?ark-nova\.pages\.dev|(www\.)?emufriends\.pet)$/;
+  const SCAVENGING = 'ark:scavenging';
+  let returnTo = null;                                    // the site the log was sent back to (its popup's button opens it again)
+  (() => {
+    const m = /[#&]ark-scavenging=([^&]+)/.exec(location.hash), table = new URLSearchParams(location.search).get('table');
+    let site = '';
+    try { site = m ? new URL(decodeURIComponent(m[1])).origin : ''; } catch (e) { /* not an address */ }
+    if (table && SITES.test(site)) try { sessionStorage.setItem(SCAVENGING, JSON.stringify({ table, site })); } catch (e) { /* no storage: the button still works */ }
+  })();
+  const scavenging = (table) => { try { const s = JSON.parse(sessionStorage.getItem(SCAVENGING) || 'null'); return s && s.table === String(table) && SITES.test(s.site) ? s.site : null; } catch (e) { return null; } };
+
   const siteOrigin = async () => {
     try {
       const { site } = await api.storage.sync.get('site');
@@ -100,13 +112,16 @@
 
   async function refresh() {
     const page = pageOf(), id = pageKey(page);
-    if (id !== lastPage) { lastPage = id; dismissed = null; found = {}; stopWaiting(); }
+    if (id !== lastPage) { lastPage = id; returnTo = null; dismissed = null; found = {}; stopWaiting(); }
     if (id !== checked) {                                 // another page (or none): look at the storage again
       checked = id;
       const mine = ++loadSeq;
       const loaded = page ? await loadPair(page.table).catch(() => null) : null;
       if (mine !== loadSeq) return;
       pair = loaded;
+    }
+    if (page && page.kind === 'review' && pair && !waiting && scavenging(pair.table)) {      // (the Playground waits for this log: as if the button had been clicked)
+      if (isReady(pair) || (!playerReplayUrl() && pair.index)) sendBack(); else collectMissing();
     }
     if (waiting && !waiting.ready && !waiting.replayOpened && needsBoard(pair)) {      // (the table info has just come: it can name the replay page that the first click could not)
       const url = playerReplayUrl();
@@ -274,6 +289,21 @@
     stopWaiting();
     const url = playerReplayUrl();
     if (!url && pair.index) { openReplay(); return; }                      // (no replay page to read them from: the replay tool infers them)
+    collectMissing();
+  }
+
+  // Back to the Playground: its import page takes the log (importer.js) and goes on to the game that waits there.
+  function sendBack() {
+    stopWaiting();
+    waiting = { ready: true };
+    openImportTab();
+    slowTimer = setTimeout(() => { stopWaiting(); render(); }, READY_FOR);
+    render();
+  }
+
+  // what the stored data lacks is collected from BGA's pages in background tabs
+  function collectMissing() {
+    const url = playerReplayUrl();
     waiting = { slow: false, since: Date.now(), replayOpened: !!url };
     slowTimer = setTimeout(() => { if (waiting) { waiting.slow = true; render(); } }, SLOW_AFTER);
     if (!pair.index) {                                                     // (a review page opened directly: BGA's table page brings the table info, Elo included)
@@ -286,11 +316,12 @@
   // the replay tool, from a click: its import page announces itself once loaded; answer only the window we opened, only from the site's origin
   async function openReplay() {
     if (!pair) return;
-    const origin = knownOrigin || await siteOrigin();
+    const back = returnTo || scavenging(pair.table);                        // (a log the Playground waits for goes there, also when the button is clicked)
+    const origin = back || knownOrigin || await siteOrigin();
     const { table, log, index } = pair;
     const base_projects = pair.complete ? null : pair.projects;             // (a log that shows them all needs nothing: it stays the authority)
     const maps = pair.needsMaps ? pair.maps : null;                         // (only when BGA masks them in the table info)
-    const win = window.open(origin + '/import.html?table=' + table, '_blank');
+    const win = window.open(origin + '/import.html?table=' + table + (back ? '&to=scavenging' : ''), '_blank');
     if (!win) { alert('The popup was blocked, allow popups for this site.'); return; }
     const onReady = (e) => {
       if (e.source !== win || e.origin !== origin || !e.data || e.data.type !== 'ark-nova-import-ready') return;
@@ -304,8 +335,11 @@
   // without a click (the projects arrived later) a tab is opened by the background script; importer.js there hands over the stored log
   async function openImportTab() {
     if (!pair) return;
-    const origin = await siteOrigin();
-    api.runtime.sendMessage({ type: 'open-import', url: origin + '/import.html?table=' + pair.table + '&ark=auto' }).catch(() => {});
+    const back = scavenging(pair.table), table = pair.table;
+    returnTo = back;
+    if (back) try { sessionStorage.removeItem(SCAVENGING); } catch (e) { /* no storage */ }       // (once: a reload of the review page sends nothing again)
+    const origin = back || await siteOrigin();
+    api.runtime.sendMessage({ type: 'open-import', url: origin + '/import.html?table=' + table + '&ark=auto' + (back ? '&to=scavenging' : '') }).catch(() => {});
   }
 
   // capture.js hands over each response; it is stored under its table id and the page is looked at again

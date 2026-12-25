@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- /reconstruction/play-bdw2: the live play lobby of the Board Design Workshop map BDW2, without a host (live/lobbies.py `ROOMS`). It is the lobby page (lobby.html) with `LOBBY_ROOM` set, loaded here so the address stays. Not linked from
+     anywhere; it lives under /reconstruction so that production does not show it (scripts/deploy_pages.py: only PUBLIC_PAGES), and the server offers it only with DRAFT_MAPS=1. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Map BDW2 - Park Nova</title>
+</head>
+<body style="background:#1b2233">
+<script>
+fetch('/lobby.html').then((r) => r.text()).then((page) => {
+  document.open();
+  document.write(page.replace(/<title>[^<]*<\/title>/, '<title>Map BDW2 - Park Nova</title><meta name="robots" content="noindex"><script>window.LOBBY_ROOM = "BDW2";<\/script>'));
+  document.close();
+});
+</script>
+</body>
+</html>

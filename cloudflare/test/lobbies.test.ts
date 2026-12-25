@@ -155,7 +155,19 @@ describe("invitations", () => {
         expect(after.seats_detail[1]).toMatchObject({ pending: false, username: b.username });             // the filter is gone
         await ok("leave", { account: b });
         await ok("join", { account: c, lobby_id: lob.id, seat: 1 });                                      // (a visitor takes the empty seat by choosing it)
-        await (env.LOBBIES.get(env.LOBBIES.idFromName("lobbies")) as any).advance(200);                   // nobody asks for 200 s
+        await (env.LOBBIES.get(env.LOBBIES.idFromName("lobbies")) as any).advance(200);                   // nobody asks for 200 s: the lobby is not listed any more, but it stays open
+        expect((await ok("list", { account: b })).lobbies.some((l: any) => l.id === lob.id)).toBe(false);
+        expect((await ok("get", { account: b, lobby_id: lob.id })).seats_detail[0]).toMatchObject({ username: a.username, online: false });
+        expect((await ok("list", { account: a })).mine).toBe(lob.id);                                     // (the host is back: it is listed again)
+        expect((await ok("list", { account: b })).lobbies.some((l: any) => l.id === lob.id)).toBe(true);
+        await ok("join", { account: c, lobby_id: lob.id, seat: 1 });                                      // (Carol was away for more than 90 s: her seat was empty again)
+        const stub = env.LOBBIES.get(env.LOBBIES.idFromName("lobbies")) as any;
+        await (runInDurableObject as any)(stub, async (_o: any, state: any) => {
+            const saved = await state.storage.get("state");
+            expect(saved.seen.map(([id]: [string]) => id)).toEqual(expect.arrayContaining([a.id, c.id]));      // (stored: the object forgets its memory when it sleeps)
+        });
+        for (let i = 0; i < 21; i++) { await stub.advance(85); expect((await ok("inbox", { account: c })).notices).toEqual([]); }          // Carol stays, Alice is not seen for 29 minutes: still open
+        await stub.advance(85);                                                                          // more than 30 minutes: the host is gone
         const told = (await ok("inbox", { account: c })).notices;                                         // (Carol is seen again, Alice is not)
         expect(told.map((n: any) => n.type)).toEqual(["closed"]);
         expect((await ok("list", { account: c })).lobbies.some((l: any) => l.id === lob.id)).toBe(false);
@@ -227,12 +239,13 @@ describe("the push", () => {
     });
 
     it("a tournament series' chat and a match page get their changes too", async () => {
-        const page = await openSocket(null, ["chat:TS7", "match:TM12", "series:TS7"]), other = await openSocket(null, ["match:TM13"]);
+        const page = await openSocket(null, ["chat:TS7", "match:TM12", "series:TS7", "tournament:TR3"]), other = await openSocket(null, ["match:TM13"]);
         await ok("notify", { topic: "chat:TS7" });
         await ok("notify", { topic: "match:TM12" });
         await ok("notify", { topic: "series:TS7" });
+        await ok("notify", { topic: "tournament:TR3" });
         await settle();
-        expect(page.got.map((m) => m.topic)).toEqual(["chat:TS7", "match:TM12", "series:TS7"]);
+        expect(page.got.map((m) => m.topic)).toEqual(["chat:TS7", "match:TM12", "series:TS7", "tournament:TR3"]);
         expect(other.got).toEqual([]);
         page.ws.close(); other.ws.close();
     });
@@ -268,6 +281,17 @@ describe("peaceful mode", () => {
         await ok("join", { account: b, lobby_id: lob.id, seat: 1 });
         expect((await ok("begin_start", { account: a, lobby_id: lob.id })).peaceful).toBe(true);
         expect((await ok("create", { account: fresh("peace2").A, settings: {} })).peaceful).toBe(false);
+    });
+});
+
+describe("the promo cards option", () => {
+    it("is off by default, kept with the lobby and handed over when the game starts", async () => {
+        const { A: a, B: b } = fresh("promo");
+        const lob = await ok("create", { account: a, settings: { promo_cards: true } });
+        expect(lob.promo_cards).toBe(true);
+        await ok("join", { account: b, lobby_id: lob.id, seat: 1 });
+        expect((await ok("begin_start", { account: a, lobby_id: lob.id })).promo_cards).toBe(true);
+        expect((await ok("create", { account: fresh("promo2").A, settings: {} })).promo_cards).toBe(false);
     });
 });
 
@@ -309,5 +333,99 @@ describe("notices from Cloud Run", () => {
         expect((stored?.notices ?? []).filter(([id]: [string, any[]]) => id === a.id)).toEqual([]);          // (the read notice is gone from the storage too: an object that wakes from it must not hand it out again)
         expect((await call("tell", { account_id: a.id, notice: { no: "type" } })).status).toBe(422);
         expect((await call("tell", { account_id: a.id, notice: { type: "x", text: "y".repeat(3000) } })).status).toBe(422);
+    });
+});
+
+// ---- the rooms (ROOMS of the twin): a lobby without a host at an address of its own; tests/test_lobby_rooms.py checks the same rules ----
+describe("rooms", () => {
+    const T2 = (room: string) => ({ room, game_mode: "random-mirrored", marine_worlds: true, promo_cards: true, time_control: { speed: "normal" }, rated: false });          // (the object is shared by the tests: every test has a room of its own)
+    const names = (l: any) => l.seats_detail.map((s: any) => s.username);
+
+    it("has two seats for whoever comes first and no host, and is not in the list", async () => {
+        const { A: a, B: b, C: c } = fresh("r1"), room = "R1";
+        expect(await ok("room", { account: null, room })).toEqual({ lobby: null });                    // (a visitor may look)
+        const lob = await ok("create", { account: a, settings: T2(room) });
+        expect(lob).toMatchObject({ room, mode_label: "Map R1", players: 1, my_seat: 0, is_host: false, can_start: false, marine_worlds: true, promo_cards: true, rated: false });
+        expect((await ok("create", { account: a, settings: T2(room) })).players).toBe(1);              // (a second click does not take the other seat)
+        const both = await ok("create", { account: b, settings: T2(room) });
+        expect(both).toMatchObject({ id: lob.id, players: 2, my_seat: 1, is_host: false, can_start: true });
+        expect(both.seats_detail.some((s: any) => s.host)).toBe(false);
+        expect((await call("create", { account: c, settings: T2(room) })).status).toBe(409);           // full
+        expect((await ok("room", { account: c, room })).lobby).toMatchObject({ id: lob.id, is_member: false, can_start: false, full: true });
+        expect((await ok("list", { account: c })).lobbies.some((l: any) => l.id === lob.id)).toBe(false);
+        expect((await ok("list", { account: a })).mine).toBe(lob.id);
+        expect((await call("kick", { account: a, lobby_id: lob.id, target_id: b.id })).body.error.code).toBe("not_host");
+        expect((await call("invite", { account: a, lobby_id: lob.id, username: c.username })).body.error.code).toBe("not_host");
+    });
+
+    it("keeps the other player when one leaves, whoever came first, and is gone without players", async () => {
+        const { A: a, B: b, C: c } = fresh("r2"), room = "R2";
+        await ok("create", { account: a, settings: T2(room) });
+        const lob = await ok("create", { account: b, settings: T2(room) });
+        await ok("leave", { account: a });
+        const left = (await ok("room", { account: b, room })).lobby;
+        expect(left).toMatchObject({ id: lob.id, my_seat: 0, can_start: false });
+        expect(names(left)).toEqual([b.username, null]);
+        expect((await call("begin_start", { account: b, lobby_id: lob.id })).body.error.code).toBe("not_full");
+        expect(names(await ok("create", { account: c, settings: T2(room) }))).toEqual([b.username, c.username]);
+        await ok("leave", { account: b });
+        await ok("leave", { account: c });
+        expect(await ok("room", { account: a, room })).toEqual({ lobby: null });
+    });
+
+    it("frees the seat of a player who is gone for 90 seconds", async () => {
+        const { A: a, B: b } = fresh("r3"), room = "R3", stub = env.LOBBIES.get(env.LOBBIES.idFromName("lobbies")) as any;
+        await ok("create", { account: a, settings: T2(room) });
+        await ok("create", { account: b, settings: T2(room) });
+        await stub.advance(80);
+        expect(names((await ok("room", { account: b, room })).lobby)).toEqual([a.username, b.username]);
+        await stub.advance(20);                                                                          // (Alice was not seen for 100 s, Bob was)
+        expect(names((await ok("room", { account: b, room })).lobby)).toEqual([b.username, null]);
+        await stub.advance(95);
+        expect(await ok("room", { account: null, room })).toEqual({ lobby: null });
+    });
+
+    it("is started by either player, opens again when the start fails, and is free for the next two afterwards", async () => {
+        const { A: a, B: b, C: c } = fresh("r4"), room = "R4";
+        await ok("create", { account: a, settings: T2(room) });
+        const lob = await ok("create", { account: b, settings: T2(room) });
+        expect((await call("begin_start", { account: c, lobby_id: lob.id })).body.error.code).toBe("not_member");
+        expect(await ok("begin_start", { account: b, lobby_id: lob.id })).toMatchObject({ room, marine_worlds: true, promo_cards: true, rated: false, time_control: { speed: "normal" } });
+        expect((await call("begin_start", { account: a, lobby_id: lob.id })).status).toBe(409);        // (both clicked: only one game)
+        await ok("abort_start", { lobby_id: lob.id });
+        expect((await ok("room", { account: a, room })).lobby).toMatchObject({ id: lob.id, status: "open", players: 2 });
+        await ok("begin_start", { account: a, lobby_id: lob.id });
+        await ok("finish_start", { lobby_id: lob.id, game_id: "E44", tokens: {} });
+        expect((await ok("get", { account: b, lobby_id: lob.id })).game).toEqual({ game_id: "E44" });
+        expect(await ok("room", { account: c, room })).toEqual({ lobby: null });
+        const next = await ok("create", { account: c, settings: T2(room) });
+        expect(next.id).not.toBe(lob.id);
+        expect(next.players).toBe(1);
+    });
+
+    it("keeps turn-based tables open without their players: several per account, either player starts", async () => {
+        const { A: a, B: b, C: c } = fresh("tb");
+        const turn = { time_control: { start: 3 * 86400, increment: 6 * 3600 } };
+        const one = await ok("create", { account: a, settings: turn }), two = await ok("create", { account: a, settings: turn });
+        const live = await ok("create", { account: a, settings: { time_control: { speed: "normal" } } });
+        expect(one).toMatchObject({ turn_based: true }); expect(live).toMatchObject({ turn_based: false });
+        expect((await call("create", { account: a, settings: {} })).body.error.code).toBe("in_lobby");
+        const seen = await ok("list", { account: a });
+        expect(seen.mine).toBe(live.id);
+        expect(seen.lobbies.filter((l: any) => l.mine).map((l: any) => l.id).sort()).toEqual([one.id, two.id, live.id].sort());
+        expect(await ok("leave", { account: a, lobby_id: two.id })).toEqual({ left: true });
+        expect(await ok("leave", { account: a })).toEqual({ left: true });
+        expect(await ok("leave", { account: a })).toEqual({ left: false });
+        expect(await ok("join", { account: b, lobby_id: one.id, seat: 1 })).toMatchObject({ is_host: false, can_start: true });
+        expect((await call("begin_start", { account: c, lobby_id: one.id })).status).toBe(403);
+        await ok("begin_start", { account: b, lobby_id: one.id });
+        await ok("finish_start", { lobby_id: one.id, game_id: "E9", tokens: {} });
+        expect((await ok("inbox", { account: a })).notices.map((n: any) => n.type)).toEqual(["joined", "started"]);
+        expect((await ok("inbox", { account: b })).notices).toEqual([]);
+        const listed = async () => (await ok("list", { account: null })).games.map((g: any) => g.game_id);
+        expect(await listed()).toContain("E9");
+        expect(await ok("over", { game_id: "E9" })).toEqual({ ok: true });                 // (the game has ended: out of the list, its lobby still leads to it for a while)
+        expect(await listed()).not.toContain("E9");
+        expect(await ok("get", { account: a, lobby_id: one.id })).toMatchObject({ status: "started" });
     });
 });

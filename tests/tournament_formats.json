@@ -1,0 +1,471 @@
+{
+    "knockout": {
+        "players": 16,
+        "settings": {
+            "marine_worlds": false,
+            "map_options": {
+                "alt": "replace"
+            }
+        },
+        "stages": [
+            {
+                "name": "Knockout",
+                "type": "single_elim",
+                "config": {
+                    "format": "Bo3",
+                    "maps": {
+                        "type": "random_mirror"
+                    }
+                }
+            }
+        ]
+    },
+    "knockout_seeded_bans": {
+        "players": 16,
+        "settings": {
+            "marine_worlds": true,
+            "map_options": {
+                "alt": "replace",
+                "pack1": true
+            }
+        },
+        "stages": [
+            {
+                "name": "Knockout",
+                "type": "single_elim",
+                "config": {
+                    "format": "Bo3",
+                    "formats": {
+                        "final": "Bo5"
+                    },
+                    "maps": {
+                        "default": {
+                            "type": "sydney",
+                            "random_bans": 0,
+                            "player_bans": 2,
+                            "ban_order": "1-2-1",
+                            "first_banner": "black",
+                            "white": "higher_seed",
+                            "exclude": [
+                                "10"
+                            ]
+                        },
+                        "final": {
+                            "type": "sydney",
+                            "random_bans": 0,
+                            "player_bans": 1,
+                            "first_banner": "black",
+                            "white": "higher_seed",
+                            "exclude": [
+                                "10"
+                            ]
+                        }
+                    }
+                }
+            }
+        ]
+    },
+    "knockout_mw_by_game": {
+        "players": 16,
+        "settings": {
+            "map_options": {
+                "alt": "replace",
+                "pack1": true
+            },
+            "time_control": {
+                "speed": "fast"
+            }
+        },
+        "stages": [
+            {
+                "name": "Knockout",
+                "type": "single_elim",
+                "config": {
+                    "format": "Bo3",
+                    "maps": {
+                        "type": "sydney",
+                        "random_bans": 0,
+                        "player_bans": 0,
+                        "exclude": [
+                            "10"
+                        ]
+                    },
+                    "games": {
+                        "1": {
+                            "marine_worlds": false
+                        },
+                        "2": {
+                            "marine_worlds": true
+                        },
+                        "3": {
+                            "marine_worlds": "coin"
+                        }
+                    }
+                }
+            }
+        ]
+    },
+    "groups_playoff": {
+        "players": 16,
+        "settings": {
+            "marine_worlds": false,
+            "map_options": {
+                "pack1": true
+            }
+        },
+        "stages": [
+            {
+                "name": "Groups",
+                "type": "round_robin",
+                "config": {
+                    "format": "Bo1",
+                    "group_size": 8,
+                    "maps": {
+                        "type": "random_mirror",
+                        "exclude": [
+                            "10"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "Playoff",
+                "type": "playoff",
+                "config": {
+                    "from": 0,
+                    "top": 4,
+                    "format": "Bo5",
+                    "maps": {
+                        "type": "random_mirror",
+                        "exclude": [
+                            "10"
+                        ]
+                    }
+                }
+            }
+        ]
+    },
+    "groups_determination_double_elim": {
+        "players": 64,
+        "settings": {
+            "marine_worlds": false,
+            "map_options": {
+                "pack1": true,
+                "alt": "include"
+            },
+            "policies": {
+                "time_out": "claim_or_replay"
+            }
+        },
+        "stages": [
+            {
+                "name": "Groups",
+                "type": "round_robin",
+                "config": {
+                    "format": "Bo3",
+                    "groups": 8,
+                    "maps": {
+                        "type": "sydney",
+                        "random_bans": 0,
+                        "player_bans": 2,
+                        "ban_order": "1-2-1",
+                        "first_banner": "black",
+                        "exclude": [
+                            "10"
+                        ]
+                    },
+                    "standings": {
+                        "points": "auto",
+                        "tiebreakers": [
+                            "game_diff",
+                            "h2h",
+                            "sb_series",
+                            "tiebreak_match",
+                            "coin"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "Tiebreaks",
+                "type": "tiebreak",
+                "config": {
+                    "from": 0,
+                    "maps": {
+                        "type": "random_mirror",
+                        "exclude": [
+                            "10"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "Determination",
+                "type": "determination",
+                "config": {
+                    "from": 0,
+                    "ranks": [
+                        2,
+                        3
+                    ],
+                    "format": {
+                        "games": 5,
+                        "head_start": {
+                            "slot": "a",
+                            "wins": 1
+                        }
+                    },
+                    "maps": {
+                        "type": "sydney",
+                        "random_bans": 0,
+                        "player_bans": 2,
+                        "ban_order": "1-2-1",
+                        "first_banner": "black",
+                        "exclude": [
+                            "10"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "Double elimination",
+                "type": "double_elim",
+                "config": {
+                    "sources": [
+                        {
+                            "stage": 0,
+                            "ranks": [
+                                1
+                            ]
+                        },
+                        {
+                            "stage": 2,
+                            "take": "winners"
+                        }
+                    ],
+                    "format": "Bo5",
+                    "names": {
+                        "upper": "Upper",
+                        "lower": "Lower"
+                    },
+                    "formats": {
+                        "upper": "Bo5",
+                        "lower": "Bo3",
+                        "grand_final": {
+                            "games": 7,
+                            "head_start": {
+                                "slot": "a",
+                                "wins": 1
+                            }
+                        }
+                    },
+                    "maps": {
+                        "type": "sydney",
+                        "random_bans": 0,
+                        "player_bans": 2,
+                        "ban_order": "1-2-1",
+                        "first_banner": "black",
+                        "exclude": [
+                            "10"
+                        ]
+                    }
+                }
+            }
+        ]
+    },
+    "groups_double_elim": {
+        "players": 36,
+        "settings": {
+            "marine_worlds": true,
+            "map_options": {
+                "pack1": true,
+                "pack2": true,
+                "alt": "include"
+            },
+            "first_player": "white"
+        },
+        "stages": [
+            {
+                "name": "Groups",
+                "type": "round_robin",
+                "config": {
+                    "format": "Bo3",
+                    "groups": 6,
+                    "maps": {
+                        "type": "sydney",
+                        "random_bans": 4,
+                        "player_bans": 2,
+                        "ban_order": "1-2-1"
+                    }
+                }
+            },
+            {
+                "name": "Double elimination",
+                "type": "double_elim",
+                "config": {
+                    "sources": [
+                        {
+                            "stage": 0,
+                            "ranks": [
+                                1,
+                                2,
+                                3,
+                                4
+                            ]
+                        }
+                    ],
+                    "format": "Bo5",
+                    "names": {
+                        "upper": "Perception",
+                        "lower": "Scavenging"
+                    },
+                    "formats": {
+                        "upper": "Bo5",
+                        "lower": "Bo3",
+                        "grand_final": {
+                            "games": 7,
+                            "head_start": {
+                                "slot": "a",
+                                "wins": 1
+                            }
+                        }
+                    },
+                    "maps": {
+                        "default": {
+                            "type": "sydney",
+                            "random_bans": 0,
+                            "player_bans": 3,
+                            "ban_order": "1-2-2-1"
+                        },
+                        "lower": {
+                            "type": "sydney",
+                            "random_bans": 4,
+                            "player_bans": 2,
+                            "ban_order": "1-2-1"
+                        }
+                    }
+                }
+            }
+        ]
+    },
+    "league_bo3_top4": {
+        "players": 12,
+        "settings": {
+            "marine_worlds": true,
+            "map_options": {
+                "pack1": true,
+                "pack2": true,
+                "alt": "include"
+            }
+        },
+        "stages": [
+            {
+                "name": "League",
+                "type": "league",
+                "config": {
+                    "format": "Bo3",
+                    "opponents": 4,
+                    "maps": {
+                        "type": "darwin",
+                        "white": "balanced"
+                    },
+                    "standings": {
+                        "points": "auto",
+                        "tiebreakers": [
+                            "series_wins",
+                            "game_diff",
+                            "h2h",
+                            "sb_series"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "Final Four",
+                "type": "playoff",
+                "config": {
+                    "from": 0,
+                    "top": 4,
+                    "format": "Bo3",
+                    "maps": {
+                        "type": "darwin"
+                    }
+                }
+            }
+        ]
+    },
+    "league_bo2_top4": {
+        "players": 12,
+        "settings": {
+            "marine_worlds": true
+        },
+        "stages": [
+            {
+                "name": "League",
+                "type": "league",
+                "config": {
+                    "format": "Bo2",
+                    "opponents": 4,
+                    "maps": {
+                        "type": "sydney",
+                        "random_bans": 2,
+                        "player_bans": 2,
+                        "pool": [
+                            "1a",
+                            "2a",
+                            "3a",
+                            "4a",
+                            "5a",
+                            "6a",
+                            "7a",
+                            "8a",
+                            "11",
+                            "12",
+                            "13",
+                            "14",
+                            "T1"
+                        ]
+                    },
+                    "standings": {
+                        "points": "games",
+                        "tiebreakers": [
+                            "series_wins",
+                            "game_diff",
+                            "h2h",
+                            "sb_series"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "Final Four",
+                "type": "playoff",
+                "config": {
+                    "from": 0,
+                    "top": 4,
+                    "format": "Bo3",
+                    "maps": {
+                        "type": "sydney",
+                        "random_bans": 2,
+                        "player_bans": 2,
+                        "pool": [
+                            "1a",
+                            "2a",
+                            "3a",
+                            "4a",
+                            "5a",
+                            "6a",
+                            "7a",
+                            "8a",
+                            "11",
+                            "12",
+                            "13",
+                            "14",
+                            "T1"
+                        ]
+                    }
+                }
+            }
+        ]
+    }
+}

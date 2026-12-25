@@ -30,5 +30,8 @@ export const PLACEMENT_BONUS_NAME = {
   'shark-attack': () => 'Shark Attack',
   adapt: () => 'Adapt',
   conceal: () => 'Conceal',
+  'play-animal-discount': () => 'Play an animal',          // (map T2: the icon says what the three give)
+  'play-animal-appeal': () => 'Play an animal',
+  'play-animal-ignore': () => 'Play an animal',
 };
 export const placementBonusName = (b) => (b && PLACEMENT_BONUS_NAME[b.type] ? PLACEMENT_BONUS_NAME[b.type](b.value) : String((b && b.type) || 'placement bonus').replace(/[-_]/g, ' '));

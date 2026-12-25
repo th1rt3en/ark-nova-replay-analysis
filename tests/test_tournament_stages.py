@@ -6,7 +6,7 @@ from collections import Counter
 import pytest
 
 from ark_nova.tournaments import brackets
-from test_tournament_structure import Cup, _ok
+from test_tournament_structure import Cup, _iso, _ok
 
 
 def _pairs(items):
@@ -133,3 +133,30 @@ def test_a_league_draw_from_a_list_of_players():
     count = Counter(s["players"][x]["username"] for s in series for x in "ab")
     assert set(count.values()) == {2} and all(s["format"] == "Bo3" and s["stage_id"] == st["id"] for s in series)
     assert w.admin.post(f"/api/tournaments/{w.tid}/stages", json={"stage": {"name": "P", "type": "playoff"}}).json()["status"] == "bad_config"        # (a playoff is made from a stage before)
+
+
+def test_drawing_a_stage_ends_the_sign_up_so_nobody_leaves_joins_or_moves_up_afterwards():
+    w = Cup()
+    _ok(w.admin.post(f"/api/tournaments/{w.tid}", json={"registration": {"cap": 2}, "reason": "sign-up"}))        # (no closing time)
+    for c in (w.alice, w.bob, w.cat):
+        _ok(c.post(f"/api/tournaments/{w.tid}/register", json={}))
+    st = w.stage(type="single_elim", config={"format": "Bo1"})
+    _ok(w.admin.post(f"/api/stages/{st['id']}/draw", json={}))
+    assert _ok(w.alice.get(f"/api/tournaments/{w.tid}"))["registration"]["state"] == "closed"
+    assert w.alice.post(f"/api/tournaments/{w.tid}/unregister", json={}).json()["status"] == "registration_closed"
+    assert w.dan.post(f"/api/tournaments/{w.tid}/register", json={}).json()["status"] == "registration_closed"
+    _ok(w.admin.post(f"/api/tournaments/{w.tid}/remove", json={"player": "Alice", "how": "withdrawn", "played": "keep", "reason": "asked to leave"}))
+    status = {e["username"]: e["status"] for e in _ok(w.admin.get(f"/api/tournaments/{w.tid}"))["entrants"]}
+    assert status == {"Alice": "withdrawn", "Bobby": "confirmed", "Catty": "waitlisted"}
+
+
+def test_an_admin_removes_a_player_who_has_not_checked_in_and_one_on_the_waiting_list():
+    w = Cup()
+    reg = {"cap": 2, "check_in": {"opens_at": _iso(w, 60), "closes_at": _iso(w, 120)}}
+    _ok(w.admin.post(f"/api/tournaments/{w.tid}", json={"registration": reg}))
+    for c in (w.alice, w.bob, w.cat, w.dan):
+        _ok(c.post(f"/api/tournaments/{w.tid}/register", json={}))
+    for name, how in (("Catty", "disqualified"), ("Alice", "withdrawn")):                                      # (waiting list, then signed up: Danny moves up)
+        _ok(w.admin.post(f"/api/tournaments/{w.tid}/remove", json={"player": name, "how": how, "played": "keep", "reason": "no show"}))
+    status = {e["username"]: e["status"] for e in _ok(w.admin.get(f"/api/tournaments/{w.tid}"))["entrants"]}
+    assert status == {"Alice": "withdrawn", "Bobby": "registered", "Catty": "disqualified", "Danny": "registered"}

@@ -12,7 +12,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const $ = (sel) => document.querySelector(sel);
 const rectOf = (n) => { if (!n) return null; const r = n.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, left: r.left, top: r.top } : null; };
 const tileOf = (seat) => $('#side [data-wk-seat="' + seat + '"]') || $('[data-wk-seat="' + seat + '"]');
-const eyeOf = (seat) => rectOf($('#zoos [data-zoo-seat="' + seat + '"] .poveye')) || rectOf($('#zoos [data-zoo-seat="' + seat + '"] .ztab, #zoos [data-zoo-seat="' + seat + '"] h2'));
+const eyeOf = (seat) => rectOf($('#zoos [data-zoo-seat="' + seat + '"] :is(.poveye, .povring)')) || rectOf($('#zoos [data-zoo-seat="' + seat + '"] .ztab, #zoos [data-zoo-seat="' + seat + '"] h2'));
 
 // The picture of a partner zoo / university and its visible part (the transparent edge of the picture is cut off), as in association.js `drawToken` and assocbar.js.
 function tokenArt(kind, type) {
@@ -55,12 +55,13 @@ export function captureAssoc(before, after) {
   cap.tiles = {};
   for (const seat of new Set(wk.map((w) => w.seat))) {
     const tile = tileOf(seat), b = tile && tile.querySelector('b');
-    cap.tiles[seat] = { icon: rectOf(tile && tile.querySelector('img.icon')), html: b ? b.innerHTML : null };
+    cap.tiles[seat] = { icon: rectOf(tile && tile.querySelector('img.icon')), html: b ? b.innerHTML : null, free: freeOf(seat).map((n) => ({ rect: rectOf(n), x: Number(n.getAttribute('x')) })) };
   }
   cap.slots = wk.filter((w) => w.kind === 'return').map((w) => $$slots(w.seat, w.task).map(rectOf));          // the old slots of the returning workers: the last ones of that player at that task
   cap.bonusCubes = cubes.map((c) => (c.kind === 'project' && c.bonus >= 0 ? (() => { const n = $('image[data-bcube="' + c.bonus + '"][data-bseat="' + c.seat + '"]'); return { rect: rectOf(n), href: n && n.getAttribute('href'), bar: rectOf($('[data-abonus="' + c.bonus + '"][data-aseat="' + c.seat + '"]')) }; })() : null));
   return cap;
 }
+const freeOf = (seat) => [...document.querySelectorAll('.wscol image[data-wfree="' + seat + '"]')];          // the available workers on the association board (the setting, workerstrip.js; none while it is off)
 const boxTokens = (seat, type) => [...document.querySelectorAll('#side .pp[data-seat="' + seat + '"] .btoken[data-btype="' + type + '"]')];
 function tokenCopy(n) {                                                     // the pentagon of a bonus token (svg / img) that fills whatever it is put in
   const c = (n.querySelector('svg, img') || n).cloneNode(true); c.removeAttribute('class'); c.setAttribute('width', '100%'); c.setAttribute('height', '100%'); c.style.cssText = 'width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))';
@@ -93,7 +94,7 @@ export function runAssoc(cap, api) {
     const dx = from.x - to.x, dy = from.y - to.y, sx = (from.w || to.w) / to.w, sy = (from.h || to.h) / to.h, T = j.duration || ms(from, to);
     const frames = Array.from({ length: 41 }, (_, i) => { const t = i / 40, u = api.glideEase(t); return { offset: t, transform: `translate(${dx * (1 - u)}px,${dy * (1 - u)}px) scale(${sx + (1 - sx) * u},${sy + (1 - sy) * u})`, opacity: fadeIn ? Math.min(1, t / .14) : j.fadeOut && t > .85 ? 1 - (t - .85) / .15 : 1 }; });          // (fadeOut: into the invisible deck, gone in the last part like a card)
     const a = api.animate(e, frames, T, delay, 'linear');
-    settle(a, () => { hidden.forEach((n) => api.show(n)); e.remove(); });
+    settle(a, () => { hidden.forEach((n) => api.show(n)); if (j.landed) j.landed(); e.remove(); });
     j.end = delay + T;
   }
   // the number next to a worker icon keeps its old picture until the worker has left (`mode` 'leave': at once) / arrived (`tag`: the flights it waits for)
@@ -135,6 +136,17 @@ export function runAssoc(cap, api) {
     fly({ content: s, from: { ...deck(), w: to.w * .5, h: to.h * .5 }, to, delay: i * 95, hidden: [node], fadeIn: true });
   });
 
+  // The setting "Show workers on association board" (workerstrip.js): the workers leave from the paper there and come home to it in place of the info box icon; those that stay slide together.
+  const paper = {};
+  for (const seat of new Set(cap.workers.map((w) => w.seat))) {
+    const nodes = freeOf(seat), was = cap.tiles[seat].free, home = cap.workers.filter((w) => w.seat === seat && (w.kind === 'return' || w.kind === 'gain')).length;
+    paper[seat] = { from: was.map((f) => f.rect), to: home ? nodes.slice(-home) : [] };
+    nodes.slice(0, nodes.length - home).forEach((n, i) => {
+      const dx = was[i] ? was[i].x - Number(n.getAttribute('x')) : 0;
+      if (Math.abs(dx) > .5) settle(api.animate(n, [{ transform: `translate(${dx}px,0)` }, { transform: 'translate(0,0)' }], 420, 0, 'cubic-bezier(.3,.7,.2,1)', 'backwards'), () => {});
+    });
+  }
+
   // 4. workers. Spent: from the icon (the number drops as it leaves) to the slot of the task. Back / gained: into the icon (the number rises on arrival); all that come home go together.
   const spends = cap.workers.filter((w) => w.kind === 'spend' || w.kind === 'gain-spend'), nth = {};
   for (const w of spends) {
@@ -143,19 +155,20 @@ export function runAssoc(cap, api) {
     nth[key] = (nth[key] || 0) + 1;
     const to = rectOf(node), tile = cap.tiles[w.seat];
     if (!to) continue;
-    const from = w.kind === 'spend' && tile && tile.icon ? tile.icon : { ...deck(), w: to.w * .6, h: to.h * .6 };
+    const stood = w.kind === 'spend' ? paper[w.seat].from.pop() : null;
+    const from = stood ? { ...stood, w: stood.w / .9 } : w.kind === 'spend' && tile && tile.icon ? tile.icon : { ...deck(), w: to.w * .6, h: to.h * .6 };
     fly({ content: imageGhost(workerUrl(w.seat), to), from: { x: from.x, y: from.y, w: from.w * .9, h: from.w * .9 * to.h / to.w }, to, hidden: [node], fadeIn: w.kind !== 'spend', spend: true });
     if (w.kind === 'spend') count(w.seat, null, 'leave');
   }
   const back = cap.workers.filter((w) => w.kind === 'return' || w.kind === 'gain'), used = {}, homing = [];
   back.forEach((w) => {
-    const tile = tileOf(w.seat), to = rectOf(tile && tile.querySelector('img.icon')); if (!to) return;
+    const place = paper[w.seat].to.shift(), tile = tileOf(w.seat), to = rectOf(place) || rectOf(tile && tile.querySelector('img.icon')); if (!to) return;
     let from;
     if (w.kind === 'return') {
       const list = cap.slots[cap.workers.filter((x) => x.kind === 'return').indexOf(w)] || [], key = w.seat + ':' + w.task, k = used[key] = (used[key] || 0) + 1;
       from = list[list.length - k];
     }
-    homing.push({ content: imageGhost(workerUrl(w.seat), to), to, from: from || { ...deck(), w: to.w * .6, h: to.h * .6 }, fadeIn: !from, tag: 'home' + w.seat });
+    homing.push({ content: imageGhost(workerUrl(w.seat), to), to, from: from || { ...deck(), w: to.w * .6, h: to.h * .6 }, fadeIn: !from, tag: 'home' + w.seat, hidden: place ? [place] : [] });
   });
   if (homing.length) {
     const T = Math.max(...homing.map((j) => ms(j.from, j.to)));
@@ -165,15 +178,17 @@ export function runAssoc(cap, api) {
 
   // 5. cubes of supported projects and donations: from the cube that left the bonus panel (when that panel is not shown: from the bonus space in the bottom row) / from the eye
   cap.cubes.forEach((c, i) => {
-    const node = c.kind === 'project' ? $('.blockcube[data-pkey="' + c.key + '"][data-pseat="' + c.seat + '"][data-pslot="' + c.slot + '"]') : $('image[data-dseat="' + c.seat + '"][data-dk="' + c.k + '"]');
+    const node = c.kind === 'project' ? $('.blockcube[data-pkey="' + c.key + '"][data-pseat="' + c.seat + '"][data-pslot="' + c.slot + '"]') : $('image[data-dseat="' + c.seat + '"][data-dk="' + c.k + '"]') || $('.wscol image[data-dcube="' + c.seat + '"]');          // (with the workers on the association board a donation lands on the cube of the player's count, which stays in sight)
     const to = rectOf(node);
     if (!to) return;
     const bc = cap.bonusCubes[i], eye = eyeOf(c.seat), size = Math.min(to.w, to.h);
     // (a board that was not shown before the step, e.g. the other player's board in the Tabbed layout: its panel did not exist when the cube was measured; the space where the cube sat is on the board now)
     const here = !bc || !(bc.bar || bc.rect) ? (c.kind === 'project' && c.bonus >= 0 ? { panel: rectOf($('[data-bpos="' + c.bonus + '"][data-bpseat="' + c.seat + '"]')), bar: rectOf($('[data-abonus="' + c.bonus + '"][data-aseat="' + c.seat + '"]')) } : null) : null;
     const barSize = Math.max(size * 1.2, 20), from = bc && bc.bar ? { x: bc.bar.x, y: bc.bar.y, w: barSize, h: barSize } : bc && bc.rect ? bc.rect : here && here.panel ? here.panel : here && here.bar ? { x: here.bar.x, y: here.bar.y, w: barSize, h: barSize } : eye ? { x: eye.x, y: eye.y, w: size * .5, h: size * .5 } : { ...deck(), w: size * .5, h: size * .5 };
+    const counted = node.hasAttribute('data-dcube') ? $('.wscol text[data-dcount="' + c.seat + '"]') : null, total = counted && counted.textContent;
+    if (counted) counted.textContent = parseInt(total, 10) - 1 + 'x';          // (the count goes up when the cube has landed)
     const content = node.tagName.toLowerCase() === 'image' ? imageGhost(node.getAttribute('href'), to) : plainSvg(node);
-    fly({ content, from, to, delay: c.kind === 'project' ? () => api.projectLanding(c.key) : 0, hidden: [node], fadeIn: !((bc && bc.rect && !bc.bar) || (!bc && here && here.panel)), sync: c.kind === 'project' });          // (a project card played in this step: the cube waits until the card lies in its strip)
+    fly({ content, from, to, delay: c.kind === 'project' ? () => api.projectLanding(c.key) : 0, hidden: counted ? [] : [node], landed: counted ? () => { counted.textContent = total; } : null, fadeIn: !((bc && bc.rect && !bc.bar) || (!bc && here && here.panel)), sync: c.kind === 'project' });          // (a project card played in this step: the cube waits until the card lies in its strip)
   });
 
   // 6. bonus tokens of the info box. Gained: from its tile on the conservation track (5 / 8) or above the reputation track (16), after the player's cylinder has landed there; a token

@@ -1007,3 +1007,41 @@ def test_a_pilfering_that_does_not_hit_ends_with_its_start_move():
     assert new.players[1].hand == ["A402"] and new.players[1].money == 9
     assert turns.irreversible(s, start, new) == ""
     assert "You are not affected" in bgalog.texts(s, start, new, ["Ann", "Bob"])["1"]
+
+
+def test_the_points_of_a_sponsor_marketed_with_the_bonus_space_of_map_1_are_counted():
+    """`marketed_points`: what the sponsor gives in the whole game (printed, triggered, final scoring), 1 for an appeal and 1 for a conservation point, as in the replay."""
+    from ark_nova.engine import gamestats
+    from ark_nova.engine.game import _gain
+    from ark_nova.replay.mapstats import from_engine
+
+    def shown(s):
+        return from_engine(gamestats.final(s), ["1", "1"])[0].get("tower_marketed_points")
+
+    s = _start(_zoo("A551", hand=["S255"]))                                            # Adventure Playground: printed appeal 4
+    assert shown(s) == 0                                                               # none marketed
+    s.players[0].buildings.append(Building(id=3, type="large-aquarium", x=6, y=5))
+    s.players[0].animals = ["A530"]
+    s = _play(s, "A551", 6, 5)
+    i = [e["kind"] for e in s.prompt.args["pending"]].index("marketing")
+    s.prompt.args["pending"][i]["map_space"] = True                                    # (as the bonus space gives it)
+    s = apply(s, Action(0, "choose_effect", {"index": i, "card": "S255"}))
+    for _ in range(5):                                                                 # (its printed appeal is a button in a game played in the page)
+        i = next((i for i, e in enumerate(s.prompt.args["pending"] if s.prompt and s.prompt.kind == "effects" else []) if e["kind"] == "gain" and e.get("source") == "S255" and not e.get("done")), None)
+        if i is None or shown(s):
+            break
+        s = apply(s, Action(0, "choose_effect", {"index": i}))
+    assert s.stats[0]["map_cards"] == ["S255"] and shown(s) == 4
+    _gain(s, 0, conservation=2, money=5, source="S255")
+    _gain(s, 0, appeal=7, source="S243")                                               # another sponsor, no sponsor, the other player
+    _gain(s, 0, appeal=7)
+    _gain(s, 1, appeal=7, source="S255")
+    assert shown(s) == 6
+    s.players[0].appeal = 112
+    _gain(s, 0, appeal=5, source="S255")                                               # (the track ends at 113)
+    assert shown(s) == 7
+    gamestats.marketed(s, 0, "S274")                                                   # a second one keeps the number
+    assert shown(s) == 7
+    del s.stats[0]["marketed_points"]                                                  # marketed before the points were counted: no number
+    gamestats.marketed(s, 0, "S243")
+    assert shown(s) is None

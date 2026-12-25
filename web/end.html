@@ -4,32 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
-<title>Game results - Park Nova</title>
+<title>Stats - Park Nova</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/css/replay.css">
 <link rel="stylesheet" href="/css/table.css">
 <link rel="stylesheet" href="/css/parkposter.css">
-<link rel="stylesheet" href="/css/chat.css">
 <link rel="stylesheet" href="/css/match-results.css">
 </head>
 <body class="viewer result-page">
   <header class="result-header">
     <a class="result-back" href="/adventure-playground" aria-label="Back to Adventure Playground">←</a>
-    <h1>Game results</h1>
+    <h1>Stats</h1>
   </header>
   <main>
-    <p id="result-message" role="status">Loading game results…</p>
+    <p id="result-message" role="status">Loading the stats…</p>
     <section id="results" class="results" aria-label="Post-game statistics" hidden></section>
   </main>
-  <section id="chatwin" class="chatwin closed" aria-label="Chat at this table" hidden>
-    <button id="chathead" class="chathead" type="button" aria-expanded="false">
-      <svg class="chatic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span class="chatttl">Chat at this table</span>
-      <span class="chatbadge" hidden></span>
-      <svg class="chatchev" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <div id="chatroot" class="chatwrap"></div>
-  </section>
   <script type="module" src="/js/match-results.js"></script>
 </body>
 </html>

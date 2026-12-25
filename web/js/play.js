@@ -15,13 +15,15 @@ import { cardMarks } from './cards.js';
 import { sameDecision } from './live-choice.js';
 import { CHOICE_KEYS, parkChoice } from './park.js';          // (the keys: park.js)
 import { liveLineSteps, logLines } from './live-lines.js';
+import { effectiveSteps } from './live-history.js';
 import { mountChat } from './chat.js';
-import { chatWindow } from './chatwin.js';
+import { chatWindow, setViewers } from './chatwin.js';
 import { expandLagoonDeal, personStep } from './lagoon-deal.js';
 import { expandMapReveal, mapRevealLabels } from './map-reveal.js';
 import { showEngineEnd } from './endshow.js';
 import { castBoot, castersPushed, castRequestsPushed } from './cast.js';
 import { autoFlag, initLive, setAbandon, setStop, updateLive } from './livecontrols.js';
+import { longTime, TURN_START } from './clocktext.js';
 import { drained, enqueue, flushOnLeave, localOn, localReady, pending, predict, startEngine } from './localplay.js';
 
 const P = S.play;
@@ -42,11 +44,13 @@ function clockLeft(seat) {                                                  // m
   const spent = P.clock.running[seat] && P.status === 'playing' ? Math.max(0, Date.now() + P.clockSkew - P.clock.at) : 0;
   return P.clock.remaining[seat] - spent;
 }
+const turnBased = () => !!P.clock && P.clock.start >= TURN_START * 1000;          // (a clock of hours and days, like correspondence chess)
 function clockText(seat) {
   const ms = clockLeft(seat);
   if (ms === null) return '';
-  const s = Math.ceil(Math.abs(ms) / 1000);                              // (a clock below zero is shown with a minus sign)
-  return (ms < 0 && s > 0 ? '-' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  const s = Math.ceil(Math.abs(ms) / 1000), sign = ms < 0 && s > 0 ? '-' : '';          // (a clock below zero is shown with a minus sign)
+  if (turnBased()) return sign + longTime(s);
+  return sign + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 export function tickClocks() {
   updateLive();                                                              // (first: it puts the viewer's own clock on the left, livecontrols.js)
@@ -54,7 +58,7 @@ export function tickClocks() {
     const seat = +n.dataset.seat, ms = clockLeft(seat);
     n.textContent = clockText(seat);
     n.classList.toggle('running', !!(P.clock && P.clock.running[seat] && P.status === 'playing'));
-    n.classList.toggle('low', ms !== null && ms < 30000);
+    n.classList.toggle('low', ms !== null && ms < (turnBased() ? 3600000 : 30000));
   }
   for (const n of document.querySelectorAll('.studyclock')) n.textContent = studyText();
   studyExpiry();
@@ -114,7 +118,6 @@ async function refreshClock() {
   const r = await playApi('/setup').catch(() => null);
   if (r && r.ok && r.body.clock) setClock(r.body.clock);
 }
-export const firstPlayerText = () => (S.replay.players && S.replay.players[0] ? S.replay.players[0].name + ' plays first. ' : '');
 const playHeaders = () => (P.token ? { 'X-Seat-Token': P.token, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' });
 async function playApi(path, body) {
   const res = await fetch('/api/games/' + P.id + path, body === undefined ? { headers: playHeaders() } : { method: 'POST', headers: playHeaders(), body: JSON.stringify(body) });
@@ -243,6 +246,7 @@ function drainLive() {
   if (!liveBusy()) applyLive(liveQueue.shift().p);
   if (liveQueue.length) liveTimer = setTimeout(drainLive, 100);
 }
+const chatMe = () => (P.seat !== null && S.replay && S.replay.players[P.seat] ? { name: S.replay.players[P.seat].name, kind: 'player', seat: P.seat } : null);          // (who writes in the chat: a player's message is on the page at once)
 const mayWait = (p) => !p.own && !p.local && (P.seat === null || (!realMoves(p.decision && p.decision.actions) && !realMoves((S.replay.steps[S.replay.steps.length - 1] || {}).actions)));
 export function pushLive(p) {
   if (p.version <= liveVersion()) return;
@@ -322,6 +326,7 @@ function playMessage(m) {
   else if (m.type === 'status') { P.status = m.status; render(); playEndCheck(); if (P.status === 'playing') onStarted(); }
   else if (m.type === 'castreq') castRequestsPushed();                  // (a caster asks to cast this table / an answer: cast.js)
   else if (m.type === 'casters') castersPushed(m.names, m.watch);                  // (a tournament game: who is in the caster view now, cast.js)
+  else if (m.type === 'viewers') setViewers(m);                                    // {casters: [names], spectators: [names], guests: n}: the number in the chat window (the Worker does not send it yet)
 }
 // The Elo of each seat with an account (shown in the zoo tabs as "name (elo)"): in the skeleton, and from the lobby view when a player joins later (the pushed lobby message has only the names).
 function setElos(elos) {
@@ -392,14 +397,29 @@ function showGameEnd(end) {
   S.replay.post_stats = end.post_stats || null;
   S.replay.map_stats = end.map_stats || null;
   (end.think || []).forEach((t, i) => { if (S.replay.players[i]) S.replay.players[i].thinking_time = t; });
+  S.replay.graph_steps = effectiveSteps(S.replay.steps);
   S.results = true;
   render();
   loadElos();
+  loadGraphSteps();
+}
+// The graphs of the results are drawn from the saved replay of the game: it has the whole game (this page may have been opened in the middle of it) and no move that was taken back. It is
+// written by the wrap-up a moment after the last move: a few tries, further and further apart; without it the graphs stay as the page can draw them itself (live-history.js).
+async function loadGraphSteps() {
+  for (const wait of [1500, 2500, 5000, 10000, 20000, 40000]) {
+    await new Promise((ok) => setTimeout(ok, wait));
+    const r = await fetch('/api/tables/' + encodeURIComponent(P.id) + '/replay').catch(() => null), d = r && r.ok ? await r.json().catch(() => null) : null;
+    if (!d || !Array.isArray(d.steps) || !d.steps.length) continue;
+    S.replay.graph_steps = d.steps;
+    if (S.results) render();
+    return;
+  }
 }
 async function loadElos() {
   for (let i = 0; i < 12; i++) {
     const r = await playApi('/elo').catch(() => null);
     if (r && r.ok) {
+      if (r.body.scavenge) S.replay.scavenge = r.body.scavenge;                // (a scavenged game: how the original one ended, results.js `scavengedBox`)
       (r.body.seats || []).forEach((e, k) => { const p = S.replay.players[k]; if (p && e) { p.elo_after = e.elo; p.elo_change = e.change; } });
       if (S.results) render();
       if (!r.body.pending) return;
@@ -479,12 +499,12 @@ export async function playLive(action) {
     let done = await send(true);                                             // one request: the move is played at once unless the player must be asked first (changelog 173; it was /preview, then /actions)
     if (!done.ok) throw refused(done);
     if (done.body.needs_confirm) {                                           // (nothing was played: ask, then send it again without the check)
-      if (!(await confirmTokens(done.body))) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played)
+      if (!(await confirmTokens(done.body))) { S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.notPlayed = true; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played)
       if (done.body.irreversible) irr = true;
       if (done.body.irreversible && !S.irrRun) {
         S.forkBusy = false;
         const ok = await warnIrreversible(done.body.reason);
-        if (!ok) { S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played, action-bar.js `tickSole` / fork.js `t1Bar` keep nothing for it)
+        if (!ok) { S.soleRun = null; S.keepSpend = 0; S.notPlayed = true; S.assocPending = null; refreshBar(); return; }          // (declined: nothing was played, action-bar.js `tickSole` / fork.js `t1Bar` keep nothing for it)
         S.forkBusy = true;
       }
       done = await send(false);
@@ -494,7 +514,7 @@ export async function playLive(action) {
     pushLive({ ...done.body, own: true });
     if (irr) for (const st of S.replay.steps) if (st.version === done.body.version) st.irreversible = true;          // (Undo never goes back past it: action-bar.js `undoTarget`, owner 2026-12-17)
   } catch (err) {
-    S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.assocPending = null;                 // (the move failed: as a declined warning)
+    S.forkBusy = false; S.soleRun = null; S.keepSpend = 0; S.notPlayed = true; S.assocPending = null;                 // (the move failed: as a declined warning)
     renderForkMoves(err.message);
   }
 }
@@ -521,8 +541,8 @@ async function playLocal(action) {
   const w = pred.warnings || {};
   if (w.ignore_token || w.icon_token || (w.irreversible && !S.irrRun)) {     // (asked as for a move the server plays, play.js `playLive`)
     S.forkBusy = false;
-    if (!(await confirmTokens(w))) { S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return true; }
-    if (w.irreversible && !S.irrRun && !(await warnIrreversible(w.reason))) { S.soleRun = null; S.keepSpend = 0; S.assocPending = null; refreshBar(); return true; }
+    if (!(await confirmTokens(w))) { S.soleRun = null; S.keepSpend = 0; S.notPlayed = true; S.assocPending = null; refreshBar(); return true; }
+    if (w.irreversible && !S.irrRun && !(await warnIrreversible(w.reason))) { S.soleRun = null; S.keepSpend = 0; S.notPlayed = true; S.assocPending = null; refreshBar(); return true; }
   }
   const base = P.version;
   enqueue(action, base, pred, localHooks);
@@ -538,7 +558,7 @@ window.addEventListener('pagehide', () => { if (P.id) flushOnLeave(P.id, playHea
 const MUST = {
   choose_action_card: 'must choose an action card', build_place: 'must build', cards_take: 'must draw cards', cards_discard: 'must discard cards',
   sponsors_play: 'must break or play sponsors', animals_play: 'must play an animal', association_tasks: 'must choose an association task to perform', effects: 'must choose an effect',
-  map_select: 'must choose the map of their zoo', break_window: 'must resolve the break', final_window: 'must resolve the end of the game', draft: 'must draft action cards',
+  map_select: 'must choose a map', break_window: 'must resolve the break', final_window: 'must resolve the end of the game', draft: 'must draft action cards',
 };
 function mustWords(pr, seat, st) {
   if (pr.kind === 'initial_discard') { const keep = st.players[seat] && st.players[seat].map_id === '14' ? 5 : 4; return 'must choose ' + keep + ' cards to keep'; }
@@ -557,12 +577,13 @@ function waitingNodes(seats, pr, st) {
   }
   const out = [];
   seats.forEach((s, k) => {
-    if (k) out.push(el('b', '', ' and '));
+    if (k) out.push(el('b', 'and', 'and'));
     const who = el('span', 'who', S.replay.players[s] ? S.replay.players[s].name : 'a player');
     who.style.color = seatText(s);
     out.push(who);
   });
-  out.push(el('b', '', ' ' + mustWords(pr, seats[0], st)));
+  const words = [...new Set(seats.map((s) => mustWords(pr, s, st)))];          // (both keep their starting cards and one of them is on Lagoon: 5 cards there, 4 elsewhere, so no number fits both, owner 2026-12-24)
+  out.push(el('b', '', ' ' + (words.length > 1 ? 'must choose their starting hand' : words[0])));
   return out;
 }
 export function playWaitingBar(bar) {
@@ -623,9 +644,7 @@ export function playHeadline() {                                             // 
 export function initPlay() {
   document.title = 'Play ' + P.id + ' - Park Nova';
   if ($('chatroot') && !P.chat) {                                              // the chat of the table: the players write with their seat token, a spectator needs an account
-    let chat = null;
-    const onUnread = chatWindow(() => chat);
-    chat = P.chat = mountChat($('chatroot'), { kind: 'tables', id: P.id, token: P.token, onUnread });
+    P.chat = mountChat($('chatroot'), { kind: 'tables', id: P.id, token: P.token, me: chatMe, ...chatWindow() });
   }
   const box = $('forkinfo');
   box.hidden = false;

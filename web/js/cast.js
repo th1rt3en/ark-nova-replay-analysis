@@ -7,15 +7,15 @@
 // The live cursor (7.5): a caster page tells the Table object whose cursor it follows ({type: "watch", seat}: the chosen side, null while the cursor is hidden); a
 // player's page sends its cursor over the seat socket only while its seat is followed (pushed `casters` message, `watch`): a sample every SAMPLE_MS when it moved by
 // MOVE_PX or reached another target, BATCH samples to a message (so a few messages a second): the position in the 1920-px layout and the card / action card / building
-// under it. The Table object relays it to the casters that follow that seat; the caster page plays a batch back at the pace it was taken, draws the cursor with a label
-// and outlines the same thing on its own page (its layout may differ). A caster can hide it (localStorage `cast.cursor`, which also stops the player's page sending).
-import { $, el, title } from './util.js';
+// under it. The Table object relays it to the casters that follow that seat; the caster page plays a batch back at the pace it was taken, draws the cursor
+// (no label: no tooltips, owner 2026-12-22) and outlines the same thing on its own page (its layout may differ). A caster can hide it (localStorage `cast.cursor`, which also stops the player's page sending).
+import { chatCasters, setViewers } from './chatwin.js';
+import { $, el, seatRawColor } from './util.js';
 import { S } from './state.js';
 import { render } from './main.js';
 import { dropLiveQueue, liveVersion, playStep, pushLive } from './play.js';
 import { applyPatch, liveLineSteps, logLines } from './live-lines.js';
 import { stageBreaks } from './break-stages.js';
-import { cardName } from './cards.js';
 import { buildMoveList, go } from './playback.js';
 import { settingsChip } from './settings.js';
 import { closeWin, confirmWin } from './livewin.js';
@@ -74,7 +74,7 @@ function castItem(m, pov) {
     if (theirs) seats[String(1 - pov)] = { view: applyPatch(other.view, theirs[k].patch) };          // (the same line on the other seat's page: its own hand is open there)
     return { label: x.label, patch: { '=': merged(seats, pov) || board } };
   });
-  return { ...p, view: full, subs, castReveal: revealOf(m) };
+  return { ...p, view: full, subs, castReveal: revealOf(m, pov) };
 }
 // A move the page saw (for `rebuild`): the same steps as when it was pushed.
 function stepsOf(m, pov, index) {
@@ -85,10 +85,10 @@ function stepsOf(m, pov, index) {
   return out;
 }
 // The cards a seat has revealed and must choose from (Hunter / Perception / Scuba Dive / Scavenging, `reveal` of the caster state, live/projection.py `caster_reveal`): the lightbox of the
-// replay without its Back / Next (action-bar.js), owner 2026-12-21.
-function revealOf(m) {
+// replay without its Back / Next (action-bar.js), owner 2026-12-21. Only the followed player's (`pov`), as in a replay: the other player's reveal opens no lightbox (owner 2026-12-22).
+function revealOf(m, pov) {
   const r = m && m.reveal;
-  if (!r || !Array.isArray(r.cards) || !r.cards.length || (r.seat !== 0 && r.seat !== 1)) return null;
+  if (!r || r.seat !== pov || !Array.isArray(r.cards) || !r.cards.length || (r.seat !== 0 && r.seat !== 1)) return null;
   const seat = r.seat, view = m.seats && m.seats[String(seat)] && m.seats[String(seat)].view;
   if (r.kind === 'assertion') return { seat, effect: 'assertion', cards: r.cards.slice(), kept: null };
   if (r.kind === 'adapt') {                                                 // (Adapt / Resistance: the endgame cards held, then the ones just drawn, as on the player's page)
@@ -205,19 +205,22 @@ function startSending() {
 const cursors = {};                                                          // seat -> its last sample (the caster page)
 let outlined = null;
 const shown = () => { try { return localStorage.getItem(CURSOR_KEY) !== 'off'; } catch (e) { return true; } };
-function labelOf(t) {
-  if (t.k === 'action') return 'Action card: ' + title(t.id);
-  if (t.k === 'building') return title(t.id.split('|')[0].replace(/_/g, ' '));
-  let name = t.id;
-  try { name = cardName(t.id) || t.id; } catch (e) { /* not a card we know */ }
-  return (t.k === 'hand' ? 'Hand: ' : t.k === 'display' ? 'Display: ' : '') + name;
-}
 function findTarget(t, seat) {
   const q = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/["\\]/g, ''));
   if (t.k === 'action') return document.querySelector('[data-action-type="' + q(t.id) + '"][data-action-seat="' + seat + '"]:not(.cm-action-shell)');
   if (t.k === 'building') return document.querySelector('[data-bid="' + q(t.id) + '"][data-bseat="' + seat + '"]');
   const scope = (t.k === 'hand' ? $('dock') : t.k === 'display' ? $('shared') : null) || document;
   return scope.querySelector('[data-key="' + q(t.id) + '"]');
+}
+// The followed player's cursor is in their colour with a halo that breathes, to tell it from the caster's own (owner 2026-12-22, chosen from a mock): page colour (live/colors.py PALETTE) ->
+// [the arrow and the outline of the thing under it, the glow]. Black is a dark grey with a light glow (black vanishes on the dark page and looks like the caster's own cursor).
+const CURSOR_COLORS = {
+  '#b91b1b': ['#d8302c', '255 86 70'], '#1863a5': ['#2a7fd0', '84 172 255'], '#30a638': ['#30a638', '96 232 110'], '#d1c81c': ['#e6dc2a', '255 242 88'], '#cb7b19': ['#e88d1e', '255 172 64'],
+  '#c028d3': ['#c028d3', '236 104 255'], '#7f4e30': ['#8d5735', '214 146 98'], '#ffffff': ['#ffffff', '255 255 255'], '#5a5856': ['#8a8784', '232 230 228'], '#000000': ['#43494e', '218 228 236'],
+};
+function cursorColor(seat) {
+  const c = String(seatRawColor(seat) || '').toLowerCase(), rgb = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/.exec(c);
+  return CURSOR_COLORS[c] || [c, rgb ? rgb.slice(1).map((v) => parseInt(v, 16)).join(' ') : '255 255 255'];
 }
 function paintCursor(m) {
   if (!C.on) return;
@@ -226,7 +229,9 @@ function paintCursor(m) {
     dot = el('div', 'castcursor');
     dot.id = 'castcursor';
     dot.setAttribute('aria-hidden', 'true');
-    dot.append(el('i'), el('span', 'castcursorlabel'));
+    const arrow = el('b');
+    arrow.append(el('i'));
+    dot.append(el('u'), arrow);                                              // (the halo, then the arrow: its edge is a shadow of the cut-out shape, so it needs an element round it)
     document.body.append(dot);
   }
   if (outlined) { outlined.classList.remove('casthl'); outlined = null; }
@@ -234,7 +239,9 @@ function paintCursor(m) {
   dot.hidden = false;
   dot.style.left = m.x + 'px';
   dot.style.top = m.y + 'px';
-  dot.lastChild.textContent = m.t ? labelOf(m.t) : '';                     // (text: a sample comes from a player's page)
+  const [colour, glow] = cursorColor(m.seat);
+  document.body.style.setProperty('--castc', colour);                       // (on the page: the outlined card, action card or building has it too)
+  document.body.style.setProperty('--castglow', glow);
   const node = m.t ? findTarget(m.t, m.seat) : null;
   if (node) { node.classList.add('casthl'); outlined = node; }
 }
@@ -253,6 +260,7 @@ function sendWatch() { if (C.socket && C.socket.readyState === 1) { try { C.sock
 
 function setCasters(names, watch) {
   P.casters = Array.isArray(names) ? names.filter((n) => typeof n === 'string') : [];
+  chatCasters(P.casters);
   if (Array.isArray(watch)) P.watch = [watch[0] === true, watch[1] === true];
   drawBar();
 }
@@ -288,6 +296,7 @@ async function connect() {
       try { m = JSON.parse(e.data); } catch (err) { return; }
       if (m.type === 'state') castPush(m);
       else if (m.type === 'casters') setCasters(m.names, m.watch);
+      else if (m.type === 'viewers') setViewers(m);
       else if (m.type === 'cursor') cursorPushed(m);
       else if (m.type === 'status') { P.status = m.status; render(); }
       else if (m.type === 'admin') setTimeout(() => location.reload(), m.reload ? 1200 : 300);       // (an admin paused, resumed, set a clock or took moves back: the caster view reads it all again)
@@ -315,6 +324,7 @@ async function enter(session) {
   if (P.poll) { clearInterval(P.poll); P.poll = null; }
   C.on = true;
   document.body.classList.add('castpage');
+  document.dispatchEvent(new Event('castmode'));                            // (settings.js: the building preview works for a caster)
   const chat = $('chatroot'), form = chat && chat.querySelector('.chatform');
   if (form && !chat.querySelector('.castchatwarn')) chat.insertBefore(el('p', 'castchatwarn', 'The players read this chat: say nothing about the hidden cards.'), form);
   try { const v = sessionStorage.getItem(key() + '.pov'); if (v === '0' || v === '1') C.pov = Number(v); } catch (e) { /* no storage */ }
@@ -399,7 +409,7 @@ function drawBar() {
   box.hidden = !rows.length;
 }
 
-// ---- casting any table (owner 2026-12-21; docs/casting_plan.md 9): a caster asks from the spectator page (or the Playground list's link, `?castreq=1`), both seats
+// ---- casting any table (owner 2026-12-21; docs/casting_plan.md 9): a caster asks from the spectator page, both seats
 // are asked in a popup, and once both have accepted the caster's page opens the caster view at once (POST /api/cast/<id>/open, no passphrase). Either player ends it in the
 // Control tab of the settings. The requests travel as {type: "castreq", requests} pushes to every socket and GET /api/games/<id>/casters for a seat page that loads.
 const T = { status: null, reqs: [], poll: null, asked: new Set() };
@@ -493,13 +503,6 @@ export async function castBoot() {
   T.status = (r && r.ok && r.body.table) || null;
   if (T.status && T.status.status === 'accepted' && T.status.can_open) { await tableStatus(); if (C.on) return; }
   if (T.status && T.status.status === 'pending') startPoll();
-  let ask = false;
-  try { ask = new URLSearchParams(location.search).get('castreq') === '1'; } catch (e) { /* none */ }
-  if (ask && T.status && T.status.can_request && ['none', 'ended'].includes(T.status.status)) {
-    try { const u = new URL(location.href); u.searchParams.delete('castreq'); history.replaceState(history.state, '', u); } catch (e) { /* keep it */ }
-    await requestCast();
-    return;
-  }
   drawBar();
 }
 

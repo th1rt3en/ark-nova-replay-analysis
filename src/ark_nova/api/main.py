@@ -31,6 +31,7 @@ from ark_nova.parser.verify import verify_log
 from ark_nova.engine import map_select
 from ark_nova.engine.game import IllegalAction
 from ark_nova.live import colors as lifecolors
+from ark_nova.live import offered
 from ark_nova.engine.state import GameState
 from ark_nova.live.keeper import LiveError
 from ark_nova.replay import fork as forking
@@ -366,7 +367,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     app.middleware("http")(rate_limit_middleware)
     app.add_middleware(BodyLimitMiddleware)                                    # (added last, so it runs first: the bytes that arrive are counted, whatever the headers say)
     # Features switched off (DISABLED_FEATURES): their public routes answer "coming soon". The replay and the fork stay; the internal routes (the daily rollover) keep working.
-    gated = {"live": ("/api/games", "/api/live", "/api/lobbies", "/api/chat"), "accounts": ("/api/auth", "/api/players", "/api/leaderboard", "/api/maps", "/api/admin/roles", "/api/admin/audit"), "minigames": ("/api/minigames",), "sandbox": ("/api/sandbox",)}
+    gated = {"live": ("/api/games", "/api/live", "/api/lobbies", "/api/chat", "/api/scavenging"), "accounts": ("/api/scavenging", "/api/auth", "/api/players", "/api/leaderboard", "/api/maps", "/api/avatars", "/api/admin/avatars", "/api/admin/roles", "/api/admin/audit"), "minigames": ("/api/minigames",), "sandbox": ("/api/sandbox",)}
     gated["casting"] = ("/api/tournaments", "/api/series", "/api/matches", "/api/stages", "/api/entrants", "/api/casting", "/api/cast/")             # (the tournaments need the live games and the accounts too: off with any of the three)
     for needs in ("live", "accounts"):
         gated[needs] = gated[needs] + gated["casting"]
@@ -420,6 +421,13 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         from ark_nova.api.maps import add_routes as add_map_routes
         app.state.maps = MapService(accounts.store)
         add_map_routes(app, app.state.maps, accounts, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()])
+    app.state.avatars = None
+    if accounts is not None:                                                        # the profile pictures
+        from ark_nova.accounts.avatars import AvatarService
+        from ark_nova.accounts.imagecheck import SafeSearch
+        from ark_nova.api.avatars import add_routes as add_avatar_routes
+        app.state.avatars = AvatarService(accounts.store, SafeSearch() if st.avatar_checks_per_month > 0 else None, st.avatar_checks_per_month)
+        add_avatar_routes(app, app.state.avatars, accounts, app.state.roles, origins)
     if live is not None and accounts is not None:                                  # the lobbies of the custom games need both the tables and the accounts
         from ark_nova.api.lobbies import add_routes as add_lobby_routes
         from ark_nova.live.lobbies import HttpLobbies, LobbyService, MemoryLobbies
@@ -427,6 +435,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         keeper_on = bool(st.live_keeper_url and st.internal_secret)
         app.state.lobbies = LobbyService(live, HttpLobbies(st.live_keeper_url, st.internal_secret) if keeper_on else MemoryLobbies(),
                                          ws_url=st.live_keeper_url.replace("https://", "wss://").replace("http://", "ws://").rstrip("/") + "/lobbies-ws" if keeper_on else None, secret=st.internal_secret if keeper_on else None, maps=app.state.maps, custom_maps=st.custom_map_lobbies)       # (the pages' push socket: the Worker's /lobbies-ws)
+        app.state.lobbies.pictures = app.state.avatars.urls
         add_lobby_routes(app, app.state.lobbies, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()])
         app.state.roles.notify = app.state.lobbies.tell                            # (a role change is told to every admin: the one-shot notices of the pages)
         from ark_nova.api.tournaments import add_routes as add_tournament_routes
@@ -434,6 +443,8 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         from ark_nova.tournaments.casters import CasterService
         app.state.matches = MatchService(_tournament_docs(st, accounts), accounts.store, app.state.roles, live=live, notify=app.state.lobbies.tell)
         app.state.matches.changed = app.state.lobbies.notify
+        app.state.matches.pictures = app.state.avatars.urls
+        app.state.matches.discord_webhook = st.discord_results_webhook
         if live is not None:
             live.color_prefs = app.state.matches.colors_of                           # (the players' profile colours, frozen into a game when a seat is taken: live/colors.py)
         if not isinstance(app.state.index, NotConfiguredIndex):                    # (a game played on BGA is checked against the replay index: its players, who won)
@@ -848,7 +859,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         """A test page (`web/generate-960.html`): the Ark960 layout and the drawn extras of a map for a seed (random when none is given); no map = the list of maps only."""
         from ark_nova.engine import ark960
         from ark_nova.replay.view import map_view as _map_view
-        maps = [m for m in sandbox.available_maps(True, {"pack1": True, "pack2": True, "bdw": True, "alt": "include"}) if ark960.applicable(m["id"])]
+        maps = [m for m in sandbox.available_maps(True, {"pack1": True, "pack2": True, "bdw": offered.bdw_on(), "alt": "include"}) if ark960.applicable(m["id"])]
         if not map:
             return JSONResponse({"maps": [{"id": m["id"], "name": m.get("name", m["id"])} for m in maps]})
         if map not in {m["id"] for m in maps}:
@@ -863,7 +874,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     async def ark960_map(map_id: str):
         """The standard configuration of an Ark960 map for `web/generate-960.html`. Its own route (not /api/sandbox/map), so the page keeps working when the sandbox is switched off (DISABLED_FEATURES)."""
         from ark_nova.engine import ark960
-        if map_id not in {m["id"] for m in sandbox.available_maps(True, {"pack1": True, "pack2": True, "bdw": True, "alt": "include"}) if ark960.applicable(m["id"])}:
+        if map_id not in {m["id"] for m in sandbox.available_maps(True, {"pack1": True, "pack2": True, "bdw": offered.bdw_on(), "alt": "include"}) if ark960.applicable(m["id"])}:
             return _error(404, "no_map", "Ark960 cannot be played on that map.")
         return JSONResponse(sandbox.map_view(map_id))
 
@@ -875,38 +886,42 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
 
     @app.post("/api/sandbox/new")
     async def sandbox_new(request: Request):
-        """Start a sandbox game: {marine_worlds, maps: [seat 0, seat 1], controller: 0 | 1}. With {marine_worlds, setup: true} a game on placeholder maps comes back with
-        `setup`: the viewer then lets the controller choose the seat and the maps, and starts the real game with this call."""
+        """Start a sandbox game (one player alone): {marine_worlds, maps: [the map]}. With {marine_worlds, setup: true} a game on a placeholder map comes back with
+        `setup`: the viewer then lets the player choose the map and starts the real game with this call."""
         try:
             body = _json_object(await request.body())
             setup = bool(body.get("setup"))
             options = map_select.normalize(body.get("map_options"), bool(body.get("bdw_maps")))              # (bdw_maps: the old separate flag, a page loaded before the change)
             placeholder = (sandbox.available_maps(bool(body.get("marine_worlds")), options) or [{"id": "1"}])[0]["id"]          # (the setup starts on the first map the options allow)
-            state, meta = sandbox.new_game(bool(body.get("marine_worlds")), [placeholder, placeholder] if setup else [str(m) for m in body["maps"]], 0 if setup else int(body["controller"]), map_options=options, peaceful=bool(body.get("peaceful")))
+            state, meta = sandbox.new_game(bool(body.get("marine_worlds")), [placeholder] if setup else [str(m) for m in body["maps"]], map_options=options, peaceful=bool(body.get("peaceful")), promo_cards=bool(body.get("promo_cards")))
             steps = await run_in_threadpool(sandbox.first_step, state, meta)
         except (ValueError, KeyError, TypeError) as e:
-            return _error(422, "invalid", str(e) if isinstance(e, sandbox.SandboxError) else "Send {marine_worlds, maps, controller}.")
+            return _error(422, "invalid", str(e) if isinstance(e, sandbox.SandboxError) else "Send {marine_worlds, maps}.")
         final = GameState.from_dict(steps[-1]["engine_state"])
-        mine = None                                                             # (the controller's profile colours: their primary is theirs, the bot takes the other colour; live/colors.py)
+        mine = None                                                             # (the player's profile colours; live/colors.py)
         try:
             acc = await run_in_threadpool(app.state.accounts.account_for, request.cookies.get("ark_session")) if app.state.accounts is not None and getattr(app.state, "matches", None) is not None else None
             prefs = await run_in_threadpool(app.state.matches.colors_of, acc.id) if acc is not None else None
             if prefs:
-                seat = 0 if setup else int(body["controller"])
-                mine = lifecolors.colors_for({f"colors_{seat}": list(prefs)}, seat)
+                mine = lifecolors.colors_for({"colors_0": list(prefs)}, 0)
         except Exception:                                                       # noqa: BLE001 (the default colours)
             mine = None
-        return JSONResponse({**sandbox.skeleton(final, mine), "steps": steps, "sandbox": meta, **({"setup": {"stage": "seat"}} if setup else {})})
+        return JSONResponse({**sandbox.skeleton(final, mine), "steps": steps, "sandbox": meta, **({"setup": {"stage": "map"}} if setup else {})})
 
     @app.post("/api/sandbox/apply")
     async def sandbox_apply(request: Request):
-        """A move of the controller on the state posted by the browser, then the moves of the bot: {state, meta, action}; returns {steps}."""
+        """A move of the player on the state posted by the browser: {state, meta, action}; returns {steps}."""
         raw_body = await request.body()
         if len(raw_body) > 3_000_000:
             return _error(413, "too_large", "That state is too large.")
         try:
             body = _json_object(raw_body)
-            steps = await run_in_threadpool(sandbox.play, *_objects(body, "state", "meta", "action"))
+            state_in, meta_in, action_in = _objects(body, "state", "meta", "action")
+            if action_in.get("ask"):                                            # (a move that draws cards is not played yet: {draw: [slot]}; the page asks which cards it shall be and sends
+                slots = await run_in_threadpool(sandbox.ask, state_in, meta_in, action_in)          # it again without `ask`, with `draw`: a card or null (random) for every slot)
+                if slots:
+                    return JSONResponse({"draw": slots})
+            steps = await run_in_threadpool(sandbox.play, state_in, meta_in, action_in)
         except IllegalAction as e:
             return _error(422, "illegal", str(e))
         except NotImplementedError as e:
@@ -932,6 +947,19 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         except (ValueError, KeyError, TypeError) as e:
             return _error(422, "invalid", f"Could not read the state or the edit ({type(e).__name__}).")
         return JSONResponse({"steps": [step]})
+
+    @app.post("/api/sandbox/places")
+    async def sandbox_places(request: Request):
+        """Where every building may be put by the rules: {state, meta}, with `move` (the id of a building that is dragged) only that one; returns {places: {building: [[x, y, rotation], ...]}}."""
+        raw_body = await request.body()
+        if len(raw_body) > 3_000_000:
+            return _error(413, "too_large", "That state is too large.")
+        try:
+            body = _json_object(raw_body)
+            state_in, meta_in = _objects(body, "state", "meta")
+            return JSONResponse({"places": await run_in_threadpool(sandbox.all_places, state_in, meta_in, body.get("move"))})
+        except (ValueError, KeyError, TypeError) as e:
+            return _error(422, "invalid", f"Could not read the state ({type(e).__name__}).")
 
     @app.post("/api/fork/apply")
     async def fork_apply(request: Request):
@@ -1162,6 +1190,46 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         app.state.replays.put(built, packed)
         timer.mark("build")
         return timer.put(_gzipped_json(request, packed, {"Cache-Control": "no-store"}))
+
+    app.state.scavenging = None
+    if getattr(app.state, "lobbies", None) is not None:                              # Scavenging: an existing game played again from its start (live/scavenging.py)
+        from ark_nova.api.scavenging import add_routes as add_scavenging_routes
+        from ark_nova.live.scavenging import BigQueryFinder, ScavengeService
+
+        def _scavenge_record(table_id: int) -> TableRecord | None:
+            try:
+                rec = app.state.index.find(table_id)
+            except Exception:                                    # noqa: BLE001 (the index cannot be read, e.g. a local copy without BigQuery: the host's browser can still bring the log)
+                log.exception("scavenging: the index lookup of table %s failed", table_id)
+                rec = None
+            return rec if rec is not None and rec.logged else _kept_record(table_id)
+
+        def _scavenge_log(table_id: int):
+            rec = _scavenge_record(table_id)
+            if rec is None:
+                return None
+            try:
+                return _raw_of(rec, table_id), rec
+            except LogNotFound:
+                return None
+
+        def _scavenge_upload_record(table_id: int, index_info, base_projects, maps):
+            try:
+                return _record_for_upload(table_id, index_info, base_projects, maps)
+            except Exception:                                    # noqa: BLE001 (as above: the log and the table info alone)
+                log.exception("scavenging: the index lookup of table %s failed", table_id)
+                return TableRecord(table_id, base_projects=_clean_base_projects(base_projects), player_maps=_clean_maps(maps))
+
+        def _scavenge_keep(table_id: int, raw: dict, rec: TableRecord) -> None:       # (a log the host's browser brought is kept for the project, as `/upload` keeps it)
+            def keep_data():
+                view = build_replay_view(raw, rec, quick=True)
+                return view["base_projects"], {"maps": rec.player_maps, "elos": rec.elos, "elos_after": rec.elos_after, "elo_changes": rec.elo_changes,
+                                               "same_map": rec.same_map, "marine_worlds": bool(view["marine_worlds"]), "peaceful": rec.peaceful}
+            app.state.contributions.submit(table_id, raw, keep_data)
+
+        app.state.scavenging = ScavengeService(live, app.state.lobbies, _scavenge_log, lambda t: _scavenge_record(t) is not None, _scavenge_upload_record, keep=_scavenge_keep,
+                                               finder=BigQueryFinder(st.bq_scavenging_table) if st.bq_scavenging_table else None)
+        add_scavenging_routes(app, app.state.scavenging, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()], _body)
 
     @app.post("/api/tables/{table_id}/verify")
     async def verify(table_id: int, request: Request):

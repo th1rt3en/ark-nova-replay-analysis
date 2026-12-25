@@ -4,7 +4,8 @@ const path = require('path');
 const assert = require('assert/strict');
 const root = path.resolve(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'web/js/results.js'), 'utf8');
-const graphCode = source.slice(source.indexOf('const metric ='), source.indexOf('let raceSeq'));
+const stepsLine = source.slice(source.indexOf('const graphSteps ='), source.indexOf('\n', source.indexOf('const graphSteps =')) + 1);     // (the helper stands above the slice)
+const graphCode = stepsLine + source.slice(source.indexOf('const metric ='), source.indexOf('let raceSeq'));
 // (countStats reads the one-line KE_ constants defined further down results.js: they come along with the slice)
 const statsSlice = source.slice(source.indexOf('const UNIQUE ='), source.indexOf('function hexes('));
 const keUsed = [...new Set(statsSlice.match(/\bKE_[A-Z0-9_]+/g) || [])].filter((k) => !statsSlice.includes('const ' + k + ' ='));
@@ -41,6 +42,21 @@ for (const key of ['score','appeal','conservation','reputation','money','x_token
  assert.deepEqual(after.turns,before.turns);
  assert.deepEqual(after.scores,before.scores);
 }
+
+// A game the engine ran (live play, a fork) has no log: its turns and breaks are read off the steps, a break belongs to the player whose turn it follows.
+const lists = (replay) => new Function('S', graphCode + ';return turnLists;')({replay})();
+const scored = (a,b) => [a,b].map((score) => ({...player(0),score}));
+const own = (turn,seat,a,b,label='',extra={}) => ({label,state:{turn,active_player:seat,phase:'turn',players:scored(a,b),...extra}});
+const engineSteps = [own(0,1,0,0,'',{phase:'setup'}),own(0,1,0,0),own(0,1,0,5),own(1,0,0,5),own(1,0,3,5),own(1,0,3,5,'Starting a new break'),
+ own(2,1,3,6,'Bob gains 1 appeal',{current_action:{type:'break'}}),own(2,1,3,6,'End of the break'),own(2,1,3,9),own(2,1,3,9,'End of game'),own(3,0,10,20,'',{phase:'over'})];
+const played = lists({players:base.players,steps:engineSteps});
+assert.deepEqual(played.normal_turns.map((t)=>[t.seat,t.number,t.start.map((p)=>p.score),t.players.map((p)=>p.score)]),[[1,1,[0,0],[0,5]],[0,1,[0,5],[3,5]],[1,2,[3,6],[3,9]]]);
+assert.deepEqual(played.break_markers,[{turn:1.5,seat:0}]);
+assert.deepEqual(graph({players:base.players,steps:engineSteps})('score').scores,[[0,0],[3,5],[3,9],[10,20]]);
+const logged = (seat,number,a,b,phase='turn') => ({label:'',state:{turn:99,phase:'turn',turn_context:{phase,seat,number,display:number},players:scored(a,b)}});
+const forked = lists({players:base.players,steps:[logged(0,7,1,1),logged(1,7,1,2),own(13,1,1,4),own(14,0,1,4),own(14,0,1,4,'Starting a new break'),own(15,1,1,4)]});          // (forked inside Bob's turn 7)
+assert.deepEqual(forked.normal_turns.map((t)=>[t.seat,t.number]),[[0,7],[1,7],[0,8],[1,8]]);
+assert.deepEqual(forked.break_markers,[{turn:8.5,seat:0}]);
 
 const notification = (type,args=[],uid='same') => ({type,args,uid,log:''});
 const packet = (move_id,data,channel='/table/t1') => ({move_id,data,channel,packet_id:String(move_id)});

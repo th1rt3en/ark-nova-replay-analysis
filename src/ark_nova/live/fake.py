@@ -103,7 +103,7 @@ class FakeKeeper:
             if config_patch:
                 t.config.update(copy.deepcopy(config_patch))                    # (the clocks, stored with the move: cloudflare/src/table.ts `append`)
             if snapshot is not None:
-                t.snapshots[n] = copy.deepcopy(snapshot)
+                t.snapshots = {n: copy.deepcopy(snapshot)}                      # (only the newest one is ever read: cloudflare/src/table.ts `append`)
             t.requests[request_id] = n
             t.version = n
             if status:

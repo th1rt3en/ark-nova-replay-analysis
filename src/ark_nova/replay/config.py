@@ -289,9 +289,9 @@ def game_from_log(parsed: ParsedLog, maps: Optional[list[str]] = None, base_proj
         maps = [s_ if (m, s_) in (("0", "T1"), ("1", "13")) else m for m, s_ in zip(maps, seen_)]
     exits = extract_exits(parsed)
     main, endgame = known_order(exits, "main", from_seq), known_order(exits, "endgame", from_seq)
-    if marine_worlds is None:       # Marine Worlds cards in the log, or BGA offering aquariums (a Marine Worlds building) to build
+    if marine_worlds is None:       # Marine Worlds cards in the log, or BGA offering aquariums (a Marine Worlds building; "aquarium" alone is a sponsor's building of the base game) to build
         marine_worlds = any(data.cards_by_key()[k]["source"] == "marine_worlds" for k in main + endgame) or any(
-            "build" in c and any("aquarium" in t and v for t, v in c["build"]["options"].items()) for m in parsed.moves for c in m.checks)
+            "build" in c and any(t in ("small-aquarium", "large-aquarium") and v for t, v in c["build"]["options"].items()) for m in parsed.moves for c in m.checks)
     if maps is None:
         maps = infer_maps(parsed, setup.seats)
         for i, pid in enumerate(setup.seats):        # Map 14 is also recognisable from its start-of-game sponsor search

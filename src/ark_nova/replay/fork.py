@@ -99,7 +99,7 @@ def fork_checkpoint(st: GameState) -> None:
 def _reseed(st: GameState, seed: int) -> None:
     rng = Rng(seed)
     cfg = st.config
-    main = build_deck(deck_cards("main", cfg.marine_worlds), st.seed.main_order, rng)
+    main = build_deck(deck_cards("main", cfg.marine_worlds, cfg.promo_cards), st.seed.main_order, rng)
     endgame = build_deck(deck_cards("endgame", cfg.marine_worlds), st.seed.endgame_order, rng)
     keep_m, keep_e = set(st.main_deck), set(st.endgame_deck)
     st.main_deck = [c for c in main if c in keep_m]
@@ -196,6 +196,7 @@ def describe_action(a: Action, state: GameState | None = None) -> str:
         src =" from the display" if args.pop("from_display", False) else ""
         card = _name(args.pop("card", "?"))
         where = f" at ({args.pop('x')}, {args.pop('y')})" if "x" in args and "y" in args else ""
+        args.pop("index", None)                                                            # (map T2: the placement bonus that plays it)
         return f"Play {card}{src}{where}" + ("".join(f", {k2}={_fmt(v)}" for k2, v in args.items()))
     if k == "play_sponsor":
         return f"Play {_name(args.pop('card', '?'))}" + (" from the display" if args.pop("from_display", False) else "")
@@ -291,13 +292,16 @@ def step_payload(state: GameState, label: str, irreversible: str = "") -> dict:
 
 def ignore_token_info(before: GameState, action: Action, after: GameState) -> dict | None:
     """The animal move that spends the Ignore 3 token: {card, ignored} (how many unmet conditions it ignores), else None. The page asks before such a move (fork.js `confirmIgnoreToken`)."""
-    if action.kind != "play_animal" or not before.prompt or before.prompt.kind != "animals_play":
+    if action.kind != "play_animal" or not before.prompt or before.prompt.kind not in ("animals_play", "effects"):
         return None
     from ark_nova.engine import animals_action as aa
     key = "bonus-ignore-conditions"
     if sum(t.type == key for t in after.players[action.player].tokens) >= sum(t.type == key for t in before.players[action.player].tokens):
         return None
     p = before.players[action.player]
+    if before.prompt.kind == "effects":                                    # map T2: the animal of a placement bonus (engine/bonus_animal.py)
+        e, level = before.prompt.args["pending"][action.args["index"]], max((c.level for c in p.action_cards if c.type == "animals"), default=1)
+        return {"card": action.args["card"], "ignored": aa.token_need(before, action.player, action.args["card"], level, e)}
     return {"card": action.args["card"], "ignored": aa.token_need(before, action.player, action.args["card"], aa.live_level(p, before.prompt.args))}
 
 
@@ -356,7 +360,7 @@ def play(state_dict: dict, action_dict: dict, names: list[str]) -> dict:
 # the log names (the break token, a gain, the action card back to slot 1, the display refill); the lines are matched to those boards in order: a line of one of these kinds takes
 # the next board of its kind, any other line keeps the board before it (the first line: the position before the move). The last line is the step itself (the final board, the
 # next decision). A move with one line, or one whose lines cannot be matched, has no sub-steps: the page shows it as one step, as before.
-_LINE_TAGS = (("search", re.compile(r"\bdraws\b.*(?:with the <SEARCH-|\(Map 8 effect\)|\((?:1st|2nd|last) worker bonus\))|\bdraws \d+ <\w+> card\b")),          # (a targeted draw: its own board, engine `recorder.mark(..., "search")`)
+_LINE_TAGS = (("search", re.compile(r"\bdraws\b.*(?:with the <SEARCH-|\((?:Map 8|Promotion Team) effect\)|\((?:1st|2nd|last) worker bonus\))|\bdraws \d+ <\w+> card\b")),          # (a targeted draw: its own board, engine `recorder.mark(..., "search")`)
               ("break", re.compile(r"\badvances (?:the )?break\b")), ("card_back", re.compile(r"\bplaces action card\b|\(finishing action\)")),
               ("refill", re.compile(r"\bdisplay is replenished\b")), ("build", re.compile(r"\bpays \d+ for building\b|\badds .+ for free\b")),
               ("xspend", re.compile(r"\bpays \d+ xtoken\b")), ("assoc", re.compile(r"\btakes a new (?:partner zoo|university)\b|\btakes <UNI")),
@@ -499,7 +503,7 @@ def narrate(before: GameState, action: Action, after: GameState, who: str) -> st
         text = f"drew {_name(got[0]) if got else 'no card'} with the {icon} effect"
     elif k == "choose_effect" and _effect_kind(before, args) == "search_sponsor":          # (maps 8 / 8a: the sponsor found in the deck is public too)
         got = list((Counter(p1.hand) - Counter(p0.hand)).elements())
-        text = f"drew {_name(got[0]) if got else 'no card'} from the deck (Map 8 effect)"
+        text = f"drew {_name(got[0]) if got else 'no card'} from the deck ({'Promotion Team' if (before.prompt.args.get('pending') or [])[args['index']].get('person') else 'Map 8'} effect)"
     elif k == "choose_effect" and args.get("hire"):
         text = "gained a worker"
     elif k == "choose_effect" and isinstance(args.get("upgrade"), str):

@@ -25,6 +25,15 @@ def back(h):
     return cv2.cvtColor(h.astype(np.uint8), cv2.COLOR_HSV2RGB).astype(np.float32)
 def soft(m, s=1.0): return cv2.GaussianBlur(m.astype(np.float32), (0, 0), s)[..., None]
 
+def endgame_tab(rgb, s):
+    """The corner tab of an endgame card: (width, height, soft mask of its shape, the rounded corner included). Its width differs from card to card."""
+    a = rgb.astype(np.float32); y, x = int(round(92 * s)), int(round(5 * s))                     # (under the icons and left of them: only the tab's flat colour)
+    away = np.sqrt(((a - a[y, x]) ** 2).sum(-1))
+    w = int(np.argmax(away[y, int(60 * s):] > 45)) + int(60 * s); h = int(np.argmax(away[y:, x] > 45)) + y
+    w += 1; h += 1; r = int(round(10 * s)); m = np.zeros((h + 2, w + 2), np.float32)          # (one pixel more: the soft edge belongs to the tab)
+    cv2.rectangle(m, (0, 0), (w, h - r), 1, -1); cv2.rectangle(m, (0, 0), (w - r, h), 1, -1); cv2.circle(m, (w - r, h - r), r, 1, -1, cv2.LINE_AA)
+    return w + 2, h + 2, m[..., None]
+
 def tone(rgb, kind, whole=False):
     """rgb: HxWx3 uint8 of a whole card; returns the icy version."""
     H, W = rgb.shape[:2]; s = H / 503.0
@@ -32,7 +41,10 @@ def tone(rgb, kind, whole=False):
     out = rgb.astype(np.float32)
     if kind == 'S':
         regions = [(0, 0, W, H)]
-    elif kind in ('P', 'F') and not whole:
+    elif kind == 'F' and not whole:
+        tw, th, tab = endgame_tab(rgb, s)
+        regions = [(0, y0, W, H), (0, 0, tw, th)]                         # below the photo + the corner tab, exactly its shape (a fixed box left a red edge on the wide tabs and tinted the photo beside the narrow ones)
+    elif kind == 'P' and not whole:
         regions = [(0, y0, W, H), (0, 0, int(150 * s), int(95 * s))]      # below the photo + the corner badge
     else:
         regions = [(0, y0, W, H)]
@@ -59,7 +71,11 @@ def tone(rgb, kind, whole=False):
             cur = cur * (1 - mc * .30) + t * (mc * .30)
         elif kind == 'F':                                                  # endgame cards: terracotta -> pale lavender slate (saturation x.43, owner 2026-12-18), olive cells -> turquoise sage
             terr = (hu >= 3) & (hu <= 24) & (sa >= 22)
-            mt = soft(terr * np.clip((sa - 18) / 30, 0, 1), .8); h2 = h.copy(); h2[..., 0] += 108; h2[..., 1] *= .43; h2[..., 2] *= 1.05
+            mt = soft(terr * np.clip((sa - 18) / 30, 0, 1), .8)
+            if not ya:                                                     # the tab's edge pixels, half tab and half photo, take the colour in full: no red line around the tab
+                rim = (tab > 0) & (cv2.erode(tab[..., 0], np.ones((7, 7), np.uint8), borderType=cv2.BORDER_REPLICATE)[..., None] < 1)
+                mt = np.maximum(mt, rim * (((hu <= 26) | (hu >= 168)) & (sa >= 12))[..., None])
+            h2 = h.copy(); h2[..., 0] += 108; h2[..., 1] *= .43; h2[..., 2] *= 1.05
             cur = cur * (1 - mt) + back(h2) * mt
             cell = (hu >= 25) & (hu <= 45) & (sa >= 30)
             mc2 = soft(cell * np.clip((sa - 24) / 30, 0, 1), .8); h4 = h.copy(); h4[..., 0] += 50; h4[..., 1] *= .85; h4[..., 2] *= 1.02
@@ -73,7 +89,7 @@ def tone(rgb, kind, whole=False):
             sh = (hu >= 46) & (hu <= 80) & (sa >= 50) & (yyy >= 252)
             msh = soft(sh * np.clip((sa - 40) / 40, 0, 1), .8); h3 = hsv(np.clip(cur, 0, 255).astype(np.uint8)); h3[..., 0] += 36; h3[..., 1] *= .92; h3[..., 2] *= 1.05
             cur = cur * (1 - msh) + back(h3) * msh
-        out[ya:yb, x0:x1] = cur
+        out[ya:yb, x0:x1] = cur if kind != 'F' or ya else out[ya:yb, x0:x1] * (1 - tab) + cur * tab
     return np.clip(out, 0, 255).astype(np.uint8)
 
 def one(src, dst, kind, q, whole=False):

@@ -11,14 +11,14 @@ const readPov = (v) => (v === '0' ? 0 : v === '1' ? 1 : undefined);       // (th
 export const povParam = () => (S.pov === null ? 'all' : String(S.pov));
 { let v; try { v = readPov(FORK ? params.get('pov') : localStorage.getItem(POV_KEY)); } catch (e) { /* no storage */ } S.pov = PLAY ? null : MINIGAME ? window.MINIGAME_POV : v === undefined ? 0 : v; }       // (a live game: the server already left out what this seat may not see, nothing is hidden by the page)
 export const seesAll = () => FORK || SANDBOX;                          // a fork / the sandbox plays both seats: whoever has to choose must be able to see (and click) their own cards, so the eye hides nothing there
-export const hides = (seat) => !seesAll() && S.pov !== null && seat !== S.pov;
+export const hides = (seat) => (SANDBOX ? seat !== 0 : !seesAll() && S.pov !== null && seat !== S.pov);          // (the sandbox: one player alone, the engine's second seat is never shown)
 // The orientation of the boards: the spectated player chosen in the dialog at the start (`chooseSpectated`) has the left map and the upper player box, whichever eye is open later (the eyes
 // change only what is shown of the cards). Kept per table and per tab ('orient:<table>' in sessionStorage: '0' | '1'), so F5 keeps it but a new visit (window closed, ID entered again) asks again; a fork takes it from the URL (`&orient=`, else the eye's seat); a live game and the sandbox keep seat 0 left.
 const ORIENT_KEY = 'orient:' + (table || 'local');
 const orientStored = () => { try { const v = sessionStorage.getItem(ORIENT_KEY); return v === '0' ? 0 : v === '1' ? 1 : undefined; } catch (e) { return undefined; } };
 { const v = FORK ? readPov(params.get('orient')) : PLAY ? 0 : MINIGAME ? (window.MINIGAME_POV === 1 ? 1 : 0) : orientStored(); S.orient = v !== undefined ? v : FORK && S.pov !== null ? S.pov : 0; }
 export const orientParam = () => String(S.orient);
-export const seatOrder = () => (S.orient === 1 ? [1, 0] : [0, 1]);       // (the seats in the order they are drawn: left map / upper box first)
+export const seatOrder = () => (SANDBOX ? [0] : S.orient === 1 ? [1, 0] : [0, 1]);       // (the seats in the order they are drawn: left map / upper box first)
 export const needsChoice = () => !FORK && !PLAY && !MINIGAME && orientStored() === undefined;       // (a mini game: the puzzle's point of view is fixed, nobody is asked)
 
 const povCache = new Map();
@@ -112,9 +112,17 @@ function applyPov() {
   render();
 }
 
+// Where the tab above a zoo has no eye (live play, its spectators, the sandbox, the mini games, the map choice): a ring in the player's colour in the eye's place, just as wide, so the name
+// stands where it does with an eye (parkposter.css `.povring`). Nothing to click.
+export function playerRing() {
+  const r = el('span', 'povring');
+  r.setAttribute('aria-hidden', 'true');
+  r.append(el('i'));
+  return r;
+}
 // The eye of a player sits in the tab above the player's zoo (zoo.js).
 export function eyeButton(seat) {                                          // open eye = this player's cards are shown; exactly one eye is open, opening the other closes it
-  if ((PLAY && !S.cast.on) || MINIGAME) return document.createTextNode('');     // (a live game: no eyes, the server decides what a seat sees; a caster has both seats' views: the eyes switch, cast.js)
+  if ((PLAY && !S.cast.on) || MINIGAME || SANDBOX) return playerRing();     // (a live game: no eyes, the server decides what a seat sees; a caster has both seats' views: the eyes switch, cast.js)
   const open = eyeOpen(seat), locked = eyeLocked(seat), nm = S.replay.players[seat].name;
   const b = el('button', 'poveye' + (open ? '' : ' closed') + (locked ? ' only' : ''));
   b.type = 'button';

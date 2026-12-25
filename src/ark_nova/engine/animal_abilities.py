@@ -29,7 +29,7 @@ def _scavenge(state, key: str, value: int) -> dict:
     return {"kind": "scavenge", "source": key, "cards": drawn, "optional": not drawn}
 
 KINDS = ("digging", "scavenge", "glide", "glide_gain", "shark", "symbiosis", "cut_down", "trade", "extra_shift", "assertion", "dominance", "magnet", "pilfer", "venom", "constrict", "gain", "ability", "hypnosis", "mark", "marketing", "pay_appeal", "jumping")
-SIMPLE = {"Pack", "Petting Zoo Animal", "Iconic Animal", "Sprint", "Jumping", "Inventive", "Inventive: Bear", "Inventive: Primary", "Full-throated",
+SIMPLE = {"Pack", "Petting Zoo Animal", "Water Affinity", "Iconic Animal", "Sprint", "Jumping", "Inventive", "Inventive: Bear", "Inventive: Primary", "Full-throated",
           "Helpful", "Posturing", "Peacocking", "Pouch", "Digging", "Scavenging", "Glide", "Shark Attack", "Symbiosis", "Cut Down", "Trade",
           "Extra Shift", "Assertion", "Dominance", "Resistance", "Adapt", "Scuba Dive X", "Monkey Gang", "Sea Animal Magnet", "Sponsor Magnet",
           "Determination", "Camouflage", "Flock Animal", "Pilfering 1", "Pilfering 2", "Venom", "Constriction", "Hypnosis", "Mark", "Marketing",
@@ -101,6 +101,18 @@ def peaceful_effects(state, seat: int, key: str, name: str, value) -> list:
     return []
 
 
+def _petting_zoo_at_water(p) -> bool:
+    """A water space next to the petting zoo; one under a building does not count, as for an enclosure's water requirement (`animals_action.enclosure_options`)."""
+    from ark_nova.engine.board import board_of, neighbours
+    from ark_nova.engine.build_action import footprint, knows_shape
+    zoo = next((b for b in p.buildings if b.type == "petting-zoo"), None)
+    if zoo is None:
+        return False
+    covered = {c for b in p.buildings if knows_shape(b.type) and b.type != "underwater-tunnel" for c in footprint(b.type, b.x, b.y, b.rotation)}
+    terrain = board_of(p).terrain
+    return any(terrain.get(n) == "water" and n not in covered for c in footprint(zoo.type, zoo.x, zoo.y, zoo.rotation) for n in neighbours(c))
+
+
 def effects_for(state, seat: int, key: str, name: str, value) -> list:
     g = _g()
     p = state.players[seat]
@@ -120,6 +132,11 @@ def effects_for(state, seat: int, key: str, name: str, value) -> list:
         if state.config.confirm_turns:                              # live / fork / sandbox: a button of its own, named after the animal (owner 2026-12-10); replays pay at once
             return [{"kind": "gain", "source": key, "res": "appeal", "n": 3 * icons["Pet"], "optional": False}] if icons["Pet"] else []
         g._gain(state, seat, appeal=3 * icons["Pet"])
+    elif name == "Water Affinity":                                  # Capybara: appeal when the petting zoo touches a water space
+        if _petting_zoo_at_water(p):
+            if state.config.confirm_turns:
+                return [{"kind": "gain", "source": key, "res": "appeal", "n": int(value), "label": "Water Affinity", "optional": False}]
+            g._gain(state, seat, appeal=int(value))
     elif name == "Iconic Animal":
         both = icon_counts(state, 0) + icon_counts(state, 1)
         icon = next(i for i in icons if i.lower() == str(value).lower()) if any(i.lower() == str(value).lower() for i in icons) else str(value).capitalize()
@@ -248,6 +265,8 @@ def _monkey_gang(state, seat: int) -> None:
     """Search the deck for the first card with the primate tag (an animal or a sponsor such as the Primatologist) and take it; the rest of the deck keeps its order (nothing is tucked under the deck: the revealed cards stay secret)."""
     for i, c in enumerate(state.main_deck):
         if "primate" in card(c).get("tags", []):
+            from ark_nova.engine import recorder
+            recorder.searched(state.main_deck, lambda k: "primate" in card(k).get("tags", []), c)
             state.players[seat].hand.append(state.main_deck.pop(i))
             return
 
@@ -465,7 +484,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         if e.get("map_space"):                                          # a sponsor of the notepad's Marketing: map 14's free person sponsor, map 1's tower
             gamestats.map_count(state, action.player, "person_free" if e.get("person") else "tower_marketed")
             if not e.get("person"):
-                gamestats.ensure(state)[action.player].setdefault("map_cards", []).append(card)
+                gamestats.marketed(state, action.player, card)
         if e.get("cube"):                                         # Okapi Stable: the cube is used up
             from ark_nova.engine import association
             loc = association.token_location(e["cube"])
@@ -485,9 +504,9 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
             e["n"] = min(8, (icon_counts(state, 0) + icon_counts(state, 1))[e["iconic"]])
         if e.get("per"):
             e["n"] = e["per"]["mult"] * (icon_counts(state, action.player)[e["per"]["icon"]] // e["per"]["every"])
-        g._gain(state, action.player, **{{"appeal": "appeal", "money": "money", "reputation": "reputation", "conservation": "conservation", "xtoken": "x_tokens"}[e["res"]]: e["n"]})
+        g._gain(state, action.player, **{{"appeal": "appeal", "money": "money", "reputation": "reputation", "conservation": "conservation", "xtoken": "x_tokens"}[e["res"]]: e["n"]}, source=e.get("source"))
         if e.get("also"):                                             # a second gain of the same effect (the Explorer: appeal and money)
-            g._gain(state, action.player, **e["also"])
+            g._gain(state, action.player, **e["also"], source=e.get("source"))
         if e.get("source") == "map1" and e["res"] == "appeal":          # maps 1 / 1a: the Observation Tower's appeal
             gamestats.map_count(state, action.player, "tower_appeal", e["n"])
     elif k == "ability":

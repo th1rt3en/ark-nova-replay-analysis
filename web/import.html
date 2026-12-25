@@ -35,6 +35,9 @@ function show(text, kind, errors) {
   msg.className = kind;
 }
 const auto = new URLSearchParams(location.search).get('ark') === 'auto';
+const scavenging = new URLSearchParams(location.search).get('to') === 'scavenging';          // (the lobby of a Scavenging game asked for this log, js/scavenge-log.js: back there, not to the replay)
+let lobby = null;
+try { const w = JSON.parse(localStorage.getItem('scavenge.lobby') || 'null'); if (scavenging && w && w.table === table && /^L\d+$/.test(w.lobby)) lobby = w.lobby; } catch (e) { /* no storage */ }
 if (!/^\d+$/.test(table || '') || !(window.opener || auto)) {
   show('Open this page with the extension button on a BGA game review page.', 'error');
 } else {
@@ -47,7 +50,7 @@ if (!/^\d+$/.test(table || '') || !(window.opener || auto)) {
     if (index && String(index.id) !== table) { show('The table info is about another table (' + index.id + ').', 'error'); return; }
     started = true;
     if (auto) window.postMessage({ type: 'ark-nova-log-ack', table }, location.origin);       // (the extension's script stops sending it)
-    show('Opening the replay…', 'loading');
+    show(lobby ? 'Back to your table…' : scavenging ? 'Opening the Adventure Playground…' : 'Opening the replay…', 'loading');
     try {
       // (no round trip to the server here: the replay page sends the log, which the server verifies first and answers with the reason when it cannot be used)
       await LogStore.put(table, d.log);
@@ -58,7 +61,7 @@ if (!/^\d+$/.test(table || '') || !(window.opener || auto)) {
       // the maps of the players when BGA masks them in the table info (no BGA premium): {player id: "9"}, read off BGA's replay by the extension; else nothing stays from an earlier import
       const maps = d.maps && typeof d.maps === 'object' && !Array.isArray(d.maps) && Object.keys(d.maps).length && Object.entries(d.maps).every(([p, m]) => /^\d+$/.test(p) && typeof m === 'string' && /^[0-9A-Za-z]{1,3}$/.test(m)) ? d.maps : null;
       await LogStore.put('maps:' + table, maps ? JSON.stringify(maps) : '');
-      location.replace('/observation-tower?table=' + table + '&source=upload');
+      location.replace(lobby ? '/lobby.html?id=' + lobby : scavenging ? '/adventure-playground?scavenge=' + table : '/observation-tower?table=' + table + '&source=upload');
     } catch (err) { show('Could not keep the log in this browser, try again.', 'error'); }
   });
   if (window.opener) window.opener.postMessage({ type: 'ark-nova-import-ready' }, '*');

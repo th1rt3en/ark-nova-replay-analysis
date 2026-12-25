@@ -375,3 +375,46 @@ describe("the admin page's account picker (acct.search)", () => {
         expect(await res("acct.search", { q: "" })).toEqual([]);
     });
 });
+
+describe("the profile pictures", () => {
+    const make = async (name: string) => (await op("acct.create", { account: account(name, { email_confirmed_at: "t" }), bga_id: null })).body.result.id as string;
+    const reserve = async (id: string, day = "2026-12-22") => (await op("avatar.reserve", { account_id: id, day, limit: 2 })).body.result;
+    const save = async (id: string, avatar = "abc") => (await op("avatar.save", { account_id: id, avatar, data: "QUJD", at: "t" })).body.result;
+
+    it("keeps one per account, at most so many a day", async () => {
+        const id = await make("PicOne");
+        expect((await op("acct.by_id", { id })).body.result.avatar).toBe("");
+        expect(await save(id)).toBe(false);                                  // (nothing reserved)
+        expect([await reserve(id), await save(id)]).toEqual(["ok", true]);
+        expect((await op("acct.by_id", { id })).body.result.avatar).toBe("abc");
+        expect((await op("avatar.get", { account_id: id })).body.result).toEqual({ avatar: "abc", data: "QUJD" });
+        expect((await op("avatar.named", { names: ["picone", "nobody"] })).body.result).toEqual([{ username_lower: "picone", id, avatar: "abc" }]);
+        expect([await reserve(id), await reserve(id), await reserve(id, "2026-12-23")]).toEqual(["ok", "limit", "ok"]);
+        await op("avatar.remove", { account_id: id });
+        expect((await op("avatar.get", { account_id: id })).body.result).toEqual({ avatar: "", data: "" });
+        expect((await op("avatar.named", { names: ["picone"] })).body.result).toEqual([]);
+        await op("avatar.remove", { account_id: id, avatar: "A514" });               // (an animal of the cards)
+        expect((await op("avatar.get", { account_id: id })).body.result).toEqual({ avatar: "A514", data: "" });
+    });
+
+    it("blocks, allows again, and goes with the account", async () => {
+        const id = await make("PicTwo");
+        await reserve(id);
+        await op("avatar.block", { account_id: id, blocked: 1 });
+        expect([await reserve(id), await save(id)]).toEqual(["blocked", false]);
+        const dir = async () => (await op("acct.directory", { q: "pictwo", role: "", sort: "name", descending: false, page: 0, size: 20 })).body.result.accounts[0];
+        expect(await dir()).toMatchObject({ avatar: "", avatar_blocked: 1 });
+        await op("avatar.block", { account_id: id, blocked: 0 });
+        expect([await reserve(id), await save(id)]).toEqual(["ok", true]);
+        expect(await dir()).toMatchObject({ avatar: "abc", avatar_blocked: 0 });
+        await op("acct.delete", { id, at: "2026-12-22" });
+        expect((await op("acct.by_id", { id })).body.result.avatar).toBe("");
+        expect((await op("avatar.get", { account_id: id })).body.result).toBeNull();
+        expect([await reserve(id), await save(id)]).toEqual(["ok", false]);
+    });
+
+    it("counts the uses of a counter up to its limit", async () => {
+        const take = async (name: string, limit: number) => (await op("counter.take", { name, limit })).body.result;
+        expect([await take("c1", 2), await take("c1", 2), await take("c1", 2), await take("c2", 1), await take("c3", 0)]).toEqual([true, true, false, true, false]);
+    });
+});

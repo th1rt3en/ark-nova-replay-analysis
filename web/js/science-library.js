@@ -20,7 +20,7 @@ const rooms = {
   },
   maps: {
     href: '/science-library/maps/',
-    load: () => import('./library_maps.js?v=20261128a'),
+    load: () => import('./library_maps.js?v=20261224a'),
   },
 };
 

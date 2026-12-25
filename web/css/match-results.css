@@ -3,7 +3,7 @@ body.viewer.result-page {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
-  min-height: 100dvh;
+  min-height: calc(var(--vh, 1dvh) * 100);          /* (--vh: the window's height in the zoomed page, layout.js fitScale) */
   max-width: none;
   color: #e7f3f6;
   background: radial-gradient(ellipse at 63% 0%, #20515a, #102a36 64%, #0c202a);
@@ -24,29 +24,48 @@ body.result-page .result-back:hover { background: #285763; }
 .result-page #result-message { margin: 34px 0 0; text-align: center; color: #cfdee5; font: 500 16px/1.5 'Segoe UI', sans-serif; }
 .result-page [hidden] { display: none !important; }
 body.viewer.result-page .gs {
-  height: max(540px, calc(100dvh - 98px));
-  grid-template-columns: clamp(180px, 18vw, 260px) minmax(0, 1fr);
+  height: max(540px, calc(var(--vh, 1dvh) * 100 - 98px));
+  grid-template-columns: 280px minmax(0, 1fr);          /* (from 980 px on the page is zoomed to the window: the same widths at every size) */
   column-gap: 16px;
 }
+body.viewer.result-page .results { padding: 0; }
+body.viewer.result-page :is(.gshd, .gsrow, .gssh) { grid-template-columns: minmax(0, 1fr) var(--sp) minmax(0, 1fr); }          /* (both halves stay equal, whatever stands in them) */
 body.viewer.result-page .gstg { margin-inline: 8px; }
 body.viewer.result-page .gsrail { overflow-y: auto; }
-@media (max-width: 700px) {
+@media (max-width: 979px) {
   .result-page main { width: calc(100% - 16px); margin-block: 10px; }
   body.viewer.result-page .gs {
-    --sp: 124px;
-    height: max(600px, calc(100dvh - 82px));
+    --sp: 200px;
+    height: max(560px, calc(var(--vh, 1dvh) * 100 - 84px));
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto minmax(0, 1fr);
     row-gap: 6px;
   }
   body.viewer.result-page .gstg { grid-area: 1 / 1; margin: 0; flex-direction: row; }
   body.viewer.result-page .gstg button { flex: 1; height: 35px; }
-  body.viewer.result-page .gshd { grid-area: 2 / 1; grid-template-columns: minmax(0, 1fr) var(--sp) minmax(0, 1fr); }
-  body.viewer.result-page .gsnm { font-size: 15px; overflow-wrap: anywhere; }
+  body.viewer.result-page .gs.graph { height: max(815px, calc(var(--vh, 1dvh) * 100 - 84px)); }          /* (every row of the key events: then the page scrolls) */
+  body.viewer.result-page .gs::before { grid-area: 2 / 1 / 5 / 2; }
+  body.viewer.result-page .gshd { grid-area: 2 / 1; }
+  body.viewer.result-page .gshh { padding: 0 12px 28px; }
+  body.viewer.result-page .gsnm { font-size: 24px; overflow-wrap: anywhere; }
   body.viewer.result-page .gssc .n { font-size: 31px; }
   body.viewer.result-page .gsrail { grid-area: 3 / 1; padding: 0; overflow-x: auto; }
   body.viewer.result-page .gsrail ul { flex-direction: row; padding: 0 4px; white-space: nowrap; gap: 14px; }
   body.viewer.result-page .gsrail ul::before, body.viewer.result-page .gsdot { display: none; }
   body.viewer.result-page .gsrail button { height: 34px; font-size: 13px; letter-spacing: .03em; }
   body.viewer.result-page .gsbody, body.viewer.result-page .gsgraph { grid-area: 4 / 1; }
+}
+@media (max-width: 600px) {          /* phones: smaller figures and names, so that nothing runs into the middle */
+  body.viewer.result-page .gs { --sp: 116px; }
+  body.viewer.result-page .gshh { padding-inline: 8px; }
+  body.viewer.result-page .gsnm { display: block; font-size: 13px; line-height: 1.15; white-space: normal; }
+  body.viewer.result-page .gssc { gap: 6px; }
+  body.viewer.result-page .gssc .n { font-size: 25px; }
+  body.viewer.result-page .gssc .dash { font-size: 20px; }
+  body.viewer.result-page .gseg { padding: 0 3px; gap: 4px; }
+  body.viewer.result-page .gseg b { font-size: 16px; }
+  body.viewer.result-page .gsv { gap: 7px; padding: 0 9px; font-size: 21px; }
+  body.viewer.result-page .gslab { padding: 0 4px; font-size: 14px; overflow-wrap: anywhere; }
+  body.viewer.result-page .gssh span { font-size: 15px; }
+  body.viewer.result-page .gsrow { min-height: 46px; }
 }

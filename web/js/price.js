@@ -1,4 +1,4 @@
-// [module] The price of an animal after the discounts (setting "Apply discounts to animals", S.applyDiscounts): the card keeps its picture, the price badge on it is drawn again with the new number.
+// [module] The price of an animal after the discounts (setting "Apply discounts to animals", S.applyDiscounts): the card keeps its picture and its printed price, which is crossed out, with the new price beside it.
 // The rule is the engine's `animals_action.cost` without the display folder and the bonuses of an action in progress: the card price - 3 per partner zoo icon of the animal's continents
 // (a continent icon counts once per icon on the card), - 3 with the sponsor Expert in Small Animals (S229, size 1-2), - 4 with Expert in Large Animals (S230, size 4-5), never below 0.
 // The badges (web/price_badges/<n>.webp, geometry.json) are made from BGA's money icon by scripts/cardgen/shoot.mjs; the box of a card's badge is `pbox` of its catalog entry (fractions of the card).
@@ -26,33 +26,41 @@ export function discounted(seat, key) {
   return price === c.price ? null : price;
 }
 
-// the new price badge over the printed one (an <img> in % of the card, so it follows every card size)
+// The reduced price as on BGA (owner 2026-12-24): the printed badge stays, darkened and crossed out, and the grey price field is longer for a second badge with the price to pay. Two pictures over the
+// card: the field with the line (web/price_badges/reduced.svg) and the new badge. Their boxes [x, y, w, h] as fractions of the card, from the box of the printed badge (50 x 50 px at (17, 74) in BGA's
+// styles, so they shrink with the smaller price field of the animals with 3 requirements): the picture is 152 x 80 px at (0, 60), the new badge 63 px to the right of the printed one.
+const boxes = ([x, y, w, h]) => ({ field: [x - 17 * w / 50, y - 14 * h / 50, 152 * w / 50, 80 * h / 50], badge: [x + 63 * w / 50, y, w, h] });
+const FIELD = '/price_badges/reduced.svg', badgeSrc = (price) => '/price_badges/' + price + '.webp';
+// both for a card on the table (<img>s in % of the card, so they follow every card size)
 export function priceBadge(key, price) {
-  const [x, y, w, h] = S.replay.cards[key].pbox;
-  const b = document.createElement('img');
-  b.className = 'cprice'; b.alt = ''; b.draggable = false; b.src = '/price_badges/' + price + '.webp';
-  b.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
-  return b;
+  const at = boxes(S.replay.cards[key].pbox), out = document.createDocumentFragment();
+  for (const [src, [x, y, w, h]] of [[FIELD, at.field], [badgeSrc(price), at.badge]]) {
+    const b = document.createElement('img');
+    b.className = 'cprice'; b.alt = ''; b.draggable = false; b.src = src;
+    b.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
+    out.append(b);
+  }
+  return out;
 }
 
-// the large card of the hover preview with the new badge drawn into it (a canvas, so the enlarged picture is one image as before): `src` + '#price=N:x,y,w,h' -> a blob URL (kept per card and price)
+// the large card of the hover preview with the same two pictures drawn into it (a canvas, so the enlarged picture is one image as before): `src` + '#price=N:x,y,w,h' -> a blob URL (kept per card and price)
 const MADE = new Map();
 export function withPrice(src, done) {
   const m = /^(.*)#price=(\d+):([\d.]+),([\d.]+),([\d.]+),([\d.]+)$/.exec(src);
   if (!m) { done(src); return; }
   if (MADE.has(src)) { done(MADE.get(src)); return; }
   const [, base, price, x, y, w, h] = m;
-  const card = new Image(), badge = new Image();
+  const card = new Image(), field = new Image(), badge = new Image(), at = boxes([+x, +y, +w, +h]);
   let n = 0;
   const go = () => {
-    if (++n < 2) return;
+    if (++n < 3) return;
     const cv = document.createElement('canvas'); cv.width = card.naturalWidth; cv.height = card.naturalHeight;
     const g = cv.getContext('2d'); g.drawImage(card, 0, 0);
-    g.drawImage(badge, x * cv.width, y * cv.height, w * cv.width, h * cv.height);
+    for (const [img, [bx, by, bw, bh]] of [[field, at.field], [badge, at.badge]]) g.drawImage(img, bx * cv.width, by * cv.height, bw * cv.width, bh * cv.height);
     cv.toBlob((blob) => { const u = URL.createObjectURL(blob); MADE.set(src, u); done(u); }, 'image/webp', 0.95);
   };
-  card.onload = badge.onload = go;
-  card.onerror = badge.onerror = () => done(base);
-  card.src = base; badge.src = '/price_badges/' + price + '.webp';
+  card.onload = field.onload = badge.onload = go;
+  card.onerror = field.onerror = badge.onerror = () => done(base);
+  card.src = base; field.src = FIELD; badge.src = badgeSrc(price);
 }
 export const priceSrc = (base, key, price) => (price == null ? base : base + '#price=' + price + ':' + S.replay.cards[key].pbox.join(','));

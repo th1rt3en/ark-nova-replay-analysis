@@ -1,160 +1,247 @@
-/* The tournament list and a tournament's page (web/tournament.html, js/tournament.js) in the Park Poster look (css/poster-page.css tokens).
-   One spacing scale: --s1 inside a piece, --s2 between pieces, --s3 between the blocks of a card. */
-body.poster .lobbies { --s1: .35rem; --s2: .7rem; --s3: 1.1rem; --ok: #2F7D4F; --okbg: #D8EFD9; }
+/* The tournament list, a circuit's page and a tournament's page (web/tournament.html, js/tournament.js, js/circuits.js) in the look of the Adventure Playground, dark green (owner 2026-12-22):
+   the band, the panels and the buttons come from css/playground.css + css/pg-pages.css. */
 
-/* ---- chips and badges ------------------------------------------------------------------------------------------------------------------- */
-.tchips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
-.tchip { display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .6rem; background: var(--field); border: 2px solid var(--ink); border-radius: 999px;
-  font: 700 .8rem/1.5 'Park Label', system-ui, sans-serif; color: var(--ink); white-space: nowrap; }
-.tchip.mw { background: #CFE8EE; }
-.tchip.full { background: var(--rust); border-color: var(--rust); color: #fff; }
-.tbadge { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .75rem; border: 3px solid var(--ink); border-radius: 999px; box-shadow: 0 2px 0 var(--ink);
-  font: 700 .85rem/1.4 'Park Label', system-ui, sans-serif; white-space: nowrap; background: var(--paper); color: var(--ink); }
-.tbadge::before { content: ''; width: .55rem; height: .55rem; border-radius: 50%; background: currentColor; }
-.tbadge.in { background: var(--okbg); color: var(--ok); border-color: var(--ok); box-shadow: 0 2px 0 var(--ok); }
-.tbadge.signed { background: #FFEFB8; }
-.tbadge.act { background: var(--sun); color: #fff; }
-.tbadge.wait { background: #E9E2CF; color: #52666B; border-color: #52666B; box-shadow: 0 2px 0 #52666B; }
-.tbadge.out { background: #FBE3D9; color: var(--rust); border-color: var(--rust); box-shadow: 0 2px 0 var(--rust); }
+/* ---- small pieces ---------------------------------------------------------------------------------------------------------------------- */
+.tbadge { flex: none; display: inline-flex; align-items: center; gap: 9px; color: #b9cfd3; font: 700 19px/1.3 'Park Label', Arial, sans-serif; }
+.tbadge::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: currentColor; }
+.tbadge.in, .t-in { color: #8fe39a; }
+.tbadge.signed, .t-signed { color: #a3d8ff; }
+.tbadge.act, .t-act { color: #ffb35c; }
+.tbadge.wait, .t-wait { color: #ffd9a8; }
+.tbadge.out, .t-out { color: #ffb4bc; }
+.t-none { color: #dbe7dd; }
+.tbar { display: block; height: 12px; border-radius: 6px; background: #0006; overflow: hidden; }
+.tbar i { display: block; height: 100%; background: var(--acc); }
+.tnotice { padding: 12px 24px; border: 1px solid #d9b04a88; border-radius: 14px; background: #10291bd9; box-shadow: 0 3px 8px #0005; }
+.tnotice a, .m-cup .trow a, .gm a { color: var(--ti); }
+.tnone { padding: 14px 0; color: var(--mut); }
+
+/* ---- the viewer's own series, on top of the list ------------------------------------------------------------------------------------------ */
 
 /* ---- the list ------------------------------------------------------------------------------------------------------------------------------ */
-.tgroup + .tgroup { margin-top: var(--s3); }
-body.poster .lobbies .tgroup h2 { display: flex; align-items: baseline; gap: var(--s2); }
-.tgroup h2 .tcount { font: 700 .9rem 'Park Label', system-ui, sans-serif; color: #52666B; }
-.tcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: var(--s2); }
-body.poster .lobbies a.tcard { display: flex; flex-direction: column; gap: var(--s2); padding: .8rem 1rem; background: var(--field); border: 3px solid var(--ink); border-radius: 16px;
-  box-shadow: 0 3px 0 var(--ink); color: var(--ink); font-weight: 500; text-decoration: none; transition: transform .08s, box-shadow .08s; min-width: 0; }
-body.poster .lobbies a.tcard:hover { transform: translateY(-2px); box-shadow: 0 5px 0 var(--ink); background: #FFF6D6; }
-.tcardhead { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s2); }
-.tcard h3 { margin: 0; font: 400 1.15rem/1.15 'Park Head', 'Bowlby One', system-ui, sans-serif; overflow-wrap: anywhere; }
-.tfmt { margin: 0; font-size: .92rem; color: #2c3f45; }
-.tfmt b { font-weight: 700; }
-.treg { margin: 0; padding-top: var(--s1); border-top: 2px solid rgba(23, 38, 43, .12); font-size: .88rem; color: #52666B; }
+#listbox { display: flex; flex-direction: column; gap: 24px; }
+.tlist { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: 24px; }
+.tcolumn { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.tcolumn > .topen { flex: 1 0 auto; }
+.tcards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.tcard { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; min-width: 0; padding: 18px 20px; border: 1px solid #ffffff24; border-radius: 14px; background: #0003; color: inherit; text-decoration: none; }
+.topen .tcard { min-height: 268px; }
+.tcard:hover { border-color: var(--acc); background: #0005; }
+.tcardhead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 18px; }
+.tcard h3 { margin: 0; font: 800 30px/1.05 'Playground Heading', system-ui, sans-serif; letter-spacing: .8px; overflow-wrap: anywhere; }
+.tfacts { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 14px; font-size: 17px; }
+.tfacts span { color: var(--mut); }
+.tfacts b { font-weight: 400; }
+.tfill { margin-top: auto; }
+.tfillrow { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 18px; margin-top: 7px; font-size: 17px; color: var(--mut); }
+.trow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 18px; align-items: center; padding: 13px 2px; border-top: 1px solid #ffffff1c; color: inherit; text-decoration: none; }
+.pb > .trow:first-child, .tyear + .trow { border-top: 0; }
+.trow b { font: 800 25px/1.1 'Playground Heading', system-ui, sans-serif; letter-spacing: .6px; overflow-wrap: anywhere; }
+.trow:hover b { color: var(--acc); }
+.trow small { grid-column: 1; font-size: 17px; color: var(--mut); }
+.trow em { grid-row: 1 / 3; grid-column: 2; font: 700 18px/1.2 'Park Label', Arial, sans-serif; color: var(--acc); }
+.tshort { max-height: 520px; }
+.tcolumn > .tshort { flex: 1 1 0; min-height: 290px; }
+.tshort > .pb { overflow-y: auto; padding-block: 8px; }
+.tcircuits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 24px; }
 
-/* ---- your series (list page) ----------------------------------------------------------------------------------------------------------- */
-.tmine { display: flex; flex-direction: column; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
-.tmine li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding: .5rem .8rem; background: var(--field); border: 3px solid var(--ink); border-radius: 14px; }
-.tmine .tmeta { flex: 1 1 14rem; font-size: .9rem; color: #2c3f45; }
-body.poster .lobbies .tmine a.btnlink { padding: .25rem .9rem; font-size: .9rem; }
-body.poster .lobbies .tmine a.twait { flex: 1 1 100%; font: 700 .95rem 'Park Label', system-ui, sans-serif; color: var(--ink); text-decoration: none; }
-.tmine a.twait::before { content: ''; display: inline-block; width: .55rem; height: .55rem; margin-right: .45rem; border-radius: 50%; background: #9aa8ab; vertical-align: .1em; }
+/* ---- a circuit's page ------------------------------------------------------------------------------------------------------------------------ */
+.tyear { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 2px 2px; }
+.tyear b { font: 700 19px 'Park Label', Arial, sans-serif; color: var(--acc); }
+.tyears { margin-left: auto; display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.tedits { grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); }
+.tkey { margin-bottom: 14px !important; font-size: 17px; }
+.tcircwrap, .tscroll { overflow-x: auto; }
 
-/* ---- a tournament: the header ------------------------------------------------------------------------------------------------------------ */
-.thead { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s2); }
-.thead h1 { margin-bottom: 0; }
-.thead .tchips .tchip { background: var(--paper); }
-.thead .tchips .tchip.full { background: var(--rust); border-color: var(--ink); }
-.thead .tfmt { color: #E7F2EE; font-size: 1rem; text-shadow: 0 1px 0 rgba(0, 0, 0, .35); }
-
-/* ---- the status panel -------------------------------------------------------------------------------------------------------------------- */
-body.poster .lobbies section.tstatus { display: flex; flex-direction: column; gap: var(--s3); }
-.tstatusrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }
-.tstatustext { display: flex; flex-direction: column; gap: var(--s1); flex: 1 1 18rem; min-width: 0; }
-.tstatustext p { margin: 0; }
-.tstatustext .tbig { font: 700 1.1rem/1.3 'Park Label', system-ui, sans-serif; }
-.tstatustext .tsmall { font-size: .9rem; color: #52666B; }
-.tactions { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.tplaces { display: flex; flex-direction: column; gap: var(--s1); }
-.tplaces .tbar { height: .7rem; border: 2px solid var(--ink); border-radius: 999px; background: var(--field); overflow: hidden; }
-.tplaces .tbar > span { display: block; height: 100%; background: var(--gold); }
-.tplaces small { font-size: .85rem; color: #52666B; }
-.tsteps { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--s1); margin: 0; padding: 0; list-style: none; }
-.tsteps li { display: flex; flex-direction: column; padding: .4rem .7rem; border: 2px solid rgba(23, 38, 43, .25); border-radius: 12px; background: rgba(255, 255, 255, .45); font-size: .85rem; }
-.tsteps li b { font: 700 .72rem 'Park Label', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #52666B; }
-.tsteps li.now { border-color: var(--ink); background: var(--field); }
-.tsteps li.now b { color: var(--sun); }
-
-/* the availability field */
-/* (style.css gives every form flex-wrap: wrap and a margin: in a column that stretches the rows, hence nowrap and margin 0) */
-/* your play times (the scheduler, js/timeslots.js): one row in the status panel, opens the dialog */
-.ttimes { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); padding-top: var(--s2); border-top: 2px solid rgba(23, 38, 43, .12); }
-.ttimestext { display: flex; flex-direction: column; gap: .15rem; flex: 1 1 18rem; }
-.ttimestext b { font: 700 .75rem 'Park Label', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #52666B; }
-.ttimestext small { font-size: .9rem; color: var(--ink); }
-/* the viewer's series of this tournament with their suggested times */
-.tschedlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s3); }
-.tschedlist > li { padding: var(--s2) var(--s3); border: 2px solid rgba(23, 38, 43, .2); border-radius: 14px; background: rgba(255, 249, 228, .6); }
-.tschedhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .8rem; }
-.tschedhead a { margin-left: auto; font-weight: 700; }
-
-/* ---- rules, entrants ---------------------------------------------------------------------------------------------------------------------- */
-.trules { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--s1) var(--s3); margin: 0; padding: 0; list-style: none; }
-.trules li { position: relative; padding-left: 1.1rem; font-size: .95rem; }
-.trules li::before { content: ''; position: absolute; left: 0; top: .55em; width: .45rem; height: .45rem; border-radius: 50%; background: var(--sun); }
-.tstagelist { display: flex; flex-direction: column; gap: var(--s1); margin: var(--s3) 0 0; padding: 0; list-style: none; counter-reset: st; }
-.tstagelist li { display: flex; gap: var(--s2); align-items: baseline; font-size: .95rem; counter-increment: st; }
-.tstagelist li::before { content: counter(st); flex: 0 0 auto; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 2px solid var(--ink); border-radius: 50%;
-  background: var(--gold); font: 700 .8rem/1 'Park Label', system-ui, sans-serif; }
-.tents { display: flex; flex-wrap: wrap; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
-.tents li { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .7rem; background: var(--field); border: 2px solid var(--ink); border-radius: 999px; font: 700 .88rem/1.5 'Park Label', system-ui, sans-serif; }
-.tents li.me { background: var(--gold); }
-.tents li small { font: 600 .75rem 'Barlow', system-ui, sans-serif; color: #52666B; }
-.tents li.wl { border-style: dashed; background: transparent; }
-.tents li.me.wl { background: var(--gold); }
-.tentsub { margin: var(--s3) 0 var(--s1); font: 700 .75rem 'Park Label', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #52666B; }
-
-/* ---- stages: standings, brackets, series ---------------------------------------------------------------------------------------------------- */
-.tstage + .tstage { margin-top: var(--s3); padding-top: var(--s3); border-top: 3px solid rgba(23, 38, 43, .15); }
-.tstage h3 { margin: 0 0 var(--s2); font: 400 1.2rem/1.15 'Park Head', 'Bowlby One', system-ui, sans-serif; }
-.tsub { margin: var(--s2) 0 var(--s1); font: 700 .8rem 'Park Label', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #52666B; }
-.tsub span { text-transform: none; letter-spacing: 0; font-weight: 600; }
-.tscroll { overflow-x: auto; }
-table.standings { margin: var(--s1) 0; font-variant-numeric: tabular-nums; background: var(--field); border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; }
-table.standings th, table.standings td { padding: .3rem .55rem; text-align: right; white-space: nowrap; }
-table.standings th { white-space: normal; vertical-align: bottom; }          /* (a long header such as "Sonneborn-Berger (games)" wraps instead of widening the table) */
-table.standings th:nth-child(2), table.standings td:nth-child(2), table.standings th:last-child, table.standings td:last-child { text-align: left; }
-table.standings tr.me td { background: #FFEFB8; }
-.tnote { margin: var(--s1) 0 0; font-size: .82rem; color: #52666B; }
-.bracket { display: flex; gap: var(--s3); overflow-x: auto; padding: var(--s1) 0 var(--s2); }
-.bcol { display: flex; flex-direction: column; justify-content: space-around; gap: var(--s2); min-width: 12rem; }
-.bcol h4 { margin: 0; font: 700 .75rem 'Park Label', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #52666B; }
-.bbox { border: 3px solid var(--ink); border-radius: 12px; background: var(--field); box-shadow: 0 2px 0 var(--ink); overflow: hidden; }
-body.poster .lobbies .bbox a { display: block; text-decoration: none; color: inherit; font-weight: 600; }
-.bbox a:hover { background: #FFF3C4; }
-.bline { display: flex; justify-content: space-between; gap: var(--s2); padding: .2rem .6rem; font-size: .9rem; }
-.bline + .bline { border-top: 2px solid rgba(23, 38, 43, .15); }
-.bline.win { font-weight: 800; background: #FFEFB8; }
-.bline.tbd { color: #7d8c90; font-style: italic; }
-.bline.me span:first-child { text-decoration: underline 2px var(--sun); text-underline-offset: 3px; }
-.bhs { padding: 0 .6rem .2rem; font-size: .75rem; color: #52666B; }
-.tseries { display: flex; flex-direction: column; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
-.tseries > li { padding: .45rem .8rem; background: var(--field); border: 2px solid rgba(23, 38, 43, .3); border-radius: 12px; }
-.tseries > li.me { border-color: var(--ink); }
-.tsline { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); }
-.tsline .tvs { font-weight: 700; }
-.tsline .tscore { font: 700 .95rem 'Park Label', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-.tsline .tsm { font-size: .85rem; color: #52666B; }
-.games { display: flex; flex-direction: column; gap: 2px; margin: var(--s1) 0 0 var(--s2); font-size: .88rem; }
-
-/* ---- circuits (js/circuits.js): Emu Cup, Ostrich Owlympics, Snark Nova ---------------------------------------------------------------- */
-body.poster :is(.lobbies, .pp) h2.tcirchead, .tcirchead { margin: 2.4rem 0 var(--s3); color: #FFF6DC; font: 400 2rem 'Park Head', 'Bowlby One', system-ui, sans-serif; text-shadow: 0 2px 0 rgba(0, 0, 0, .35); }
-.tcirc h2 a { color: inherit; }
-.tcircyear + .tcircyear { margin-top: var(--s2); }
-.tcircyear h3 { display: flex; align-items: baseline; gap: var(--s2); margin: var(--s2) 0 var(--s1); font: 400 1.05rem 'Park Head', 'Bowlby One', system-ui, sans-serif; }
-.tcircsum { font: 700 .85rem 'Park Label', system-ui, sans-serif; }
-.tcirccard .twin { margin: var(--s1) 0 0; font-size: .95rem; }
-.tcirccard .twin span { color: #52666B; }
-.tbadge.tarch { background: #E9E2CF; color: #52666B; }
-.tcircyears { display: flex; flex-wrap: wrap; gap: var(--s1); }
-.tcircwrap { overflow-x: auto; }
-.tcircsumtbl { border-collapse: collapse; font-size: .9rem; min-width: 100%; }
-.tcircsumtbl th, .tcircsumtbl td { padding: .3rem .45rem; border-bottom: 1px solid rgba(23, 38, 43, .15); text-align: left; white-space: nowrap; }
-.tcircsumtbl th { font: 700 .75rem 'Park Label', system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #52666B; }
+/* ---- the tables ------------------------------------------------------------------------------------------------------------------------------- */
+.m-cup table { border-collapse: collapse; width: 100%; font-size: 19px; font-variant-numeric: tabular-nums; }
+.m-cup th { padding: 6px 12px; font: 700 17px/1.2 'Park Label', Arial, sans-serif; color: var(--acc); text-align: left; vertical-align: bottom; white-space: nowrap; }
+.m-cup td { padding: 9px 12px; border: 0; border-top: 1px solid #ffffff1c; text-align: left; white-space: nowrap; }
+.m-cup tr.me td { background: #ffffff14; font-weight: 600; }
 .tcircsumtbl .tm { text-align: center; }
-.tcircsumtbl td.tm.win { background: #FBE7A1; }
-.tcircsumtbl td.tm.none { color: #A8B4B6; }
-.tcircsumtbl .tname { font-weight: 700; }
-details.tfold > summary { cursor: pointer; }
-details.tfold[open] > summary { margin-bottom: var(--s1); }
+.tcircsumtbl td { padding: 7px 10px; }
+.tcircsumtbl td.tm.win { background: #f0ce7433; }
+.tcircsumtbl td.tm.none { color: #ffffff55; }
+.tcircsumtbl .tname { font-weight: 600; }
 
-/* one player's matches (a click on an entrant): their series, bracket lines and table row stand out, the rest fades */
-.tents li[data-id] { cursor: pointer; }
-.tents li[data-id]:hover { border-color: var(--rust); }
-.tents li.on { background: var(--rust); color: #FFF6DC; border-color: var(--ink); }
-.tents li.on small { color: #FFE2CC; }
-.tfocusnote { margin: var(--s2) 0 0; font: 600 .9rem 'Barlow', system-ui, sans-serif; }
-h2 .tentstoggle { font: 700 .85rem 'Park Label', system-ui, sans-serif; vertical-align: middle; margin-left: var(--s1); }
-.tfocusing .tseries > li:not(.tfocus), .tfocusing .bline:not(.tfocus), .tfocusing table.standings tr[data-p]:not(.tfocus) { opacity: .35; }
-.tfocusing .tseries > li.tfocus { outline: 3px solid var(--rust); outline-offset: 2px; border-radius: 10px; }
-.tfocusing .bline.tfocus { box-shadow: inset 4px 0 0 var(--rust); }
-.tfocusing table.standings tr.tfocus td { background: #FFE2CC; }
+/* ---- a tournament: the place left, the tabs right -------------------------------------------------------------------------------------------- */
+.tpage { flex: 1; min-height: 0; display: grid; grid-template-columns: 470px minmax(0, 1fr); gap: 24px; }
+.tpage.archived { grid-template-columns: minmax(0, 1fr); }
+.tpage.solo { grid-template-columns: minmax(0, 1fr); }
+/* the Tournament Center: the player's matches (js/tournament.js centerPanel) */
+.tyou > .pb:has(> .tcenter:not([hidden])) { padding: 0; }
+.tcenter { margin: 0; padding: 0; list-style: none; }
+.tcenter li { display: grid; grid-template-columns: minmax(0, 1fr) auto 104px; align-items: center; gap: 16px; min-height: 86px; box-sizing: border-box; padding: 10px 20px 10px 26px; border-bottom: 1px solid #ffffff1f; }
+.tcenter .cwho { display: grid; gap: 4px; min-width: 0; }
+.tcenter .cwho b { overflow: hidden; font: 600 22px/1.2 'Playground Text', Arial, sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.tcenter .cwho small { color: var(--mut); font: 500 16px/1 'Playground Text', Arial, sans-serif; }
+.tcenter .cscore { font: 700 25px/1 'Playground Text', Arial, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tcenter li:not(.over) .cscore { color: var(--mut); }
+.tcenter .won { color: #a6f1d8; } .tcenter .lost { color: #ffc0ca; }
+.tcenter .go { min-height: 44px; padding: 6px 12px; font-size: 18px; }
+.tcenter .cend { text-align: center; color: var(--mut); font: 600 18px/1 'Playground Text', Arial, sans-serif; }
+#signbox { display: flex; flex-direction: column; gap: 22px; }
+.tyou > .pb { display: flex; flex-direction: column; gap: 22px; }
+.tyou h3 { margin: 0 0 6px; font: 800 34px/1.1 'Playground Heading', system-ui, sans-serif; }
+.tsched-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px; }
+.tsched-list li + li { padding-top: 20px; border-top: 1px solid #ffffff24; }
+.tsched-list .rowbtns { margin-top: 16px; }
+.tsteps { list-style: none; margin: 0; padding: 0; }
+.tsteps li { position: relative; padding: 0 0 20px 40px; font-size: 17px; color: var(--mut); }
+.tsteps li:last-child { padding-bottom: 0; }
+.tsteps b { display: block; color: #fff; font: 700 20px/1.25 'Park Label', Arial, sans-serif; }
+.tsteps li::before { content: ""; position: absolute; left: 4px; top: 4px; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #ffffff66; background: var(--c2); }
+.tsteps li:not(:last-child)::after { content: ""; position: absolute; left: 12px; top: 27px; bottom: -1px; width: 3px; background: #ffffff33; }
+.tsteps .done::before { background: var(--acc); border-color: var(--acc); }
+.tsteps li.done::after { background: var(--acc) !important; }
+.tsteps .now::before { border-color: var(--acc); box-shadow: 0 0 0 5px color-mix(in srgb, var(--acc) 30%, transparent); }
+.tplaces p { margin-top: 7px; font-size: 17px; }
+.ttimes { margin-top: auto; border-top: 1px solid #ffffff24; padding-top: 18px; }
+.ttimes b { font: 700 20px 'Park Label', Arial, sans-serif; }
+.ttimes p { margin: 4px 0 12px; font-size: 17px; }
+
+.tabs { flex: none; display: flex; min-height: 74px; gap: 4px; padding: 0 14px; border-bottom: 1px solid var(--acc); background: #0002; border-radius: 17px 17px 0 0; overflow-x: auto; scrollbar-width: none; }
+.tabs [role=tab] { position: relative; flex: none; border: 0; background: none; color: #ffffffa6; font: 800 29px/1 'Playground Heading', system-ui, sans-serif; letter-spacing: 1px; padding: 0 20px; }
+.tabs [role=tab]:hover, .tabs [aria-selected=true] { color: #fff; }
+.tabs [aria-selected=true]::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 0; height: 4px; border-radius: 3px 3px 0 0; background: var(--acc); }
+body.pgx .tabs [role=tab]:focus-visible { outline-offset: -6px; }
+.tfocusnote { flex: none; align-self: center; display: flex; align-items: center; gap: 12px; margin-left: auto; min-height: 42px; padding: 0 16px; border: 1px solid var(--acc); border-radius: 10px; background: #0003; color: var(--acc); font: 700 19px/1 'Park Label', Arial, sans-serif; }
+.tfilter { flex: none; align-self: center; box-sizing: border-box; width: 290px; height: 46px; margin-left: auto; padding: 0 42px 0 16px; border: 1px solid #6787b0; border-radius: 9px; color: #fff; font: 600 19px/1 'Playground Text', Arial, sans-serif; appearance: none;
+  background: #14223a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3d8ff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 13px center / 20px no-repeat; }
+.tfilter:hover { border-color: var(--acc); }
+.tfilter[hidden] { display: none; }
+.tfocusnote:not([hidden]) + .tfilter { margin-left: 12px; }
+.tfocusnote span { font-size: 24px; }
+.tfocusnote:hover { background: #0006; color: #fff; }
+.tmain > .pb { overflow: auto; overscroll-behavior: contain; }
+.tpanel { min-height: 100%; box-sizing: border-box; }
+.tpanel h3 { margin: 26px 0 12px; font: 800 28px/1.1 'Playground Heading', system-ui, sans-serif; letter-spacing: .6px; }
+.tpanel > h3:first-child { margin-top: 0; }
+.tpanel:has(> .twaiting:only-child) { display: grid; }
+.twaiting { min-height: 300px; display: grid; place-content: center; gap: 6px; text-align: center; }
+.twaiting b { font: 800 34px/1.1 'Playground Heading', system-ui, sans-serif; }
+
+/* the bracket: a column per round, the boxes spread over the height of the longest round */
+.bracket { display: flex; gap: 46px; width: max-content; min-width: 100%; min-height: max(560px, calc(var(--most) * 82px + 30px)); }
+.bracket + .bracket { margin-top: 26px; padding-top: 22px; border-top: 1px solid #ffffff24; }
+.p-bracket:has(> .bracket + .bracket) .bracket { min-height: calc(var(--most) * 82px + 30px); }
+.p-bracket:has(> .bracket:only-child) { display: flex; }
+.bcol { flex: 1; min-width: 212px; display: flex; flex-direction: column; }
+.bcol h4 { margin: 0 0 6px; font: 700 18px/1.2 'Park Label', Arial, sans-serif; color: var(--acc); }
+.bbody { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 10px; }
+.bbox { position: relative; display: block; border: 1px solid #ffffff2b; border-radius: 9px; background: #0004; color: inherit; text-decoration: none; }
+a.bbox:hover { border-color: var(--acc); background: #0006; }
+.bline { display: flex; justify-content: space-between; gap: 12px; padding: 5px 12px; font: 600 18px/1.4 'Park Label', Arial, sans-serif; color: #ffffffb8; }
+.bline > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bline + .bline { border-top: 1px solid #ffffff1c; }
+.bline.win { color: #fff; font-weight: 700; }
+.bline.win > :last-child { color: var(--acc); }
+.bline.tbd { color: #ffffff80; }
+.bbox.mine { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.bline.me { color: var(--acc); }
+.bhs { display: block; padding: 0 12px 5px; font-size: 15px; color: var(--mut); }
+.bcol:not(:last-child) .bbox::after { content: ""; position: absolute; left: calc(100% + 1px); top: 50%; width: 46px; height: 2px; background: #ffffff33; pointer-events: none; }
+
+/* the tables of the groups, the series, the entrants, the rules */
+.tsub { margin: 22px 0 8px !important; font: 700 19px/1.3 'Park Label', Arial, sans-serif; color: var(--acc); }
+.tpanel > div:first-child > .tsub { margin-top: 0 !important; }
+.tsub span { font-weight: 600; color: var(--mut); }
+details.tfold > summary { cursor: var(--cur-hand, pointer); }
+
+/* one player's matches (a click on an entrant): theirs stand out, the rest fades */
+.tfocusing .bbox:not(:has(.tfocus)), .tfocusing .standings tr[data-p]:not(.tfocus) { opacity: .35; }
+.tfocusing .bbox:has(.tfocus) { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.tfocusing .bline.tfocus { color: var(--acc); }
+.tfocusing .standings tr.tfocus td { background: #a3d8ff26; }
+
+/* ---- the scheduler (js/timeslots.js, css/timeslots.css: drawn for the light pages) on this dark page ------------------------------------------- */
+.m-cup .tsched { margin-top: 14px; }
+.m-cup .tssub { margin: 6px 0; font: 400 17px/1.4 'Segoe UI', Arial, sans-serif; opacity: 1; color: var(--mut); }
+.m-cup .tsprop { font: 400 18px/1.4 'Segoe UI', Arial, sans-serif; }
+.m-cup .tsprop.agreed b { color: #8fe39a; }
+.m-cup .tsprop.passed { color: var(--mut); }
+.m-cup .tsprop button.go { display: block; min-height: 40px; margin: 6px 0 0; padding: 4px 16px; font-size: 17px; }
+.m-cup .tschips { display: grid; gap: 6px; max-height: 210px; overflow: auto; }
+.m-cup .tschip { justify-content: flex-start; gap: 8px; padding: 8px 14px; border: 1px solid #ffffff3d; border-radius: 9px; background: #ffffff12; color: #fff; box-shadow: none; font: 600 17px/1.2 'Park Label', Arial, sans-serif; }
+.m-cup .tschip:hover { background: #ffffff26; }
+.m-cup .tschip.cur { border-color: var(--acc); background: #f0ce7426; }
+.m-cup .tsdlg { width: min(1060px, 100%); max-height: calc(var(--vh1, 1vh) * 100 - 60px); padding: 24px 28px; border: 2px solid #7d6b35; border-radius: 18px; background: linear-gradient(#23382a, #17271d); color: #eef6f3; box-shadow: 0 18px 60px #000a; }
+.m-cup .tsdlgshade { background: #04100acc; }
+.m-cup .tsdlg h2 { font: 800 35px/1.1 'Playground Heading', system-ui, sans-serif; color: #fff; }
+.m-cup .tsintro { max-width: none; margin: 0 56px 16px 0; font: 400 18px/1.4 'Segoe UI', Arial, sans-serif; color: var(--mut); }
+.m-cup .tsclose { width: 46px; height: 46px; border: 1px solid #ffffff4d; border-radius: 10px; background: #ffffff12; color: #fff; }
+.m-cup .tsgrid { --ts-ink: #41604a; --ts-on: #3fa66f; color: #eef6f3; }
+.m-cup .tsgscroll { border-width: 1px; border-radius: 10px; background: #0f1d14; }
+.m-cup .tsghead { background: #1c2f22; border-bottom-width: 1px; }
+.m-cup .tsgday b { font: 700 17px/1.2 'Park Label', Arial, sans-serif; }
+.m-cup .tsgday small { font-size: 15px; }
+.m-cup .tsgday.today { background: #f0ce74; color: #2b1f05; border-radius: 0 0 6px 6px; }
+.m-cup .tsgtime { color: var(--mut); font-size: 13px; }
+.m-cup .tsgtime.hour::after { border-color: #ffffff2b; }
+.m-cup .tsgcell { border-left-color: #ffffff1a; }
+.m-cup .tsgcell.hour { border-top-color: #ffffff2b; }
+.m-cup .tsgcell.on { background: var(--ts-on); }
+.m-cup .tsgcell.pend.on { background: #7fd3a2; }
+.m-cup :is(.tsgsum, .tsnote) { font: 600 17px/1.35 'Park Label', Arial, sans-serif; }
+.m-cup .tsnote.ok { color: #8fe39a; }
+.m-cup .tsnote.dirty { color: #ffd9a8; }
+.m-cup .tsnote.err { color: #ffb4bc; }
+.m-cup .tsdlg .tsbtns button, .m-cup .tsgfoot .tsgclear { min-height: 44px; padding: 6px 18px; border: 1px solid #ffffff4d; border-radius: 10px; background: #ffffff12; color: #fff; box-shadow: none; font: 600 18px/1.1 'Park Label', Arial, sans-serif; }
+.m-cup .tsdlg .tsbtns button.go { border-color: var(--btnl); background: linear-gradient(var(--btn1), var(--btn2)); color: var(--btnt); box-shadow: 0 2px 0 var(--btns); font-weight: 700; }
+
+/* ---- a match (match.html, js/match.js): the game and its maps at the left, the time and the series chat at the right --------------------------- */
+.gpage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.gpage .pb { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.gpage .pb > * { max-width: 100%; }
+.gpage p:empty { display: none; }
+.gpage h3 { margin: 0; font: 800 28px/1.1 'Playground Heading', system-ui, sans-serif; letter-spacing: .6px; }
+.gpage .mut { font-size: 17px; }
+.gpage .pb a:not(.go, .gh) { color: var(--ti); text-underline-offset: .17em; }
+.gform { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; align-items: end; width: 100%; margin: 0; }
+.gform :is(.wide, h3) { grid-column: 1 / -1; }
+.gform label { display: block; min-width: 0; font: 700 18px/1.35 'Park Label', Arial, sans-serif; color: var(--acc); }
+.gform :is(input:not([type=checkbox]), select) { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px; margin: 5px 0 0; padding: 6px 14px; border: 1px solid #ffffff4d; border-radius: 9px; background: #0f1d14; color: #f5fbff; font: 400 19px 'Segoe UI', Arial, sans-serif; color-scheme: dark; }
+.gform input::placeholder { color: #a9bdb0; opacity: 1; }
+.gform button { justify-self: start; }
+.gpts { display: flex; align-items: center; gap: 10px; }
+
+@media (min-width: 981px) {
+  body.m-cup main:has(#box:not([hidden])) { height: calc(var(--vh1, 1vh) * 100 - 80px); min-height: 720px; flex: none; }          /* (a tournament's page fills the window; its two panels scroll by themselves) */
+  .tyou > .pb { overflow: auto; }
+}
+@media (max-width: 980px) {
+  .tlist, .tpage, .gpage { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .gpage .mut, .gform label { font-size: 16px; }
+  .tcolumn, #listbox, .tcircuits { gap: 16px; }
+  .tcards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 12px; }
+  .topen .tcard { min-height: 0; }
+  .tcard { padding: 14px 16px; }
+  .tcard h3 { font-size: 24px; }
+  .tbadge { font-size: 16px; }
+  .tfacts, .tfillrow, .trow small, .tplaces p, .ttimes p, .tsteps li { font-size: 15px; }
+  .trow b { font-size: 21px; }
+  .tcolumn > .tshort { flex: none; min-height: 0; }
+  .tyou h3 { font-size: 27px; }
+  .tabs { min-height: 58px; padding: 0 4px; }
+  .tabs [role=tab] { font-size: 22px; padding: 0 12px; }
+  .tabs:has(.tfilter:not([hidden])) { flex-wrap: wrap; }
+  .tabs:has(.tfilter:not([hidden])) [role=tab] { height: 58px; }
+  .tabs .tfilter { width: calc(100% - 24px); margin: 0 12px 12px !important; font-size: 16px; }
+  .tpanel h3 { font-size: 23px; }
+  .twaiting { min-height: 180px; }
+  .m-cup table { font-size: 16px; }
+  .m-cup :is(th, td) { padding-inline: 8px; }
+  .m-cup .tsdlg { padding: 16px 12px; }
+}
+@media (max-width: 520px) {
+  .tabs [role=tab] { font-size: 19px; padding: 0 9px; letter-spacing: .4px; }
+  .tfacts { grid-template-columns: auto minmax(0, 1fr); }
+  .bracket { gap: 26px; }
+  .bcol { min-width: 190px; }
+  .bcol:not(:last-child) .bbox::after { width: 26px; }
+}
+@media (max-width: 510px) {
+  .tcenter li { grid-template-columns: minmax(0, 1fr) auto 78px; gap: 10px; min-height: 70px; padding: 8px 12px 8px 16px; }
+  .tcenter .cwho b { font-size: 17px; white-space: normal; overflow-wrap: anywhere; } .tcenter .cwho small { font-size: 14px; } .tcenter .cscore { font-size: 20px; }
+  .tcenter .go { min-height: 40px; padding: 6px 8px; font-size: 15px; }
+}

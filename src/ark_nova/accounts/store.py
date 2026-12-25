@@ -41,6 +41,7 @@ class Account:
     email: str = ""                          # as typed (or Google's); "" only for an account made before email accounts (docs/email_sso_plan.md)
     email_lower: str = ""                    # the lookup key, unique among the accounts that have one
     email_confirmed_at: str = ""             # "" = not confirmed: the account cannot log in yet (D4)
+    avatar: str = ""                         # the profile picture (accounts/avatars.py): the hash of an uploaded one, or the key of an animal ("A514"); "" = none
 
 
 def search_rank(a: Account, q: str) -> int:
@@ -173,6 +174,27 @@ class AccountStore(Protocol):
 
     def delete_map(self, account_id: str, map_id: str) -> bool: ...
 
+    # ---- profile pictures (`accounts/avatars.py`): the hash on the account, the picture (base64 text) in a table of its own
+    def reserve_avatar(self, account_id: str, day: str, limit: int) -> str:
+        """Counts one upload of that day: "ok", "limit" (`limit` uploads already) or "blocked"."""
+
+    def save_avatar(self, account_id: str, avatar: str, data: str, at: str) -> bool:
+        """Keeps the picture after `reserve_avatar`; False when the account is blocked or gone (nothing changes)."""
+
+    def remove_avatar(self, account_id: str, avatar: str = "") -> None:
+        """Forgets the uploaded picture; the account has `avatar` from now on ("" = none, or the key of an animal, "A514")."""
+
+    def block_avatar(self, account_id: str, blocked: bool) -> None: ...
+
+    def avatar_data(self, account_id: str) -> Optional[dict]:
+        """{avatar, data} of an account that has uploaded one."""
+
+    def avatars_named(self, names_lower: list[str]) -> dict[str, tuple[str, str]]:
+        """{username_lower: (account id, avatar)} of the accounts with a picture."""
+
+    def take_counter(self, name: str, limit: int) -> bool:
+        """Counts one use of `name`; False, and nothing counted, when it was used `limit` times."""
+
     # ---- roles (`accounts/roles.py`, docs/casting_plan.md section 3) and the admins' audit log
     def roles_of(self, account_id: str) -> list[str]:
         """The roles the account holds now (not the revoked ones), sorted."""
@@ -208,6 +230,8 @@ class MemoryStore:
         self._audit: list[dict] = []
         self._identities: dict[tuple, dict] = {}                          # (provider, subject) -> the row
         self._tokens: dict[str, dict] = {}
+        self._avatars: dict[str, dict] = {}                               # account id -> {data, blocked, day, changes}
+        self._counters: dict[str, int] = {}
 
     def create_account(self, account, bga_id):
         with self._lock:
@@ -318,7 +342,8 @@ class MemoryStore:
             self._by_name.pop(acc.username_lower, None)
             self._by_name["deleted:" + account_id] = account_id
             self._accounts[account_id] = replace(acc, username="Deleted player", username_lower="deleted:" + account_id, password_hash="", recovery_hash="", deleted_at=at,
-                                                 email="", email_lower="", email_confirmed_at="")
+                                                 email="", email_lower="", email_confirmed_at="", avatar="")
+            self._avatars.pop(account_id, None)
             self._sessions = {k: v for k, v in self._sessions.items() if v.account_id != account_id}
             self._identities = {k: v for k, v in self._identities.items() if v["account_id"] != account_id}
             self._tokens = {k: v for k, v in self._tokens.items() if v["account_id"] != account_id}
@@ -342,7 +367,8 @@ class MemoryStore:
                     continue
                 rows.append(dict(account_id=account.id, username=account.username, rating=account.rating,
                                  created_at=account.created_at, last_login_at=account.last_login_at,
-                                 confirmed=bool(account.email_confirmed_at), roles=",".join(roles)))
+                                 confirmed=bool(account.email_confirmed_at), roles=",".join(roles), avatar=account.avatar,
+                                 avatar_blocked=self._avatars.get(account.id, {}).get("blocked", 0)))
         rows.sort(key=lambda row: (row["username"].lower(), row["account_id"]))
         field = {"name": "username", "elo": "rating", "signup": "created_at", "lastOnline": "last_login_at"}[sort]
         known = [row for row in rows if row[field] != ""]
@@ -462,6 +488,58 @@ class MemoryStore:
             del self._maps[map_id]
             return True
 
+    def _picture(self, account_id):
+        return self._avatars.setdefault(account_id, {"data": "", "blocked": 0, "day": "", "changes": 0})
+
+    def reserve_avatar(self, account_id, day, limit):
+        with self._lock:
+            row = self._picture(account_id)
+            if row["blocked"]:
+                return "blocked"
+            n = row["changes"] if row["day"] == day else 0
+            if n >= limit:
+                return "limit"
+            row.update(day=day, changes=n + 1)
+            return "ok"
+
+    def save_avatar(self, account_id, avatar, data, at):
+        with self._lock:
+            acc, row = self._accounts.get(account_id), self._avatars.get(account_id)
+            if acc is None or acc.deleted_at or row is None or row["blocked"]:
+                return False
+            row["data"] = data
+            self._accounts[account_id] = replace(acc, avatar=avatar)
+            return True
+
+    def remove_avatar(self, account_id, avatar=""):
+        with self._lock:
+            acc = self._accounts.get(account_id)
+            if acc is not None and not acc.deleted_at:
+                self._accounts[account_id] = replace(acc, avatar=avatar)
+            if account_id in self._avatars:
+                self._avatars[account_id]["data"] = ""
+
+    def block_avatar(self, account_id, blocked):
+        with self._lock:
+            self._picture(account_id)["blocked"] = 1 if blocked else 0
+
+    def avatar_data(self, account_id):
+        with self._lock:
+            acc, row = self._accounts.get(account_id), self._avatars.get(account_id)
+            return {"avatar": acc.avatar, "data": row["data"]} if acc and row else None
+
+    def avatars_named(self, names_lower):
+        with self._lock:
+            got = {n: self._accounts[self._by_name[n]] for n in names_lower if n in self._by_name}
+            return {n: (a.id, a.avatar) for n, a in got.items() if a.avatar}
+
+    def take_counter(self, name, limit):
+        with self._lock:
+            if self._counters.get(name, 0) >= limit:
+                return False
+            self._counters[name] = self._counters.get(name, 0) + 1
+            return True
+
     def roles_of(self, account_id):
         with self._lock:
             return sorted(r for (a, r), row in self._roles.items() if a == account_id and not row["revoked_at"])
@@ -508,6 +586,8 @@ CREATE TABLE IF NOT EXISTS rating_history (game_id TEXT NOT NULL, account_id TEX
     rating_after REAL NOT NULL, delta REAL NOT NULL, k INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (game_id, account_id));
 CREATE TABLE IF NOT EXISTS custom_maps (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS custom_maps_by_account ON custom_maps (account_id);
+CREATE TABLE IF NOT EXISTS account_avatars (account_id TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', blocked INTEGER NOT NULL DEFAULT 0,
+    changes_day TEXT NOT NULL DEFAULT '', changes INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS account_tables (account_id TEXT NOT NULL, game_id TEXT NOT NULL, seat INTEGER NOT NULL, opponent_id TEXT NOT NULL DEFAULT '', rated INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'live', result TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, ended_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (account_id, game_id));
 CREATE INDEX IF NOT EXISTS account_tables_by_account ON account_tables (account_id, created_at);
@@ -524,7 +604,7 @@ CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at
     detail TEXT NOT NULL DEFAULT '{}');
 """
 FIELDS = ("id", "id_source", "username", "username_lower", "password_hash", "recovery_hash", "created_at", "last_login_at", "bga_elo_seed", "rating", "rated_games", "rated_wins", "deleted_at",
-          "email", "email_lower", "email_confirmed_at")
+          "email", "email_lower", "email_confirmed_at", "avatar")
 
 
 class SqliteStore:
@@ -534,7 +614,7 @@ class SqliteStore:
         self._lock = threading.Lock()
         with self._lock:
             self._db.executescript(SCHEMA)
-            for col in ("deleted_at", "email", "email_lower", "email_confirmed_at"):         # a file made before these columns
+            for col in ("deleted_at", "email", "email_lower", "email_confirmed_at", "avatar"):         # a file made before these columns
                 try:
                     self._db.execute(f"ALTER TABLE accounts ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
                 except sqlite3.OperationalError:
@@ -672,8 +752,8 @@ class SqliteStore:
     def delete_account(self, account_id, at):
         with self._lock, self._db:
             self._db.execute("UPDATE accounts SET username = 'Deleted player', username_lower = ?, password_hash = '', recovery_hash = '', deleted_at = ?, email = '', email_lower = '', "
-                             "email_confirmed_at = '' WHERE id = ?", ("deleted:" + account_id, at, account_id))
-            for t in ("sessions", "auth_identities", "email_tokens"):
+                             "email_confirmed_at = '', avatar = '' WHERE id = ?", ("deleted:" + account_id, at, account_id))
+            for t in ("sessions", "auth_identities", "email_tokens", "account_avatars"):
                 self._db.execute(f"DELETE FROM {t} WHERE account_id = ?", (account_id,))
 
     def by_email(self, email_lower):
@@ -695,7 +775,7 @@ class SqliteStore:
             total = self._db.execute("SELECT COUNT(*) " + where, (q, role)).fetchone()[0]
             rows = self._db.execute(
                 """SELECT a.id AS account_id, a.username, a.rating, a.created_at, a.last_login_at,
-    a.email_confirmed_at != '' AS confirmed,
+    a.email_confirmed_at != '' AS confirmed, a.avatar, COALESCE((SELECT v.blocked FROM account_avatars v WHERE v.account_id = a.id), 0) AS avatar_blocked,
     (SELECT group_concat(r.role) FROM account_roles r WHERE r.account_id = a.id AND r.revoked_at = '') AS roles """ + where
                 + f" ORDER BY ({column} = ''), {column} {direction}, a.username_lower, a.id LIMIT ?3 OFFSET ?4",
                 (q, role, size, page * size),
@@ -794,6 +874,49 @@ class SqliteStore:
     def delete_map(self, account_id, map_id):
         with self._lock, self._db:
             return self._db.execute("DELETE FROM custom_maps WHERE id = ? AND account_id = ?", (map_id, account_id)).rowcount > 0
+
+    # (the same statements as `avatar.*` and `counter.take` in cloudflare/src/store.ts)
+    def reserve_avatar(self, account_id, day, limit):
+        with self._lock, self._db:
+            if self._db.execute("INSERT INTO account_avatars (account_id, changes_day, changes) VALUES (?1, ?2, 1) ON CONFLICT (account_id) DO UPDATE SET "
+                                "changes = CASE WHEN changes_day = excluded.changes_day THEN changes + 1 ELSE 1 END, changes_day = excluded.changes_day "
+                                "WHERE blocked = 0 AND (changes_day != excluded.changes_day OR changes < ?3)", (account_id, day, limit)).rowcount > 0:
+                return "ok"
+            return "blocked" if self._db.execute("SELECT blocked FROM account_avatars WHERE account_id = ?", (account_id,)).fetchone()[0] else "limit"
+
+    def save_avatar(self, account_id, avatar, data, at):
+        with self._lock, self._db:
+            if self._db.execute("UPDATE account_avatars SET data = ?, updated_at = ? WHERE account_id = ? AND blocked = 0 AND EXISTS (SELECT 1 FROM accounts WHERE id = account_id AND deleted_at = '')",
+                                (data, at, account_id)).rowcount == 0:
+                return False
+            self._db.execute("UPDATE accounts SET avatar = ? WHERE id = ?", (avatar, account_id))
+            return True
+
+    def remove_avatar(self, account_id, avatar=""):
+        with self._lock, self._db:
+            self._db.execute("UPDATE accounts SET avatar = ? WHERE id = ? AND deleted_at = ''", (avatar, account_id))
+            self._db.execute("UPDATE account_avatars SET data = '' WHERE account_id = ?", (account_id,))
+
+    def block_avatar(self, account_id, blocked):
+        with self._lock, self._db:
+            self._db.execute("INSERT INTO account_avatars (account_id, blocked) VALUES (?, ?) ON CONFLICT (account_id) DO UPDATE SET blocked = excluded.blocked", (account_id, 1 if blocked else 0))
+
+    def avatar_data(self, account_id):
+        with self._lock:
+            r = self._db.execute("SELECT a.avatar, v.data FROM accounts a JOIN account_avatars v ON v.account_id = a.id WHERE a.id = ?", (account_id,)).fetchone()
+        return dict(r) if r else None
+
+    def avatars_named(self, names_lower):
+        if not names_lower:
+            return {}
+        with self._lock:
+            return {r[0]: (r[1], r[2]) for r in self._db.execute(f"SELECT username_lower, id, avatar FROM accounts WHERE avatar != '' AND username_lower IN ({', '.join('?' * len(names_lower))})", list(names_lower))}
+
+    def take_counter(self, name, limit):
+        with self._lock, self._db:
+            if limit < 1:
+                return False
+            return self._db.execute("INSERT INTO counters (name, value) VALUES (?, 1) ON CONFLICT (name) DO UPDATE SET value = value + 1 WHERE value < ?", (name, limit)).rowcount > 0
 
     def roles_of(self, account_id):
         with self._lock:

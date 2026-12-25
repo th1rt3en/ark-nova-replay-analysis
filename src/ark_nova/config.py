@@ -23,6 +23,7 @@ class Settings:
     gcs_bucket: str = DEFAULT_GCS_BUCKET  # raw BGA logs, e.g. temp-common-storage
     rate_limit_enabled: bool = False  # hook exists but nothing is limited yet
     rate_limit_per_minute: int = 60
+    bq_scavenging_table: str = ""  # the games a random Scavenging search picks from (scripts/setup_scavenging_index.py), e.g. freestyle-190711.ark_nova.scavenging_index; empty = no random search, only table ids
     cache_mb: int = 256  # memory kept for raw logs and built replays (the rest of what was read stays in files)
     cache_dir: str = ""  # where the files go; empty = a folder in the temp directory ("off" on Cloud Run, whose /tmp is memory: the instance's 1 GiB), "off" = no files
     cache_disk_mb: int = 2048  # the most the files may take (the least recently used go first)
@@ -36,12 +37,14 @@ class Settings:
     accounts_db: str = ""  # a SQLite file for the accounts; empty = the accounts are off (an in-memory store would lose every account on a restart; the production store is D1)
     bga_seed_table: str = "freestyle-190711.ark_nova.bga_player_elo"  # the BGA players and their latest Elo (scripts/setup_bga_player_elo.py)
     allowed_origins: str = "https://ark-nova.pages.dev,https://develop.ark-nova.pages.dev,https://emufriends.pet,https://www.emufriends.pet,https://engine.emufriends.pet"  # sites whose browsers may post to /api/auth (besides the request's own host); also the sites the email links and Google's redirect may point to
+    discord_results_webhook: str = ""  # a secret: where the results of finished tournament series are posted (DISCORD_RESULTS_WEBHOOK, tournaments/discord.py); empty = nowhere
     public_url: str = ""  # the site of the email links when a request does not come from one of ALLOWED_ORIGINS (PUBLIC_URL, e.g. https://emufriends.pet)
     mail_backend: str = ""  # the account emails (docs/email_sso_plan.md): "cloudflare" (the Worker's send_email binding, needs LIVE_KEEPER_URL + INTERNAL_SECRET), "file:<folder>" (dev), "" = off
     mail_from: str = "no-reply@emufriends.pet"  # the sender (allowed in the Worker's send_email binding)
     google_client_id: str = ""  # Continue with Google (an OAuth client of type "Web application"); both empty = no Google button
     google_client_secret: str = ""
     auth_secret: str = ""  # signs the short cookies of the Google sign-in; empty = derived from INTERNAL_SECRET (and random per process without it)
+    avatar_checks_per_month: int = 0  # profile pictures that Google's SafeSearch looks at per month (accounts/imagecheck.py), 0 = none; the first 1,000 a month are free for the whole billing account, so keep the sum of all servers below that (AVATAR_CHECKS_PER_MONTH)
     minigames_db: str = ""  # a SQLite file for the mini games' puzzles and submissions; empty = in memory (lost on restart: the production store is D1, written with the accounts)
     disabled_features: frozenset = frozenset()  # features switched off for the public ("live", "accounts", "minigames", "sandbox"): their routes answer coming soon (DISABLED_FEATURES)
     live_gcs_bucket: str = "temp-common-storage"  # where the records of finished / conceded games go (live/<yyyy>/<mm>/E12.json.gz); empty = nothing is exported and the keeper keeps the tables
@@ -63,6 +66,7 @@ class Settings:
             gcs_bucket=os.environ.get("GCS_BUCKET", DEFAULT_GCS_BUCKET),
             rate_limit_enabled=_flag("RATE_LIMIT_ENABLED", False),
             rate_limit_per_minute=int(os.environ.get("RATE_LIMIT_PER_MINUTE", "60")),
+            bq_scavenging_table=os.environ.get("BQ_SCAVENGING_TABLE", ""),
             cache_mb=int(os.environ.get("CACHE_MB", "256")),
             cache_dir=os.environ.get("CACHE_DIR", "off" if os.environ.get("K_SERVICE") else ""),
             cache_disk_mb=int(os.environ.get("CACHE_DISK_MB", "2048")),
@@ -84,12 +88,14 @@ class Settings:
             accounts_db=os.environ.get("ACCOUNTS_DB", ""),
             bga_seed_table=os.environ.get("BGA_SEED_TABLE", "freestyle-190711.ark_nova.bga_player_elo"),
             allowed_origins=os.environ.get("ALLOWED_ORIGINS", "https://ark-nova.pages.dev,https://develop.ark-nova.pages.dev,https://emufriends.pet,https://www.emufriends.pet,https://engine.emufriends.pet"),
+            discord_results_webhook=os.environ.get("DISCORD_RESULTS_WEBHOOK", ""),
             public_url=os.environ.get("PUBLIC_URL", ""),
             mail_backend=os.environ.get("MAIL_BACKEND", "").strip(),
             mail_from=os.environ.get("MAIL_FROM", "no-reply@emufriends.pet"),
             google_client_id=os.environ.get("GOOGLE_CLIENT_ID", ""),
             google_client_secret=os.environ.get("GOOGLE_CLIENT_SECRET", ""),
             auth_secret=os.environ.get("AUTH_SECRET", ""),
+            avatar_checks_per_month=int(os.environ.get("AVATAR_CHECKS_PER_MONTH", "0") or 0),
             minigames_db=os.environ.get("MINIGAMES_DB", ""),
             disabled_features=frozenset(x.lower() for x in re.split(r"[,\s]+", os.environ.get("DISABLED_FEATURES", "")) if x),          # (commas or spaces: gcloud stores a comma list with spaces)
         )

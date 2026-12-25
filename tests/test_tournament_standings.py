@@ -136,3 +136,12 @@ def test_a_determination_match_between_two_places_with_a_head_start_and_its_winn
     assert [final["players"][x]["username"] for x in "ab"] == ["Alice", "Catty"]
     bad = w.admin.post(f"/api/tournaments/{w.tid}/stages", json={"stage": {"name": "X", "type": "playoff", "config": {"format": "Bo1", "from": det["id"]}}}).json()
     assert bad["status"] == "bad_source"
+
+
+def test_a_series_half_played_gives_its_points_per_game_at_once():
+    half = {"a": "x", "b": "y", "ga": 1, "gb": 0, "winner": None, "per_game": True, "partial": True}
+    rows = {r["account"]: r for r in standings.table(["x", "y", "z"], [half], {"points": "auto", "tiebreakers": ["h2h", "sb_series"]})["rows"]}
+    assert (rows["x"]["points"], rows["x"]["game_wins"], rows["x"]["played"], rows["x"]["won"], rows["x"]["rank"]) == (1, 1, 0, 0, 1)
+    assert (rows["y"]["points"], rows["y"]["game_losses"], rows["y"]["rank"]) == (0, 1, 2)
+    by_series = standings.table(["x", "y"], [{**half, "per_game": False}], {"points": "series"})["rows"]
+    assert all(r["points"] == 0 and r["game_wins"] == 0 for r in by_series)                    # (points per series: nothing before the series is over)

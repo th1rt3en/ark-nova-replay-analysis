@@ -34,7 +34,7 @@ h3 { margin: 0 0 .4rem; font-size: .95rem; }
 .card { position: relative; width: 9rem; aspect-ratio: 240 / 335; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); background: #e9e4d3; color: #222;
   font-size: .72rem; line-height: 1.15; }
 .card img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.card img.cprice { position: absolute; width: auto; height: auto; object-fit: fill; pointer-events: none; user-select: none; }       /* the price of an animal after the discounts (price.js): the badge is placed by inline % of the card */
+.card img.cprice { position: absolute; width: auto; height: auto; object-fit: fill; pointer-events: none; user-select: none; }       /* the price of an animal after the discounts (price.js): the crossed-out printed price and the new badge, placed by inline % of the card */
 .card .txt { padding: .3rem; }
 .card .txt b { display: block; }
 .card .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: .1rem .25rem; background: rgba(0, 0, 0, .65); color: #fff; font-size: .62rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -785,6 +785,8 @@ body.viewer { padding-bottom: 5rem; }
 .forkconfirm:disabled { opacity: .4; filter: grayscale(.85); }
 .assoc .assocpick { fill: rgba(255, 255, 255, 0); stroke: transparent; stroke-width: 6; cursor: var(--cur-hand); }
 .assoc .assocpick:hover { fill: rgba(255, 255, 255, .28); stroke: #f5c542; }
+/* the setting "Show workers on association board" (workerstrip.js): the numbers of the donation count, and the donation board that folds out of the column (over the panels above and below) */
+.assoc .wsnum { font-family: 'Barlow', system-ui, sans-serif; font-weight: 700; fill: #251f2b; text-anchor: middle; pointer-events: none; }
 .actionbar .tilebtn { padding: .2rem .4rem; }
 .actionbar .tilegroup { margin-left: .3rem; font-size: .85em; }          /* (Duplicate Association II: "Board" / "Supply" in front of their tiles) */
 .actionbar .venomnote { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }          /* (Venom paid this turn, beside Confirm) */
@@ -804,68 +806,21 @@ body.viewer { padding-bottom: 5rem; }
 .lobbyrow { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .7rem 0; border: 0; padding: 0; }
 .lobbyrow select { flex: 1; max-width: 22rem; }
 .lobby button[type=submit] { margin-top: .6rem; padding: .5rem 1.4rem; font-weight: 700; }
-.sbtools { background: #f3ead2; color: #2b1d12; border: 2px solid #3b2a1c; border-radius: 8px; margin: 0 0 .8rem; padding: .3rem .8rem; font-family: system-ui, sans-serif; }
-.sbtools summary { cursor: var(--cur-hand); font-weight: 800; padding: .2rem 0; }
-.sbbody { display: flex; flex-wrap: wrap; gap: .8rem 1.6rem; padding: .4rem 0 .6rem; }
-.sbsec { min-width: 14rem; }
-.sbsec h4 { margin: 0 0 .35rem; font-size: .95rem; }
 .sbfields { display: flex; flex-direction: column; gap: .3rem; }
-.sbfield input { width: 5rem; }
-.sbbtn { cursor: var(--cur-hand); }
-.sbbtn.on { outline: 3px solid #f5c542; }
-.sbbtn:disabled { opacity: .45; cursor: not-allowed; }
-.sbmini { padding: .1rem .4rem; font-size: 1rem; min-width: 0; }
-.sblist-actions { list-style: none; margin: .4rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
-.sbaction { display: flex; align-items: center; gap: .5rem; padding: .25rem .5rem; background: #fff8e3; border: 1px solid #6f5749; border-radius: 6px; }
-.sbaction.unlocked { cursor: grab; outline: 2px dashed #c9302c; }
-.sbaction.dragging { opacity: .4; }
-.sbaction .sbn { font-weight: 800; width: 1rem; }
-.sbaction .sbname { flex: 1; }
-.sbdisplay, .sbworkers, .sbtiles { display: flex; flex-wrap: wrap; gap: .3rem; max-width: 30rem; }
-.sbtile { background: #fff8e3; border: 1px solid #6f5749; border-radius: 6px; cursor: var(--cur-hand); padding: .2rem; }
-.sbtile:hover:not(:disabled) { outline: 3px solid #f5c542; }
-.sbtile:disabled { opacity: .35; cursor: not-allowed; }
-.sbtile svg, .sbtile img.ctbonus { height: 3.4rem; width: 3.4rem; position: static; transform: none; display: block; }
-.sbhost { position: relative; }
-.sbcenter { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: .6rem; z-index: 2; background: rgba(236, 227, 180, .55); border-radius: 8px; }
-.sbslot { position: absolute; top: 76%; transform: translate(-50%, -50%); display: flex; gap: .25rem; z-index: 2; }
-.sbslot.rep16 { top: auto; bottom: calc(100% - .5rem); }
-.sbmodal { min-width: 22rem; max-width: 52rem; max-height: calc(var(--vh, 1vh) * 85); overflow: auto; }
 .sbmodalhead { display: flex; justify-content: space-between; align-items: center; }
 .sbmodalhead h3 { margin: 0; }
-.sbclose { border: 0; background: transparent; font-size: 1.8rem; cursor: var(--cur-hand); line-height: 1; color: #2b1d12; }
-.sbfilter { width: 100%; padding: .4rem; margin: .6rem 0; box-sizing: border-box; }
-.sblist { max-height: calc(var(--vh, 1vh) * 55); overflow: auto; display: flex; flex-direction: column; gap: .15rem; }
-.sbgroup { font-weight: 800; margin-top: .5rem; }
-.sbrow { text-align: left; padding: .25rem .5rem; background: #fff8e3; border: 1px solid #c9b88a; border-radius: 4px; cursor: var(--cur-hand); display: flex; justify-content: space-between; color: #2b1d12; }
-.sbrow:hover { background: #fde7a3; }
-.sbkey { opacity: .55; font-size: .8rem; }
-.sbbonuses, .sbprojects { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
-.sbproject { cursor: var(--cur-hand); width: 9rem; }
-.sbproject.marked { outline: 4px solid #f5c542; }
 
 .lobby .lobbytext, .lobby .muted { color: #4a3727; }
 .lobby a { color: #7a3b00; font-weight: 600; }
 .lobby button[type=submit] { background: #4a76b8; color: #fff; border: 1px solid #2c4a7a; border-radius: 6px; cursor: var(--cur-hand); }
 .lobby button[type=submit]:disabled { opacity: .6; }
 .lobby input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
-.sbmaps { display: flex; flex-wrap: wrap; gap: .3rem; flex-basis: 100%; justify-content: center; }
-.sbmapbtn.on { background: #4a76b8; color: #fff; outline: 3px solid #f5c542; }
 
 /* the base projects picked in the sandbox's setup are blue (the selected cards of every mode are drawn by parkposter.css) */
-.sbproject.marked { outline: 4px solid #2f80e8; outline-offset: 1px; box-shadow: 0 0 14px 3px rgba(47, 128, 232, .85); }
 .assoc .assocpick:hover { stroke: #2f80e8; }
-.sbmapbtn.on { outline: 3px solid #2f80e8; }
 .abtn.gainx.on { outline: 3px solid #2f80e8; }
-.sbbtn.on { outline: 3px solid #2f80e8; }
 
-.sbproject.taken { opacity: .35; cursor: not-allowed; }
-.projslot.sbhost { position: relative; }
-.projslot .sbcenter { flex-direction: column; background: transparent; gap: .4rem; }
 
-.reptrackwrap .sbslot.rep16 { width: auto; height: auto; flex-direction: column; top: auto; bottom: calc(100% - .2rem); transform: translateX(-50%); gap: .2rem; }
-.sbbonuses .sbtile { width: 5.4rem; height: 5.4rem; padding: .3rem; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
-.sbbonuses .sbtile svg, .sbbonuses .sbtile img { width: 100%; height: 100%; object-fit: contain; position: static; transform: none; display: block; }
 
 /* the page is always as tall as it needs to be: keep the scrollbar so its appearance never changes the width the scale is computed from */
 html { overflow-y: scroll; }

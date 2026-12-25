@@ -118,3 +118,34 @@ def test_either_page_ends_the_game_on_time_the_moment_a_clock_runs_out():
     r = _post(client, gid, "timeout", a)                                                                             # (the page of the player who ran out asks itself)
     assert r.status_code == 200 and r.json()["seat"] == 0 and r.json()["timeout"]
     assert _post(client, gid, "timeout", b).status_code in (409, 422)                                                # (the other page finds the game over)
+
+
+def test_both_confirmations_count_when_they_arrive_at_the_same_moment():
+    import threading
+    client, keeper, service, gid, (a, b) = _game()
+    _post(client, gid, "stopclock/open", a)
+    state = keeper.state
+    keeper.state = lambda g: (lambda s: (time.sleep(0.05), s)[1])(state(g))                          # (slow reads: without the lock both read the request before either writes)
+    ts = [threading.Thread(target=service.stopclock_confirm, args=(gid, p.h["X-Seat-Token"])) for p in (a, b)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    keeper.state = state
+    assert keeper.state(gid)["config"]["clock"].get("halted")
+
+
+def test_an_admins_resume_does_not_start_a_clock_the_players_have_stopped():
+    from ark_nova.live import clock as tc
+    c = tc.advance(tc.create({"speed": "normal"}), 0, [0], [1, 0], False)
+    c = tc.resume(tc.pause(tc.halt(c, 1000), 2000), 3000, [0])
+    assert c["halted"] and c["running"] == [False, False] and "paused" not in c
+    left = list(c["remaining"])
+    c = tc.unhalt(c, 63_000, [0])
+    assert c["remaining"] == left and c["running"] == [True, False]
+    assert tc.resume(tc.pause(c, 64_000), 65_000, [0])["running"] == [True, False]                   # (not stopped by the players: it runs again)
+
+
+def test_an_admins_reset_never_takes_time_away():
+    from ark_nova.live import clock as tc
+    c = tc.create({"speed": "normal"})
+    c["remaining"] = [900_000, 5_000]
+    assert tc.set_max(c, 0, [0, 1])["remaining"] == [900_000, 600_000]

@@ -6,7 +6,7 @@
 // card (a card key, or null for an enclosure), enclosure, name, step, hx, hy (the hex under the cursor) and hs (the seat of the zoo it is on), rot, error }.
 // Setting "Building preview" (Cards tab, `S.previewBuilding`): without it the right click keeps the browser's menu. The preview ends with a step change, Esc, the setting, or a right click
 // on the card again / on the map; a right click on another building card of a hand shows that one instead.
-import { MINIGAME, S } from './state.js';
+import { MINIGAME, S, SANDBOX } from './state.js';
 import { hides } from './pov.js';
 import { PREVIEW_CARDS, cardName } from './cards.js';
 import { el } from './util.js';
@@ -14,6 +14,12 @@ import { render } from './main.js';
 import { encUrl } from './winter.js';
 
 let ticket = 0;
+
+// The caster view of a live game (cast.js): the game goes on while a building is tried out, so the preview stays through a new step as long as the zoos it is shown on have the same buildings.
+const built = (seats) => { const st = S.replay.steps[S.step] && S.replay.steps[S.step].state; return JSON.stringify(seats.map((s) => st && st.players[s] && st.players[s].buildings.map((b) => [b.type, b.x, b.y, b.rotation]))); };
+export function previewStep() {                                            // (main.js: another step is on show)
+  if (S.cast.on && built(S.preview.seats) === S.preview.built) S.preview.step = S.step; else S.preview = null;
+}
 
 const redraw = () => { S.lastBoard = null; render(); };
 export const previewable = (seat, key) => S.previewBuilding && !MINIGAME && !!S.replay && PREVIEW_CARDS.has(key) && (seat === 'display' || !hides(seat));
@@ -45,7 +51,7 @@ const requestFor = (seat, extra) => {
 // `origin`: the seat of the hand the card is in, 'display' for a card of the shared display (both zoos), or null for the picker (`seats` says which zoo)
 async function begin(origin, seats, extra, name) {
   const mine = ++ticket;
-  S.preview = { seat: origin, seats, per: {}, card: null, enclosure: null, name, step: S.step, hx: null, hy: null, hs: null, rot: 0, ...extra };
+  S.preview = { seat: origin, seats, per: {}, card: null, enclosure: null, name, step: S.step, built: built(seats), hx: null, hy: null, hs: null, rot: 0, ...extra };
   redraw();
   let failed = null;
   const answers = await Promise.all(seats.map(async (seat) => {
@@ -68,7 +74,7 @@ async function begin(origin, seats, extra, name) {
 export async function togglePreview(seat, key) {
   if (!previewable(seat, key)) return;
   if (S.preview && S.preview.seat === seat && S.preview.card === key) { endPreview(); return; }
-  await begin(seat, seat === 'display' ? [0, 1] : [seat], { card: key }, cardName(key));
+  await begin(seat, seat === 'display' ? (SANDBOX ? [0] : [0, 1]) : [seat], { card: key }, cardName(key));
 }
 
 // ---- the picker of the enclosures (a right click on a map) --------------------------------------------------------------------------------------------------------------------------
@@ -105,7 +111,7 @@ export function openMenu(seat, clientX, clientY) {
 }
 document.addEventListener('mousedown', (e) => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
 document.addEventListener('wheel', () => closeMenu(), { passive: true });
-document.addEventListener('bpreview-menu', (e) => openMenu(e.detail.seat, e.detail.x, e.detail.y));
+document.addEventListener('bpreview-menu', (e) => SANDBOX || openMenu(e.detail.seat, e.detail.x, e.detail.y));
 
 export function turnPreview(d) {
   if (!S.preview || !Object.keys(S.preview.per).length) return;

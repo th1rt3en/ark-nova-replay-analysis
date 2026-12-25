@@ -50,7 +50,6 @@ body.landing { max-width: 64rem; }
 /* the account widget (js/account.js) */
 #acctbar { position: fixed; top: .6rem; right: .8rem; z-index: 20; display: flex; gap: .5rem; align-items: center; padding: .3rem .6rem; border-radius: 8px; background: color-mix(in srgb, var(--bg) 88%, var(--fg)); border: 1px solid var(--border); }
 #acctbar button { padding: .3rem .7rem; }
-.acctname { font-weight: 600; }
 button.linkbtn { background: none; border: 0; color: var(--accent); padding: 0; text-decoration: underline; cursor: var(--cur-hand); font: inherit; }
 dialog.acctdlg { width: min(30rem, calc(100vw - 2rem)); border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); padding: 1rem 1.2rem 1.2rem; }
 dialog.acctdlg::backdrop { background: rgba(0, 0, 0, .55); }
@@ -138,10 +137,11 @@ html { cursor: var(--cur-arrow); }
 a:any-link { cursor: var(--cur-hand); }
 input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="password"], input[type="number"], input[type="url"], input[type="tel"], textarea, [contenteditable=""], [contenteditable="true"] { cursor: text; }
 /* the page background of each mode in its own colour, like on the front page (landing.js OPTS): the replay keeps the teal; the radial gradient is in
-   css/poster-page.css (body.poster) and css/parkposter.css (body.viewer), these set its three stops: --pg0 the light spot at the top, --pg1, --pg2 the dark edge */
-body.m-mini { --pg0: #4A2F80; --pg1: #36215F; --pg2: #2B1A4D; }       /* Mini games: purple (#8058C4) */
+   css/poster-page.css (body.poster) and css/parkposter.css (body.viewer), these set its three stops: --pg0 the light spot at the top, --pg1, --pg2 the dark edge. On the viewer pages the
+   hills at the foot and the band behind the top row are shades of --pg2 by themselves; --wall (r g b) is the near-black behind the sidebar */
+body.m-mini { --pg0: #4A2F80; --pg1: #36215F; --pg2: #2B1A4D; --wall: 16 9 30; }       /* Mini games: purple (#8058C4) */
 body.m-lib { --pg0: #812138; --pg1: #5F1728; --pg2: #4D1220; }        /* Library: ruby (#C2344D) */
 body.m-custom { --pg0: #C2602F; --pg1: #9E4920; --pg2: #7C3818; --custom-band: #57260F; }     /* Custom games, the lobby, the live game, game over: terracotta (owner 2026-12-18; was #923F18 / #6C2D11 / #57240E) */
-body.m-fork { --pg0: #5568B8; --pg1: #3A4A94; --pg2: #2A376F; --fork-band: #1B2352; }       /* Fork: indigo (the Fork button's #3A4A94), the same rays; fork.html only (the sandbox keeps amber) */
-body.m-sand { --pg0: #8C6216; --pg1: #67480F; --pg2: #533A0C; }       /* Sandbox: amber (#E0A02A) */
+body.m-fork { --pg0: #5568B8; --pg1: #3A4A94; --pg2: #2A376F; --fork-band: #1B2352; --wall: 10 13 34; }       /* Fork: indigo (the Fork button's #3A4A94), the same rays; fork.html only (the sandbox keeps amber) */
+body.m-sand { --pg0: #8C6216; --pg1: #67480F; --pg2: #533A0C; --wall: 28 18 3; }       /* Sandbox: amber (#E0A02A) */
 body.m-editor { --pg0: #286B38; --pg1: #1D4E29; --pg2: #173F21; }     /* My maps (map editor): green (#3E9A55) */

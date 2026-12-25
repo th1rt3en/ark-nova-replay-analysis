@@ -121,6 +121,23 @@ def test_a_concession_in_the_first_turns_is_rated():
     assert len(TestClient(w.app).get(f"/api/games/{gid}/result").json()["ratings"]) == 2
 
 
+def test_the_match_history_shows_the_turns_of_the_player_who_took_fewer():
+    """Owner 2026-12-22: 28 and 28 turns are 28, 27 and 28 are 27, whoever won (the registry keeps the sum of both)."""
+    w = World()
+    alice, bob = w.browser("Alice"), w.browser("Bob")
+    seen = set()
+    for n in range(20, 50, 4):
+        gid, players, seat_a = rated_table(w, alice, bob)
+        _play(players, n, random.Random(n))
+        each = [p["turns"] for p in w.service._load(gid).state.stats]
+        assert players[1 - seat_a].c.post(f"/api/games/{gid}/concede", headers=players[1 - seat_a].h, json={}).status_code == 200
+        seen.add(abs(each[0] - each[1]))
+        for c in (alice, bob):
+            row = next(g for g in c.get("/api/me/games?completed=true").json()["games"] if g["game_id"] == gid)
+            assert row["turns"] == min(each), (n, each)
+    assert seen == {0, 1}                                                                           # (games that ended level and games that did not)
+
+
 def test_a_friendly_game_never_changes_a_rating(monkeypatch):
     w = World()
     alice, bob = w.browser("Alice"), w.browser("Bob")

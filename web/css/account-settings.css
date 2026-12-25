@@ -1,0 +1,155 @@
+/* The account settings (js/settings-page.js) and the windows Choose an animal / a person (js/animal-picker.js), owner 2026-12-25: no boxes in boxes, the fonts of the Adventure Playground.
+   The colours are those of the match history (match-history.css): dark blue, its lines and its turquoise. Loaded by account-panels.css. */
+@font-face { font-family: 'Night Head'; font-weight: 800; font-display: swap; src: url(/fonts/alegreya-sans-sc-latin-800-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Night Text'; font-weight: 400; font-display: swap; src: url(/fonts/barlow-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Night Text'; font-weight: 600; font-display: swap; src: url(/fonts/barlow-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Night Text'; font-weight: 700; font-display: swap; src: url(/fonts/barlow-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Night Button'; font-style: normal; font-weight: 700; font-display: swap; src: url(/fonts/archivo-w78-700.woff2) format('woff2'); size-adjust: 102.041%; ascent-override: 102.900%; descent-override: 24.500%; line-gap-override: 0%; }
+
+.account-panel.night {
+  --night: #192437;
+  --band: #142a36;
+  --fg: #f0f8fc;
+  --muted: #aec4d7;
+  --accent: var(--fg);
+  --border: #63859b;
+  --line: #3a4d61;
+  --well: #101a29;
+  --key: #2a435a;
+  --key-hover: #35516b;
+  --go: #83cfc6;
+  --go-ink: #102e35;
+  --mark: #83cfc6;
+  --bg: var(--night);
+  --err: #ffc0ca;
+  border-color: #537988;
+  background: var(--night);
+  color: var(--fg);
+  box-shadow: 0 18px 50px #04181f88;
+  font: 400 16px/1.45 'Night Text', system-ui, sans-serif;
+}
+.account-panel.night::backdrop { background: rgb(4 12 20 / 87%); }
+.account-panel.night.animal-picker::backdrop { background: rgb(4 12 20 / 58%); }          /* (over the settings, which are dimmed already) */
+.account-panel.night > header { background: none; border: 0; }
+.account-panel.night.animal-picker > header { background: var(--band); border-bottom: 1px solid #78c4b5; }
+.account-panel.night > header h2 { color: var(--fg); font: 800 32px/1.1 'Night Head', system-ui, sans-serif; letter-spacing: .6px; }
+.account-panel.night .account-panel-close { width: 38px; height: 38px; margin-right: -10px; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 30px; }
+.account-panel.night .account-panel-close:hover { background: var(--key); color: var(--fg); }
+.account-panel.night :focus-visible { outline: 2px solid var(--mark); }
+.account-panel.night.night :where(.picbtn, .acctform button[type=submit], .delete-account button, .tsbtns > .go, .player-colors-button, .tsgclear) {
+  min-height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--go); color: var(--go-ink); box-shadow: none; cursor: pointer;
+  font: 700 15.5px/1.2 'Night Button', system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em;
+}
+.account-panel.night.night :where(.picbtn, .acctform button[type=submit], .delete-account button, .tsbtns > .go, .player-colors-button, .tsgclear):hover:not(:disabled) { filter: brightness(1.1); }
+.account-panel.night .picbtn.plain { background: none; color: var(--fg); }
+
+/* ---- the settings */
+.account-panel.settings { width: min(94vw, 1000px); height: min(84dvh, 600px); margin: 8dvh auto auto; }
+.account-panel.settings[open] { grid-template-rows: minmax(0, 1fr); }
+.account-panel.settings > header { position: absolute; top: 14px; right: 26px; z-index: 2; padding: 0; }
+.account-panel.settings > header h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }          /* (only read out) */
+.account-panel.settings > .account-panel-content { overflow: hidden; padding: 0; }
+.account-panel.settings .account-settings { display: grid; grid-template-columns: 316px minmax(0, 1fr); height: 100%; }
+.account-panel.settings .account-settings[aria-busy=true]:not(:has(.as-side)) { display: block; padding: 30px; }
+.as-side { display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; min-height: 0; padding: 18px 14px 20px 18px; background: var(--band); border-right: 1px solid #78c4b5; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.as-side button { all: unset; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; border-radius: 10px; cursor: pointer; }
+.as-side button[hidden] { display: none; }
+.as-side button:hover { background: #1f3947; }
+.as-side button[aria-current=true] { background: var(--key); }
+.as-side button:focus-visible { outline-offset: -2px; }
+.as-side b, .account-panel.settings .as-pane > h3 { color: var(--fg); font: 800 21px/1.2 'Night Head', system-ui, sans-serif; letter-spacing: .6px; }
+.as-side .as-picture { gap: 16px; min-height: 92px; margin-bottom: 8px; }
+.as-side .as-delete { margin-top: auto; }
+.as-side .as-delete b { color: var(--err); }
+.as-face { flex: none; display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; overflow: hidden; background: var(--key-hover); font-size: 32px; font-weight: 700; line-height: 1; }
+.as-face img { width: 100%; height: 100%; object-fit: cover; }
+.as-name { min-width: 0; overflow-wrap: anywhere; font-size: 21px; font-weight: 700; line-height: 1.2; }
+.as-name small { color: var(--muted); font-size: 17px; font-weight: 400; white-space: nowrap; }
+.as-value { min-width: 0; margin-left: auto; overflow: hidden; color: var(--muted); font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.as-dots { display: flex; gap: 7px; padding: 1px; }
+.as-dots i { width: 17px; height: 17px; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 30%, transparent); }
+.as-pane { box-sizing: border-box; min-width: 0; min-height: 0; padding: 26px 32px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.account-panel.settings .as-pane > h3 { margin: 0 40px 16px 0; font-size: 25px; }
+.account-panel.settings .as-pane .muted { margin: 0 0 14px; font-size: 15px; }
+.account-panel.settings .as-pane .small { font-size: 15px; }
+.account-panel.settings .acctsection { margin: 0; padding: 0; border: 0; background: none; }
+.account-panel.settings .acctmsg { margin: 12px 0 0; padding: 0; border: 0; background: none; color: var(--err); }
+.account-panel.settings .acctmsg:empty { display: none; }
+.account-panel.settings .acctform { align-items: stretch; margin: 0; }
+.account-panel.settings .acctform > button[type=submit] { align-self: flex-start; }
+.account-panel.settings .acctfield { min-width: 0; gap: 6px; font-size: 15px; font-weight: 600; }
+.account-panel.settings .acctfield, .account-panel.settings .acctpw { max-width: 380px; }
+.account-panel.settings .acctpweye { color: var(--muted); }
+.account-panel.settings :is(input.acctinput, .delete-account input) { box-sizing: border-box; max-width: 100%; height: 42px; padding: .5rem .7rem; border: 1px solid var(--border); border-radius: 8px; background: var(--well); color: var(--fg); font: 400 16px 'Night Text', system-ui, sans-serif; }
+.account-panel.settings .acctrow { margin: 0; }
+.account-panel.settings .linkbtn { color: var(--fg); }
+.account-panel.settings .delete-account { display: flex; flex-wrap: wrap; gap: 10px; }
+.account-panel.settings .delete-account button { background: #b8514a; color: #fff; }
+.account-panel.settings .picrow { flex-wrap: nowrap; gap: 28px; padding: 0; }
+.account-panel.settings .picface { width: 150px; height: 150px; box-shadow: none; font-size: 68px; }
+.account-panel.settings .picrow .picbtns { display: grid; gap: 9px; width: 210px; }
+.account-panel.settings .picrow .picbtn { background: var(--key); color: var(--fg); }
+.account-panel.settings .picrow .picbtn.upload { background: #f1bd52; color: #2b2210; }
+.account-panel.settings .picrow .picbtn.remove { background: #a5484c; color: #fff; }
+.account-panel.settings .picstage { background: var(--well); }
+.account-panel.settings .picstage::after { box-shadow: 0 0 0 200px color-mix(in srgb, var(--night) 76%, transparent), inset 0 0 0 2px #fff; }
+.account-panel.settings .piczoom { color: var(--fg); }
+.account-panel.settings .piczoom input { accent-color: var(--mark); }
+.account-panel.settings .player-color-group { display: block; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fg); }
+.account-panel.settings .player-color-group + .player-color-group { margin-top: 22px; }
+.account-panel.settings :is(.color-name, .color-hint, .player-colors-status) { color: var(--muted); }
+.account-panel.settings .color-hint { margin: 2px 0 8px; font-size: 15px; }
+.account-panel.settings .color-swatches { grid-template-columns: repeat(auto-fill, 40px); margin-left: -5px; }
+.account-panel.settings .color-swatch input:checked + .color-swatch-face { outline-color: var(--fg); }
+.account-panel.settings .player-color-form .color-actions { justify-content: flex-start; padding-top: 18px; }
+.account-panel.settings .tsgrid { --ts-ink: var(--fg); }
+.account-panel.settings .tsgscroll { max-height: min(45dvh, 290px); border: 1px solid var(--line); border-radius: 8px; background: none; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.account-panel.settings :is(.tsghead, .tsgbody) { grid-template-columns: 67px repeat(7, minmax(48px, 1fr)); min-width: 403px; }
+.account-panel.settings .tsghead { background: var(--night); border-bottom: 1px solid var(--line); }
+.account-panel.settings .tsgday { gap: 3px; padding: 8px 0; background: none; border-radius: 0; }
+.account-panel.settings .tsgday b { font: 700 15px/1.1 'Night Text', system-ui, sans-serif; letter-spacing: 0; }
+.account-panel.settings .tsgday small { color: var(--muted); opacity: 1; font: 400 13px/1.1 'Night Text', system-ui, sans-serif; }
+.account-panel.settings .tsgday.today b { text-decoration: underline; text-underline-offset: 4px; }
+.account-panel.settings :is(.tsgtime, .tsgcell) { box-sizing: border-box; height: 12px; }
+.account-panel.settings .tsgtime { color: var(--muted); font: 400 12px/1 'Night Text', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.account-panel.settings .tsgtime:not(:empty) { padding: 2px 0 0 6px; }
+.account-panel.settings :is(.tsgtime.hour::after, .tsgcell.hour) { border-top-color: var(--line); }
+.account-panel.settings .tsgcell { border-left-color: var(--line); background: none; }
+.account-panel.settings .tsgcell.on { background: var(--mark); }
+.account-panel.settings .tsgcell.pend.on { background: color-mix(in srgb, var(--mark) 80%, #fff); }
+.account-panel.settings .tsgcell.pend:not(.on) { background: var(--key); }
+.account-panel.settings .tsgcell:hover { box-shadow: inset 0 0 0 1px var(--mark); }
+.account-panel.settings .tsgfoot { flex-wrap: wrap; }
+.account-panel.settings :is(.tsgsum, .tsnote) { margin: 0; color: var(--muted); font: 400 15px/1.35 'Night Text', system-ui, sans-serif; }
+.account-panel.settings .tsnote.err { color: var(--err); }
+.account-panel.settings .tsgclear { min-height: 34px; padding: 0 12px; background: var(--key); color: var(--fg); }
+
+/* ---- Choose an animal / a person */
+.account-panel.night.animal-picker > footer { background: none; border-color: var(--line); }
+.account-panel.night .animal-filters { border-color: var(--line); }
+.account-panel.night .animal-filters input { background: var(--well); border-color: var(--border); }
+.account-panel.night .animal-list { scrollbar-color: var(--border) transparent; }
+.account-panel.night .animal-list h3 { color: var(--fg); font: 800 21px/1.2 'Night Head', system-ui, sans-serif; letter-spacing: .6px; }
+.account-panel.night .animal-grid + h3 { border-color: var(--line); }
+.account-panel.night .animal-grid button { color: var(--fg); font-family: 'Night Text', system-ui, sans-serif; font-size: 14.5px; }
+.account-panel.night .animal-grid button:hover img { box-shadow: 0 0 0 3px var(--border); }
+.account-panel.night .animal-grid button[aria-pressed=true] span { color: var(--fg); }
+.account-panel.night :is(.animal-grid button[aria-pressed=true] img, .animal-tags button[aria-pressed=true]) { box-shadow: 0 0 0 3px var(--night), 0 0 0 6px var(--fg); }
+
+@media (max-width: 700px) {
+  .account-panel.settings { width: calc(100vw - 20px); height: 88dvh; margin-top: 5dvh; }
+  .account-panel.settings > header { top: 10px; right: 18px; }
+  .account-panel.settings .account-settings { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .as-side { flex-flow: row wrap; padding: 10px 12px; border-right: 0; border-bottom: 1px solid #78c4b5; }
+  .as-side button { min-height: 38px; padding: 0 10px; }
+  .as-side b { font-size: 18px; }
+  .as-side .as-picture { flex-basis: calc(100% - 46px); min-height: 62px; margin: 0; }
+  .as-side .as-delete { margin: 0; }
+  .as-face { width: 46px; height: 46px; font-size: 24px; }
+  .as-value { display: none; }
+  .as-pane { padding: 18px 16px; }
+  .account-panel.settings .picrow { gap: 16px; }
+  .account-panel.settings .picface { width: 96px; height: 96px; font-size: 44px; }
+  .account-panel.settings .picrow .picbtns { flex: 1; width: auto; }
+  .account-panel.settings .picrow .picbtn { padding: 0 8px; font-size: 13.5px; letter-spacing: .03em; }
+}

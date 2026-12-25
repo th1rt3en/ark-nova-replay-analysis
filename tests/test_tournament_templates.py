@@ -1,11 +1,14 @@
-"""Work package T9 (docs/tournament_revamp_plan.md): the template library. Every template is built and played through with scripted results (an admin sets the
-result of every game), with admin overrides in the middle of the run: a game voided and played again, a walkover in the last stage. The run must reach a winner."""
+"""The templates an admin saves from a tournament, and full runs of common formats (tournament_formats.json) with scripted results (an admin sets the result of every
+game), a game voided and played again and a walkover in the last stage. A run must reach a winner."""
+import json
 import random
+from pathlib import Path
 
 import pytest
 
-from ark_nova.tournaments import templates
 from test_tournament_structure import Cup, _ok
+
+FORMATS = json.loads(Path(__file__).with_name("tournament_formats.json").read_text())      # (common formats: settings and stages, a stage names an earlier one by its place)
 
 
 def _open_matches(d, stage):
@@ -27,8 +30,8 @@ def _settled(w, tid, st):
 def _run(key, players=None, seed=1):
     w = Cup()
     rnd = random.Random(seed)
-    n = players or templates.TEMPLATES[key]["players"]
-    t = _ok(w.admin.post("/api/tournaments/from_template", json={"template": key}))
+    n = players or FORMATS[key]["players"]
+    t = _build(w, key)
     names = ["Alice", "Bobby", "Catty", "Danny"] + [f"Plyr{i:03d}" for i in range(n - 4)]
     for i, name in enumerate(names):
         if i >= 4:
@@ -76,25 +79,40 @@ def _run(key, players=None, seed=1):
     return done
 
 
-@pytest.mark.parametrize("key", sorted(templates.TEMPLATES))
-def test_every_template_plays_through(key):
+@pytest.mark.parametrize("key", sorted(FORMATS))
+def test_every_format_plays_through(key):
     _run(key)
 
 
-def test_the_templates_are_listed_and_need_an_admin():
+def _build(w, key, **kw):
+    f = FORMATS[key]
+    return _ok(w.admin.post("/api/tournaments/build", json={"name": key, "settings": f["settings"], "stages": f["stages"], "players": f["players"], **kw}))
+
+
+def test_there_are_no_templates_until_an_admin_saves_one():
     w = Cup()
-    got = _ok(w.admin.get("/api/tournaments/templates"))["templates"]
-    assert {x["key"] for x in got} == set(templates.TEMPLATES) and all(x["stages"] and x["based_on"] for x in got)
-    assert all(x["open_signup"] == x["based_on"][0].startswith("Ostrich Owlympics") for x in got)   # (Emu Cup has a fixed number of players, Ostrich Owlympics takes who signs up)
-    assert len(got) == 8                                                                       # (one per distinct format, owner 2026-12-17)
+    assert _ok(w.admin.get("/api/tournaments/templates"))["templates"] == []
     assert w.alice.get("/api/tournaments/templates").status_code == 403
-    assert w.admin.post("/api/tournaments/from_template", json={"template": "nope"}).status_code == 404
-    t = _ok(w.admin.post("/api/tournaments/from_template", json={"template": "league_bo3_top4", "name": "Ostrich Owlympics (August 2027)"}))
-    assert t["name"] == "Ostrich Owlympics (August 2027)" and t["settings"]["marine_worlds"] is True and len(t["stage_ids"]) == 2
+    assert w.admin.get("/api/tournaments/templates/TPnope").status_code == 404
+    t = _build(w, "league_bo3_top4")
+    assert w.alice.post(f"/api/tournaments/{t['id']}/template", json={"name": "Mine"}).status_code == 403
+    saved = _ok(w.admin.post(f"/api/tournaments/{t['id']}/template", json={"name": "Our league"}))
+    assert w.admin.post(f"/api/tournaments/{t['id']}/template", json={"name": "our LEAGUE"}).status_code == 409
+    row, = _ok(w.admin.get("/api/tournaments/templates"))["templates"]
+    assert (row["key"], row["name"], [s["type"] for s in row["stages"]]) == (saved["key"], "Our league", ["league", "playoff"])
+    assert w.alice.post(f"/api/tournaments/templates/{saved['key']}/delete", json={}).status_code == 403
+    _ok(w.admin.post(f"/api/tournaments/templates/{saved['key']}/delete", json={}))
+    assert _ok(w.admin.get("/api/tournaments/templates"))["templates"] == [] and w.admin.get(f"/api/tournaments/templates/{saved['key']}").status_code == 404
+    assert _ok(w.admin.get(f"/api/tournaments/{t['id']}"))["tournament"]["id"] == t["id"]     # (the tournament stays)
 
 
-def test_every_template_previews():
+@pytest.mark.parametrize("key", sorted(FORMATS))
+def test_a_saved_template_makes_the_same_tournament_again(key):
     w = Cup()
-    for key, tpl in templates.TEMPLATES.items():
-        p = _ok(w.admin.post("/api/tournaments/preview", json={"stages": tpl["stages"], "players": tpl["players"], "settings": tpl["settings"]}))
-        assert p["stages"][0]["players"] == tpl["players"] and p["stages"][-1]["series"] >= 1, key
+    t = _build(w, key)
+    saved = _ok(w.admin.post(f"/api/tournaments/{t['id']}/template", json={"name": key}))
+    tpl = _ok(w.admin.get(f"/api/tournaments/templates/{saved['key']}"))
+    again = _ok(w.admin.post("/api/tournaments/build", json={"name": "Again", "settings": tpl["settings"], "stages": tpl["stages"], "players": FORMATS[key]["players"]}))
+    assert again["settings"] == t["settings"] and not set(again["stage_ids"]) & set(t["stage_ids"])
+    second = _ok(w.admin.get("/api/tournaments/templates/" + _ok(w.admin.post(f"/api/tournaments/{again['id']}/template", json={"name": "Second"}))["key"]))
+    assert second["stages"] == tpl["stages"]                                                   # (the stages name each other by place: the same list from both)

@@ -14,12 +14,20 @@ _current: contextvars.ContextVar = contextvars.ContextVar("ark_nova_recorder", d
 class Recording:
     def __init__(self):
         self.marks: list = []                                  # (tag, a copy of the state)
+        self.searches: list = []                               # (the cards of the draw pile a targeted draw could have found, the one it found): `searched`
 
 
 def mark(state, tag: str) -> None:
     rec = _current.get()
     if rec is not None:
         rec.marks.append((tag, copy.deepcopy(state)))
+
+
+def searched(deck: list, fits, found: str) -> None:
+    """A targeted draw takes the first card of `deck` that `fits` (the sandbox asks the player which one it shall be, replay/sandbox.py `draws`). Only read, like `mark`."""
+    rec = _current.get()
+    if rec is not None:
+        rec.searches.append(([k for k in deck if fits(k)], found))
 
 
 @contextlib.contextmanager

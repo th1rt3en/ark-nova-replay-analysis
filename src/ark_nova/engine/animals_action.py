@@ -162,7 +162,7 @@ def is_large(c: dict) -> bool:
     return c["size"] >= 4
 
 
-def cost(state: GameState, seat: int, key: str, folder: int = 0) -> int:
+def cost(state: GameState, seat: int, key: str, folder: int = 0, bonus: dict | None = None) -> int:
     """The price of the animal; the folder number of a display card is added before the discounts (BGA: 671385258 turn 42, a 4-money Stoat in folder 4 cost 2 with 6 of discounts)."""
     p = state.players[seat]
     c = card(key)
@@ -175,6 +175,8 @@ def cost(state: GameState, seat: int, key: str, folder: int = 0) -> int:
     a = state.prompt.args if state.prompt is not None and state.prompt.kind == "animals_play" else {}
     if a.get("variant") == 3 and a.get("level") == 1 and not a.get("played"):     # Discount Animals, level I: the first animal costs 2 less
         price -= 2
+    if bonus is not None and bonus["type"] == "play-animal-discount":              # map T2: the placement bonus that plays it (engine/bonus_animal.py)
+        price -= bonus["n"]
     return max(0, price)
 
 
@@ -224,28 +226,28 @@ def failed_conditions(state: GameState, seat: int, key: str, level: int) -> list
     return failed
 
 
-def conditions_met(state: GameState, seat: int, key: str, level: int) -> bool:
+def conditions_met(state: GameState, seat: int, key: str, level: int, bonus: dict | None = None) -> bool:
     """Camouflage: an animal played after it in the same action may ignore one of its conditions (one missing icon or other condition)."""
     if not waza_allows(state.players[seat], card(key)):
         return False
     failed = failed_conditions(state, seat, key, level)
     token = any(t.type == "bonus-ignore-conditions" for t in state.players[seat].tokens)       # (the rock / water of the enclosure still counts)
-    left = len(failed) - len(credits(state, seat, key))          # (the credits add up: Camouflage and the Research Institute ignore 2 icons, 831125835 T63)
+    left = len(failed) - len(credits(state, seat, key, bonus))          # (the credits add up: Camouflage and the Research Institute ignore 2 icons, 831125835 T63)
     return left <= 0 or (token and left <= TOKEN_IGNORES)          # (the token ignores up to 3 of what the credits leave)
 
 
 TOKEN_IGNORES = 3                                                  # the "Ignore 3" bonus token ignores up to 3 conditions of one animal
 
 
-def token_need(state: GameState, seat: int, key: str, level: int) -> int:
+def token_need(state: GameState, seat: int, key: str, level: int, bonus: dict | None = None) -> int:
     """How many conditions only the Ignore 3 token covers when the animal is played now (0: it is not spent)."""
-    return max(0, len(failed_conditions(state, seat, key, level)) - len(credits(state, seat, key)))
+    return max(0, len(failed_conditions(state, seat, key, level)) - len(credits(state, seat, key, bonus)))
 
 
-def credits(state: GameState, seat: int, key: str) -> list:
-    """What ignores one condition of the animal each: Ignore Animals, the Research Institute, the Waza Large Animal Program, Camouflage (in this order of use)."""
+def credits(state: GameState, seat: int, key: str, bonus: dict | None = None) -> list:
+    """What ignores one condition of the animal each: map T2's placement bonus that plays it (`bonus`), Ignore Animals, the Research Institute, the Waza Large Animal Program, Camouflage (in this order of use)."""
     p = state.players[seat]
-    return ([c for c, on in (("ignore", ignore_credit(state)), ("institute", institute_connected(p)),
+    return ([c for c, on in (("map_bonus", bonus is not None and bonus["type"] == "play-animal-ignore"), ("ignore", ignore_credit(state)), ("institute", institute_connected(p)),
                               ("waza", "S263" in p.sponsors and sponsor_extras.size_class(card(key)) == "large"),
                               ("camouflage", bool(state.current_action and state.current_action.get("camouflage")))) if on])
 
@@ -474,11 +476,20 @@ def legal(state: GameState, p) -> list:
 
 
 def play(state: GameState, action: Action) -> None:
-    g, fx = _g(), _fx()
+    fx = _fx()
     p = state.players[action.player]
     a = state.prompt.args
     if (Action(action.player, action.kind, {k_: v_ for k_, v_ in action.args.items() if k_ != "cubes"}) if "cubes" in action.args else action) not in legal(state, p):      # (`cubes`: the log's cube counts, not a choice)
         raise fx.IllegalEffect(f"that animal cannot be played now: {action.args}")
+    if not _g()._open_effects(state, p.seat, put_into_zoo(state, action, a), {"kind": "animals_play", "args": a}):
+        after_step(state, p.seat)
+
+
+def put_into_zoo(state: GameState, action: Action, a: dict, bonus: dict | None = None) -> list:
+    """The animal of `action` is paid for and goes into its enclosure; returns its pending effects. `a`: the arguments of the Animals action (a["played"] gets the animal);
+    `bonus`: the placement bonus of map T2 that plays it outside an Animals action (engine/bonus_animal.py)."""
+    g, fx = _g(), _fx()
+    p = state.players[action.player]
     k, from_display = action.args["card"], bool(action.args["from_display"])
     mark_rep = False
     if not implemented(k):
@@ -486,7 +497,7 @@ def play(state: GameState, action: Action) -> None:
     failed = failed_conditions(state, p.seat, k, live_level(p, a))
     if failed:
         need = len(failed)
-        for name in credits(state, p.seat, k):
+        for name in credits(state, p.seat, k, bonus):
             if need <= 0:
                 break
             need -= 1
@@ -502,7 +513,7 @@ def play(state: GameState, action: Action) -> None:
         state.current_action.pop("camouflage", None)
     c = card(k)
     folder = state.display.index(k) + 1 if from_display else 0
-    price = cost(state, p.seat, k, folder)
+    price = cost(state, p.seat, k, folder, bonus)
     if p.map_id == "BDW4" and not action.args.get("flock"):
         price = price_in(state, p.seat, k, folder, next(b for b in p.buildings if (b.x, b.y) == (action.args["x"], action.args["y"])))
     if from_display:
@@ -544,6 +555,10 @@ def play(state: GameState, action: Action) -> None:
                for res, n in (("appeal", (c.get("appeal") or 0) + own.get("appeal", 0)), ("reputation", (c.get("reputation") or 0) + own.get("reputation", 0)),
                               ("conservation", (c.get("conservationPoint") or 0) + own.get("conservation", 0))) if n]
     printed += waza_effect
+    if bonus is not None and bonus["type"] == "play-animal-appeal":           # map T2: half of the printed appeal once more, rounded down
+        half = (card(k).get("appeal") or 0) // 2
+        if half:
+            printed.append({"kind": "gain", "source": "mapT2", "res": "appeal", "n": half, "label": "Map T2", "optional": False})
     if mark_rep:
         printed.append({"kind": "gain", "source": "animals4", "res": "reputation", "n": 1, "label": "Mark Animals", "optional": False})
     g._gain(state, p.seat, money=own.get("money", 0), x_tokens=own.get("xtoken", 0))
@@ -559,12 +574,11 @@ def play(state: GameState, action: Action) -> None:
         own_effects += [{**x, "reef": True} if pair in reef_pairs else x for x in ability_effects(state, k, [pair])]
     pending = printed + own_effects + reef_effects(state, k, b) + fx.fire_icons(state, p.seat, k) + map_rules.continent_effects(state, p, k, b)
     if b is not None and p.map_id == "BDW2":                                      # Construction Yard: the flipped enclosure next to the crane may be repositioned (an effect of its own)
-        pending += map_rules.crane_effects(p, b)
-    if "S228" in p.sponsors and len(a["played"]) == max_animals(live_level(p, a), a["strength"]) + 1 and all(sponsor_extras.size_class(card(x)) == "small" for x in a["played"]) and not a.get("s228"):
+        pending += map_rules.crane_effects(p, b, k, state.config.marine_worlds)
+    if bonus is None and "S228" in p.sponsors and len(a["played"]) == max_animals(live_level(p, a), a["strength"]) + 1 and all(sponsor_extras.size_class(card(x)) == "small" for x in a["played"]) and not a.get("s228"):
         a["s228"] = True                                          # Waza Small Animal Program: the extra small animal is played, the snap is one of its effects (the player orders them: 889209922 turn 46)
         pending.append({"kind": "take", "source": "S228", "snap": True, "small": True, "optional": False})
-    if not g._open_effects(state, p.seat, pending, {"kind": "animals_play", "args": a}):
-        after_step(state, p.seat)
+    return pending
 
 
 def finish(state: GameState, action: Action) -> None:

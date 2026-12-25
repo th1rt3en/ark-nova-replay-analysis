@@ -158,3 +158,123 @@ def test_a_player_writes_when_they_can_play_and_the_opponent_sees_it():
     seen = _ok(w.bob.get(f"/api/matches/{_open_match(w, s['id'])['id']}"))
     assert seen["players"]["a"]["availability"] == "evenings CET" and "availability" not in seen["players"]["b"]
     assert w.cat.post(f"/api/tournaments/{w.tid}/availability", json={"text": "x"}).json()["status"] == "not_entrant"
+
+
+def test_a_tournament_is_renamed_cancelled_or_deleted_and_a_cancelled_one_takes_no_changes():
+    w = _seeded_cup(4)
+    url = f"/api/tournaments/{w.tid}"
+    assert _ok(w.admin.post(url, json={"name": "Winter Cup"}))["name"] == "Winter Cup"
+    a, b = w.series("Alice", "Bobby", "Bo1"), w.series("Catty", "Danny", "Bo1")
+    w.win(a["id"], "Alice")
+    assert w.admin.post(url + "/delete", json={"reason": "a test"}).json()["status"] == "played"
+    assert w.alice.post(url + "/cancel", json={"reason": "x"}).status_code == 403 and w.admin.post(url + "/cancel", json={}).json()["status"] == "bad_reason"
+    _ok(w.admin.post(url + "/cancel", json={"reason": "too few players"}))
+    d = _ok(w.cat.get(url))
+    assert d["phase"] == "cancelled" and d["cancelled"]["reason"] == "too few players" and "by" not in d["cancelled"]
+    assert {s["id"]: s["status"] for s in d["series"]} == {a["id"]: "finished", b["id"]: "cancelled"}
+    assert "tournament_cancelled" in w.inbox("Catty") and not _ok(w.cat.get("/api/tournaments/mine"))["series"]
+    for path, body in (("/stages", {"stage": {"name": "X", "type": "manual"}}), ("/entrants", {"player": "Danny"}), ("", {"registration": {}}), ("/cancel", {"reason": "again"})):
+        assert w.admin.post(url + path, json=body).json()["status"] == "tournament_cancelled", path
+    other = w.tournament()
+    _ok(w.admin.post(f"/api/tournaments/{other}/delete", json={"reason": "made by mistake"}))
+    assert w.admin.get(f"/api/tournaments/{other}").status_code == 404
+    assert [t["id"] for t in _ok(w.admin.get("/api/tournaments"))["tournaments"]] == [w.tid]
+
+
+def test_a_stage_is_removed_while_nothing_of_it_has_started_and_nothing_is_made_from_it():
+    w = _seeded_cup(4)
+    st = w.stage(type="round_robin", config={"format": "Bo1"})
+    top = w.stage(type="playoff", config={"from": st["id"], "top": 2, "format": "Bo1"})
+    assert w.admin.post(f"/api/stages/{st['id']}/remove", json={"reason": "wrong"}).json()["status"] == "used"
+    _ok(w.admin.post(f"/api/stages/{top['id']}/remove", json={"reason": "wrong"}))
+    _ok(w.admin.post(f"/api/stages/{st['id']}/draw", json={}))
+    assert _ok(w.admin.post(f"/api/stages/{st['id']}/remove", json={"reason": "wrong"}))["series"] == 6
+    d = _ok(w.admin.get(f"/api/tournaments/{w.tid}"))
+    assert [x for x in d["stages"] if not x.get("virtual")] == [] and {s["status"] for s in d["series"]} == {"cancelled"}
+    assert w.admin.post(f"/api/stages/{st['id']}/draw", json={}).status_code in (404, 409)
+    again = w.stage(type="round_robin", config={"format": "Bo1"})
+    drawn = _ok(w.admin.post(f"/api/stages/{again['id']}/draw", json={}))
+    first = _ok(w.admin.get(f"/api/series/{next(iter(drawn['draw']['series'].values()))}"))
+    w.win(first["id"], first["players"]["a"]["username"])
+    assert w.admin.post(f"/api/stages/{again['id']}/remove", json={"reason": "wrong"}).json()["status"] == "started"
+
+
+def test_the_public_view_keeps_play_times_private_and_a_request_tells_the_tournament_page_once():
+    w = _seeded_cup(4)
+    _ok(w.alice.post(f"/api/tournaments/{w.tid}/timeslots", json={"pattern": {"tz": "Europe/Berlin", "slots": [[600, 720]]}}))
+    d = _ok(w.bob.get(f"/api/tournaments/{w.tid}"))
+    assert len(d["entrants"]) == 4 and not any("slots" in e or "availability" in e for e in d["entrants"])
+    assert _ok(w.alice.get(f"/api/tournaments/{w.tid}"))["registration"]["you"]["slots_published"] is True
+    st = w.stage(type="round_robin", config={"format": "Bo1"})
+    heard = []
+    w.ms.changed = heard.append
+    _ok(w.admin.post(f"/api/stages/{st['id']}/draw", json={}))
+    assert heard.count(f"tournament:{w.tid}") == 1
+
+
+def test_a_player_without_an_id_is_drawn_and_plays_once_the_id_is_added():
+    w = Cup()
+    add = lambda **b: w.admin.post(f"/api/tournaments/{w.tid}/entrants", json=b)
+    alice = _ok(add(player="Alice", seed=1))
+    assert alice["player_id"] == w.id_of("Alice")                                              # (the username of an account finds it)
+    ghost = _ok(add(player="Mister X", seed=2))
+    assert ghost["player_id"] is None and ghost["username"] == "Mister X"
+    assert add(player="mister x").json()["status"] == "already_in"
+    assert add(player_id=w.id_of("Catty")).status_code == 422                                  # (an ID needs a name)
+    assert add(player="Somebody", player_id="999999").json()["status"] == "no_account"
+    assert add(player="P2").json()["status"] == "bad_name"
+    st = w.stage(type="single_elim", config={"format": "Bo1"})
+    _ok(w.admin.post(f"/api/stages/{st['id']}/draw", json={}))
+    page = _ok(w.alice.get(f"/api/tournaments/{w.tid}"))
+    assert {e["username"]: e["player_id"] for e in page["entrants"]} == {"Alice": w.id_of("Alice"), "Mister X": None}
+    s = page["series"][0]
+    m = s["matches"][0]
+    assert {p["username"] for p in s["players"].values()} == {"Alice", "Mister X"} and m["missing_id"] == ["Mister X"]
+    r = w.alice.post(f"/api/matches/{m['id']}/ready", json={})
+    assert r.status_code == 409 and r.json()["status"] == "no_player_id"
+    assert w.alice.post(f"/api/matches/{m['id']}/time", json={"time": "2027-01-10T20:00:00Z"}).status_code == 409
+    row, = _ok(w.alice.get("/api/tournaments/mine"))["series"]
+    assert row["missing_id"] is True and row["action"]["kind"] == "wait" and row["opponent"] == "Mister X"
+
+    link = lambda who, pid: who.post(f"/api/entrants/{ghost['id']}/player_id", json={"player_id": pid})
+    assert link(w.alice, w.id_of("Bobby")).status_code == 403
+    assert link(w.admin, "P99999").status_code == 404
+    assert link(w.admin, w.id_of("Alice")).json()["status"] == "already_in"
+    got = _ok(link(w.admin, w.id_of("Bobby")))
+    assert (got["username"], got["player_id"], got["seed"]) == ("Bobby", w.id_of("Bobby"), 2)
+    assert link(w.admin, w.id_of("Catty")).json()["status"] == "has_id"
+    page = _ok(w.bob.get(f"/api/tournaments/{w.tid}"))
+    assert "~TE" not in w.bob.get(f"/api/tournaments/{w.tid}").text and page["series"][0]["matches"][0]["missing_id"] == []
+    assert [x["series"] for x in _ok(w.bob.get("/api/tournaments/mine"))["series"]] == [s["id"]]
+    w.win(s["id"], "Bobby")                                                                    # (the game is made and played by both accounts)
+    s = _ok(w.admin.get(f"/api/series/{s['id']}"))
+    assert s["status"] == "finished" and s["players"][s["winner"]]["username"] == "Bobby"
+
+
+def test_players_without_an_id_in_a_league_results_and_removal():
+    w = Cup()
+    names = ["Alice", "Ann", "Ben", "Cid"]
+    ids = {n: _ok(w.admin.post(f"/api/tournaments/{w.tid}/entrants", json={"player": n, "seed": i + 1})) for i, n in enumerate(names)}
+    st = w.stage(type="round_robin", config={"format": "Bo1"})
+    _ok(w.admin.post(f"/api/stages/{st['id']}/draw", json={"players": names}))
+    d = _ok(w.admin.get(f"/api/tournaments/{w.tid}"))
+    sides = lambda s: {p["username"] for p in s["players"].values()}
+    ben = [s for s in d["series"] if "Ben" in sides(s) and "Ann" not in sides(s)]                # (Ann is removed below, with all her three series still to play)
+    side = "a" if ben[0]["players"]["a"]["username"] == "Ben" else "b"
+    _ok(w.admin.post(f"/api/matches/{ben[0]['matches'][0]['id']}/override", json={"winner": side, "reason": "agreed"}))
+    _ok(w.admin.post(f"/api/entrants/{ids['Ben']['id']}/player_id", json={"player_id": w.id_of("Catty")}))
+    d = _ok(w.admin.get(f"/api/tournaments/{w.tid}"))
+    rows = {r["username"]: r for r in d["stages"][0]["standings"][0]["rows"]}
+    assert set(rows) == {"Alice", "Ann", "Catty", "Cid"} and rows["Catty"]["points"] == 1     # (the result stays with the player)
+    assert "Ben" not in [p["username"] for s in d["series"] for m in s["matches"] for p in ((m["result"] or {}).get("players") or [])]
+    gone = _ok(w.admin.post(f"/api/tournaments/{w.tid}/remove", json={"player": ids["Ann"]["account_a"], "how": "withdrawn", "played": "keep", "reason": "ill"}))
+    assert gone["player"] == "Ann" and len(gone["walkovers"]) == 3
+    assert w.admin.post(f"/api/entrants/{ids['Ann']['id']}/player_id", json={"player_id": w.id_of("Danny")}).status_code == 409
+    # a player who signed up and left again gets one entry, not two
+    t2 = _ok(w.admin.post("/api/tournaments", json={"name": "Spring Cup", "registration": {"opens_at": None, "closes_at": None}}))["id"]
+    _ok(w.dan.post(f"/api/tournaments/{t2}/register", json={}))
+    _ok(w.dan.post(f"/api/tournaments/{t2}/unregister", json={}))
+    e = _ok(w.admin.post(f"/api/tournaments/{t2}/entrants", json={"player": "Dee"}))
+    _ok(w.admin.post(f"/api/tournaments/{t2}/entrants", json={"player": "Dee", "player_id": w.id_of("Danny")}))
+    got = _ok(w.dan.get(f"/api/tournaments/{t2}"))
+    assert [(x["id"], x["username"], x["status"]) for x in got["entrants"]] == [(e["id"], "Danny", "confirmed")] and got["registration"]["you"]["entrant"] == e["id"]

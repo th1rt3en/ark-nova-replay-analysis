@@ -10,7 +10,7 @@ from collections import Counter
 from itertools import combinations
 
 from ark_nova import data
-from ark_nova.engine import association, animal_abilities, bonuses, gamestats, marks, project_effects, sponsor_extras, venom, build_action, card_programs as prog, cards_action, recorder
+from ark_nova.engine import association, animal_abilities, bonus_animal, bonuses, gamestats, marks, project_effects, sponsor_extras, venom, build_action, card_programs as prog, cards_action, recorder
 from ark_nova.engine.actions import Action
 from ark_nova.engine.board import board_of
 from ark_nova.engine.cards import ensure_main_deck, peek_main_deck
@@ -48,7 +48,7 @@ def build_options(state, seat: int, t: str, rules: dict) -> list:
     if rules.get("reposition"):                              # BDW2: the occupied enclosure next to the crane moves (the places are the legal placements of this effect)
         from ark_nova.engine import map_rules
         b = next((b for b in p.buildings if [b.x, b.y] == list(rules["reposition"]) and b.type == t), None)
-        return map_rules.crane_targets(state, p, b) if b is not None and map_rules.crane_hex(p) is not None else []
+        return map_rules.crane_targets(state, p, b, rules=rules) if b is not None and map_rules.crane_hex(p) is not None else []
     if t in build_action.UNIQUE and any(b.type == t for b in p.buildings):
         return []
     if t in build_action.AQUARIUMS and not state.config.marine_worlds:
@@ -111,7 +111,7 @@ def on_play(state, seat: int, card_key: str) -> list:
             if n_:
                 pending.append({"kind": "gain", "source": card_key, "res": res, "n": n_, "optional": False})          # (a game played in the page: a button, in any order with the card's other effects)
         else:
-            g._gain(state, seat, **{"x_tokens" if res == "xtoken" else res: n_})
+            g._gain(state, seat, **{"x_tokens" if res == "xtoken" else res: n_}, source=card_key)
     pending += special_on_play(state, seat, card_key, total)
     if card_key in prog.UNIQUE_BUILD:
         t, rules = build_rules(card_key, state.config.marine_worlds)
@@ -137,9 +137,35 @@ def on_play(state, seat: int, card_key: str) -> list:
             pending.append({"kind": "donation", "source": card_key, "optional": True})
     if card_key in prog.SEARCH_DISCARD_PET and (any(_is_pet(k) for k in state.main_discard) or state.config.confirm_turns):         # (a live game tells the player when there was no animal to take)
         pending.append({"kind": "search_discard", "source": card_key, "optional": False})
-    pending += fire_icons(state, seat, card_key)
+    pending += fire_icons(state, seat, card_key) + fire_person(state, seat, card_key)
     for e in pending:
         e.setdefault("player", seat)                    # (a sponsor played in the break belongs to the player whose income it is)
+    return pending
+
+
+def is_person(key: str) -> bool:
+    c = data.cards_by_key()[key]
+    return c["card_type"] == "sponsor" and c.get("type") == "HUMAN"
+
+
+def fire_person(state, seat: int, card_key: str) -> list:
+    """Promotion Team: a person sponsor has just been played into `seat`'s zoo. The owner's own card: one effect (appeal | money, like the Explorer's); the other player's card: paid at once,
+    like the Polar Bear Exhibit (it is not the owner's turn)."""
+    pending: list = []
+    if not is_person(card_key):
+        return pending
+    for owner in (seat, 1 - seat):
+        for s in state.players[owner].sponsors:
+            gain = prog.PERSON_TRIGGERS.get(s)
+            if not gain:
+                continue
+            if owner == seat:
+                pending.append({"kind": "gain", "source": s, "res": "appeal", "n": gain["appeal"], "also": {"money": gain["money"]}, "optional": False, "player": owner})
+            else:
+                if not hasattr(state, "auto_gains"):
+                    state.auto_gains = []
+                state.auto_gains.append({"seat": owner, "source": s, "gain": dict(gain)})             # (read by live/bgalog.py)
+                _g()._gain(state, owner, **gain, source=s)
     return pending
 
 
@@ -190,7 +216,7 @@ def fire_icon_counter(state, seat: int, own: Counter, card_key: str = None) -> l
                             state.auto_gains = []
                         state.auto_gains.append({"seat": owner, "source": s, "gain": dict(v)})             # (read by live/bgalog.py: this gain has no effect of its own to log)
                         g._gain(state, owner, money=v.get("money", 0), appeal=v.get("appeal", 0), x_tokens=v.get("xtoken", 0),
-                                reputation=v.get("reputation", 0), conservation=v.get("conservation", 0))
+                                reputation=v.get("reputation", 0), conservation=v.get("conservation", 0), source=s)
                     elif eff[0] == "build":
                         pending.append({"kind": "build", "source": s, "type": eff[1], "rules": {}, "optional": True, "double": False, "player": owner})
                     elif eff[0] == "reveal":
@@ -227,7 +253,7 @@ def fire_icon_counter(state, seat: int, own: Counter, card_key: str = None) -> l
         if new and played(state.config):                   # a game played in the page: the Explorer's payment is an effect of its own (appeal and money in one button, as on BGA), taken with a click like every appeal gain
             pending.append({"kind": "gain", "source": "S262", "res": "appeal", "n": len(new), "also": {"money": 2 * len(new)}, "optional": False, "player": seat})
         else:
-            g._gain(state, seat, appeal=len(new), money=2 * len(new))
+            g._gain(state, seat, appeal=len(new), money=2 * len(new), source="S262")
         if new and not played(state.config):               # (kept for the replay harness: BGA quirk, see docs/bga_quirks.md)
             if not hasattr(state, "explorer_paid"):
                 state.explorer_paid = []
@@ -274,6 +300,9 @@ def legal(state, p0) -> list:
             out.append(Action(p.seat, "choose_effect", {"index": i, "reveal": True}))
             if e.get("optional"):
                 out.append(Action(p.seat, "skip_effect", {"index": i}))
+            continue
+        if k == bonus_animal.KIND:                              # map T2: an animal of the hand is played at once (or not: the bonus is gone)
+            out += bonus_animal.legal(state, e, i, p.seat) + [Action(p.seat, "skip_effect", {"index": i})]
             continue
         if k in bonuses.KINDS:
             out += bonuses.legal(state, e, i, p.seat)
@@ -601,7 +630,7 @@ def resolve_choice(state, action: Action) -> None:
             gamestats.map_count(state, p.seat, "pouched")
         else:
             p.under.setdefault(e["source"], []).append(c)
-        g._gain(state, p.seat, appeal=prog.POUCH_APPEAL)
+        g._gain(state, p.seat, appeal=prog.POUCH_APPEAL, source=e["source"])
     elif k == "slot1":
         if e.get("cost", 0) > p.money:
             raise IllegalEffect("not enough money")

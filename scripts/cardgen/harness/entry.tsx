@@ -13,7 +13,9 @@ import {AnimalTag} from '@/types/Tags';
 import {ProjectCategory as PC} from '@/types/ProjectCard';
 const ourP:any=(ours as any);
 const MWO=(c:any,html:string|null)=>html&&c&&c.source==='Marine World'?html.replace('class="ark-card zoo-card ','class="ark-card zoo-card mw-only '):html;   // (cards that exist only in Marine Worlds: the seahorse on the name stripe, site/mw.css)
-(globalThis as any).renderCard=(kind:string,idRaw:string)=>MWO(cardOf(kind,idRaw),renderCard0(kind,idRaw));
+const PROMO:any={A341:'561',S282:'282'};   // (the two promo cards: the star on the name stripe, site/mw.css, and the printed card number; Capybara is 341 in the data and 561 on the card)
+const PRO=(k:string,html:string|null)=>html&&PROMO[k]?html.replace('class="ark-card zoo-card ','class="ark-card zoo-card promo-only ').replace(/(<div class="ark-card-number[^"]*">)[^<]*/,'$1'+PROMO[k]):html;
+(globalThis as any).renderCard=(kind:string,idRaw:string)=>PRO(kind+idRaw,MWO(cardOf(kind,idRaw),renderCard0(kind,idRaw)));
 const baseId=(idRaw:string)=>idRaw.replace('_MW','').replace(/_VC(_\d\d)?$/,'');   // (the keys S274_VC and S274_VC_<season>: the Victory Column of the incumbent / of that Emu Cup winner)
 const cardOf=(kind:string,idRaw:string)=>{const id=baseId(idRaw);return kind==='A'?AnimalsData.find(x=>x.id===id):kind==='S'?SponsorsData.find(x=>x.id===id):kind==='F'?(EndGameData as any[]).find(x=>x.id===id):kind==='P'?(ProjectsData as any[]).find(x=>x.id===id):null;};
 const named=(kind:string,id:string,c:any)=>{const f=(nameFixes as any)[kind+id];return c&&f?{...c,...f}:c;};   // (BGA's names for the cards where the fan site's data differs: data_manual/card_names.json, the same file scripts/import_data.py applies to our data)

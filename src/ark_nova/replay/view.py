@@ -1616,7 +1616,7 @@ def build_replay_view(raw_log: dict, record: TableRecord, with_states: bool = Fa
         "cards": card_catalog(keys, bool(config.marine_worlds)),
         "engine": eng.summary(),
         "steps": steps,
-        "map_stats": map_stats(raw_log, list(config.player_ids), list(config.maps), steps, sponsor_stats) if first_moves is None else None,        # (the map-specific rows of the results table)
+        "map_stats": map_stats(raw_log, list(config.player_ids), list(config.maps), steps) if first_moves is None else None,        # (the map-specific rows of the results table)
         "cp_bonuses": _cp_bonuses(parsed, seat_of_pid),
         "break_markers": _break_markers(parsed, seat_of_pid),
         **normal_history,

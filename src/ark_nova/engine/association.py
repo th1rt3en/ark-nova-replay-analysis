@@ -336,6 +336,7 @@ def task_actions(state, p, a) -> list:
     acts = []
     level = a["level"]
     variant = a.get("variant", 0)
+    page = played(state.config)
     for task, value in TASK_VALUE.items():
         if task in a["done"] or (level < 2 and a["done"]):
             continue
@@ -372,11 +373,10 @@ def task_actions(state, p, a) -> list:
             elif task == "conservation":
                 for act in conservation_actions(state, p, level):
                     acts.append(Action(act.player, act.kind, {**act.args, **mark}))
-                if variant == 2 and not extra and bonuses.worker_tokens(p, "supply_"):                  # Hire Association: a new worker instead of supporting a project (strength 5)
+                if variant == 2 and not extra and (level < 2 or not page) and bonuses.worker_tokens(p, "supply_"):          # Hire Association: a new worker instead of supporting a project (strength 5); side I only by the card (a replay follows its log)
                     acts.append(Action(p.seat, "association_task", {"task": "hire"}))
     if variant == 4 and level == 1 and not a["done"] and a["strength"] >= 5:
         acts.append(Action(p.seat, "self_clever", {}))
-    page = played(state.config)
     if page and level >= 2 and (a.get("closing") or a["donated"]):          # (a game played in the page: the donation ends the action, no task after it or after the Pass that opened it)
         acts = [x for x in acts if x.kind != "association_task"]
     if a["done"] and level >= 2 and not a["donated"] and not (page and any(x.kind == "association_task" for x in acts)):          # (page: the donation only at the END of the action, once no task is left or the player passed; owner 2026-12-16, as on BGA. Replays keep the log's order)

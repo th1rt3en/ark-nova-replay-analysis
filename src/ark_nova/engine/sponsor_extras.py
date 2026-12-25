@@ -74,7 +74,7 @@ def special_on_play(state, seat: int, key: str, total: Counter) -> list:
         if played(state.config):
             pending.append({"kind": "gain", "source": key, "res": res, "n": n, "optional": False})
         else:
-            g._gain(state, seat, **{res: n})
+            g._gain(state, seat, **{res: n}, source=key)
     if key == "S207":
         pairs = distinct_pairs(total)
         pay("conservation", pairs)
@@ -95,6 +95,8 @@ def special_on_play(state, seat: int, key: str, total: Counter) -> list:
         pay("appeal", 2 * (sum(1 for t in p_.tokens if t.type == "token" and re.match(r"P\d+_", t.location)) + p_.flags.get("supports_gone", 0)))
     elif key == "S219":                          # Diversity Researcher: 2 money per rock / water icon
         g._gain(state, seat, money=2 * (total["Rock"] + total["Water"]))
+    elif key == "S282":                          # Promotion Team: the first person sponsor of the deck joins the hand (a targeted draw, as on map 14)
+        pending.append({"kind": "search_sponsor", "source": key, "person": True, "optional": False})
     elif key == "S258":
         pay("appeal", _adjacent_free(state, seat, lambda bd, c: bd.terrain[c] == "water"))
     elif key == "S259":
@@ -180,6 +182,8 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
         p.flags["waza"] = choice
         for j, key in enumerate(state.main_deck):                 # the first animal of the chosen kind, a search
             if key.startswith("A") and size_class(data.cards_by_key()[key]) == a["waza"]:
+                from ark_nova.engine import recorder
+                recorder.searched(state.main_deck, lambda c: c.startswith("A") and size_class(data.cards_by_key()[c]) == a["waza"], key)
                 p.hand.append(state.main_deck.pop(j))
                 break
     elif k == "expedition":
@@ -189,7 +193,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
                 raise fx.IllegalEffect("send a person sponsor of the zoo away")
             p.sponsors.remove(s)
             state.main_discard.append(s)
-            g._gain(state, p.seat, conservation=1)
+            g._gain(state, p.seat, conservation=1, source=e.get("source"))
         else:                                                    # Scuba Dive 3: the 3 topmost cards, 1 sponsor is kept
             state.prompt.args["pending"][i + 1:i + 1] = [{"kind": "reveal", "source": e["source"], "x": 3, "filter": "sponsor", "optional": False, "player": p.seat}]
     elif k == "boost":
@@ -225,7 +229,7 @@ def resolve(state, action: Action, e: dict, i: int) -> None:
                 from ark_nova.engine import bonuses
                 bonuses.defer(state, {"kind": "gain", "source": e["source"], "res": "appeal", "n": 2, "optional": False, "player": action.player})
             else:
-                g._gain(state, action.player, appeal=2)
+                g._gain(state, action.player, appeal=2, source=e.get("source"))
     elif k == "reposition":
         gone = {tuple(c) for c in a["remove"]}
         if not 1 <= len(gone) <= 3 or not gone <= {(b.x, b.y) for b in p.buildings}:

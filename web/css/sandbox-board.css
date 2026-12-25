@@ -1,0 +1,189 @@
+/* The sandbox's board (web/reconstruction.html?play=1), loaded after poster-page.css: what the other modes do not have. Undo and Reset in the control box, the trash under it, the "+" buttons, the number
+   fields, the pickers and what is dragged (js/sandbox-edit.js, js/sandbox-pick.js). Colours: the sandbox's own dark ochre, no paper. */
+/* (picking up and holding: the page's own black hand, like arrow and pointer; the browser's is white) */
+body.sandboxpage { --cur-grab: url(/cursors/grab.svg) 13 13, grab; --cur-grabbing: url(/cursors/grabbing.svg) 13 13, grabbing; }
+body.sandboxpage { --sbbg: #2c1d07; --sbbg2: #3f2b0c; --sbline: #c79a45; --sbink: #f8e6bb; --sbgo: #f0be55; }
+
+/* ---- the control box is the one of the other modes, always with the timeline (settings.js); in the place of the fork button: Undo and Reset (owner 2026-12-24) */
+body.viewer.sandboxpage .sidebar .controls2 { gap: 4px; }
+body.viewer.sandboxpage .sidebar .controls .jump { flex: none; width: 66px; }
+body.viewer.sandboxpage .sidebar .controls :is(#sbundo, #sbreset) { order: 3; background: #3a4a94; color: #f8efd6; }
+body.viewer.sandboxpage .sidebar .controls #sbreset { background: #c2281f; }
+body.viewer.sandboxpage .sidebar .controls :is(#sbundo, #sbreset):hover:not(:disabled) { filter: brightness(1.15); }
+body.viewer.sandboxpage .sidebar .controls #sbundo:disabled { opacity: 1; background: #a3aac8; color: #dfe2ee; box-shadow: 0 3px 0 var(--ink); }          /* (paler, with its border and shadow: as big as Reset) */
+body.viewer.sandboxpage .sidebar .controls :is(#sbundo, #sbreset) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+body.viewer.sandboxpage #settingsModal .setlock .setswitch { opacity: .55; cursor: default; }
+body.viewer.sandboxpage #settingsModal .setlock { cursor: default; }
+.setpad { width: 24px; height: 24px; margin-left: auto; margin-right: -2px; fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.setpad rect { fill: var(--ink); }
+
+/* ---- under it the deck (a random card: click or drag it, owner 2026-12-24), the pile of buildings (the window of the buildings) and the trash: no box, only its dashed line.
+   The boxes of the deck and of the pile are exactly as wide as what is seen of them, so the four gaps are the same: panel edge | deck | pile | trash | panel edge (the row is as wide as the panels above and below it) */
+.sbdeckrow { flex: none; display: flex; gap: 16px; box-sizing: border-box; margin: 4px 0; padding: 0 16px; }
+.sbdeck { position: relative; flex: none; width: 71px; height: 88px; padding: 0; border: 0; background: none; cursor: var(--cur-grab); touch-action: none; }
+.sbdeck i { position: absolute; left: 2px; top: 0; width: 61px; height: 85px; border-radius: 6px; background: url(/card_back.webp) center / cover; box-shadow: 0 0 0 2px var(--ink, #17262b); transition: transform .12s; }
+.sbdeck.eg i { background-image: url(/card_back_endgame.webp); }
+.sbdeck i:nth-child(1) { transform: translate(6px, 3px); }
+.sbdeck i:nth-child(2) { transform: translate(3px, 1.5px); }
+.sbdeck:hover:not(:disabled) i:nth-child(3) { transform: translateY(-5px); }
+.sbdeck:active:not(:disabled) i:nth-child(3) { transform: none; }
+.sbdeck:disabled { opacity: .45; cursor: var(--cur-arrow); }
+.sbdeck:focus-visible { outline: 3px solid #fff; outline-offset: 2px; border-radius: 8px; }
+body.sbdeal .sbdeck i:nth-child(3) { opacity: 0; }
+.sbpile { position: relative; flex: none; width: 95.5px; height: 88px; padding: 0; border: 0; background: none; cursor: var(--cur-hand); }
+.sbpile img { position: absolute; filter: drop-shadow(0 2px 3px #0009); transition: transform .14s; }
+.sbpile img:nth-child(1) { height: 80px; left: 3.5px; top: 1px; transform: rotate(-14deg); }
+.sbpile img:nth-child(2) { height: 45px; left: 43.5px; top: 2px; }
+.sbpile img:nth-child(3) { height: 45px; left: 38.5px; top: 43px; }
+.sbpile:hover:not(:disabled) img:nth-child(1) { transform: rotate(-19deg) translate(-2px, -3px); }
+.sbpile:hover:not(:disabled) img:nth-child(2) { transform: translate(3px, -4px); }
+.sbpile:hover:not(:disabled) img:nth-child(3) { transform: translate(3px, 2px); }
+.sbpile:disabled { opacity: .45; cursor: var(--cur-arrow); }
+.sbpile:focus-visible { outline: 3px solid #fff; outline-offset: 2px; border-radius: 8px; }
+body.viewer.sbdeal .displaycol .folder:has(.sbplus.infolder) { outline: 4px dashed var(--sbgo); outline-offset: -4px; border-radius: 14px; }
+body.viewer.sbdeal #dock .trayframe { outline: 4px dashed var(--sbgo); outline-offset: 4px; }
+body.viewer.sbdeal :is(.displaycol .folder, #dock .trayframe).sbaim { outline-style: solid; outline-color: #fff; filter: brightness(1.12); }
+.sbghost.deal { width: 150px; height: 210px; transform: rotate(-4deg); }
+.sbghost.deal img { border-radius: 9px; box-shadow: 0 0 0 2px var(--ink, #17262b); }
+.sbtrash { flex: 1; min-width: 0; height: 88px; box-sizing: border-box; display: grid; place-items: center; border: 3px dashed #c79a45b0; border-radius: 18px; background: #0003; transition: background .15s, border-color .15s; }
+@media (min-width: 900px) { body.viewer.sandboxpage #paneControl > .sbdeckrow { zoom: var(--sbz); width: var(--sidebar-w); margin-left: auto; } }
+.sbtrash svg { width: 46px; height: 52px; overflow: visible; transition: transform .15s; }
+.sbtrash .lid path, .sbtrash .can { fill: var(--sbline); }
+.sbtrash .ribs { stroke: var(--sbbg); stroke-width: 4; stroke-linecap: round; fill: none; }
+.sbtrash .lid { transform-origin: 58px 20px; transition: transform .18s; }
+body.sbdrag:not(.sbdeal) .sbtrash { border-color: var(--sbgo); background: #0005; }
+.sbtrash.over { border-style: solid; border-color: #ff8b6b !important; background: #a5321f !important; }
+.sbtrash.over svg { transform: scale(1.12); }
+.sbtrash.over .lid { transform: rotate(24deg) translateY(-6px); }
+.sbtrash.over .lid path, .sbtrash.over .can { fill: #fff0dc; }
+.sbtrash.over .ribs { stroke: #a5321f; }
+
+body.sbsetup .sidebar .bar, body.sbsetup .sbdeckrow, body.sbsetup .zoo .zootab-switch { display: none; }          /* (the map is still being chosen) */
+
+/* ---- the "+" */
+.sbplus { box-sizing: border-box; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border: 3px solid var(--ink, #17262b); border-radius: 50%; background: var(--sbgo); color: #2b1c05; box-shadow: 0 3px 0 var(--ink, #17262b); cursor: var(--cur-hand); }
+.sbplus svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; }
+.sbplus:hover { filter: brightness(1.1); }
+.sbplus:focus-visible, .sbpop button:focus-visible, .sbsheet button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.sbplus.infolder { position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); width: 64px; height: 64px; z-index: 2; }
+.sbplus.infolder svg { width: 32px; height: 32px; }
+.sbplus.ontrack { position: absolute; top: calc(133 / var(--ct-h) * 100%); transform: translate(-50%, -50%); width: 32px; height: 32px; }
+.sbplus.ontrack svg { width: 16px; height: 16px; }
+.sbplus.ontrack.rep16 { width: 32px !important; height: 32px !important; }
+.sbplus.inhand { width: 60px; height: 60px; border: 0; box-shadow: 0 0 0 3px var(--ink), 0 2px 6px #0008; pointer-events: auto; }
+.sbplus.inhand svg { width: 30px; height: 30px; }
+.dockbar .sbplus.inhand { width: 100px; height: 62px; border-radius: 999px; }
+.sbplus.inzoo { width: 100%; height: 40px; margin: 10px 0 0; border: 3px dashed #17262b73; border-radius: 12px; background: #ffffff40; color: #17262b; box-shadow: none; }          /* (the row under the played cards, owner 2026-12-24) */
+.sbplus.inzoo:hover:not(:disabled) { background: var(--sbgo); border-style: solid; border-color: #17262b; }
+.sbplus.inzoo:disabled { opacity: .4; cursor: var(--cur-arrow); }
+.sbplus.inzoo svg { width: 20px; height: 20px; }
+.sbmapchange { flex: none; width: 34px; height: 24px; padding: 0; display: grid; place-items: center; border: 2px solid rgba(248, 237, 203, .6); border-radius: 999px; background: transparent; color: var(--paper); cursor: var(--cur-hand); }
+.sbmapchange svg { width: 22px; height: 22px; margin: -1px 0; fill: currentColor; }          /* (taller than the room inside the border: the margin keeps it in the middle) */
+.sbmapchange:hover:not(:disabled) { background: var(--sbgo); border-color: var(--sbgo); color: #2b1c05; }
+.sbmapchange:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.sbmapchange:disabled { opacity: .35; cursor: var(--cur-arrow); }
+.displaybox { position: relative; }
+body:not(.sbedit) .sbplus { opacity: .35; pointer-events: none; }
+
+/* ---- what can be clicked or picked up */
+body.sbedit :is([data-sbfield], .pp .rt.wk, .ctbonus[data-ctopt], .ppactions [data-action-type], .actstrip [data-action-type], .sbfree) { cursor: var(--cur-hand); }
+body.sbedit .side [data-sbfield]:hover, body.sbedit .pp .rt.wk:hover { filter: brightness(1.15); }
+body.sbedit .ctbonus[data-ctopt]:hover { filter: brightness(1.12) drop-shadow(0 0 6px #f0be55); }
+body.sbedit [data-sbproject]:not(:has(.slotpick)) { cursor: var(--cur-hand); }
+body.sbedit [data-sbproject]:not(:has(.slotpick)):hover { filter: brightness(1.08); }
+body.sbedit :is(.trackcube, .folder > .card, .board g[data-bid], [data-assoc-token], .cardsbox .card) { cursor: var(--cur-grab); touch-action: none; }
+body.viewer.sandboxpage.sbedit:not(.sbdrag) :is(.folder.nopick > .card, #dock .card.nopick, #dock .nopick .card), body.viewer.sandboxpage.sbedit:not(.sbdrag) :is(.folder.nopick > .card, #dock .card.nopick, #dock .nopick .card) * { cursor: var(--cur-grab) !important; }          /* (cards no decision asks for can still be dragged) */
+body.sbedit .trackcube:hover { filter: drop-shadow(0 0 5px #fff) drop-shadow(0 0 5px #fff); }
+.sbfree { fill: transparent; }
+body.sbedit .sbfree:hover { fill: #ffffff40; stroke: #17262b; stroke-width: 6; stroke-dasharray: 16 12; }
+input.sbnum[type=text] { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; width: 58px; height: 40px; box-sizing: border-box; padding: 0; border: 3px solid var(--sbgo); border-radius: 9px; background: #17262b; color: #fff; font: 400 23px 'Park Num', 'Bowlby One', system-ui, sans-serif; text-align: center; outline: 0; }
+[data-sbfield] { position: relative; }
+
+/* ---- a drag */
+body.viewer.sandboxpage.sbdrag, body.viewer.sandboxpage.sbdrag :is(*, #sb) { cursor: var(--cur-grabbing) !important; user-select: none; }          /* (stronger than the arrow of parkposter.css `.nopick`) */
+.sbghost { position: fixed; z-index: 900; left: -999px; pointer-events: none; filter: drop-shadow(0 8px 10px #0009); }
+.sbghost > :is(.card, .ac, .acard) { position: static !important; width: 100% !important; height: 100% !important; margin: 0 !important; transform: none !important; }
+.sbghost > img, .sbghost > :is(.card, .acard) > img { width: 100%; height: 100%; object-fit: contain; }
+.sbghost.bin { transform: scale(.42); }
+/* (a card of the hand is no ghost, it follows the pointer itself, cards.js: the same over the trash) */
+body.sandboxpage .card.dragging > * { transform-origin: var(--gx, 50%) var(--gy, 50%); transition: transform .12s; }
+body.sandboxpage:has(.sbtrash.over) .card.dragging { background: none !important; box-shadow: none !important; }
+body.sandboxpage:has(.sbtrash.over) .card.dragging > * { transform: scale(.42); }
+.sbghost { transition: transform .12s; }
+.sbghost.bld { width: 90px; height: 90px; }
+.sbghost.bld img { width: 100%; height: 100%; object-fit: contain; }
+.sbheld { opacity: .25 !important; }
+.sbroom { transition: transform .16s; z-index: 2; }
+
+/* ---- the small menus */
+.sbpop { position: fixed; z-index: 800; padding: 8px; border: 3px solid var(--sbline); border-radius: 14px; background: linear-gradient(var(--sbbg2), var(--sbbg)); box-shadow: 0 10px 26px #000a; color: var(--sbink); }
+.sbpop button { padding: 9px 18px; border: 2px solid #c79a4566; border-radius: 9px; background: #ffffff14; color: var(--sbink); font: 700 20px/1.1 'Park Label', system-ui, sans-serif; cursor: var(--cur-hand); }
+.sbpop button:hover:not(:disabled) { background: var(--sbgo); border-color: var(--sbgo); color: #2b1c05; }
+.sbpop button:disabled { opacity: .3; cursor: default; }
+.sbsteps { display: flex; gap: 8px; }
+.sbsteps button { width: 54px; height: 48px; padding: 0; font-size: 30px; line-height: 1; }
+.sbvariants { display: grid; grid-template-columns: repeat(var(--n), 128px); gap: 8px; }
+.sbvariants button { padding: 4px; }
+.sbvariants button.on { border-color: var(--sbgo); box-shadow: 0 0 0 2px var(--sbgo); }
+.sbvariants img { display: block; width: 100%; border-radius: 6px; }
+.sbtilepick { display: grid; grid-template-columns: repeat(5, 84px); gap: 8px; }
+.sbtilepick button { height: 70px; padding: 6px; }
+.sbtilepick img { width: 100%; height: 100%; object-fit: contain; }
+
+/* ---- the pickers */
+.sbback { position: fixed; inset: 0; z-index: 850; display: grid; place-items: center; background: #140c02b3; }
+.sbsheet { display: flex; flex-direction: column; max-width: calc(var(--vw, 1vw) * 88); max-height: calc(var(--vh, 1vh) * 88); box-sizing: border-box; border: 3px solid var(--sbline); border-radius: 20px; background: linear-gradient(var(--sbbg2), var(--sbbg)); color: var(--sbink); box-shadow: 0 20px 60px #000c; overflow: hidden; }
+.sbsheet.ask { width: 480px; }
+.sbsheet.ask > p { margin: 22px 24px 0; font: 600 21px/1.3 'Park Label', system-ui, sans-serif; }
+.sbaskrow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 24px; }
+.sbaskrow button { height: 52px; border: 2px solid #c79a4588; border-radius: 12px; background: #ffffff14; color: var(--sbink); font: 700 21px 'Park Label', system-ui, sans-serif; cursor: var(--cur-hand); }
+.sbaskrow button:hover:not(:disabled) { background: #ffffff2b; }
+.sbaskrow button.go { border-color: #ff8b6b; background: #a5321f; color: #fff; }
+.sbaskrow button.go:hover:not(:disabled) { background: #c03d27; }
+.sbaskrow button:disabled { opacity: .5; }
+.sbaskrow button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.sbsheet.cards { width: 1560px; }
+.sbsheet.all { height: calc(var(--vh, 1vh) * 88); }
+.sbhead { flex: none; display: flex; align-items: center; gap: 16px; padding: 14px 16px 12px 24px; border-bottom: 2px solid #c79a4566; }
+.sbhead h3 { margin: 0 auto 0 0; font: 400 27px 'Park Head', system-ui, sans-serif; color: #fff; }
+.sbx { width: 42px; height: 42px; padding: 0 0 3px; border: 2px solid #c79a4588; border-radius: 50%; background: none; color: var(--sbink); font: 400 28px/1 system-ui, sans-serif; cursor: var(--cur-hand); }
+.sbx:hover { background: var(--sbgo); color: #2b1c05; }
+.sbsheet input.sbsearch { width: 280px; height: 42px; box-sizing: border-box; padding: 0 16px; border: 2px solid #c79a4588; border-radius: 999px; background: #0005; color: #fff; font: 600 19px 'Park Label', system-ui, sans-serif; }
+.sbsearch::placeholder { color: #f8e6bb99; }
+.sbkinds { display: flex; gap: 4px; }
+.sbkinds button { height: 42px; padding: 0 16px; border: 0; border-bottom: 4px solid transparent; background: none; color: #f8e6bbb0; font: 700 20px 'Park Label', system-ui, sans-serif; cursor: var(--cur-hand); }
+.sbkinds button:hover, .sbkinds button.on { color: #fff; }
+.sbkinds button.on { border-color: var(--sbgo); }
+.sbgrid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); align-content: start; align-items: start; grid-auto-rows: max-content; gap: 14px; padding: 18px 22px 22px; }
+.sbcard { position: relative; aspect-ratio: 745 / 1040; padding: 0; border: 0; border-radius: 9px; background: #ffffff1a; color: var(--sbink); font: 700 18px/1.2 'Park Label', system-ui, sans-serif; overflow: hidden; cursor: var(--cur-hand); }
+.sbcard img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sbcard:hover:not(:disabled) { box-shadow: 0 0 0 4px var(--sbgo); }
+.sbcard:disabled { opacity: .35; cursor: default; }
+.sbrandom { display: grid; place-content: center; justify-items: center; gap: 8px; }
+.sbrandom svg { width: 58px; height: 58px; } .sbrandom rect { fill: var(--sbgo); } .sbrandom circle { fill: #2b1c05; }
+.sbsheet.draw { width: auto; max-width: calc(var(--vw, 1vw) * 92); }
+.sbsheet.draw .sbaskrow { grid-template-columns: 210px 210px; justify-content: center; }
+.sbsheet.draw .sbaskrow button.go { border-color: var(--sbgo); background: var(--sbgo); color: #2b1c05; }
+.sbsheet.draw .sbaskrow button.go:hover:not(:disabled) { background: #ffd27a; }
+.sbdraw { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; padding: 24px 28px 6px; overflow: auto; }
+.sbslot { position: relative; width: var(--slot, 210px); }
+.sbslot .sbcard { width: 100%; box-sizing: border-box; }
+.sbslot .sbrandom { border: 3px dashed #c79a45; background: #0004; }
+.sbslot .sbrandom:hover { border-style: solid; }
+.sbslotadd { margin-top: 10px; font-weight: 600; font-size: 16px; opacity: .75; }
+.sbslotx { position: absolute; right: -11px; top: -11px; width: 34px; height: 34px; padding: 0 0 2px; border: 3px solid var(--ink, #17262b); border-radius: 50%; background: var(--sbgo); color: #2b1c05; font: 700 21px/1 system-ui, sans-serif; cursor: var(--cur-hand); }
+.sbslotx:hover { filter: brightness(1.1); }
+.sbnone { grid-column: 1 / -1; margin: 40px 0; text-align: center; font: 600 21px 'Park Label', system-ui, sans-serif; }
+.sbbonus, .sbbuildings { display: grid; gap: 12px; padding: 20px 24px; }
+.sbbonus { grid-template-columns: repeat(6, 112px); }
+.sbbonus button, .sbbuildings button { display: grid; place-content: center; justify-items: center; border: 2px solid #c79a4555; border-radius: 12px; background: #ffffff12; color: var(--sbink); font: 700 18px/1.1 'Park Label', system-ui, sans-serif; cursor: var(--cur-hand); }
+.sbbonus button { height: 112px; }
+.sbbonus button > :is(svg, img):not(.sbrandom svg) { width: 84px; height: 88px; object-fit: contain; }
+.sbbonus .sbrandom svg { width: 48px; height: 48px; }
+.sbbuildings { grid-template-columns: repeat(8, 150px); }
+.sbbuildings + .sbbuildings { border-top: 2px solid #c79a4544; }
+.sbbuildings button { height: 128px; padding: 8px; grid-template-rows: 76px auto; gap: 6px; }
+.sbbuildings img { width: auto; height: auto; max-width: 118px; max-height: 76px; align-self: center; object-fit: contain; }
+.sbsheet.build { overflow: auto; }
+:is(.sbbonus, .sbbuildings) button:hover:not(:disabled) { background: #f0be5540; border-color: var(--sbgo); }
+:is(.sbbonus, .sbbuildings) button:disabled { opacity: .3; cursor: default; }

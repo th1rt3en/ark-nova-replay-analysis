@@ -168,6 +168,8 @@ class BgaPlay:
             raise _err(409, "not_bga", "This game is played here, not on BGA.")
         if m["status"] not in ("open",) and not (admin and m["status"] == "finished"):
             raise _err(409, "not_open", "This game cannot be reported now" + (" (the game before it is not over)." if m["status"] == "waiting" else "."))
+        if not admin:
+            self._needs_ids(m)
         tid = parse_table(table)
         for d, _ in self.docs.list("match", tournament_id=m["tournament_id"], limit=10000):
             if d["id"] != m["id"] and d["status"] != "cancelled" and tid in ((d.get("result") or {}).get("game_id"), (d.get("report") or {}).get("table") if d["status"] == "open" else None):

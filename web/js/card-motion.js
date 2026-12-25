@@ -3,13 +3,14 @@ import { S, FORK, MINIGAME, PLAY, SANDBOX } from './state.js';
 import { frameText } from './frames.js';
 import { info, cardName } from './cards.js';
 import { zooBoard } from './board.js';
-import { movementPlan, endgamePlan, otherPlan, parsePilfer, playedCards, playedRemoved, buildingChanges, buildingFlips, buildingGrowths, displayChanges, targetedNames, plainPlan, plainOther } from './card-motion-plan.js';
+import { movementPlan, endgamePlan, otherPlan, parsePilfer, playedCards, playedRemoved, rescuedCards, buildingChanges, buildingFlips, buildingGrowths, displayChanges, REWIND, targetedNames, plainPlan, plainOther } from './card-motion-plan.js';
 import { renderDock } from './dock.js';
 import { curState, hides } from './pov.js';
 import { tabbedLayout, playedMode, fullDrawerCardWidth } from './zoo.js';
 import { render } from './main.js';
 import { snakeSafe } from './nosnake.js';
 import { winterCardUrl } from './winter.js';
+import { iconUrl } from './icons.js';
 import { createWave } from './wave.js';
 import { runShark } from './shark-motion.js';
 import { motionOff, motionQuery } from './motion.js';
@@ -149,11 +150,20 @@ function settleVisit() {                                                        
 }
 function hide(node) { if (!hidden.has(node)) hidden.set(node, node.style.visibility); node.style.visibility = 'hidden'; }
 function show(node) { if (hidden.has(node)) { node.style.visibility = hidden.get(node); hidden.delete(node); } }
+let barWatch = null;
+function cutAtBar() {                                             // (again whenever the bar's height changes: its text can take a second line while the cards are still flying)
+  if (!layer) { barWatch.disconnect(); return; }
+  layer.style.setProperty('--bar', document.querySelector('.movebar').getBoundingClientRect().bottom + 'px');
+}
 function root() {
   if (!layer) {
     layer = document.createElement('div'); layer.id = 'card-motion'; layer.setAttribute('aria-hidden', 'true');
     // A sibling of the zoomed body: all measurements and animation coordinates are viewport pixels.
     document.documentElement.append(layer);
+    // The copies stand for things of the page, which pass under the move bar when the page is scrolled: so do the copies, the layer is cut off at the bar's lower edge (a scroll stops every
+    // flight and drops the layer, so this is right for as long as it lives). Not scrolled, nothing lies under the bar and the cards come out of it as they always did. The css takes the cut away for a show that dims the whole screen.
+    const bar = window.scrollY > 0 ? document.querySelector('.movebar')?.getBoundingClientRect() : null;
+    if (bar && bar.top <= 1 && bar.bottom > 0) { layer.classList.add('under'); barWatch ??= new ResizeObserver(cutAtBar); barWatch.observe(document.querySelector('.movebar')); cutAtBar(); }
   }
   return layer;
 }
@@ -194,6 +204,7 @@ function clipFrame(frame, a) {
 }
 // The invisible deck: one fixed point, the centre of the header row (the move bar), for every card dealt and every card discarded in the floating tray.
 function deckPoint() {
+  if (S.deckFrom) return S.deckFrom;                                 // (the sandbox: a card taken from the deck beside the trash starts there, sandbox-edit.js `deal`)
   const r = document.querySelector('.movebar')?.getBoundingClientRect();
   return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: innerWidth / 2, y: 40 };
 }
@@ -207,12 +218,20 @@ const tr = (x = 0, y = 0, angle = 0, s = 1) => `translate(${x}px,${y}px) rotate(
 function ownText() {
   const name = S.replay.players[shownSeat()]?.name;
   const text = previous && S.step > previous.step ? S.replay.steps.slice(previous.step + 1, S.step + 1).map((s) => s.label).join(' · ') : frameText();
-  return String(text || '').split(' · ').filter((line) => !name || line.startsWith(name + ' ')).join(' · ');
+  const you = PLAY && S.play && S.play.seat !== null && S.play.seat === shownSeat();          // (a player of a live game reads "You ..." for the own moves)
+  return String(text || '').split(PLAY ? / · |\n/ : ' · ').filter((line) => !name || line.startsWith(name + ' ') || (you && line.startsWith('You '))).join(' · ');
 }
 const fullText = () => String(previous && S.step > previous.step ? S.replay.steps.slice(previous.step + 1, S.step + 1).map((s) => s.label).join(' · ') : frameText() || '');
 const names = () => S.replay.players.map((p) => p.name);
+// The lines of the live move this step belongs to, up to this one: the display can change on the refill's own line ("X took back the last step", then "The display is replenished with A").
+function moveText() {
+  let from = S.step;
+  while (from > 0 && S.replay.steps[from].subNext) from--;
+  return [...S.replay.steps.slice(from, S.step).map((s) => s.label), fullText()].join(' · ');
+}
+const planText = (text) => (PLAY && REWIND.test(moveText()) ? text + ' · restarted the turn' : text);          // (the plans read it: an Undo discards nothing, card-motion-plan.js)
 const pureFork = FORK && !PLAY && !SANDBOX;                      // a fork plays both seats: nothing is "the other player" there
-const pilferMoves = () => (pureFork ? [] : parsePilfer(fullText(), names()));
+const pilferMoves = () => (pureFork ? [] : parsePilfer(fullText(), names(), PLAY && S.play ? S.play.seat : null));
 const displayShots = (state) => [...document.querySelectorAll('.folders .folder')].flatMap((folder, i) => { const e = folder.querySelector('.card'); return e ? [shotOnScreen(e, state.display[i])] : []; });
 const BACK = '/card_back.webp', BACK_EG = '/card_back_endgame.webp';        // (endgame cards have a back of their own)
 { for (const u of [BACK, BACK_EG]) { const im = new Image(); im.src = u; } }                         // (loaded before the first flight)
@@ -258,7 +277,7 @@ export function beforeRender(st) {
   if (carried) tabVisit = carried;
   // One step BACK (arrow key / Previous, playback.js `stepBy` sets S.backStep): the cards of the step taken back fly back (`runBack`), measured here on the board of the newer step.
   backCapture = S.backStep && previous && previous.replay === S.replay && previous.pov === S.pov && S.step < previous.step && !MINIGAME && !reduced.matches
-    ? { state: previous.state, seat: previous.seat, kind: previous.kind, mode: previous.mode, hand: visibleHand() ? cards().map(shot) : [], display: displayShots(previous.state), piles: playedShots() } : null;
+    ? { state: previous.state, seat: previous.seat, kind: previous.kind, mode: previous.mode, hand: visibleHand() ? cards().map(shot) : [], display: displayShots(previous.state), piles: playedShots(), sleeves: sleeveShots() } : null;
   // The starting hand is dealt (the followed player's hand goes from nothing to its first cards): the hand stays open afterwards, tray and fan alike; it is the one moment every viewer wants to see, so nobody has to unfold it first.
   const me = shownSeat();
   if (!MINIGAME && !FORK && previous && previous.replay === S.replay && previous.pov === S.pov && S.cardMotionForward && S.step >= previous.step && Number.isInteger(me)
@@ -284,13 +303,18 @@ export function beforeRender(st) {
   markerCapture = forward && !reduced.matches && !MINIGAME ? previous.state : null;          // (map 9: a continent marker removed, `runMarkers`; it never brings the other board up)
   const plays = forward && !reduced.matches && !MINIGAME ? playedCards(previous.state, st) : [];
   const gone = forward && !reduced.matches && !MINIGAME ? playedRemoved(previous.state, st) : [];
-  playedCapture = plays.length || gone.length ? {
-    plays, gone, before: previous.state, hand: visibleHand() ? cards().map(shot) : [], seat: shownSeat(),
+  const tucks = forward && !reduced.matches && !MINIGAME ? rescuedCards(previous.state, st).map((p) => {          // (map 10: an animal goes into the Rescued zone, `runTucks`)
+    const node = p.source === 'display' ? document.querySelectorAll('.folders .folder')[previous.state.display.indexOf(p.key)]?.querySelector('.card') : visibleHand() && p.seat === shownSeat() ? cards().find((e) => e.dataset.key === p.key) : null;
+    const from = !node ? null : p.source === 'display' ? shotOnScreen(node, p.key) : shot(node);
+    return { ...p, from, copy: from ? cardCopy(node, from) : null };
+  }) : [];
+  playedCapture = plays.length || gone.length || tucks.length ? {
+    plays, gone, tucks, before: previous.state, hand: visibleHand() ? cards().map(shot) : [], seat: shownSeat(),
     display: displayShots(previous.state), piles: playedShots(),
   } : null;
   // The other player's board comes up for a card he plays AND for a build (a building comes, goes, grows or turns over) or for the association (a partner zoo / university taken, a cube taken off a bonus space when he supports a conservation project) in a step where no card is played.
   const mapSeat = buildingCapture ? ([...buildingChanges(buildingCapture, st).added, ...buildingChanges(buildingCapture, st).removed, ...buildingFlips(buildingCapture, st), ...buildingGrowths(buildingCapture, st)][0]?.seat ?? assocSeat(buildingCapture, st)) : undefined;
-  const visitSeat = playedCapture?.plays.length ? playedCapture.plays[0].seat : mapSeat;
+  const visitSeat = playedCapture?.plays.length ? playedCapture.plays[0].seat : playedCapture?.tucks.length ? playedCapture.tucks[0].seat : mapSeat;
   if (S.boardSwitch !== false && Number.isInteger(visitSeat) && tabbedLayout()) {          // (Settings, Board: "Switches to other board for key actions", only in the Tabbed layout, default on)
     const seat = visitSeat;
     const original = S.zooTab, shown = document.querySelector('#zoos [data-zoo-seat]')?.dataset.zooSeat;
@@ -307,7 +331,24 @@ export function setPending() {
   if (keys.length) pending = { keys, step: S.step, seat: shownSeat(), pov: S.pov, replay: S.replay };
 }
 const standard = (plan, plain) => (S.animations === 'standard' ? plain(plan) : plan);          // (Animations = Only standard)
+// A folded tray that unfolds with this very step (Fork, Live Play, Sandbox: the hand opens when it gets a card) takes 0.4 s to rise. Every place is measured where the tray will stand: its height
+// transition is put to its end for the measuring and back again, all before the next frame is painted. `trayRise`: how far the tray still has to rise (viewport pixels).
+let trayRise = 0;
+function trayAtRest() {
+  trayRise = 0;
+  const frame = document.querySelector('#dock .trayframe'), rising = frame ? frame.getAnimations().filter((a) => a.transitionProperty === 'height' && a.playState === 'running') : [];
+  if (!rising.length) return () => {};
+  const top = frame.getBoundingClientRect().top, times = rising.map((a) => a.currentTime);
+  rising.forEach((a) => { a.currentTime = a.effect.getComputedTiming().endTime - .01; });
+  trayRise = top - frame.getBoundingClientRect().top;
+  return () => rising.forEach((a, i) => { a.currentTime = times[i]; });
+}
 export function afterRender(st) {
+  const goOn = trayAtRest();
+  try { moveCards(st); } finally { goOn(); }
+}
+function moveCards(st) {
+  if (S.sbQuiet) capture = capture2 = backCapture = actionCapture = assocCapture = tabPrev = displayCapture = buildingCapture = markerCapture = playedCapture = null;          // (a silent edit of the sandbox: nothing flies, but the board is remembered (`previous`), or the next move would fly what the edit had changed)
   const old = capture; capture = null;
   const played = playedCapture; playedCapture = null;
   const box = document.getElementById('draftbox'), blocked = box && !box.hidden;
@@ -317,7 +358,7 @@ export function afterRender(st) {
   const spectator = PLAY && S.play && S.play.seat === null && !(S.cast && S.cast.on);          // (casters see both hands: the followed seat keeps the dock's plan, the other its backs)
   let ownPlan = null;
   if (spectator) { /* no hand on show: both seats are played below as backs */ }
-  else if (old && !blocked && !reduced.matches && visibleHand()) ownPlan = standard(movementPlan(old.state, st, seat, ownText(), pilferMoves()), plainPlan);
+  else if (old && !blocked && !reduced.matches && visibleHand()) ownPlan = standard(movementPlan(old.state, st, seat, planText(ownText()), pilferMoves()), plainPlan);
   else if (old && !blocked && !reduced.matches && visibleZone() && zoneKind() === 'endgame') ownPlan = endgamePlan(old.state, st, seat);
   const action = actionCapture; actionCapture = null;
   if (action && !blocked && !reduced.matches) runActionMotion(action, { animate, finish, hide, show, element, deckPoint, scale });
@@ -328,7 +369,7 @@ export function afterRender(st) {
   const tabs = tabOld && !spectator && !blocked && !reduced.matches && Number.isInteger(seat) && !hides(seat) ? tabPlans(tabOld, st, seat) : null;     // (the zones of the followed player that are not on show: their cards fly to the zone's tab, which blinks)
   const tabShots = displayCapture ? displayCapture.display : [];
   const old2 = capture2; capture2 = null;
-  const otherP = old2 && !spectator && !blocked && !reduced.matches && Number.isInteger(seat) ? standard(otherPlan(old2.state, st, seat, pilferMoves(), fullText(), names()[1 - seat], adaptCounts(old2.state, st, 1 - seat)), plainOther) : null;
+  const otherP = old2 && !spectator && !blocked && !reduced.matches && Number.isInteger(seat) ? standard(otherPlan(old2.state, st, seat, pilferMoves(), planText(fullText()), names()[1 - seat], adaptCounts(old2.state, st, 1 - seat)), plainOther) : null;
   // what a player's part takes (ms at speed 1, counted from the step's start); `by` = when it starts. The followed player's part is its row in the dock (`run`, the same for an open
   // and a folded tray) and then the zones that are not on show (`tabFlights`: the endgame cards dealt with the starting hand come after the cards).
   const doOwn = (by) => {
@@ -346,7 +387,7 @@ export function afterRender(st) {
   const split = otherP && old2 ? openingSplit(old2.state, st, seat) : null;
   let handsEnd = 0;
   if (spectator) {                                                          // a spectator of a live game sees no hand: both seats' cards fly as backs to and from their info boxes (audit 2026-12-21, cause D: seat 0's never flew)
-    const plan = (s) => (old2 && !blocked && !reduced.matches ? standard(otherPlan(old2.state, st, 1 - s, pilferMoves(), fullText(), names()[s], adaptCounts(old2.state, st, s)), plainOther) : null);
+    const plan = (s) => (old2 && !blocked && !reduced.matches ? standard(otherPlan(old2.state, st, 1 - s, pilferMoves(), planText(fullText()), names()[s], adaptCounts(old2.state, st, s)), plainOther) : null);
     const runFor = (by, s, pl) => (pl ? by + sequenced(by, () => runOther(pl, old2, 1 - s, fullText(), names()[s])) : by);
     handsEnd = runFor(runFor(0, 0, plan(0)), 1, plan(1));
   } else if (split) {
@@ -357,7 +398,7 @@ export function afterRender(st) {
   } else if (!(ownN && otherN) || pilferMoves().length) { if (ownPlan || tabs) doOwn(0); if (otherP) doOther(0); }
   else if (seat === 0) handsEnd = doOther(doOwn(0));
   else handsEnd = doOwn(doOther(0));
-  if (played && !blocked && !reduced.matches) runPlayed(played, st);
+  if (played && !blocked && !reduced.matches) { runPlayed(played, st); runTucks(played); }
   else if (tabVisit && !tabVisit.hold && !tabVisit.fresh) stop();          // (a visit that this very step began, for a build, goes on: `settleVisit`)
   const dOld = displayCapture; displayCapture = null;
   if (dOld && !blocked && !reduced.matches) sequenced(handsEnd, () => runDisplay(dOld, st));
@@ -371,7 +412,7 @@ export function afterRender(st) {
   if (p && !blocked) {
     pending = null;
     if (!reduced.matches && visibleHand() && p.replay === S.replay && p.pov === S.pov && p.seat === seat && S.step >= p.step && S.step <= p.step + 1) {
-      const keys = new Set(old ? movementPlan(old.state, st, seat, ownText(), pilferMoves()).arrivals.map((x) => x.key) : []);
+      const keys = new Set(old ? movementPlan(old.state, st, seat, planText(ownText()), pilferMoves()).arrivals.map((x) => x.key) : []);
       p.keys.filter((key) => !keys.has(key)).forEach((key, i) => { const t = targets.find((e) => e.dataset.key === key); if (t) arrive(t, { kind: 'deck' }, i); });
     }
   }
@@ -561,7 +602,7 @@ function tabCovers() {
   });
 }
 function runDisplay(old, st) {
-  const changes = displayChanges(old.state, st), { added } = changes, d = deckPoint(), sc = scale(), text = fullText();
+  const text = fullText(), move = moveText(), changes = displayChanges(old.state, st, (key) => REWIND.test(move) || givenTo(key, move) >= 0 || drawnBy(key, move)), { added } = changes, d = deckPoint(), sc = scale();
   const next = waveNext(text);
   if (next && changes.leaving.length && runWave(old, changes, next)) return;
   const given = changes.leaving.map((key) => ({ key, seat: givenTo(key, text) })).filter((x) => x.seat >= 0), taken = [...changes.taken, ...given.map((x) => x.key)];
@@ -791,6 +832,84 @@ function runPlayed(old, st) {
     }
   }
 }
+// ---- Map 10: an animal goes into the Rescued zone, the sleeves on the top edge of the board (zoo.js `rescueSleeves`; owner 2026-12-25) ----
+// From the hand: one swing, up and round, that comes down behind the map from above. From the display: one straight glide with a slight bend. Both are one motion without a stop, and the upper edge of the board cuts the
+// card from the moment it goes down behind it. The sound is the one of a played card (step-sound.js `stepKind`), without the animal's call: a rescued animal is not played.
+const bezier = (x1, y1, x2, y2) => (t) => {
+  let lo = 0, hi = 1;
+  const f = (u, a, b) => 3 * (1 - u) ** 2 * u * a + 3 * (1 - u) * u ** 2 * b + u ** 3;
+  for (let i = 0; i < 20; i++) { const u = (lo + hi) / 2; if (f(u, x1, x2) < t) lo = u; else hi = u; }
+  return f((lo + hi) / 2, y1, y2);
+};
+const swingEase = bezier(.35, .1, .45, 1), bendEase = bezier(.3, .12, .28, 1);
+const sleeveSpot = (node) => { const r = node.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+const sleeveOf = (seat, key) => document.querySelector('#zoos [data-zoo-seat="' + seat + '"] > .sleeves .sleeve[data-key="' + key + '"]');
+const sleeveShots = () => [...document.querySelectorAll('#zoos [data-zoo-seat] > .sleeves .sleeve.full')].map((e) => ({ ...sleeveSpot(e), key: e.dataset.key, seat: Number(e.closest('[data-zoo-seat]').dataset.zooSeat) }));
+// An exact copy of a card on screen (its border, the price after the discounts), so nothing changes when the copy takes over. `g`: its shot. A selected card is copied without the marks of the selection.
+function cardCopy(node, g) {
+  const marked = node.classList.contains('marked'), keep = node.style.transition;
+  if (marked) { node.style.transition = 'none'; node.classList.remove('marked'); }
+  const cs = getComputedStyle(node), face = document.createElement('div');
+  face.className = 'face';
+  Object.assign(face.style, { zoom: String(g.w / (node.offsetWidth || g.w)), width: node.offsetWidth + 'px', height: node.offsetHeight + 'px', border: cs.border, borderRadius: cs.borderRadius, boxShadow: cs.boxShadow, background: cs.background });
+  for (const c of node.children) {
+    const s = getComputedStyle(c), n = c.cloneNode(true);
+    if (s.display === 'none') continue;
+    Object.assign(n.style, { position: 'absolute', margin: '0', left: parseFloat(s.left) ? s.left : '0px', top: parseFloat(s.top) ? s.top : '0px', right: 'auto', bottom: 'auto', width: s.width, height: s.height, maxWidth: 'none', borderRadius: s.borderRadius });
+    face.append(n);
+  }
+  if (marked) { node.classList.add('marked'); node.style.transition = keep; }
+  return face;
+}
+// The way of a card (a shot, by its centre) into a sleeve, as keyframes of a box that lies where the card is
+function tuckPath(from, spot, swing) {
+  const sc = scale(), ratio = from.h / from.w, h = spot.w * ratio, edge = spot.y + spot.h, x0 = from.x - from.w / 2, y0 = from.y - from.h / 2;
+  const d = Math.min(1500, Math.max(650, 650 * Math.hypot(x0 - spot.x, y0 - spot.y) / sc / 850)), ms = swing ? Math.max(1050, d) : d * 1.2, side = spot.x > x0 ? 9 : -9;
+  const P = swing ? [[x0, y0], [x0 - 30 * sc, Math.min(y0, edge) - h * .9], [spot.x, edge - h * 2.05], [spot.x, spot.y]] : [[x0, y0], [spot.x, y0 + (spot.y - y0) * .45], [spot.x, spot.y]];
+  const at = (e, q) => { const v = 1 - e; return swing ? v ** 3 * P[0][q] + 3 * v * v * e * P[1][q] + 3 * v * e * e * P[2][q] + e ** 3 * P[3][q] : v * v * P[0][q] + 2 * v * e * P[1][q] + e * e * P[2][q]; };
+  let over = swing;                                                     // (the swing starts in front of the map: the edge cuts the card only once it has been above the board)
+  const frames = Array.from({ length: 61 }, (_, i) => {
+    const t = i / 60, e = (swing ? swingEase : bendEase)(t), w = from.w + (spot.w - from.w) * Math.min(1, swing ? e * 1.5 : e), k = w / from.w, x = at(e, 0), y = at(e, 1), below = y + w * ratio - edge;
+    if (over && below <= 0) over = false;
+    const angle = (from.angle || 0) * (1 - e) + (swing ? Math.sin(Math.min(1, e / .8) * Math.PI) * side : 0);
+    return { offset: t, transform: tr(x + w / 2 - from.x, y + w * ratio / 2 - from.y, angle, k), clipPath: `inset(-40px -40px ${over ? -40 : Math.max(-40, below / k)}px -40px)` };
+  });
+  return { frames, ms };
+}
+// The flying card: `copy` = the copy of the card taken before the board was drawn again (`cardCopy`), else its picture
+function tuckGhost(from, copy) {
+  const e = element('cm-rescue', { left: from.x - from.w / 2 + 'px', top: from.y - from.h / 2 + 'px', width: from.w + 'px', height: from.h + 'px' }), lift = element('lift', {}, e);
+  if (copy) e.append(copy);
+  else { const im = document.createElement('img'); im.src = winterCardUrl(from.image); im.alt = ''; Object.assign(im.style, { position: 'relative', display: 'block', width: '100%', height: '100%', borderRadius: '7px' }); e.append(im); }
+  return { e, lift };
+}
+function runTucks(old) {
+  let longest = 0;
+  old.tucks.forEach((p, i) => {
+    const target = sleeveOf(p.seat, p.key), box = p.from ? null : boxPoint(p.seat);
+    if (!target || !target.getBoundingClientRect().width) { const to = boxPoint(p.seat); if (p.from && p.source === 'display' && to) displayTake(p.from, to, i * 140); return; }          // (the board is not on show: the card goes to its player's box)
+    if (!p.from && !box) return;
+    const w = backWidth(), from = p.from || { ...box, w, h: w * 503 / 360, angle: 0, image: snakeSafe(info(p.key).image) };          // (out of a hand that is not on show: from the player's box, like a played card)
+    const spot = sleeveSpot(target), { frames, ms } = tuckPath(from, spot, p.source === 'hand'), delay = i * 140, { e, lift } = tuckGhost(from, p.copy);
+    if (box) frames.forEach((f) => { f.opacity = Math.min(1, f.offset / .16); });
+    const k = spot.w / (target.offsetWidth || spot.w), empty = element('cm-sleeve', { left: spot.x / k + 'px', top: spot.y / k + 'px', width: spot.w / k + 'px', zoom: String(k) }), im = document.createElement('img');
+    im.src = iconUrl('r9c13'); im.alt = ''; empty.append(im);
+    hide(target);
+    longest = Math.max(longest, delay + ms);
+    animate(lift, [{ opacity: 0 }, { opacity: 1 }], 160, delay, 'linear');
+    for (const n of e.querySelectorAll('.cprice')) animate(n, [{ opacity: 1 }, { opacity: 1, offset: .3 }, { opacity: 0, offset: .75 }, { opacity: 0 }], ms, delay, 'linear');          // (the price after the discounts means nothing in the sleeve)
+    finish(animate(e, frames, ms, delay, 'linear'), () => { show(target); e.remove(); empty.remove(); });
+  });
+  // the hand closes its gap; when a card was drawn for the rescued one, `run` has done it already
+  const row = visibleHand() ? cards() : [];
+  if (longest && old.seat === shownSeat() && old.tucks.some((p) => p.seat === old.seat && p.source === 'hand') && row.every((n) => old.hand.some((g) => g.key === n.dataset.key))) for (const node of row) {
+    if (hidden.has(node)) continue;
+    const from = old.hand.find((g) => g.key === node.dataset.key), to = shot(node);
+    if (Math.abs(from.x - to.x) + Math.abs(from.y - to.y) + Math.abs(from.angle - to.angle) < .5) continue;
+    const e = ghost(to); hide(node);
+    finish(animate(e, [{ transform: tr(from.x - to.x, from.y - to.y, from.angle) }, { transform: tr(0, 0, to.angle) }], 450), () => { show(node); e.remove(); });
+  }
+}
 // The other seat. Display takes: the public card glides to the right edge of the player's info box (same glide as the followed player's display take, at the same speed per distance,
 // the card keeps its size until the last part of the flight, where it shrinks and fades). Deck draws and discards: card backs only, between the invisible deck and the info box.
 // A public card of the display glides to the right edge of a player's info box and shrinks / fades there.
@@ -806,12 +925,16 @@ function givenTo(key, text) {
   const nm = [String(info(key).name).toLowerCase(), cardName(key).toLowerCase()];
   for (const line of String(text || '').split(/ · |\n/)) {
     const l = line.trim(), low = l.toLowerCase();
+    if (nm.some((n) => low.includes(' to snap ' + n))) { const by = names().findIndex((p) => l.startsWith(p + ' ')); if (by >= 0) return by; }          // ("X discards a sponsor to snap A": A goes to the player)
     if (!/ from the display\b| from reputation range\b/.test(low) || SHARK_ATTACK.test(low) || !nm.some((n) => low.includes(n))) continue;          // (a Shark Attack removes the card, it goes to nobody)
     const seat = names().findIndex((p) => l.startsWith(p + ' '));
     if (seat >= 0 && !DISCARD_VERB.test(l.slice(names()[seat].length + 1))) return seat;          // (a dig discards the card: it goes to the deck, not to the player)
   }
   return -1;
 }
+// A card of the display that a player draws ("X draw A, B with Sea Animal Magnet effect"): not discarded (a live game's page cannot look it up in the discard pile, card-motion-plan.js `displayChanges`).
+const drawnBy = (key, text) => { const nm = [String(info(key).name).toLowerCase(), cardName(key).toLowerCase()];
+  return String(text || '').split(/ · |\n/).some((line) => { const l = line.trim(), by = names().find((p) => l.startsWith(p + ' ')); return !!by && /^draws?\b/i.test(l.slice(by.length + 1)) && nm.some((n) => l.toLowerCase().includes(n)); }); };
 // A round button of the dock (the cards / the endgame cards / the played cards tab) blinks briefly: something went into or out of the zone it stands for.
 function blinkTab(btn, delay = 0) {
   finish(animate(btn, [{ transform: 'scale(1)', filter: 'brightness(1)' }, { transform: 'scale(1.18)', filter: 'brightness(1.7) drop-shadow(0 0 8px #fff)', offset: .3 }, { transform: 'scale(1)', filter: 'brightness(1)', offset: .55 }, { transform: 'scale(1.12)', filter: 'brightness(1.5) drop-shadow(0 0 6px #fff)', offset: .75 }, { transform: 'scale(1)', filter: 'brightness(1)' }], 800, delay, 'ease-in-out'), () => {});
@@ -827,7 +950,7 @@ function adaptCounts(before, after, seat) {
 // The zone of the followed player that is not on show (the other tab is open, or the tray / fan is folded): the cards that were drawn fly from the invisible deck to that zone's button, the ones that were discarded
 // from the button to the deck; the button blinks as each lands. Nothing is added to a row on screen and the tab is not switched.
 function tabPlans(old, st, seat) {
-  const shows = visibleZone() ? zoneKind() : '', all = { hand: standard(movementPlan(old, st, seat, ownText(), pilferMoves()), plainPlan), endgame: endgamePlan(old, st, seat) }, zones = [];
+  const shows = visibleZone() ? zoneKind() : '', all = { hand: standard(movementPlan(old, st, seat, planText(ownText()), pilferMoves()), plainPlan), endgame: endgamePlan(old, st, seat) }, zones = [];
   for (const kind of ['hand', 'endgame']) {
     if (kind === shows) continue;
     const plan = all[kind];
@@ -985,6 +1108,12 @@ function run(plan, old, targets) {
     const from = old.hand.find((c) => c.key === node.dataset.key);
     if (!from || plan.arrivals.some((p) => p.key === node.dataset.key)) continue;
     const to = shot(node);
+    if (trayRise) {                                                 // (the tray is unfolding: its cards rise inside it, a copy in the overlay would stand at the full height at once)
+      if (Math.abs(from.x - to.x) < .5) continue;
+      const a = animate(node, [{ transform: tr((from.x - to.x) / scale()) }, { transform: 'none' }], slideMs, slideAt, slideEase);
+      finish(a, () => a.cancel());
+      continue;
+    }
     if (Math.abs(from.x - to.x) + Math.abs(from.y - to.y) + Math.abs(from.angle - to.angle) < .5) continue;
     const e = ghost(to); hide(node);
     if (searching) e.style.zIndex = '0';                          // (a targeted draw dims the screen: the cards waiting in the hand stay under the dim like the rest of the page, owner 2026-12-13)
@@ -1057,7 +1186,7 @@ function pinRow(frame, from, anim) {
   const row = frame.querySelector('.cards');
   if (!row || row.classList.contains('multi')) return;
   const min = parseFloat(getComputedStyle(frame).minWidth) || 0;
-  if (from <= min + 1) return;
+  if (from <= min + 1 && !trayRise) return;          // (an unfolding tray: the survivors slide inside it, from places counted from its left edge)
   const was = row.style.justifyContent;
   row.style.justifyContent = 'start';
   anim.finished.then(() => { row.style.justifyContent = was; }, () => { row.style.justifyContent = was; });
@@ -1334,8 +1463,8 @@ function runBack(old, st) {
   const seats = [0, 1].filter((s) => P.players[s] && N.players[s]);
   const boxSeats = seats.filter((s) => !(s === seat && handOn));          // (seats whose cards fly to / from the info box)
   const usedNew = new Set(), usedOld = new Set();                          // (display cards of the older / newer step already given a flight)
-  const toBox = {}, fromBox = {};
-  for (const s of seats) { toBox[s] = 0; fromBox[s] = 0; }
+  const toBox = {}, fromBox = {}, saved = {};                              // (saved: animals that go back from the Rescued zone of map 10 into a hand)
+  for (const s of seats) { toBox[s] = 0; fromBox[s] = 0; saved[s] = 0; }
   // 1. played cards (animals, sponsors) back into the hand / the info box
   for (const s of seats) {
     const played = minus([...(pl(P, s).animals || []), ...(pl(P, s).sponsors || [])], [...(pl(N, s).animals || []), ...(pl(N, s).sponsors || [])]);
@@ -1347,9 +1476,20 @@ function runBack(old, st) {
       glide(from, at(boxPoint(s)), { image: img(k), vanish: true, sound: 'draw' }); fromBox[s]++;
     }
   }
+  // 1b. animals out of the Rescued zone of map 10: the way of `runTucks` backwards, out from behind the map
+  for (const s of seats) for (const k of minus(pl(P, s).rescued, pl(N, s).rescued)) {
+    const inDisplay = (N.display || []).includes(k) && !(P.display || []).includes(k), t = inDisplay ? displayNode(k) : s === seat && handOn ? handNode(k) : null;
+    if (inDisplay) usedNew.add(k); else { saved[s]++; if (!t) fromBox[s]++; }
+    const spot = (old.sleeves || []).find((g) => g.seat === s && g.key === k), to = t ? geo(t) : at(boxPoint(s), bw, bh);
+    if (!spot || !spot.w || !to) continue;
+    const { frames, ms } = tuckPath(to, spot, !inDisplay), { e } = tuckGhost({ ...to, image: img(k) }), a = animate(e, frames.map((f) => ({ ...f, offset: 1 - f.offset, opacity: t ? 1 : Math.min(1, f.offset / .16) })).reverse(), ms, next(), 'linear');
+    if (t) hide(t);
+    if (noteBack()) cardFlights.set(a, 'draw');
+    finish(a, () => { if (t) show(t); e.remove(); });
+  }
   // 2. the followed player's hand (open dock): drawn cards leave, played / discarded cards come back, the rest slide back
   if (handOn) {
-    const me = seat, gone = minus(pl(P, me).hand, pl(N, me).hand), came = minus(minus(pl(N, me).hand, pl(P, me).hand), minus([...(pl(P, me).animals || []), ...(pl(P, me).sponsors || [])], [...(pl(N, me).animals || []), ...(pl(N, me).sponsors || [])]));
+    const me = seat, gone = minus(pl(P, me).hand, pl(N, me).hand), came = minus(minus(pl(N, me).hand, pl(P, me).hand), minus([...(pl(P, me).animals || []), ...(pl(P, me).sponsors || []), ...(pl(P, me).rescued || [])], [...(pl(N, me).animals || []), ...(pl(N, me).sponsors || []), ...(pl(N, me).rescued || [])]));
     for (const k of gone) {
       const from = old.hand.find((g) => g.key === k);
       if (!from) continue;
@@ -1403,7 +1543,7 @@ function runBack(old, st) {
   for (const s of boxSeats) {
     const p = boxPoint(s);
     if (!p) continue;
-    let left = len(pl(P, s).hand) - len(pl(N, s).hand) - toBox[s];                // (drawn going forward: back to the deck)
+    let left = len(pl(P, s).hand) - len(pl(N, s).hand) + saved[s] - toBox[s];                // (drawn going forward: back to the deck)
     let get = len(pl(N, s).hand) - len(pl(P, s).hand) - fromBox[s];               // (discarded going forward: back from the deck)
     for (; left > 0; left--) glide(at(p, bw, bh), at(deckPoint()), { image: BACK, vanish: true, sound: disc(s) });
     for (; get > 0; get--) glide(at(deckPoint()), at(p, bw * .45, bh * .45), { image: BACK, emerge: true, vanish: true, sound: 'draw' });

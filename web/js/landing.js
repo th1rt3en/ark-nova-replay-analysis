@@ -27,13 +27,6 @@ function smooth(pts, closed = true) {
 }
 const hexPts = (cx, cy, r, start = 30) => [0, 1, 2, 3, 4, 5].map((i) => { const a = (start + 60 * i) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
 
-/* ================= palette ================= */
-const C = {
-  tree: '#62A050', treeL: '#97C96B', water: '#6EC3DC', waterD: '#3F9CC0', waterL: '#A9DFEC',
-  wood: '#9A6236', woodD: '#6B4223', woodL: '#C58C57',
-  floor: '#86BE60', glass: '#DFF3EE',
-};
-
 /* ================= defs ================= */
 function defs() {
   return `<defs>${SIGN_DEFS}
@@ -55,7 +48,6 @@ function wattle(x, y, s = 1, seed = 3) {
   for (let i = 0; i < 9; i++) { const a = r() * 6.28, d = 14 * s * r(); dots += `<circle cx="${f(Math.cos(a) * d)}" cy="${f(Math.sin(a) * d)}" r="${f(2.6 * s)}" fill="#F6CF3C" stroke="#C99A1E" stroke-width=".8"/>`; }
   return `<g transform="translate(${x} ${y})" pointer-events="none" aria-hidden="true" data-flight-obstacle>${wattleFoliage(s, seed)}${dots}</g>`;
 }
-// rocks, in several kinds: round boulder (default, also used in the domes and the construction site), a flat slab, and an angular rock with facets
 
 /* ================= entrance ================= */
 // The station stands to the right of the entrance, with the main path visible through the arch.
@@ -359,18 +351,6 @@ function sandboxArt() {
   };
 }
 
-/* --- bridges --- */
-function bridge(x, y, rot, len = 90, w = 34) {
-  let pl = '';
-  for (let i = -len / 2 + 6; i < len / 2 - 2; i += 9) pl += `<path d="M${i} ${-w / 2 + 2}V${w / 2 - 2}" stroke="${C.wood}" stroke-width="1.6"/>`;
-  return `<g transform="translate(${x} ${y}) rotate(${rot})"><rect x="${-len / 2 + 6}" y="${-w / 2 + 8}" width="${len}" height="${w}" fill="#2B4A55" opacity=".25"/><rect x="${-len / 2}" y="${-w / 2}" width="${len}" height="${w}" rx="3" fill="${C.woodL}" stroke="${INK}" stroke-width="2.6"/>${pl}
-    <path d="M${-len / 2 - 4} ${-w / 2}H${len / 2 + 4}M${-len / 2 - 4} ${w / 2}H${len / 2 + 4}" stroke="${INK}" stroke-width="7" stroke-linecap="round"/><path d="M${-len / 2 - 4} ${-w / 2}H${len / 2 + 4}M${-len / 2 - 4} ${w / 2}H${len / 2 + 4}" stroke="${C.wood}" stroke-width="3.6" stroke-linecap="round"/></g>`;
-}
-function walkers(path, dur = 64) {
-  const walker = (inner, begin, shadow = 12) => `<g class="emu"><animateMotion dur="${dur}s" begin="${begin}s" repeatCount="indefinite" path="${path}" keyPoints="0;1;1;0;0" keyTimes="0;.46;.5;.96;1" calcMode="linear"/>
-    <ellipse rx="${shadow}" ry="${f(shadow / 4.5)}" fill="#2B3A1C" opacity=".22"/><g><animateTransform attributeName="transform" type="scale" values="1 1;-1 1;1 1" keyTimes="0;.48;.98" calcMode="discrete" dur="${dur}s" begin="${begin}s" repeatCount="indefinite"/>${inner}</g></g>`;
-  return walker(`<g transform="scale(.82)">${emuAdult(.9, 0)}</g>`, -12, 26) + walker(`<g transform="scale(.82)">${emuChick(.5, 0)}</g>`, -9.6) + walker(`<g transform="scale(.76)">${emuChick(.5, -.2)}</g>`, -8);
-}
 
 
 /* ================= the outback and park grounds ================= */
@@ -508,13 +488,13 @@ function scene(cf) {
   ${mossbankWater()}
   ${PLAYGROUND_EQUIP_SHADOWS}
   ${(cf.flat || []).join('')}
-  ${(cf.bridges || []).map((b) => bridge(...b)).join('')}${weatheredJetty()}
+  ${weatheredJetty()}
   <g id="emuloop"></g>
   <defs><radialGradient id="flight-shadow-tone"><stop stop-color="#26381c" stop-opacity=".18"/><stop offset="1" stop-color="#26381c" stop-opacity="0"/></radialGradient></defs><g id="bird-flight-shadows" aria-hidden="true" pointer-events="none"></g><g id="bird-flight-canopy" aria-hidden="true" pointer-events="none"></g>
   ${out}
   ${items.map(([depth, art]) => `<g data-walk-depth="${depth}">${art}</g>`).join('')}
   ${(cf.over || []).join('')}
-  <g class="deco">${cf.emus ? walkers(cf.emus) : ''}${(cf.moving || []).join('')}${clouds()}</g>
+  <g class="deco">${(cf.moving || []).join('')}${clouds()}</g>
   <g id="bird-flight-open" aria-hidden="true" pointer-events="none"></g>
   ${hereDot(cf.here0 || [1106, 978])}
   </g>

@@ -1,5 +1,6 @@
 /* Viewport overlay, outside the zoomed body. Never intercept gameplay input. */
 #card-motion { position:fixed; inset:0; z-index:9000; pointer-events:none; overflow:hidden; contain:layout style; }
+#card-motion.under:not(:has(.cm-dim)) { clip-path:inset(var(--bar) 0 0 0); }
 #card-motion * { box-sizing:border-box; pointer-events:none; }
 #card-motion .cm-card { position:absolute; transform-origin:50% 50%; border-radius:7px; box-shadow:0 6px 18px #001d2b55; overflow:hidden; z-index:3; }
 #card-motion .cm-card img { display:block; width:100%; height:100%; object-fit:fill; }
@@ -17,6 +18,12 @@
 #card-motion .cm-bubble { position:absolute; border:2px solid #2f9cc2; border-radius:50%; background:radial-gradient(circle at 30% 25%,#ffffff, #aeeaf9cc 45%,#4fbfe055 80%); box-shadow:0 0 8px #6fd3f0cc, inset 0 0 5px #ffffffaa; z-index:4; }
 #card-motion .cm-wake { position:absolute; z-index:3; background:linear-gradient(90deg,#1b8fc400,#5cc6ee99 60%,#d8f6ffcc); }
 #card-motion .cm-ring { position:absolute; z-index:2; border-style:solid; border-color:#ffffffcc; border-radius:50%; box-shadow:0 0 10px #1c78a8; }
+/* map 10: the animal that flies into the Rescued zone (card-motion.js `runTucks`): an exact copy of the card, and the empty sleeve that stays on show until it is there (parkposter.css `.sleeve`) */
+#card-motion .cm-rescue { position:absolute; transform-origin:50% 50%; z-index:3; }
+#card-motion .cm-rescue .lift { position:absolute; inset:0; border-radius:7px; box-shadow:0 6px 18px #001d2b55; }
+#card-motion .cm-rescue .face { position:relative; }
+#card-motion .cm-sleeve { position:absolute; z-index:1; display:grid; place-items:center; height:38px; background:rgba(23,38,43,.38); border:2px dashed rgba(248,250,252,.55); border-bottom:0; border-radius:9px 9px 0 0; }
+#card-motion .cm-sleeve img { display:block; height:25px; max-width:100%; object-fit:contain; opacity:.75; }
 #card-motion .cm-tuck { z-index:5; border-radius:7px; box-shadow:0 14px 30px #000a; }
 #card-motion .cm-tuck.map { border:3px solid #22383d; border-radius:8px; background:#22383d; }
 #card-motion .cm-tuck.map svg { display:block; }
