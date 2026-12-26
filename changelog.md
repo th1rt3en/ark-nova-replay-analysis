@@ -9828,4 +9828,4 @@ The left panel "Your place" is "Tournament Center" (`centerPanel` in `js/tournam
 
 ## The prices of the display are the viewer's own — 26 December 2026
 
-- Live game: during the other player's turn the animals of the display showed the prices after that player's discounts (partner zoos, Expert in Small / Large Animals). They are always the viewer's own now. A spectator still sees those of the player to move, a caster those of the side on show. `web/js/price.js` `displaySeat`, test `tests/display-price.test.mjs`. F5.
+- Live game: during the other player's turn the animals of the display showed the prices after that player's discounts (partner zoos, Expert in Small / Large Animals). They are always the viewer's own now. A spectator sees the printed prices, without any discount, a caster those of the side on show. `web/js/price.js` `displaySeat`, test `tests/display-price.test.mjs`. F5.

@@ -28,8 +28,13 @@ test('a hand keeps the prices of its owner', () => {
   assert.equal(discounted(1, 'small'), 14);
   assert.equal(discounted(0, 'small'), null);
 });
-test('a spectator sees the prices of the player to move, a caster those of the side on show', () => {
-  show(null, 1);
+test('a spectator sees the printed prices, a caster those of the side on show', () => {
+  for (const active of [0, 1]) {
+    show(null, active);
+    assert.equal(discounted('display', 'small'), null);
+    assert.equal(discounted('display', 'large'), null);
+  }
+  show(null, 0, 1);
   assert.equal(discounted('display', 'small'), 14);
   show(null, 1, 0);
   assert.equal(discounted('display', 'small'), null);

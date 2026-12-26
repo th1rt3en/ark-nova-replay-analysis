@@ -7,9 +7,9 @@ import { PLAY, S } from './state.js';
 const CONTINENTS = new Set(['africa', 'europe', 'asia', 'americas', 'australia']);
 
 // The display belongs to nobody: its prices are those of the player who looks at it, whoever's turn it is: the own seat in a live game (S.pov is null there), else the point of view on show.
-// Only a spectator of a live game has neither: the player to move.
+// A spectator of a live game has neither and sees the printed prices (owner 2026-12-26).
 const isSeat = (s) => s === 0 || s === 1;
-const displaySeat = (st) => (PLAY && S.play && isSeat(S.play.seat) ? S.play.seat : isSeat(S.pov) ? S.pov : st.active_player);
+const displaySeat = () => (PLAY && S.play && isSeat(S.play.seat) ? S.play.seat : isSeat(S.pov) ? S.pov : null);
 
 // the discounted price of animal `key` for seat `seat` (the seat whose partner zoos and sponsors count), or null when it is the printed price / the setting is off / the card is no animal
 export function discounted(seat, key) {
@@ -17,7 +17,7 @@ export function discounted(seat, key) {
   const c = S.replay.cards[key];
   if (!c || c.type !== 'animal' || typeof c.price !== 'number' || !c.pbox) return null;
   const st = S.replay.steps[S.step].state;
-  const s = seat === 'display' ? displaySeat(st) : seat;
+  const s = seat === 'display' ? displaySeat() : seat;
   const p = st.players && st.players[s];
   if (!p) return null;
   const zoos = {};
