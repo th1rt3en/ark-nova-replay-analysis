@@ -9825,3 +9825,7 @@ The left panel "Your place" is "Tournament Center" (`centerPanel` in `js/tournam
 
 - `end.html` is the "Stats" page (it was "Game results"): the match history, the Matches tab and the series lobby call their link "Stats", and the page has no chat any more (the chat stays at the table and in the replay). `css/match-results.css`: the table and the graph fit every window: the left column has a fixed width in the zoomed page, below 980 px it stands above the table, both halves stay equal, phones get smaller figures.
 - Match history and Matches tab: the map of an Ark960 game has a "#" ("2a#") and a dotted line; the pointer over it (a tap, the keyboard) shows the empty map with the bonuses of that game (`js/map-hover.js`, `css/map-hover.css`, `GET /api/games/<id>/map`, `LiveService.map_of`). The Discord message keeps the plain code.
+
+## The prices of the display are the viewer's own — 26 December 2026
+
+- Live game: during the other player's turn the animals of the display showed the prices after that player's discounts (partner zoos, Expert in Small / Large Animals). They are always the viewer's own now. A spectator still sees those of the player to move, a caster those of the side on show. `web/js/price.js` `displaySeat`, test `tests/display-price.test.mjs`. F5.

@@ -2,9 +2,14 @@
 // The rule is the engine's `animals_action.cost` without the display folder and the bonuses of an action in progress: the card price - 3 per partner zoo icon of the animal's continents
 // (a continent icon counts once per icon on the card), - 3 with the sponsor Expert in Small Animals (S229, size 1-2), - 4 with Expert in Large Animals (S230, size 4-5), never below 0.
 // The badges (web/price_badges/<n>.webp, geometry.json) are made from BGA's money icon by scripts/cardgen/shoot.mjs; the box of a card's badge is `pbox` of its catalog entry (fractions of the card).
-import { S } from './state.js';
+import { PLAY, S } from './state.js';
 
 const CONTINENTS = new Set(['africa', 'europe', 'asia', 'americas', 'australia']);
+
+// The display belongs to nobody: its prices are those of the player who looks at it, whoever's turn it is: the own seat in a live game (S.pov is null there), else the point of view on show.
+// Only a spectator of a live game has neither: the player to move.
+const isSeat = (s) => s === 0 || s === 1;
+const displaySeat = (st) => (PLAY && S.play && isSeat(S.play.seat) ? S.play.seat : isSeat(S.pov) ? S.pov : st.active_player);
 
 // the discounted price of animal `key` for seat `seat` (the seat whose partner zoos and sponsors count), or null when it is the printed price / the setting is off / the card is no animal
 export function discounted(seat, key) {
@@ -12,7 +17,7 @@ export function discounted(seat, key) {
   const c = S.replay.cards[key];
   if (!c || c.type !== 'animal' || typeof c.price !== 'number' || !c.pbox) return null;
   const st = S.replay.steps[S.step].state;
-  const s = seat === 'display' ? (S.pov === 0 || S.pov === 1 ? S.pov : st.active_player) : seat;      // (the display belongs to nobody: the discounts of the player whose point of view is shown; with no point of view (live play) the player to move)
+  const s = seat === 'display' ? displaySeat(st) : seat;
   const p = st.players && st.players[s];
   if (!p) return null;
   const zoos = {};
