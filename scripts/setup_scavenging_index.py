@@ -4,7 +4,7 @@
 
 One row per finished game of two players that nobody conceded: the lower Elo of the two, the point difference, the expansion, the date and the two players in seat order (name, Elo, map, score, turns). It is partitioned
 by the lower Elo and clustered, so a search reads a small part of it (the view `all_games_stat` would be billed in full for every search). It replaces the table: run it as a
-BigQuery scheduled query (once a day is plenty; the SQL below is the query). `--dry-run` checks the query and reports what a run reads, nothing is written.
+BigQuery scheduled query (since 2026-12-26 "ark_nova scavenging_index daily" does, 04:30 UTC, with a copy of the SQL below: change it there too). `--dry-run` checks the query and reports what a run reads, nothing is written.
 Needs credentials (`gcloud auth application-default login`). Then set `BQ_SCAVENGING_TABLE` on Cloud Run (`--update-env-vars BQ_SCAVENGING_TABLE=<the table>`).
 """
 import argparse
