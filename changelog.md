@@ -9829,3 +9829,7 @@ The left panel "Your place" is "Tournament Center" (`centerPanel` in `js/tournam
 ## The prices of the display are the viewer's own — 26 December 2026
 
 - Live game: during the other player's turn the animals of the display showed the prices after that player's discounts (partner zoos, Expert in Small / Large Animals). They are always the viewer's own now. A spectator sees the printed prices, without any discount, a caster those of the side on show. `web/js/price.js` `displaySeat`, test `tests/display-price.test.mjs`. F5.
+
+## A player's name in a live game is no link to BGA — 26 December 2026
+
+- The name in the player box opened `boardgamearena.com/player?id=1` (or 2) in a live game and in the replay of one: the site numbers those players 1 and 2. Only a real BGA id is a link now. `web/js/side-panel.js`. F5.

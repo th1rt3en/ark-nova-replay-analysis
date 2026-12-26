@@ -216,7 +216,8 @@ export function sidePanel(st) {
     const name = el('a', 'ppname');
     squeezeName(name, pl.name);
     // the name links to the player's BGA profile (new tab); it looks like plain text (see .ppname)
-    if (pl.id) { name.href = 'https://boardgamearena.com/player?id=' + encodeURIComponent(pl.id); name.target = '_blank'; name.rel = 'noopener noreferrer'; }
+    // (a game played on the site, live or its replay, numbers its players 1 and 2: those are no BGA ids, the name is no link)
+    if (/^\d{3,}$/.test(pl.id || '')) { name.href = 'https://boardgamearena.com/player?id=' + encodeURIComponent(pl.id); name.target = '_blank'; name.rel = 'noopener noreferrer'; }
     const scoreValue = p.score !== undefined ? p.score : trackScore(p);
     const score = flash(seat + ':score', scoreValue, el('span', 'ppscore'));
     score.title = 'Score (appeal + conservation points)';
