@@ -351,13 +351,13 @@ class LiveService:
         return [round(got[str(i)][0]) if i and str(i) in got else None for i in ids]
 
     def chat_seat(self, game_id: str, token: str | None) -> dict:
-        """What the chat needs to know about a table: {"status", "seat" (of the token, else None), "names"}. One call of the keeper, no account store (the skeleton also reads the Elo)."""
+        """What the chat needs to know about a table: {"status", "seat" (of the token, else None), "names", "muted" (the spectators who may not write)}. One call of the keeper, no account store (the skeleton also reads the Elo)."""
         s = self.keeper.state(game_id)
         try:
             seat = self._seat_of(Cached(s["version"], None, [x["token_hash"] for x in s["seats"]], s["status"], []), token) if token else None
         except Forbidden:                                                       # (not a seat's token: a spectator)
             seat = None
-        return {"status": s["status"], "seat": seat, "names": [x["name"] or f"Seat {i + 1}" for i, x in enumerate(s["seats"])]}
+        return {"status": s["status"], "seat": seat, "names": [x["name"] or f"Seat {i + 1}" for i, x in enumerate(s["seats"])], "muted": s.get("muted") or []}
 
     def lobby(self, game_id: str) -> dict:
         s = self.keeper.state(game_id)

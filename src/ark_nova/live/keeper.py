@@ -63,6 +63,7 @@ class Keeper(Protocol):
     def set_status(self, table_id: str, status: str, end_reason: str | None = None, registry_event: dict | None = None) -> str: ...
     def record(self, table_id: str, since: int | None = None) -> dict: ...      # since: only the actions and steps after it
     def cast_revoke(self, table_id: str, account_id: str) -> None: ...
+    def mute(self, table_id: str, key: str, muted: bool) -> None: ...            # a spectator (`a:<account>` / `g:<guest>`) may not write in the chat; `state` lists them as `muted`
     def notify(self, table_id: str, message: dict) -> None: ...                 # pushed as it is to every open socket of the table (seats, spectators, casters)
     def rewind(self, table_id: str, to_version: int, snapshot: Any, views: dict | None = None, engine_version: str | None = None, message: dict | None = None) -> dict: ...
     # (an admin's force undo, docs/admin_games_plan.md: the actions and steps after `to_version` are deleted, `snapshot` is the state at it, `views` replace the stored ones,
@@ -174,6 +175,9 @@ class HttpKeeper:
 
     def cast_revoke(self, table_id, account_id) -> None:
         self._call("POST", self._t(table_id, "/cast-revoke"), {"account": account_id}, retry=True)
+
+    def mute(self, table_id, key, muted) -> None:
+        self._call("POST", self._t(table_id, "/mute"), {"key": key, "muted": bool(muted)}, retry=True)
 
     def notify(self, table_id, message) -> None:
         self._call("POST", self._t(table_id, "/notify"), {"message": message}, retry=True)

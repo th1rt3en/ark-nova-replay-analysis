@@ -191,6 +191,60 @@ describe("the Table Durable Object", () => {
     });
 });
 
+describe("the spectators of a table", () => {
+    const open = async (stub: DurableObjectStub, q = "") => {
+        const res = await stub.fetch(...wsInit(q)), ws = res.webSocket!, inbox: any[] = [];
+        ws.addEventListener("message", (e) => inbox.push(JSON.parse(e.data as string)));
+        ws.accept();
+        return { ws, seen: () => inbox.filter((m) => m.type === "viewers").at(-1) };
+    };
+    const ticket = async (a: string, n: string) => {
+        const p = btoa(JSON.stringify({ a, n, e: Math.floor(Date.now() / 1000) + 60 })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+        return p + "." + (await hmacHex(env.INTERNAL_SECRET, "lobbyws|" + p));
+    };
+    const until = async (ok: () => boolean) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); expect(ok()).toBe(true); };
+    const names = (s: { seen: () => any }) => (s.seen()?.list ?? []).map((v: any) => v.name);
+
+    it("lists accounts by name and people without one as guests, once each, and never the players", async () => {
+        const stub = await created("seat-zero");
+        await call(stub, "POST", "/config", { patch: { account_0: "77" } });
+        const player = await open(stub, "?s=seat-zero"), a = await open(stub), b = await open(stub), tab = await open(stub), self = await open(stub), silent = await open(stub);
+        a.ws.send(JSON.stringify({ type: "iam", visitor: "a".repeat(18), ticket: await ticket("P5", "Carol") }));
+        await until(() => names(player).length === 1);
+        b.ws.send(JSON.stringify({ type: "iam", visitor: "b".repeat(18), ticket: "forged.ticket" }));
+        tab.ws.send(JSON.stringify({ type: "iam", visitor: "b".repeat(18) }));
+        self.ws.send(JSON.stringify({ type: "iam", visitor: "c".repeat(18), ticket: await ticket("77", "Player One") }));
+        await until(() => names(player).length === 2 && names(silent).length === 2);
+        const list = player.seen().list;
+        expect(list[0]).toEqual({ id: "a:P5", name: "Carol", guest: false, muted: false });
+        expect(list[1].name).toMatch(/^Guest \d{5}$/);
+        expect(list[1]).toMatchObject({ guest: true, muted: false });
+        expect(JSON.stringify(list)).not.toContain("b".repeat(18));                    // (the visitor id itself is nobody's business)
+        const late = await open(stub, "?s=seat-zero");
+        await until(() => names(late).length === 2);                                    // (who connects later gets the list at once)
+        a.ws.close();
+        await until(() => names(player).length === 1);
+    });
+
+    it("mutes and unmutes a spectator, tells everybody, and a muted guest who logs in stays muted", async () => {
+        const stub = await created("seat-zero");
+        const player = await open(stub, "?s=seat-zero"), g = await open(stub);
+        g.ws.send(JSON.stringify({ type: "iam", visitor: "d".repeat(18) }));
+        await until(() => names(player).length === 1);
+        const id = player.seen().list[0].id;
+        expect((await call(stub, "POST", "/mute", { key: id, muted: true })).status).toBe(200);
+        await until(() => player.seen().list[0].muted === true && g.seen().list[0].muted === true);
+        g.ws.send(JSON.stringify({ type: "iam", visitor: "d".repeat(18), ticket: await ticket("P6", "Dave") }));
+        await until(() => names(player)[0] === "Dave");
+        expect(player.seen().list).toEqual([{ id: "a:P6", name: "Dave", guest: false, muted: true }]);
+        expect((await call(stub, "GET", "/state")).body.muted).toEqual(["a:P6"]);
+        await call(stub, "POST", "/mute", { key: "a:P6", muted: false });
+        await until(() => player.seen().list[0].muted === false);
+        expect((await call(stub, "GET", "/state")).body.muted).toEqual([]);
+        for (const bad of [{}, { key: "a:P6" }, { key: "seat0", muted: true }, { key: "a:'; DROP", muted: true }]) expect((await call(stub, "POST", "/mute", bad)).status).toBe(422);
+    });
+});
+
 describe("the signature", () => {
     it("is the one the Python client computes (the same vector is asserted in tests/test_live.py)", async () => {
         const h = await sign("s", "POST", "/internal/table/E1/append", '{"a":1}', 1700000000);

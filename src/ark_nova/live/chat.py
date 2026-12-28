@@ -4,6 +4,9 @@ Who may write. A table: a player with a valid seat token (friendly games need no
 view of the game only, `live/projection.py`: the chat is as public as that). A lobby: anybody may read it; writing needs an account, and the ones who have not taken a seat are shown as spectators. The text is 1 to `MAX_TEXT`
 characters, one sender writes at most one message every `MIN_GAP_MS`.
 
+A player of a running table, or an admin, can mute a spectator (`mute_table`; the keeper's table keeps the list and pushes it to the pages): their messages are refused, also in the saved
+chat after the game.
+
 The messages are kept by the `Chat` Durable Object of the Cloudflare Worker (`cloudflare/src/chat.ts`, one object per room, the last 300 messages, deleted a day after the last one);
 `HttpChat` reaches it with signed internal calls, `MemoryChat` is its twin in memory for tests and the dev server (keep the two the same). `ChatService` decides who may do what.
 
@@ -20,7 +23,7 @@ import time
 import urllib.error
 import urllib.request
 
-from ark_nova.live.keeper import USER_AGENT, LiveError, NoSuchTable, sign
+from ark_nova.live.keeper import USER_AGENT, LiveError, NoSuchTable, TableEnded, sign
 from ark_nova import workerhttp
 
 MAX_TEXT = 500
@@ -30,6 +33,7 @@ SAVED = ("finished", "conceded")           # (the ends of a game whose chat is k
 MISS_SECONDS = 600                      # (a table without a saved chat, by the registry: asked again after this long)
 SAVED_KEEP = 2000                       # (the messages kept in the saved chat of an ended table)
 SAVED_CACHE = 64                        # (saved chats in memory)
+SPECTATOR = re.compile(r"^(a:[A-Za-z0-9_-]{1,40}|g:[0-9a-f]{12})$")                  # who watches a table (cloudflare/src/table.ts SPEC_KEY): an account or a guest
 ROOM = re.compile(r"^(E|L|TS)\d{1,9}$")
 SERIES_KEEP_DAYS = 30                   # (a series chat lives while the players arrange their games: kept 30 days after the last message)
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -157,7 +161,25 @@ class ChatService:
         """The names and the accounts of the seats (no token, no hash: the file is kept for good)."""
         cfg = (kept or {}).get("config") or {}
         names = [s.get("name") or "" for s in (kept or {}).get("seats") or []]
-        return {"names": (names + ["", ""])[:2], "accounts": [str(cfg.get(f"account_{i}") or "") for i in (0, 1)]}
+        return {"names": (names + ["", ""])[:2], "accounts": [str(cfg.get(f"account_{i}") or "") for i in (0, 1)],
+                **({"muted": list(kept["muted"])} if (kept or {}).get("muted") else {})}
+
+    @staticmethod
+    def _not_muted(account, muted) -> None:
+        if f"a:{account.id}" in (muted or []):
+            raise ChatError("You were muted at this table: you cannot write in its chat.", 403, "muted")
+
+    def mute_table(self, game_id: str, token: str | None, is_admin, key, muted) -> dict:
+        """A player of the table (by the seat token) or an admin (`is_admin()`, asked only without a seat) stops a spectator from writing in the chat, or lets them write again."""
+        if not isinstance(key, str) or not SPECTATOR.match(key) or not isinstance(muted, bool):
+            raise ChatError("Send {id, muted}: a spectator of this table.", 422, "bad_mute")
+        if self.live.chat_seat(game_id, token)["seat"] is None and not is_admin():
+            raise ChatError("Only the players of this table and the admins can mute a spectator.", 403, "forbidden")
+        try:
+            self.live.keeper.mute(game_id, key, muted)
+        except TableEnded:
+            raise ChatError("The game has ended.", 409, "ended")
+        return {"id": key, "muted": muted}
 
     def _seats_from_registry(self, game_id: str) -> dict | None:
         """The seats of an ended table whose chat was not saved at its end (None: no finished table of that name). The registry names the accounts of a rated game only."""
@@ -254,6 +276,8 @@ class ChatService:
         seat = self._seat_after(game_id, data, token, account)
         if seat is None and account is None:
             raise ChatError("Log in to write in the chat of a game you are watching.", 401, "login_needed")
+        if seat is None:
+            self._not_muted(account, data["seats"].get("muted"))
         sender = f"seat{seat}" if seat is not None else f"acct{account.id}"
         name = (data["seats"]["names"][seat] or f"Player {seat + 1}") if seat is not None else account.username
         with self._saved_lock:
@@ -305,6 +329,7 @@ class ChatService:
         if seat is not None:
             who = {"sender": f"seat{seat}", "name": name, "kind": "player", "seat": seat}
         elif writer is not None:
+            self._not_muted(writer, sk.get("muted") if sk else None)
             who = {"sender": f"acct{writer.id}", "name": writer.username, "kind": "spectator", "seat": None}
         else:
             raise ChatError("Log in to write in the chat of a game you are watching.", 401, "login_needed")

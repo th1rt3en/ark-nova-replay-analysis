@@ -9841,3 +9841,9 @@ The left panel "Your place" is "Tournament Center" (`centerPanel` in `js/tournam
 ## A player's name in a live game is no link to BGA — 26 December 2026
 
 - The name in the player box opened `boardgamearena.com/player?id=1` (or 2) in a live game and in the replay of one: the site numbers those players 1 and 2. Only a real BGA id is a link now. `web/js/side-panel.js`. F5.
+
+## The spectators of a live table — 28 December 2026
+
+- A box "Spectators" under the player boxes of the sidebar (`#spectators` in `play.html`, `js/spectators.js`, end of `parkposter.css`), above the log when the log lies below the boxes; not there without spectators. It lists the accounts by username and everybody else as "Guest 48213" (a number made from the browser's random visitor id, the same one after a reload). The players see a Mute / Unmute button beside each name, an admin too; everybody else sees "Muted".
+- A spectator's page says who it is over its socket (`{type: "iam", ticket, visitor}`, `identify`), the Table object pushes `{type: "viewers", total, list: [{id, name, guest, muted}]}` to every socket when somebody comes, goes or is muted. This replaces the planned `{casters, spectators, guests}` push of section "chat window"; the number in the chat window works now too. The casters are not in the list: spectators are not told who casts.
+- `POST /api/chat/tables/<id>/mute` `{id, muted}` (seat token or admin). A muted spectator's message is refused (403 `muted`), at this table only, also in the chat after the game; a muted guest who logs in stays muted.

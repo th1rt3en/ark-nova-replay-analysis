@@ -17,7 +17,8 @@ import { CHOICE_KEYS, parkChoice } from './park.js';          // (the keys: park
 import { liveLineSteps, logLines } from './live-lines.js';
 import { effectiveSteps } from './live-history.js';
 import { mountChat } from './chat.js';
-import { chatWindow, setViewers } from './chatwin.js';
+import { chatWindow } from './chatwin.js';
+import { identify, viewersPushed } from './spectators.js';
 import { expandLagoonDeal, personStep } from './lagoon-deal.js';
 import { expandMapReveal, mapRevealLabels } from './map-reveal.js';
 import { showEngineEnd } from './endshow.js';
@@ -326,7 +327,7 @@ function playMessage(m) {
   else if (m.type === 'status') { P.status = m.status; render(); playEndCheck(); if (P.status === 'playing') onStarted(); }
   else if (m.type === 'castreq') castRequestsPushed();                  // (a caster asks to cast this table / an answer: cast.js)
   else if (m.type === 'casters') castersPushed(m.names, m.watch);                  // (a tournament game: who is in the caster view now, cast.js)
-  else if (m.type === 'viewers') setViewers(m);                                    // {casters: [names], spectators: [names], guests: n}: the number in the chat window (the Worker does not send it yet)
+  else if (m.type === 'viewers') viewersPushed(m);                                // (who watches the table: the list under the player boxes and the number in the chat window)
 }
 // The Elo of each seat with an account (shown in the zoo tabs as "name (elo)"): in the skeleton, and from the lobby view when a player joins later (the pushed lobby message has only the names).
 function setElos(elos) {
@@ -347,10 +348,11 @@ export async function playConnect() {
     let ping = null;
     ws.onopen = () => {
       P.backoff = 1000; ping = setInterval(() => { try { ws.send('ping'); } catch (e) { /* closed */ } }, 25000);
+      if (!P.token) identify(ws);                                           // (a spectator says who it is: the list of spectators, spectators.js)
       catchUp();                                                            // (what was pushed before the socket was open is asked once: a Resume of the clock in the second the page loaded was lost, p2612210001 02:45)
     };
     ws.onmessage = (e) => { if (e.data === 'pong') return; try { playMessage(JSON.parse(e.data)); } catch (err) { /* not for us */ } };
-    ws.onclose = () => { clearInterval(ping); if (P.status === 'playing' || P.status === 'waiting') setTimeout(open, P.backoff = Math.min(P.backoff * 2, 15000)); };
+    ws.onclose = () => { clearInterval(ping); if (P.socket === ws) viewersPushed(null); if (P.status === 'playing' || P.status === 'waiting') setTimeout(open, P.backoff = Math.min(P.backoff * 2, 15000)); };
   };
   const catchUp = async () => {
     if (P.status !== 'playing') return;

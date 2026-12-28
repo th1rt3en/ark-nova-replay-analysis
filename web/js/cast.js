@@ -9,7 +9,8 @@
 // MOVE_PX or reached another target, BATCH samples to a message (so a few messages a second): the position in the 1920-px layout and the card / action card / building
 // under it. The Table object relays it to the casters that follow that seat; the caster page plays a batch back at the pace it was taken, draws the cursor
 // (no label: no tooltips, owner 2026-12-22) and outlines the same thing on its own page (its layout may differ). A caster can hide it (localStorage `cast.cursor`, which also stops the player's page sending).
-import { chatCasters, setViewers } from './chatwin.js';
+import { chatCasters } from './chatwin.js';
+import { castersChanged, viewersPushed } from './spectators.js';
 import { $, el, seatRawColor } from './util.js';
 import { S } from './state.js';
 import { render } from './main.js';
@@ -261,6 +262,7 @@ function sendWatch() { if (C.socket && C.socket.readyState === 1) { try { C.sock
 function setCasters(names, watch) {
   P.casters = Array.isArray(names) ? names.filter((n) => typeof n === 'string') : [];
   chatCasters(P.casters);
+  castersChanged();
   if (Array.isArray(watch)) P.watch = [watch[0] === true, watch[1] === true];
   drawBar();
 }
@@ -296,7 +298,7 @@ async function connect() {
       try { m = JSON.parse(e.data); } catch (err) { return; }
       if (m.type === 'state') castPush(m);
       else if (m.type === 'casters') setCasters(m.names, m.watch);
-      else if (m.type === 'viewers') setViewers(m);
+      else if (m.type === 'viewers') viewersPushed(m);
       else if (m.type === 'cursor') cursorPushed(m);
       else if (m.type === 'status') { P.status = m.status; render(); }
       else if (m.type === 'admin') setTimeout(() => location.reload(), m.reload ? 1200 : 300);       // (an admin paused, resumed, set a clock or took moves back: the caster view reads it all again)

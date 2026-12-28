@@ -466,7 +466,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         app.state.chat = ChatService(live, getattr(app.state, "lobbies", None), HttpChat(st.live_keeper_url, st.internal_secret) if st.live_keeper_url and st.internal_secret else MemoryChat())
         if getattr(app.state, "matches", None) is not None:
             app.state.chat.series_access = app.state.matches.chat_access          # (the private chat of a tournament series)
-        add_chat_routes(app, app.state.chat, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()])
+        add_chat_routes(app, app.state.chat, [o.strip().rstrip("/") for o in st.allowed_origins.split(",") if o.strip()], roles=app.state.roles)
     if minigames is None:
         minigames = _default_minigames(app)
     app.state.minigames = minigames

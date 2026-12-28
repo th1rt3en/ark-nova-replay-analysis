@@ -27,12 +27,15 @@
 // has expired (the page sends a fresh one over the socket). It gets both seat views without their options (`casterState`, made from the stored rows "0" and "1" when
 // a caster socket is open: no view of its own is stored, so a game nobody casts costs nothing more). The seats and the casters get {type: "casters", names, watch}: who
 // is in the caster view now and which seats' cursors a caster follows (`watch` = [seat 0, seat 1]).
+// The spectators: a spectator's page says who it is with its first message ({type: "iam", ticket?, visitor?}: the lobbies' ticket of a logged-in account, `verifyTicket`, and the
+// browser's random visitor id, which is only kept as a hash and shown as "Guest 48213"). Every socket gets {type: "viewers", total, list: [{id, name, guest, muted}]} when somebody comes, goes
+// or is muted (`POST /mute {key, muted}`; the key is `a:<account>` or `g:<hash>`; `GET /state` lists the muted keys, live/chat.py refuses their messages). The casters are not in it.
 // The live cursor (docs/casting_plan.md 7.5): a caster says whose cursor it follows ({type: "watch", seat: 0 | 1 | null}, also `watch` in its ticket message); a seat's
 // page sends only while its seat is followed, a few samples at a time ({type: "cursor", s: [{x, y, t?: {k, id}}, ...]} or {type: "cursor", off: true}); the object
 // drops a message nobody follows before reading it, checks the shape (checkCursor), drops more than CURSOR_PER_SECOND messages a second per seat, and relays it only to
 // the casters that follow that seat as {type: "cursor", seat, ...}. It is never stored. "ping" is answered without waking the object (setWebSocketAutoResponse).
 import { DurableObject } from "cloudflare:workers";
-import { sha256Hex, timingSafeEqual, verifyCastTicket } from "./auth";
+import { sha256Hex, timingSafeEqual, verifyCastTicket, verifyTicket } from "./auth";
 
 export const FINAL_STATUSES = ["finished", "conceded", "abandoned", "error"];
 const ROLES = ["0", "1", "spectator"];
@@ -96,6 +99,9 @@ export function cursorAllowed(rate: Map<string, { s: number; n: number }>, seat:
 }
 
 type CastTag = { at: number; a: string | null; n: string | null; e: number; w?: string | null };   // the attachment of a caster socket: opened at, account, name, ticket expiry (s), the seat whose cursor it follows
+type SpecTag = { k: string | null; n: string; c: number };          // the attachment of a spectator socket: who it is (null: has not said), the name shown, how often it said so
+const SPEC_KEY = /^(a:[A-Za-z0-9_-]{1,40}|g:[0-9a-f]{12})$/;
+const SPEC_SAYS = 20, SPEC_LIST = 200, MUTED_MAX = 500;            // a socket says who it is at most so often (log in / out); names sent; muted spectators of one table
 const SNAPSHOT_EVERY = 25;
 
 // The seat a caster follows: "0" | "1" for 0 / 1 (number or text), null for null; anything else keeps `keep` (a ticket message without `watch`).
@@ -136,6 +142,7 @@ export class Table extends DurableObject<Env> {
                 CREATE TABLE IF NOT EXISTS snapshots (version INTEGER PRIMARY KEY, state TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS requests (request_id TEXT PRIMARY KEY, version INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS registry_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL, acked INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS muted (key TEXT PRIMARY KEY, at INTEGER NOT NULL);
             `);
         }
     }
@@ -161,6 +168,7 @@ export class Table extends DurableObject<Env> {
                 case "POST /finalize": return json(await this.finalize());
                 case "POST /cast-revoke": return json(this.castRevoke(body));
                 case "POST /notify": return json(this.notify(body));
+                case "POST /mute": return json(this.mute(body));
                 case "POST /rewind": return json(this.rewind(body));
                 default: throw new HttpError(404, `no route ${request.method} ${url.pathname}`);
             }
@@ -244,7 +252,7 @@ export class Table extends DurableObject<Env> {
         return {
             version: g.version, status: g.status, end_reason: g.end_reason, engine_version: g.engine_version, config: JSON.parse(g.config), created_at: g.created_at, ended_at: g.ended_at,
             seats: [{ name: g.name_0, token_hash: g.seat_hash_0 }, { name: g.name_1, token_hash: g.seat_hash_1 }],
-            snapshot: snap ? { version: snap.version, state: JSON.parse(snap.state as string) } : null, actions,
+            snapshot: snap ? { version: snap.version, state: JSON.parse(snap.state as string) } : null, actions, muted: [...this.mutedKeys()],
         };
     }
 
@@ -369,6 +377,8 @@ export class Table extends DurableObject<Env> {
         this.ctx.acceptWebSocket(pair[1], [role]);
         pair[1].send(this.hello(role));
         if (role !== "spectator" && this.casterNames().length) pair[1].send(this.castersMessage());
+        const viewers = this.viewers();
+        if (viewers.length) pair[1].send(this.viewersMessage(viewers));
         // (a browser fails the socket unless the answer names one of the protocols it offered: the page offers `arknova` next to the token)
         return new Response(null, { status: 101, webSocket: pair[0], headers: offered.includes(PROTOCOL) ? { "Sec-WebSocket-Protocol": PROTOCOL } : {} });
     }
@@ -464,7 +474,7 @@ export class Table extends DurableObject<Env> {
         const first = !t.a, w = watchOf(watch, t.w);
         ws.serializeAttachment({ ...t, a: who.id, n: who.name, e: who.exp, w } satisfies CastTag);
         await this.armAlarm(who.exp * 1000 + 1000);
-        if (first) ws.send(this.hello("caster"));
+        if (first) { ws.send(this.hello("caster")); ws.send(this.viewersMessage()); }
         if (first || w !== (t.w ?? null)) this.sendCasters();
     }
 
@@ -486,6 +496,63 @@ export class Table extends DurableObject<Env> {
         }
         if (n) this.sendCasters();
         return { closed: n };
+    }
+
+    // ---- the spectators ------------------------------------------------------------------------------------------------------------------------
+    private mutedKeys(): Set<string> { return new Set(this.sql.exec("SELECT key FROM muted ORDER BY at").toArray().map((r) => r.key as string)); }
+
+    // Who watches now: one line per account or guest (two tabs count once), the accounts first. The players themselves (a second tab without the seat token) are not spectators.
+    private viewers(except?: WebSocket): { id: string; name: string; guest: boolean; muted: boolean }[] {
+        const row = this.sql.exec("SELECT config FROM game WHERE id = 1").toArray()[0];
+        if (!row) return [];
+        const cfg = JSON.parse(row.config as string), players = [cfg.account_0, cfg.account_1].filter(Boolean).map((a) => "a:" + a);
+        const muted = this.mutedKeys(), seen = new Map<string, string>();
+        for (const ws of this.ctx.getWebSockets("spectator")) {
+            const t = ws === except ? null : (ws.deserializeAttachment() as SpecTag | null);
+            if (t?.k && !players.includes(t.k)) seen.set(t.k, t.n);
+        }
+        return [...seen].map(([id, name]) => ({ id, name, guest: id.startsWith("g:"), muted: muted.has(id) }))
+            .sort((a, b) => Number(a.guest) - Number(b.guest) || a.name.localeCompare(b.name));
+    }
+
+    private viewersMessage(list = this.viewers()): string {
+        return JSON.stringify({ type: "viewers", total: list.length, list: list.slice(0, SPEC_LIST) });
+    }
+
+    private sendViewers(except?: WebSocket) {
+        const msg = this.viewersMessage(this.viewers(except));
+        for (const ws of this.liveSockets()) { if (ws !== except) { try { ws.send(msg); } catch { /* closing */ } } }
+    }
+
+    private async spectatorIs(ws: WebSocket, m: any) {
+        const said = (ws.deserializeAttachment() as SpecTag | null)?.c ?? 0;
+        if (said >= SPEC_SAYS) return;
+        const visitor = typeof m.visitor === "string" && /^[a-z0-9]{16,40}$/.test(m.visitor) ? m.visitor : null;
+        const hash = visitor ? await sha256Hex("guest|" + visitor) : null, guest = hash ? "g:" + hash.slice(0, 12) : null;
+        const who = await verifyTicket(this.env.INTERNAL_SECRET, typeof m.ticket === "string" ? m.ticket : null);
+        const key = who ? "a:" + who.id : guest;
+        const before = ws.deserializeAttachment() as SpecTag | null;            // (read again: the checks above waited)
+        if (!key || !SPEC_KEY.test(key)) return;
+        const name = who ? who.name.slice(0, 40) : "Guest " + (10000 + (parseInt(hash!.slice(0, 8), 16) % 90000));
+        ws.serializeAttachment({ k: key, n: name, c: (before?.c ?? 0) + 1 } satisfies SpecTag);
+        if (who && guest && this.mutedKeys().has(guest)) {                      // (a muted guest who logs in stays muted)
+            this.sql.exec("INSERT OR IGNORE INTO muted (key, at) VALUES (?, ?)", key, Date.now());
+            this.sql.exec("DELETE FROM muted WHERE key = ?", guest);
+        }
+        if (before?.k !== key || before?.n !== name) this.sendViewers();
+    }
+
+    private mute(body: any) {
+        const g = this.game();
+        if (typeof body?.key !== "string" || !SPEC_KEY.test(body.key) || typeof body.muted !== "boolean") throw new HttpError(422, "send {key, muted}");
+        if (FINAL_STATUSES.includes(g.status)) throw new HttpError(409, "the table has ended", { status_now: g.status });
+        if (!body.muted) this.sql.exec("DELETE FROM muted WHERE key = ?", body.key);
+        else {
+            if (this.mutedKeys().size >= MUTED_MAX) throw new HttpError(422, "too many muted spectators");
+            this.sql.exec("INSERT OR IGNORE INTO muted (key, at) VALUES (?, ?)", body.key, Date.now());
+        }
+        this.sendViewers();
+        return { ok: true };
     }
 
     private async armAlarm(at: number) {
@@ -521,9 +588,10 @@ export class Table extends DurableObject<Env> {
         const role = this.ctx.getTags(ws)[0];
         if (typeof message !== "string") return;
         if (role === "0" || role === "1") { if (message.length <= CURSOR_BYTES) this.cursor(role, message); return; }
-        if (role !== "caster" || message.length > 2000) return;     // (a spectator sends nothing else)
+        if (message.length > 2000) return;
         let msg: any;
         try { msg = JSON.parse(message); } catch { return; }
+        if (role === "spectator") { if (msg?.type === "iam") await this.spectatorIs(ws, msg); return; }     // (a spectator sends nothing else)
         if (msg?.type === "ticket") await this.castTicket(ws, msg.ticket, msg.watch);
         else if (msg?.type === "watch") this.castWatch(ws, msg.seat);
     }
@@ -546,5 +614,6 @@ export class Table extends DurableObject<Env> {
     webSocketClose(ws: WebSocket, code: number): void {
         try { ws.close(code, "bye"); } catch { /* already closed */ }
         if (this.ctx.getTags(ws)[0] === "caster" && (ws.deserializeAttachment() as CastTag | null)?.a) this.sendCasters(undefined, ws);
+        if (this.ctx.getTags(ws)[0] === "spectator" && (ws.deserializeAttachment() as SpecTag | null)?.k) this.sendViewers(ws);
     }
 }

@@ -6,7 +6,7 @@ import { FORK, MINIGAME, PLAY, SANDBOX } from './state.js';
 const EVERY_MS = 60 * 1000;
 const IDLE_MS = 15 * 60 * 1000;
 
-function visitorId() {
+export function visitorId() {
   const make = () => {
     const bytes = new Uint8Array(18);
     (window.crypto || { getRandomValues: (a) => a.map(() => Math.floor(Math.random() * 256)) }).getRandomValues(bytes);

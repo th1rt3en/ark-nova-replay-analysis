@@ -23,7 +23,7 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"status": code, "message": message})
 
 
-def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> None:
+def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str], roles=None) -> None:
     table_id, lobby_id = re.compile(r"^(E\d{1,9}|p\d{10,})$"), re.compile(r"^L\d{1,9}$")
 
     logins: dict = {}                                                       # hash of the session token -> (until when, account)
@@ -65,7 +65,7 @@ def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> N
         except LiveError:
             return _error(502, "chat_failed", "The chat could not be reached, try again.")
 
-    async def text_of(request: Request) -> tuple[str, str | None]:
+    async def body_of(request: Request) -> dict:
         if not same_origin(request, allowed_origins):
             raise ChatError("This request did not come from the site.", 403, "bad_origin")
         raw = await request.body()
@@ -77,6 +77,10 @@ def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> N
             raise ChatError("The body must be JSON.", 422, "bad_json")
         if not isinstance(body, dict):
             raise ChatError("The body must be a JSON object.", 422, "bad_json")
+        return body
+
+    async def text_of(request: Request) -> tuple[str, str | None]:
+        body = await body_of(request)
         return body.get("text"), request.headers.get("X-Seat-Token") or body.get("token")
 
     def since_of(request: Request) -> int:
@@ -101,6 +105,18 @@ def add_routes(app: FastAPI, chat: ChatService, allowed_origins: list[str]) -> N
         except ChatError as e:
             return _error(e.status, e.code, str(e))
         return await run(lambda: chat.post_table(game_id, token, lambda: login(request), text))
+
+    @app.post("/api/chat/tables/{game_id}/mute")
+    async def mute_table(game_id: str, request: Request):
+        """{id, muted}: a player of the table (`X-Seat-Token`) or an admin mutes a spectator, or lets them write again (`id` as in the pushed `viewers` list)."""
+        if not table_id.match(game_id):
+            return _error(404, "no_game", "No such game.")
+        try:
+            body = await body_of(request)
+        except ChatError as e:
+            return _error(e.status, e.code, str(e))
+        is_admin = lambda: roles is not None and roles.has(login(request), "admin")
+        return await run(lambda: chat.mute_table(game_id, request.headers.get("X-Seat-Token"), is_admin, body.get("id"), body.get("muted")))
 
     async def need_account(request: Request):
         account = await account_of(request)

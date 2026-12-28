@@ -26,6 +26,7 @@ class _Table:
         self.snapshots: dict = {}
         self.requests: dict = {}
         self.registry: list = []             # [seq, event, acked]
+        self.muted: list = []                # the spectators who may not write in the chat (`a:<account>` / `g:<guest>`)
 
 
 class FakeKeeper:
@@ -85,7 +86,7 @@ class FakeKeeper:
         return {"version": t.version, "status": t.status, "end_reason": t.end_reason, "engine_version": t.engine_version, "config": copy.deepcopy(t.config), "created_at": t.created_at, "ended_at": t.ended_at,
                 "seats": [{"name": n, "token_hash": h} for n, h in zip(t.names, t.hashes)],
                 "snapshot": {"version": since, "state": copy.deepcopy(t.snapshots[since])} if t.snapshots else None,
-                "actions": [{"n": n, "action": copy.deepcopy(a)} for n, a, _ in t.actions if n > since]}
+                "actions": [{"n": n, "action": copy.deepcopy(a)} for n, a, _ in t.actions if n > since], "muted": list(t.muted)}
 
     def append(self, table_id, expected_version, request_id, action, step, views, snapshot=None, status=None, end_reason=None, registry_event=None, config_patch=None) -> dict:
         with self._lock:
@@ -115,6 +116,13 @@ class FakeKeeper:
             for role, (v, payload) in t.views.items():
                 self.pushed.append((table_id, role, {"type": "state", "version": v, "status": t.status, **copy.deepcopy(payload)}))
             return {"version": n, "duplicate": False, "snapshot_due": n % 25 == 0}
+
+    def mute(self, table_id, key, muted) -> None:
+        with self._lock:
+            t = self._get(table_id)
+            if t.status in FINAL:
+                raise TableEnded("the table has ended", t.status)
+            t.muted = [k for k in t.muted if k != key] + ([key] if muted else [])
 
     def notify(self, table_id, message) -> None:
         self._get(table_id)
