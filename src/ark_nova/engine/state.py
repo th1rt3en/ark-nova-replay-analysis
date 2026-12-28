@@ -171,6 +171,7 @@ class PlayerState:
     uni_cards: dict[str, str] = field(default_factory=dict)     # category university (bird, predator, ..., marine) -> the card its search found (public: BGA shows it to everybody)
     flags: dict[str, int] = field(default_factory=dict)         # once-per-turn/break markers, map- and card-specific counters
     initial_offer: list[str] = field(default_factory=list)      # the 8 dealt cards while the initial discard is pending
+    initial_undo: Optional[dict[str, Any]] = None               # live play: {"hand", "cards", "stats"} = the dealt hand, the cards given up and the counters before the choice, while the other player still chooses (`undo_initial` takes the choice back); None otherwise
     icons: dict[str, int] = field(default_factory=dict)         # icon counters (icons.TRACKED), kept in step with the zoo by icons.sync_icons
     ark960: Optional[dict[str, Any]] = None                     # Ark960: the drawn upgrades / conservation points of the zoo map and the bonuses of the quarters of map 13 (`ark960.extras_for`); None = the map's own
     bonus_layout: Optional[list[dict[str, Any]]] = None         # Ark960: the placement bonuses of the map at their new hexes (entries like the geometry's `placement_bonuses`); None = the map's own

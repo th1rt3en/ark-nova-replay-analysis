@@ -589,6 +589,7 @@ class LobbyService:
         hooks = getattr(live, "end_hooks", None)
         if hooks is not None:
             hooks.append(self._game_over)
+        self.more_games = None                                                 # () -> the running games that were not made in a lobby (the tournaments' matches), rows like the store's `games`, set by api/main.py
         self.pictures = None                                                   # usernames -> {username: address of the profile picture} (accounts/avatars.py `urls`), set by api/main.py
 
     def _pictures(self, names) -> dict:
@@ -676,7 +677,7 @@ class LobbyService:
 
     def list_open(self, account=None) -> dict:
         out = self.store.call("list", account=_who(account))
-        games = [g for g in out.get("games", []) if self._alive(g["game_id"])]
+        games = [g for g in out.get("games", []) + self._more_games(account, out.get("games", [])) if self._alive(g["game_id"])]
         ratings = self._ratings([r.get("host_id") for r in out.get("lobbies", [])] + [i for g in games for i in g.get("player_ids", [])])
         for r in out.get("lobbies", []):                                       # (the page shows "name (elo)"; the account id is not passed on)
             r["elo"] = ratings.get(str(r.pop("host_id", None)))
@@ -687,6 +688,15 @@ class LobbyService:
             if name in got:
                 row["avatar_url"] = got[name]
         return out
+
+    def _more_games(self, account, known: list) -> list:
+        try:
+            more = self.more_games() if self.more_games is not None else []
+        except Exception as e:                               # noqa: BLE001 (the lobbies' own list is better than none)
+            log.warning("the running tournament games could not be listed: %s", type(e).__name__)
+            return []
+        have = {g["game_id"] for g in known}
+        return [{**g, "mine": account is not None and str(account.id) in [str(i) for i in g["player_ids"]]} for g in more if g["game_id"] not in have]
 
     def _ratings(self, ids) -> dict:
         """{account id: Elo, rounded} of these accounts, one look for all of them; without a store, or when it cannot be read, nobody has one."""

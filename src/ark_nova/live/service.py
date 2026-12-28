@@ -1483,7 +1483,7 @@ class LiveService:
             else:
                 state = apply(state, act)
             n += 1
-            if a["kind"] == "undo_last":
+            if a["kind"] in ("undo_last", "undo_initial"):
                 del eff[-1:]
             elif a["kind"] == "restart_turn":
                 took = len((before.checkpoint or {}).get("actions") or [])

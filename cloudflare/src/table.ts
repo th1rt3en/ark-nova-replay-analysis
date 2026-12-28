@@ -57,7 +57,7 @@ export function casterReveal(payloads: any[]): Record<string, unknown> | null {
             const mine = acts.filter((x) => x.index === e.index);
             if (e.kind === "assertion") { const cards = uniq(mine.map((x) => x.card)); if (cards.length) return { seat: r, kind: "assertion", cards }; }
             else if (e.kind === "adapt") { const cards = uniq(mine.flatMap((x) => (Array.isArray(x.discard) ? x.discard : []))); if (cards.length) return { seat: r, kind: "adapt", cards, points: e.pts && typeof e.pts === "object" ? e.pts : null }; }
-            else if (e.kind === "search_discard") { const cards = uniq(mine.map((x) => x.card)); if (cards.length) return { seat: r, kind: "horse", cards }; }
+            else if (e.kind === "search_discard") { const cards = uniq(mine.map((x) => x.card)); if (cards.length) return { seat: r, kind: "horse", cards, pile: Array.isArray(e.pile) ? [...e.pile] : [] }; }
         }
     }
     return null;

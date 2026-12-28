@@ -255,3 +255,29 @@ def test_an_ark960_tournament_keeps_its_own_time_control():
     mid = w.match(w.tournament(game_mode="ark960", marine_worlds=True, time_control={"speed": "slow"}))["id"]
     gid = w.both_ready(mid)["game_id"]
     assert w.keeper.state(gid)["config"]["clock"]["speed"] == "slow"
+
+
+def test_a_running_tournament_game_is_in_the_list_of_games_to_spectate():
+    w = Tour()
+    tid = w.tournament(marine_worlds=True, game_mode="original", time_control={"start": 600, "increment": 30})
+    m = w.match(tid)
+    games = lambda c: c.get("/api/lobbies").json()["games"]               # noqa: E731
+    anon = TestClient(w.app)
+    assert games(anon) == []
+    gid = w.both_ready(m["id"])["game_id"]
+    row = games(anon)[0]
+    cfg = w.keeper.state(gid)["config"]
+    assert row["game_id"] == gid and [w.id_of(n) for n in row["players"]] == [cfg["account_0"], cfg["account_1"]]
+    assert row["mode_label"] == "Normal" and row["marine_worlds"] and row["rated"] and row["time_control"] == {"start": 600, "increment": 30} and not row["mine"] and "player_ids" not in row
+    assert len(row["elos"]) == 2 and games(w.alice)[0]["mine"] and not games(w.admin)[0]["mine"]
+    w.concede(gid, 0)
+    assert games(anon) == []
+
+
+def test_the_list_of_games_survives_a_tournament_store_that_does_not_answer():
+    w = Tour()
+
+    def broken():
+        raise RuntimeError("down")
+    w.app.state.lobbies.more_games = broken
+    assert TestClient(w.app).get("/api/lobbies").json()["games"] == []

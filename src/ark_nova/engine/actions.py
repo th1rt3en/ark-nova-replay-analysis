@@ -48,6 +48,7 @@ ACTION_SPECS: dict[str, ActionSpec] = dict([
     _s("draft_keep", "action card draft, last round: keep 2 of the 3 variants, of 2 different action cards", "keep", "updateInitialActionCardsKeep", "setupActionCards"),
     _s("initial_discard", "discard 4 of the 8 dealt cards (the other 4 are kept; both endgame cards are kept until one is discarded later)",
        "cards", "updateInitialSelection", "pDiscardCards"),
+    _s("undo_initial", "live play: take the initial discard back and choose again, while the other player has not chosen yet", ""),
     # turn
     _s("finish_game", "after the last turn: nothing is left to do with a token, the game is scored", "", "finalScoring"),
     _s("start_break", "the turn is over and the break is due: nothing is left to do with a token, the break starts", "", "startBreak"),

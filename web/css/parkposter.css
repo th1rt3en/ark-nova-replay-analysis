@@ -1875,7 +1875,8 @@ body.viewer #winnerModal .winhead > span { position: relative; top: calc(1px * v
 body.playpage .sidebar #forkinfo { display: none !important; }
 
 /* a selection of cards to discard (card draw, Sunbathing, Pouch, the endgame cards, Adapt, map T1's +1; the can: light grey, owner 2026-12-08): a grey mask with a trash can in the middle instead of the check tag */
-body.viewer:is(.discarding, .t1pick) .card.marked::before, body.viewer.discarding .draftcard.marked::before {
+body.viewer .card.trashed::before { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none; }      /* (the starting cards given up, still in the hand until the other player has chosen too: dock.js) */
+body.viewer:is(.discarding, .t1pick) .card.marked::before, body.viewer.discarding .draftcard.marked::before, body.viewer .card.trashed::before {
   background: rgba(70, 76, 80, .62) url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%20100%20112%27%3E%3Cg%20fill%3D%27%23DDE0E2%27%3E%3Crect%20x%3D%2740%27%20y%3D%276%27%20width%3D%2720%27%20height%3D%279%27%20rx%3D%273%27/%3E%3Crect%20x%3D%2714%27%20y%3D%2715%27%20width%3D%2772%27%20height%3D%2712%27%20rx%3D%274%27/%3E%3Cpath%20d%3D%27M20%2031%20H80%20L74%20104%20Q73%20110%2067%20110%20H33%20Q27%20110%2026%20104%20Z%27/%3E%3C/g%3E%3Cg%20stroke%3D%27%23464C50%27%20stroke-width%3D%276%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M38%2043%20V96%20M50%2043%20V96%20M62%2043%20V96%27/%3E%3C/g%3E%3C/svg%3E") center / 42% no-repeat; }
 body.viewer:is(.discarding, .t1pick) .card.marked::after, body.viewer.discarding .draftcard.marked::after, .forkpage.discarding .card.marked::after, .forkpage.discarding .draftcard.marked::after { content: none; }
 

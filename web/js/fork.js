@@ -535,6 +535,7 @@ function forkBarDraw() {
   if (FORK && bar) for (const a of acts) if (['confirm_turn', 'undo_last', 'restart_turn'].includes(a.kind)) S.forkClaimed.add(a);          // (a fork and the sandbox play turns like a live game: the engine waits at `confirm_turn`; the fork's Undo / Restart step back in the page, `turnButtons`, so the engine's own are never listed)
   if (PLAY && bar) {                                                       // a live game: the confirm / undo / restart are legal actions of their own
     for (const a of acts) if (['confirm_turn', 'undo_last', 'restart_turn'].includes(a.kind)) S.forkClaimed.add(a);
+    if (acts.length && acts.every((a) => a.kind === 'undo_initial')) { for (const a of acts) S.forkClaimed.add(a); playWaitingBar(bar); return; }          // (the starting hand is chosen: Undo beside "waiting for ...")
     if (!acts.length || S.play.status === 'waiting') { playWaitingBar(bar); return; }                 // (nothing is offered until both players have joined)
     const study = acts.find((a) => a.kind === 'study_ready' || a.kind === 'study_unready');
     if (study) { S.forkClaimed.add(study); studyBar(bar, study); return; }                  // (Ark960: the viewer studies the map before the draft)

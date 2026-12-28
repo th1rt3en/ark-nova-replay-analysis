@@ -297,7 +297,7 @@ function horseFork(o, acts, play) {
   if (!e || lbHeld(o, e)) return false;
   const mine = acts.filter((a) => a.kind === 'choose_effect' && a.args.index === e.index && a.args.card);
   if (!mine.length) return false;
-  const seat = o.seat, cards = [...new Set(mine.map((a) => a.args.card))].reverse(), pile = S.replay.steps[S.step].state.main_discard.slice();
+  const seat = o.seat, cards = [...new Set(mine.map((a) => a.args.card))].reverse(), pile = (Array.isArray(e.pile) ? e.pile : S.replay.steps[S.step].state.main_discard).slice();          // (a live view has no discard pile: it comes with the effect)
   if (!S.revealSel || S.revealSel.index !== e.index || S.revealSel.step !== S.step) S.revealSel = { index: e.index, step: S.step, sel: [] };
   const sel = S.revealSel.sel;
   const pop = el('div', 'draftpop revealpop hwpop'), group = el('div', 'draftgroup');

@@ -169,6 +169,8 @@ def describe_action(a: Action, state: GameState | None = None) -> str:
     """One line for a legal action."""
     args = dict(a.args)
     k = a.kind
+    if k == "undo_initial":
+        return "Undo"
     if k == "choose_action_card":
         spend = args.pop("spend", 0)
         text = f"Choose {args.pop('type', '?').capitalize()}" + (f", spend {spend} X token{'s' if spend != 1 else ''}" if spend else "")
@@ -485,6 +487,8 @@ def narrate(before: GameState, action: Action, after: GameState, who: str) -> st
             text = f"drew {_plural(args.get('count', 1), 'card')} from the deck"
         else:
             text = ("snapped " if mode == "snap" else "took ") + _name(args.get("card", "?")) + (" from the display" if mode == "snap" else " from reputation range")
+    elif k == "undo_initial":
+        text = "takes back the choice of the starting hand"
     elif k == "initial_discard":                                           # (the opening discard: the same short line as in the replay and the live games)
         text = f"discards {_plural(len(args.get('cards', [])), 'card')}"
     elif k == "discard_cards":

@@ -142,7 +142,7 @@ def test_the_engine_bundle_holds_what_a_prediction_needs(tmp_path):
         s = next((s for s in (0, 1) if views[s].get("seat_state") and views[s].get("decision")), None)
         if s is not None and any(act["kind"] == "choose_action_card" for act in views[s]["decision"]["actions"]):
             break
-        m = next(m for m in (0, 1) if views[m].get("decision"))
+        m = next(m for m in (0, 1) if views[m].get("decision") and views[m]["decision"]["actions"][0]["kind"] != "undo_initial")
         act = rng.choice([x for x in views[m]["decision"]["actions"] if x["kind"] != "concede"])
         svc.move(g["game_id"], g["tokens"][m], views[m]["version"], {k: x for k, x in act.items() if k in ("player", "kind", "args")})
     a = next({k: x for k, x in act.items() if k in ("player", "kind", "args")} for act in views[s]["decision"]["actions"] if act["kind"] == "choose_action_card")

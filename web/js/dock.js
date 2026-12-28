@@ -208,6 +208,7 @@ export function renderDock(st) {
     const pair = el('div', 'dockpair');
     for (const kind of kinds) {
       const row = kind === 'played' ? el('div', 'cards') : cardRow(cards[kind], kind === 'hand' ? '' : 'small', '', seat + ':' + kind, kind === 'hand' ? handDim(seat) : null, !MINIGAME);                  // (a mini game: no highlighting, no dragging; the page's own hook makes the cards the thing to click)
+      if (kind === 'hand' && (p.initial_out || []).length) for (const c of row.querySelectorAll('.card[data-key]')) if (p.initial_out.includes(c.dataset.key)) c.classList.add('trashed');          // (live play: the starting cards given up stay in the hand with a trash can until the other player has chosen too)
       const rh = kind === 'hand' ? revealHand(seat) : null;
       if (rh && rh.fork) for (const c of row.querySelectorAll('.card[data-key]')) if (rh.cards.includes(c.dataset.key) && rh.ok(c.dataset.key)) {      // (a card the effect can take is chosen right in the hand, the same selection as the lightbox's)
         c.classList.add('choosable');

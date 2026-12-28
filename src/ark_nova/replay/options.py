@@ -193,6 +193,8 @@ def _revealed_cards(state: GameState, e: dict) -> dict:
         return {"cards": list(state.main_deck[:e["x"]])}
     if e.get("kind") in ("scavenge", "adapt", "search_discard", "assertion") and played(state.config) and not e.get("revealed"):
         return {}                                                        # (a game played in the page: nothing of the cards before the effect's reveal move, engine/effects.py `SHOWN_FIRST`)
+    if e.get("kind") == "search_discard":                                # Horse Whisperer: the player looks through the whole discard pile (a live view never carries it, live/projection.py, so the lightbox reads it here)
+        return {"pile": list(state.main_discard)} if played(state.config) else {}
     if e.get("kind") == "scavenge" and e.get("cards"):
         return {"cards": list(e["cards"])}
     if e.get("kind") == "adapt":                                         # Adapt: what each endgame card of the pool (hand + the cards to draw) would score now, for the lightbox's strips

@@ -204,7 +204,7 @@ def test_a_turn_waits_for_the_confirm_and_can_be_taken_back_over_the_routes():
     saw_undo = saw_confirm = False
     for _ in range(400):
         views = [p.state() for p in players]
-        movers = [(p, v) for p, v in zip(players, views) if v.get("decision")]
+        movers = [(p, v) for p, v in zip(players, views) if v.get("decision") and v["decision"]["actions"][0]["kind"] != "undo_initial"]
         if not movers:
             break
         p, v = movers[0]
@@ -248,7 +248,7 @@ def test_the_play_page_gets_its_setup_and_a_preview_that_changes_nothing():
     seen = {True: 0, False: 0}
     for _ in range(300):
         views = [p.state() for p in players]
-        movers = [(p, v) for p, v in zip(players, views) if v.get("decision")]
+        movers = [(p, v) for p, v in zip(players, views) if v.get("decision") and v["decision"]["actions"][0]["kind"] != "undo_initial"]
         if not movers:
             break
         p, v = movers[0]
@@ -512,7 +512,7 @@ def test_a_checked_move_asks_only_when_the_preview_would_have_and_answers_with_t
     asked = played = 0
     for _ in range(400):
         views = [p.state() for p in players]
-        movers = [(p, v) for p, v in zip(players, views) if v.get("decision")]
+        movers = [(p, v) for p, v in zip(players, views) if v.get("decision") and v["decision"]["actions"][0]["kind"] != "undo_initial"]
         if not movers or (asked >= 1 and played > 40):
             break
         p, v = movers[0]

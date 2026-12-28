@@ -96,7 +96,7 @@ function revealOf(m, pov) {
     const cards = held.concat(r.cards.filter((k) => !held.includes(k)));
     return { seat, effect: 'adapt', cards, fresh: cards.filter((k) => !held.includes(k)), out: null, points: r.points || null };
   }
-  if (r.kind === 'horse') return { seat, effect: 'horse', cards: r.cards.slice().reverse(), pile: (view && view.main_discard) || [], kept: null, held: [] };
+  if (r.kind === 'horse') return { seat, effect: 'horse', cards: r.cards.slice().reverse(), pile: (r.pile && r.pile.length ? r.pile : view && view.main_discard) || [], kept: null, held: [] };
   const effect = r.kind === 'scavenge' ? 'scavenging' : r.filter === 'animal' ? 'hunter' : r.filter === 'sponsor' ? 'scuba dive' : 'perception';
   return { seat, effect, cards: r.cards.slice(), kept: null };
 }

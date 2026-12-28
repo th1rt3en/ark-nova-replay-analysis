@@ -1,7 +1,7 @@
 """What is stored with every accepted action so that a record can be replayed without the engine (docs/live_game_plan.md 9.1.5).
 
 At record time (here, with the engine that plays the game) each step gets: the text, the decision shown in the bar, who acted, and the full-information view state as a JSON
-patch against the *effective* step it follows (`base`), plus the full view at checkpoints (a confirmed turn, every 25th step, the end). An `undo_last` / `restart_turn`
+patch against the *effective* step it follows (`base`), plus the full view at checkpoints (a confirmed turn, every 25th step, the end). An `undo_last` / `restart_turn` / `undo_initial`
 stores no view: it names how many effective steps it took back (`control.took_back`), and the reader drops them (replay/from_record.py).
 """
 from ark_nova.engine.actions import Action
@@ -17,7 +17,7 @@ FULL_EVERY = 25
 
 HIDDEN_FROM_THE_OPPONENT = {"initial_discard": "discarded cards", "discard_cards": "discarded cards", "draft_pick": "picked an action card", "draft_keep": "kept action cards"}
 PUBLIC_KINDS = {"concede", "play_animal", "play_sponsor", "take_cards", "association_task", "choose_action_card", "skip_action", "place_building", "sponsor_break", "confirm_turn", "undo_last",
-                "restart_turn", "finish_build", "finish_sponsors", "finish_animals", "finish_association", "skip_effect", "skip_extra"}
+                "restart_turn", "undo_initial", "finish_build", "finish_sponsors", "finish_animals", "finish_association", "skip_effect", "skip_extra"}
 CARD_ARGS = ("card", "cards", "keep", "discard")
 
 
@@ -62,11 +62,11 @@ def step_for(old: GameState, act: Action, new: GameState, n: int, eff: list, nam
     over = new.phase is Phase.OVER
     base = {"seat": act.player, "actor": act.player, "kind": act.kind, "action": {"player": act.player, "kind": act.kind, "args": act.args},
             "label": fork.narrate(old, act, new, name)}
-    if act.kind in ("undo_last", "restart_turn"):
-        took = 1 if act.kind == "undo_last" else len((old.checkpoint or {}).get("actions") or [])
+    if act.kind in ("undo_last", "restart_turn", "undo_initial"):          # (`undo_initial`: only one starting hand can be chosen and open to undo, so its discard is the last step)
+        took = 1 if act.kind != "restart_turn" else len((old.checkpoint or {}).get("actions") or [])
         if took:
             del eff[-took:]
-        return {**base, "control": {"type": "undo" if act.kind == "undo_last" else "restart", "took_back": took}}
+        return {**base, "control": {"type": "undo" if act.kind != "restart_turn" else "restart", "took_back": took}}
     view_new = state_view(new)
     step = {**base, "control": None, "base": eff[-1] if eff else 0, "patch": jsonpatch.diff(state_view(old), view_new), "options": step_options(new)}
     if act.kind == "confirm_turn" or over or n % FULL_EVERY == 0:

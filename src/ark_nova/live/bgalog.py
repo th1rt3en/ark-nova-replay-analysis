@@ -525,6 +525,9 @@ def _fill(old: GameState, act: Action, new: GameState, names: list, L: Lines, wh
     if k == "draft_keep":
         L.secret(f"{who} keeps {' and '.join(variant_name(v) for v in a.get('keep', []))}", f"{who} chooses action cards (action card draft)")
         return
+    if k == "undo_initial":
+        L.add(f"{who} takes back the choice of the starting hand")
+        return
     if k == "initial_discard":
         cards = list(a.get("cards", []))
         L.add(f"{who} discards {len(cards)} card{'' if len(cards) == 1 else 's'}")          # (short for everyone, like the replay: the cards are no use to the reader)

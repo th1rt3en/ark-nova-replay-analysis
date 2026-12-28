@@ -455,7 +455,7 @@ def _prompt_actions(state: GameState) -> list[Action]:
     if state.phase is Phase.SETUP:
         return [Action(p.seat, "initial_discard", {"cards": list(c)})
                 for p in state.players if p.initial_offer
-                for c in combinations(p.initial_offer, INITIAL_DISCARD)]
+                for c in combinations(p.initial_offer, INITIAL_DISCARD)] + [Action(p.seat, "undo_initial", {}) for p in state.players if p.initial_undo]
     pr = state.prompt
     if pr is None:
         return []
@@ -604,6 +604,8 @@ def apply(state: GameState, action: Action) -> GameState:
 def _apply_top(state: GameState, action: Action) -> GameState:
     if action.kind in turns.FREE_KINDS:                    # live play: take the turn back
         return turns.rewind(state, action)
+    if action.kind == "undo_initial":                      # live play: the choice of the starting hand is taken back (nothing is counted for it)
+        return _undo_initial(state, action)
     if action.kind == "concede":                           # a player gives up: the game is over at once (not among the legal actions: the live service offers it)
         return _concede(state, action)
     if action.kind == "skip_turn":                         # BGA: a player ran out of time and is kicked, the turn passes with nothing done (replays; not among the legal actions)
@@ -663,6 +665,8 @@ def _apply(state: GameState, action: Action) -> GameState:
         return new
     if new.phase is Phase.SETUP and action.kind == "initial_discard":
         _initial_discard(new, action)
+        if new.players[action.player].initial_undo:
+            new.players[action.player].initial_undo["stats"] = copy.deepcopy(state.stats)          # (the counters before the choice)
         return new
     if action.kind == "use_token":                        # a free action with a token of the notepad
         bonuses.use_token(new, action)
@@ -1299,7 +1303,7 @@ def _finish_build(state: GameState, action: Action) -> None:
     _end_turn(state)
 
 
-_FREE_ACTIONS = {"harbor_sell", "unstore", "use_token", "pay_venom", "t1_discard"}      # free actions beside any prompt (the Commercial Harbor sale, a stored card back into the hand, a token of the notepad): each can lead to a move, none is a move of the card itself
+_FREE_ACTIONS = {"harbor_sell", "unstore", "use_token", "pay_venom", "t1_discard", "undo_initial"}      # free actions beside any prompt (the Commercial Harbor sale, a stored card back into the hand, a token of the notepad): each can lead to a move, none is a move of the card itself
 _FINISHING = {"finish_animals", "finish_build", "finish_sponsors", "finish_association", "skip_effect",
               "undo_last", "restart_turn", "confirm_turn"}               # (live play: taking the turn back is no move of the card; before 2026-11-25 it made every card choosable)
 _CARD_FINISH = {"animals_play": "finish_animals", "build_place": "finish_build", "association_tasks": "finish_association", "sponsors_play": "finish_sponsors"}
@@ -1805,11 +1809,15 @@ def _initial_discard(state: GameState, action: Action) -> None:
         raise IllegalAction("this player has already discarded")
     if len(cards) != INITIAL_DISCARD or len(set(cards)) != INITIAL_DISCARD or not set(cards) <= set(p.initial_offer):
         raise IllegalAction(f"discard exactly {INITIAL_DISCARD} of the cards in hand")
+    if state.config.confirm_turns and not state.config.one_player:          # (live play: the choice can be taken back until the other player has chosen too)
+        p.initial_undo = {"hand": list(p.hand), "cards": list(cards)}
     for c in cards:
         p.hand.remove(c)
     state.main_discard.extend(cards)
     p.initial_offer = []
     if all(not q.initial_offer for q in state.players):     # both done: fill the display, first player starts
+        for q in state.players:
+            q.initial_undo = None
         state.display = [state.main_deck.pop(0) for _ in range(DISPLAY_SIZE)]
         state.phase = Phase.TURN
         state.active_player = 0
@@ -1817,3 +1825,19 @@ def _initial_discard(state: GameState, action: Action) -> None:
     else:
         waiting = next(q.seat for q in state.players if q.initial_offer)
         state.prompt = Prompt(kind="initial_discard", player=waiting, args={"count": INITIAL_DISCARD})
+
+
+def _undo_initial(state: GameState, action: Action) -> GameState:
+    """The position is exactly the one before the player's initial discard (the record drops both steps, live/stepdata.py)."""
+    state = clone(state)
+    p = state.players[action.player]
+    if state.phase is not Phase.SETUP or not p.initial_undo:
+        raise IllegalAction("there is no choice of the starting hand to take back")
+    for c in p.initial_undo["cards"]:
+        state.main_discard.remove(c)
+    p.hand = list(p.initial_undo["hand"])
+    p.initial_offer = list(p.hand)
+    state.stats = p.initial_undo["stats"]
+    p.initial_undo = None
+    state.prompt = Prompt(kind="initial_discard", player=next(q.seat for q in state.players if q.initial_offer), args={"count": INITIAL_DISCARD})
+    return state

@@ -199,7 +199,7 @@ def test_a_game_of_the_room_is_played_to_its_end(monkeypatch):
             break                                                                                      # (the table is gone, the game is in the archive)
         for k in (k, 1 - k):                                                                           # (whoever has something to do; both may: one who can only undo waits for the other)
             v = players[k].state()
-            acts = [a for a in (v.get("decision") or {"actions": []})["actions"] if a["kind"] not in ("undo_last", "restart_turn")]
+            acts = [a for a in (v.get("decision") or {"actions": []})["actions"] if a["kind"] not in ("undo_last", "restart_turn", "undo_initial")]
             if acts:
                 break
         if not acts:                                                                                   # (Animals chosen, but no animal can be played: the turn is taken back)

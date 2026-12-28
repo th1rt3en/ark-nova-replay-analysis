@@ -1,3 +1,11 @@
+## The starting hand can be chosen again, Horse Whisperer shows the whole discard pile, tournament games in the spectate list — 28 December 2026
+
+- **Starting hand (live games).** The 4 cards given up stay in the hand under a trash can (class `trashed`, `dock.js`, `parkposter.css`) and the waiting bar has an Undo button, until the other player has chosen too. Then the cards leave the hand and the choice is final. Engine: action `undo_initial`, `PlayerState.initial_undo` (only with `confirm_turns`, two players); it restores the position exactly, so the record drops both steps (`stepdata.py`, `service._fold`). `projection.py` shows `initial_out` to the owner only; the other player and spectators see 8 hidden cards until both are done.
+- The clock of the player who has chosen stands still, and runs again after Undo (`undo_initial` is in `game._FREE_ACTIONS`).
+- **Horse Whisperer (live games).** The window showed only the Petting Zoo animals, because a live view has no discard pile. After the reveal the effect carries `pile` for the acting player (`options.py`, `reveal.js`); casters get it too (`caster_reveal` and its twin `casterReveal` in `cloudflare/src/table.ts`, `cast.js`).
+- **Games to spectate.** The running tournament games are in the list (`MatchService.live_games`, `LobbyService.more_games`); before, only games made in a lobby were.
+- Tests: `tests/test_initial_undo.py`, `tests/test_matches.py`.
+
 ## Scavenging: base games on maps 10 and 13, no games with an old log in the search — 25 December 2026
 
 - A base game played on map 10 or 13 on BGA (9 of the 309 base games in our logs) was refused only when the host pressed Start ("the map '10' needs Marine Worlds"). It now starts on its own maps; new base games still do not get maps 10-14. `engine/opening.py`, `engine/map_select.py` (`check_given(..., played_before=True)`), tests.

@@ -93,7 +93,8 @@ def secret_for(st, seat):
     if st.prompt is not None:
         s |= keys_of(st.prompt.args)
     s |= keys_of(st.pending)
-    return s - public(st)
+    own = set((getattr(st.players[seat], 'initial_undo', None) or {}).get('cards', [])) if seat is not None else set()          # (the starting cards the player has given up, still shown to them: `undo_initial`)
+    return s - public(st) - own
 
 
 svc = LiveService(FakeKeeper(), engine_version="audit")

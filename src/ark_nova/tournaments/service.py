@@ -195,6 +195,9 @@ def _proc(fn, *args, **kw):
         raise TournamentError(422 if e.code not in ("no_step", "wrong_step", "not_your_step") else 409, e.code, e.message) from None
 
 
+LIVE_GAMES_SECONDS = 15                      # `MatchService.live_games`
+
+
 class _ReadMemo:
     """The document store with a read memo for one big read (the tournament page, "my tournaments"): inside `reading()` every document is read from the store once and
     each `list` fills the memo, so a page of 56 series and 168 games makes a handful of store calls instead of ~1,300 (each one a round trip to D1 in production). Per
@@ -276,6 +279,7 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
         self.casters = None                                                # the caster registrations (`tournaments/casters.py` CasterService sets itself here)
         self.changed = None                                                # topic -> None: says on the pages' push hub that a match ("match:TM12") or a series ("series:TS7") changed
         self.bga_history = None                                            # (player ids, start, end) -> {id: {peak, current}}: `seeding.BigQueryEloHistory` when BigQuery is set up
+        self._live_games: tuple = (0.0, -1, [])                            # (`live_games`: until when, the store's generation, the rows)
         self.seasons = seeding.seasons                                     # () -> BGA's seasons
         if live is not None:
             live.end_hooks.append(self.on_game_end)
@@ -1053,9 +1057,29 @@ class MatchService(bgaplay.BgaPlay, bgaplay.Circuits):
             raise
         if drawn is not None:
             self._update("series", m["series_id"], lambda x: {**x, "mapstate": {**x["mapstate"], "games": {**x["mapstate"]["games"], str(m["game_no"]): drawn}}})
-        m = self._update("match", m["id"], lambda x: {**x, "status": "started", "game_id": made["game_id"], "seat0": first, "ready": {}, "starting_at": None})
+        m = self._update("match", m["id"], lambda x: {**x, "status": "started", "game_id": made["game_id"], "seat0": first, "started_at": int(self.clock()), "ready": {}, "starting_at": None})
         self._tell([m["account_a"], m["account_b"], *self.casters_of(m)], {"type": "match_started", "match": m["id"], "game": made["game_id"], "message": f"{m['id']} has started: table {made['game_id']}."})
         return m
+
+    def live_games(self) -> list:
+        """The running tournament games for the list of games to spectate (live/lobbies.py `list_open`): rows like the lobbies' own, the players in playing order. Kept for LIVE_GAMES_SECONDS
+        (the list page asks every few seconds) or until this process writes a document."""
+        until, generation, rows = self._live_games
+        now = time.monotonic()
+        if now < until and generation == self.docs.generation:
+            return [dict(r) for r in rows]
+        generation, rows = self.docs.generation, []
+        from ark_nova.live.lobbies import _label                                # (the words of the lobbies' own games)
+        with self.docs.reading():
+            for m, _ in self.docs.list("match", status="started"):
+                if not m.get("game_id"):
+                    continue
+                ids = [m["account_a"], m["account_b"]] if m.get("seat0") != "b" else [m["account_b"], m["account_a"]]
+                names, settings = self._names(ids), self._settings_of(m)
+                rows.append({"lobby": None, "game_id": m["game_id"], "players": [names.get(i) or str(i) for i in ids], "player_ids": ids, "mode_label": _label(settings.get("game_mode") or map_select.DEFAULT_MODE),
+                             "marine_worlds": bool(settings.get("marine_worlds")), "time_control": settings.get("time_control"), "rated": True, "started_at": m.get("started_at")})
+        self._live_games = (now + LIVE_GAMES_SECONDS, generation, rows)
+        return [dict(r) for r in rows]
 
     # ---- the map procedure (T2) ---------------------------------------------------------------------------------------------------------
     def _prepare_game(self, sid: str, n: int) -> None:

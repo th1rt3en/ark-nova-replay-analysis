@@ -443,6 +443,7 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         from ark_nova.tournaments.casters import CasterService
         app.state.matches = MatchService(_tournament_docs(st, accounts), accounts.store, app.state.roles, live=live, notify=app.state.lobbies.tell)
         app.state.matches.changed = app.state.lobbies.notify
+        app.state.lobbies.more_games = app.state.matches.live_games                # (the running tournament games are in the list of games to spectate too)
         app.state.matches.pictures = app.state.avatars.urls
         app.state.matches.discord_webhook = st.discord_results_webhook
         if live is not None:

@@ -58,6 +58,11 @@ def project(state: GameState, role: str) -> dict:
     v.pop("base_projects_unused", None)
     for p in v["players"]:
         mine = p["seat"] == seat
+        undo = p.pop("initial_undo", None)
+        if undo:                                                            # (the starting hand is chosen, the other player still chooses: the choice can be taken back, so no card has left the hand yet for anybody;
+            p["hand"] = list(undo["hand"])                                  #  the owner's page draws a trash can on the cards given up, web/js/dock.js)
+            if mine:
+                p["initial_out"] = list(undo["cards"])
         if not mine and str(p.get("map_id")) == "14" and len(p.get("hand") or []) == HAND_DEAL + 1 and not ark960.pre_draft(state):
             p["found_person"] = p["hand"][-1]                               # (Map 14: the person sponsor searched out of the deck is public; it is the last card of the dealt hand)
         for k in OWNER_COUNT:
@@ -190,7 +195,7 @@ REVEAL_KINDS = ("reveal", "scavenge")
 
 def caster_reveal(all_views: dict) -> dict | None:
     """The cards a seat must choose from now, for the casters' lightbox (owner 2026-12-21): Hunter / Perception / Scuba Dive / Scavenging (the revealed cards),
-    Assertion (the base projects on offer), Adapt / Resistance (the endgame cards that can go), Horse Whisperer (the Petting Zoo animals of the discard pile). Only the
+    Assertion (the base projects on offer), Adapt / Resistance (the endgame cards that can go), Horse Whisperer (the Petting Zoo animals of the discard pile, and the whole `pile`). Only the
     cards the seat itself sees in its choice, never its options or moves. The Table object makes the same (cloudflare/src/table.ts `casterReveal`)."""
     for r in ("0", "1"):
         d = (all_views.get(r) or {}).get("decision") or {}
@@ -213,7 +218,7 @@ def caster_reveal(all_views: dict) -> dict | None:
             elif k == "search_discard":
                 cards = list(dict.fromkeys(x["card"] for x in mine if isinstance(x.get("card"), str)))
                 if cards:
-                    return {"seat": int(r), "kind": "horse", "cards": cards}
+                    return {"seat": int(r), "kind": "horse", "cards": cards, "pile": list(e.get("pile") or [])}          # (the player sees the whole pile now)
     return None
 
 

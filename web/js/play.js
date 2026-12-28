@@ -226,7 +226,7 @@ function passMove(from, last) {
   go(last);
   passSteps(from, last);
 }
-const FREE_KINDS = new Set(['harbor_sell', 'unstore', 'use_token', 'pay_venom', 't1_discard']);          // (engine/game.py `_FREE_ACTIONS`: moves beside any prompt, never a turn of their own)
+const FREE_KINDS = new Set(['harbor_sell', 'unstore', 'use_token', 'pay_venom', 't1_discard', 'undo_initial']);          // (engine/game.py `_FREE_ACTIONS`: moves beside any prompt, never a turn of their own)
 const realMoves = (acts) => (acts || []).some((a) => !FREE_KINDS.has(a.kind));
 // The next move of the other player is shown only when the move before has been shown: its lines walked through and its cards landed. A new move used to cancel the
 // flights of the one before at once (card-motion.js `beforeRender` -> `stop`) and drop its lines, which read as moves out of order (audit 2026-12-21, cause C). A move
@@ -292,7 +292,7 @@ function applyLive(p) {
   if (shown) { /* the show goes to the last step itself */ } else if (batch.length > 1 && mapSteps.length === 1) goFree(firstNew, 0, true); else if (keep) go(S.replay.steps.length - 1, 0, false, () => restoreChoice(choice)); else passMove(p.passFrom ?? firstNew, S.replay.steps.length - 1);          // (every move's lines go through the bar, the player's own too, as before changelog 175; owner 2026-12-20. `passFrom`: a gap filled from the log starts at its first line, `fillGap`)          // (live play always follows the newest move: nobody can step back, so nobody is ever left on an older step; owner 2026-12-03, develop's `wasLast` is gone)
   if (end) { if (!shown) showGameEnd(end); }
   else playEndCheck();
-  if (!hadMove && realMoves(next.actions)) turnAlert('It is your turn');                  // the turn has just passed to this player (not after the player's own move)
+  if (!hadMove && realMoves(next.actions) && !(prevActs.some((a) => a.kind === 'undo_initial') && p.view.prompt && p.view.prompt.kind === 'initial_discard')) turnAlert('It is your turn');                  // the turn has just passed to this player (not after the player's own move)
 }
 // ---- an admin's pause of a tournament game (docs/admin_games_plan.md) ------------------------------------------------------------------------------------------
 // The server refuses every move while it lasts and the clocks stand still (their `running` is off); `#pausebox` says who paused and why. A force undo makes the page load again.
@@ -606,6 +606,12 @@ export function playWaitingBar(bar) {
     bar.append(...waitingNodes(seats, pr, st));
   }
   if (text) bar.append(el('b', '', text));
+  const redo = (S.replay.steps[S.step].actions || []).find((a) => a.kind === 'undo_initial');          // (the starting hand is chosen, the other player still chooses: the choice can be taken back)
+  if (redo && P.status === 'playing') {
+    const b = el('button', 'turnbtn undo', 'Undo');
+    b.type = 'button'; b.disabled = S.forkBusy; b.onclick = () => playFork(redo);
+    bar.append(b);
+  }
   if (S.forkError) bar.append(el('span', 'forkerror', S.forkError));        // (a refused proposal to abandon, a concession...: the player who waits has no other place to read it)
   if (pr && pr.kind === 'study' && P.status === 'playing') bar.append(Object.assign(el('b', 'studyclock'), { textContent: studyText() }));
   if (['finished', 'conceded'].includes(P.status)) {
