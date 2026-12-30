@@ -1,7 +1,7 @@
 """The admin routes of the account roles (docs/casting_plan.md, section 3): `/api/admin/roles`, `/api/admin/accounts?q=` (the account picker), `/api/admin/audit`, `/api/admin/games/{id}` (+ `/pause`, `/resume`, `/clock`, `/rewind`: tournament games only). Every route needs the account cookie of an admin (401 without a
 login, one plain 403 otherwise); the POSTs pass the origin check of the account routes. No route grants a role by a secret: the first admin is written by `scripts/grant_role.py`.
 
-(`/api/admin/online` and `/api/admin/stats` in `api/main.py` are something else: the site statistics, behind `X-Admin-Secret`.)
+(`/api/admin/online` and `/api/admin/stats` in `api/main.py` are something else: the site statistics, for admins too.)
 """
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse

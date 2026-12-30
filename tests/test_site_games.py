@@ -1,14 +1,11 @@
 """The games on the statistics page (live/sitestats.py, `/api/admin/games`)."""
 import json
 
-from fastapi.testclient import TestClient
 
-from ark_nova.api.main import create_app
-from ark_nova.config import Settings
 from ark_nova.live import registry as reg
 from ark_nova.live.sitestats import CACHE_SECONDS, SiteGames
 from ark_nova.tournaments.store import MemoryDocs
-from test_presence import Idx, Logs
+from test_presence import logged_in, make_app
 
 NOW = 1_798_632_000.0                                            # 2026-12-30 12:00 UTC
 
@@ -66,13 +63,12 @@ def test_the_rows_are_kept_for_a_while():
     assert g.stats()["range"]["playground"]["played"] == 4
 
 
-def test_the_route_needs_the_secret_and_a_failure_is_a_502():
-    app = create_app(Settings(cache_dir="off", internal_secret="s3cret"), Idx(), Logs())
-    c, h = TestClient(app), {"X-Admin-Secret": "s3cret"}
-    assert c.get("/api/admin/games").status_code == 403 and c.get("/api/admin/games", headers={"X-Admin-Secret": "no"}).status_code == 403
-    assert c.get("/api/admin/games", headers=h).json()["range"]["playground"]["played"] == 0           # (no live games on this server)
+def test_the_route_for_an_admin_and_a_failure_is_a_502():          # (who may read it: tests/test_presence.py)
+    app = make_app()
+    c = logged_in(app, role="admin")
+    assert c.get("/api/admin/games").json()["range"]["playground"]["played"] == 0           # (no live games on this server)
     r = reg.FakeRegistry()
     r.down = True
     app.state.site_games = SiteGames(r)
-    got = c.get("/api/admin/games?days=7&tz=60", headers=h)
+    got = c.get("/api/admin/games?days=7&tz=60")
     assert got.status_code == 502 and got.json()["status"] == "games_unavailable"

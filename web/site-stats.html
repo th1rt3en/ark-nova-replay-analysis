@@ -7,6 +7,7 @@
 <link rel="icon" href="/brand/favicon.ico" sizes="any">
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
 <title>Site statistics - Park Nova</title>
+<link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/css/site-stats.css">
 </head>
 <body>
@@ -18,10 +19,9 @@
 </header>
 <main>
   <div class="card login" id="login" hidden>
-    <h3>Admin secret</h3>
-    <p class="dim">The service's <code>INTERNAL_SECRET</code>. It stays in this tab only.</p>
-    <form id="form"><input id="secret" type="password" autocomplete="off" placeholder="Admin secret" aria-label="Admin secret"><button>Show</button></form>
-    <p class="err" id="loginerr"></p>
+    <h3>For admins only</h3>
+    <p id="loginmsg"></p>
+    <button type="button" id="loginbtn">Log in</button>
   </div>
   <div id="view" hidden>
     <div class="sect"><h2>People online</h2><span class="ranges" id="ranges"></span></div>
@@ -95,10 +95,17 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const KEY = 'ark:admin-secret';
   let timer = null;
-  const get = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
-  const put = (v) => { try { sessionStorage.setItem(KEY, v); } catch (e) { /* kept for this page view only */ } };
+  let allowed = false, lseq = 0;                                           // allowed: the server gave this account the numbers
+  try { sessionStorage.removeItem('ark:admin-secret'); } catch (e) { /* the page asked for a secret before */ }
+  // 401 = nobody is logged in, 403 = an account without the admin role: nothing is shown, and nothing is asked again until the login changes
+  function refuse(status) {
+    if (allowed) { location.reload(); return; }                            // (logged out, or the role was taken away: the numbers leave the page)
+    clearTimeout(timer); timer = null;
+    $('view').hidden = true; $('login').hidden = false; $('status').textContent = '';
+    $('loginmsg').textContent = status === 401 ? 'Log in with an admin account to see the statistics.' : 'Your account does not have the admin role.';
+    $('loginbtn').hidden = status !== 401;
+  }
 
   const PAGES = [['replay', '#00a888'], ['fork', '#d28e05'], ['play', '#338ced'], ['sandbox', '#e24d8b'], ['other', '#8d97a5']];
   const RANGES = [[6, '6 h'], [24, '24 h'], [72, '3 days'], [336, '14 days']];
@@ -263,11 +270,10 @@
     vchart(d);                                                            // (last: it fills the height the table beside it gives the row)
   }
   async function loadStats() {
-    const secret = get();
-    if (!secret) return;
+    if (!allowed) return;
     const seq = ++vseq;
     try {
-      const res = await fetch('/api/admin/stats?days=' + vdays + '&tz=' + (-new Date().getTimezoneOffset()), { headers: { 'X-Admin-Secret': secret }, cache: 'no-store' });
+      const res = await fetch('/api/admin/stats?days=' + vdays + '&tz=' + (-new Date().getTimezoneOffset()), { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const d = await res.json();
       if (seq === vseq) drawStats(d);
@@ -360,11 +366,10 @@
     }) : [emptyRow('No games in this range.')]));
   }
   async function loadGames() {
-    const secret = get();
-    if (!secret) return;
+    if (!allowed) return;
     const seq = ++gseq;
     try {
-      const res = await fetch('/api/admin/games?days=' + gdays + '&tz=' + (-new Date().getTimezoneOffset()), { headers: { 'X-Admin-Secret': secret }, cache: 'no-store' });
+      const res = await fetch('/api/admin/games?days=' + gdays + '&tz=' + (-new Date().getTimezoneOffset()), { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const d = await res.json();
       if (seq === gseq) drawGames(d);
@@ -376,20 +381,23 @@
   }
 
   async function load() {
-    const secret = get();
-    if (!secret) { $('login').hidden = false; $('view').hidden = true; return; }
-    const first = !last;
-    if (!first) { loadGames(); loadStats(); }                              // (side by side; the first time once the secret is known to be right)
+    const seq = ++lseq, first = !allowed;
+    if (!first) { loadGames(); loadStats(); }                              // (side by side; the first time once the account is known to be an admin)
     try {
-      const res = await fetch('/api/admin/online?hours=' + hours, { headers: { 'X-Admin-Secret': secret }, cache: 'no-store' });
-      if (res.status === 403) { put(''); $('loginerr').textContent = 'That is not the admin secret.'; $('login').hidden = false; $('view').hidden = true; return; }
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const d = await res.json();
+      const res = await fetch('/api/admin/online?hours=' + hours, { cache: 'no-store' });
+      if (seq !== lseq) return;                                             // (the login or the range changed meanwhile)
+      if (res.status === 401 || res.status === 403) { refuse(res.status); return; }
+      if (!res.ok && res.status !== 502) throw new Error('HTTP ' + res.status);
+      const d = res.ok ? await res.json() : null;
+      if (seq !== lseq) return;
+      allowed = true;                                                       // (502: an admin, but the count is not available; the other parts may be)
       $('login').hidden = true; $('view').hidden = false;                   // (shown first: the charts measure their panels)
       if (first) { loadGames(); loadStats(); }
+      if (!d) throw new Error('HTTP ' + res.status);
       draw(d);
     } catch (e) {
-      $('view').hidden = false; $('status').textContent = 'Could not read the count (' + e.message + '). Trying again in 30 s.';
+      if (seq !== lseq) return;
+      $('status').textContent = 'Could not read the count (' + e.message + '). Trying again in 30 s.';
     }
     schedule();
   }
@@ -400,7 +408,7 @@
     clearTimeout(timer);
     timer = active() ? setTimeout(() => { timer = null; load(); }, 30000) : null;
   }
-  function resume() { if (active() && !timer) load(); }
+  function resume() { if (active() && !timer) load(); }                    // (a refused page asks again when the tab comes back: the role may have been given meanwhile)
   document.addEventListener('visibilitychange', resume);
   window.addEventListener('focus', resume);
   window.addEventListener('blur', () => { clearTimeout(timer); timer = null; });
@@ -413,13 +421,15 @@
     later = setTimeout(() => { if (last) timeline(last); if (lastGames) drawGames(lastGames); if (lastStats) vchart(lastStats); }, 150);
   });
 
-  $('form').addEventListener('submit', (e) => { e.preventDefault(); put($('secret').value.trim()); $('loginerr').textContent = ''; load(); });
+  $('loginbtn').addEventListener('click', () => { const b = document.querySelector('#acctbar button'); if (b) b.click(); });
+  document.addEventListener('account-changed', () => { clearTimeout(timer); timer = null; load(); });
   drawRanges();
   drawVRanges();
   drawGRanges();
   load();
 })();
 </script>
+<script type="module" src="/js/account.js"></script>
 <script type="module" src="/js/tooltip.js"></script>
 </body>
 </html>

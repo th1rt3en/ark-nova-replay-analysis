@@ -79,7 +79,7 @@ passphrase.
 
 **Bootstrap.** The first admin is written straight into D1 with `npx wrangler d1 execute` (`scripts/grant_role.py
 ACCOUNT ROLE [--revoke]` wraps it), which needs the Cloudflare account, not a web route. There is **no** HTTP route
-that grants a role with `INTERNAL_SECRET`: that secret is typed into `site-stats.html` by people, so a route taking it would
+that grants a role with `INTERNAL_SECRET`: that secret was typed into `site-stats.html` by people (until 2026-12-30), so a route taking it would
 let anyone who knows the stats secret make themselves admin, then caster (security review S2). Every grant after
 that is made by an admin account in the page.
 

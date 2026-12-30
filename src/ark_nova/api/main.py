@@ -486,12 +486,23 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         """Where the pages send their heartbeat ("" = nowhere: the dev server and the tests have no Worker)."""
         return {"base": st.live_keeper_url.rstrip("/") if st.live_keeper_url and st.internal_secret else ""}
 
+    def admins_only(request: Request):
+        """The site statistics are for logged-in accounts with the admin role: None for them, else the answer (401 without a login, 403 for everybody else)."""
+        from ark_nova.accounts.service import AccountError
+        from ark_nova.api.accounts import session_token
+        if app.state.accounts is None or app.state.roles is None:                   # (no accounts on this server: nobody is an admin)
+            return _error(403, "forbidden", "This page is for admins.")
+        try:
+            app.state.roles.require(app.state.accounts.account_for(session_token(request)), "admin")
+        except AccountError as e:
+            return _error(e.status, e.code, e.message)
+        return None
+
     @app.get("/api/admin/online")
     async def admin_online(request: Request, hours: int = 48):
-        """The count of people on the site now, by page, with the busiest sample of each hour. Needs the header `X-Admin-Secret` = `INTERNAL_SECRET`."""
-        given = request.headers.get("x-admin-secret", "")
-        if not st.internal_secret or not hmac.compare_digest(given.encode(), st.internal_secret.encode()):
-            return _error(403, "forbidden", "Send the admin secret.")
+        """The count of people on the site now, by page, with the busiest sample of each hour. Admins only (`admins_only`)."""
+        if (refused := await run_in_threadpool(admins_only, request)) is not None:
+            return refused
         try:
             return JSONResponse(await run_in_threadpool(app.state.presence.online, max(1, min(hours, 24 * 14))), headers={"Cache-Control": "no-store"})
         except LiveError as e:
@@ -500,10 +511,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
     @app.get("/api/admin/stats")
     async def admin_stats(request: Request, days: int = 30, tz: int = 0):
         """The replays watched (web/site-stats.html): totals of the range and of all time, one row per day, the 10 players watched most. `tz`: the page's offset from UTC in
-        minutes (days are the viewer's days). Needs the header `X-Admin-Secret` = `INTERNAL_SECRET`."""
-        given = request.headers.get("x-admin-secret", "")
-        if not st.internal_secret or not hmac.compare_digest(given.encode(), st.internal_secret.encode()):
-            return _error(403, "forbidden", "Send the admin secret.")
+        minutes (days are the viewer's days). Admins only (`admins_only`)."""
+        if (refused := await run_in_threadpool(admins_only, request)) is not None:
+            return refused
         try:
             return JSONResponse(await run_in_threadpool(app.state.presence.stats, max(1, min(days, 3650)), max(-900, min(tz, 900))), headers={"Cache-Control": "no-store"})
         except LiveError as e:
@@ -514,10 +524,9 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
 
     @app.get("/api/admin/games")
     async def admin_games(request: Request, days: int = 30, tz: int = 0):
-        """The games played on the site (live/sitestats.py, web/site-stats.html): per day, by type, playground and tournament. Parameters and header as for `/api/admin/stats`."""
-        given = request.headers.get("x-admin-secret", "")
-        if not st.internal_secret or not hmac.compare_digest(given.encode(), st.internal_secret.encode()):
-            return _error(403, "forbidden", "Send the admin secret.")
+        """The games played on the site (live/sitestats.py, web/site-stats.html): per day, by type, playground and tournament. Parameters and access as for `/api/admin/stats`."""
+        if (refused := await run_in_threadpool(admins_only, request)) is not None:
+            return refused
         try:
             return JSONResponse(await run_in_threadpool(app.state.site_games.stats, max(1, min(days, 3650)), max(-900, min(tz, 900))), headers={"Cache-Control": "no-store"})
         except Exception:                                                           # noqa: BLE001 (BigQuery or the tournament store is down: the rest of the page works)
