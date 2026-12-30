@@ -4,131 +4,92 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Site statistics</title>
-<style>
-  :root { --bg: #1b1f1a; --card: #262c24; --ink: #e8e6d8; --dim: #9aa38f; --accent: #8fc46a; --line: #38402f; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
-  h1 { font-size: 20px; margin: 0 0 16px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-  .big { font-size: 56px; font-weight: 700; line-height: 1; color: var(--accent); }
-  .dim { color: var(--dim); font-size: 13px; }
-  .row { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 14px; }
-  .row div b { display: block; font-size: 22px; }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .ranges { display: flex; gap: 4px; }
-  .ranges button { padding: 4px 10px; background: var(--bg); color: var(--dim); border: 1px solid var(--line); font-weight: 500; }
-  .ranges button.on { background: var(--accent); color: #12200a; border-color: var(--accent); }
-  .chart { position: relative; margin-top: 10px; }
-  .chart svg { width: 100%; height: auto; display: block; touch-action: none; }
-  .chart text { fill: var(--dim); font-size: 11px; }
-  .tip { position: absolute; top: 0; pointer-events: none; background: #11140f; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; line-height: 1.5; white-space: nowrap; transform: translateX(-50%); }
-  .tip b { font-size: 14px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--dim); }
-  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
-  form { display: flex; gap: 8px; }
-  input { flex: 1; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
-  button { padding: 8px 14px; border: 0; border-radius: 6px; background: var(--accent); color: #12200a; font: inherit; font-weight: 600; cursor: pointer; }
-  .err { color: #e8907a; }
-  .axis { display: flex; justify-content: space-between; margin-top: 4px; }
-  h2 { font-size: 16px; margin: 28px 0 10px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-  .tile b { display: block; font-size: 34px; line-height: 1.1; color: var(--accent); font-variant-numeric: tabular-nums; }
-  .tile small { display: block; color: var(--dim); font-size: 12px; margin-top: 4px; }
-  .players { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
-  .players td { padding: 5px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
-  .players td.n { width: 28px; color: var(--dim); }
-  .players td.v { width: 190px; text-align: right; white-space: nowrap; padding-left: 10px; }
-  .players .bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--accent); margin-top: 4px; }
-  .scroll { overflow-x: auto; }
-  .grid { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
-  .grid th { color: var(--dim); font-size: 12px; font-weight: 500; text-align: right; padding: 4px 0 4px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  .grid td { padding: 6px 0 6px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
-  .grid th:first-child, .grid td:first-child { text-align: left; padding-left: 0; white-space: normal; }
-  .grid i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; vertical-align: -1px; }
-  .grid tr:last-child td { border-bottom: 0; }
-  details summary { color: var(--dim); font-size: 13px; cursor: pointer; margin-top: 10px; }
-  .players .name { overflow-wrap: anywhere; }
-</style>
+<link rel="icon" href="/brand/favicon.ico" sizes="any">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<title>Site statistics - Park Nova</title>
+<link rel="stylesheet" href="/css/site-stats.css">
 </head>
 <body>
-<main>
+<img class="land" src="/brand/admin-land.svg" alt="">
+<header class="topbar">
+  <img class="brand-logo" src="/brand/logo.svg" alt="">
   <h1>Site statistics</h1>
-  <div class="card" id="login" hidden>
-    <p class="dim">Admin secret (the service's <code>INTERNAL_SECRET</code>). It stays in this tab only.</p>
-    <form id="form"><input id="secret" type="password" autocomplete="off" placeholder="Admin secret"><button>Show</button></form>
+  <p class="dim" id="status"></p>
+</header>
+<main>
+  <div class="card login" id="login" hidden>
+    <h3>Admin secret</h3>
+    <p class="dim">The service's <code>INTERNAL_SECRET</code>. It stays in this tab only.</p>
+    <form id="form"><input id="secret" type="password" autocomplete="off" placeholder="Admin secret" aria-label="Admin secret"><button>Show</button></form>
     <p class="err" id="loginerr"></p>
   </div>
   <div id="view" hidden>
-    <div class="card">
-      <div class="big" id="now">–</div>
-      <div class="dim" id="window"></div>
-      <div class="row" id="pages"></div>
+    <div class="sect"><h2>People online</h2><span class="ranges" id="ranges"></span></div>
+    <div class="cards">
+      <section class="card w3">
+        <h3>Right now</h3>
+        <div class="big" id="now">–</div>
+        <div class="dim" id="window"></div>
+        <ul class="pages" id="pages"></ul>
+      </section>
+      <section class="card w9">
+        <div class="head"><h3>Over time</h3><span class="dim" id="peak"></span></div>
+        <div class="chart" id="chart"><p class="wait">Loading…</p></div>
+        <div class="legend" id="legend"></div>
+        <p class="dim" id="chartnote"></p>
+      </section>
     </div>
-    <div class="card">
-      <div class="head">
-        <span><b>People online over time</b> <span class="dim" id="peak"></span></span>
-        <span class="ranges" id="ranges"></span>
-      </div>
-      <div class="chart" id="chart"></div>
-      <div class="legend" id="legend"></div>
-      <p class="dim" id="chartnote"></p>
+
+    <div class="sect"><h2>Games played</h2><span class="dim" id="grange"></span><span class="ranges" id="granges"></span></div>
+    <div class="cards">
+      <section class="card w12">
+        <div class="tiles" id="gtiles"></div>
+        <p class="dim" id="gnote">Loading…</p>
+      </section>
+      <section class="card blue w6">
+        <h3>Playground games per day, by type</h3>
+        <div class="chart" id="gplay"><p class="wait">Loading…</p></div>
+        <div class="legend" id="gplaylegend"></div>
+      </section>
+      <section class="card blue w6">
+        <h3>Tournament games per day</h3>
+        <div class="chart" id="gtour"><p class="wait">Loading…</p></div>
+        <div class="legend" id="gtourlegend"></div>
+      </section>
+      <section class="card violet w5">
+        <h3>By type</h3>
+        <div class="scroll"><table class="grid" id="gmodes"></table></div>
+        <p class="dim">Turns: the average turns per player of the games played to the end.</p>
+      </section>
+      <section class="card violet w3 bytour">
+        <h3>By tournament</h3>
+        <div class="scroll"><table class="grid" id="gtours"></table></div>
+      </section>
+      <section class="card violet w4">
+        <h3>Most games played here</h3>
+        <table class="players" id="gtop"></table>
+      </section>
+      <section class="card w12">
+        <details><summary>Every day as a table</summary><div class="scroll"><table class="grid" id="gdays"></table></div></details>
+        <p class="dim">A game played here counts on the day it started, a game played on BGA on the day its result was reported. The archived circuits are not counted.</p>
+      </section>
     </div>
-    <h2>Games played</h2>
-    <div class="card">
-      <div class="head">
-        <span class="dim" id="grange"></span>
-        <span class="ranges" id="granges"></span>
-      </div>
-      <div class="tiles" id="gtiles" style="margin-top:12px"></div>
-      <p class="dim" id="gnote" style="margin-bottom:0"></p>
+
+    <div class="sect"><h2>Replays watched</h2><span class="dim" id="vrange"></span><span class="ranges" id="vranges"></span></div>
+    <div class="cards">
+      <section class="card stack w3"><div class="tiles" id="vtiles"></div></section>
+      <section class="card blue w5">
+        <h3>Per day</h3>
+        <div class="chart" id="vchart"><p class="wait">Loading…</p></div>
+        <div class="legend"><span><i style="background:#00a888"></i>Replays watched</span><span><i style="background:#d28e05;height:3px;vertical-align:4px"></i>Different tables</span></div>
+        <p class="dim" id="vnote"></p>
+      </section>
+      <section class="card violet w4">
+        <h3>Players watched most</h3>
+        <table class="players" id="top"></table>
+        <p class="dim">A replay counts for each of its players. Views: replays opened; tables: different tables of the player among them.</p>
+      </section>
     </div>
-    <div class="card">
-      <b>Playground games per day</b> <span class="dim">· by type</span>
-      <div class="chart" id="gplay"></div>
-      <div class="legend" id="gplaylegend"></div>
-    </div>
-    <div class="card">
-      <b>Tournament games per day</b>
-      <div class="chart" id="gtour"></div>
-      <div class="legend" id="gtourlegend"></div>
-      <p class="dim">A game played here counts on the day it started, a game played on BGA on the day its result was reported. The archived circuits are not counted.</p>
-    </div>
-    <div class="card">
-      <b>By type</b> <span class="dim gtime"></span>
-      <div class="scroll"><table class="grid" id="gmodes"></table></div>
-      <p class="dim">Turns: the average turns per player of the games played to the end.</p>
-      <details><summary>Every day as a table</summary><div class="scroll"><table class="grid" id="gdays"></table></div></details>
-    </div>
-    <div class="card">
-      <b>By tournament</b> <span class="dim gtime"></span>
-      <div class="scroll"><table class="grid" id="gtours"></table></div>
-    </div>
-    <div class="card">
-      <b>Most games played here</b> <span class="dim gtime"></span>
-      <table class="players" id="gtop"></table>
-    </div>
-    <h2>Replays watched</h2>
-    <div class="card">
-      <div class="head">
-        <span class="dim" id="vrange"></span>
-        <span class="ranges" id="vranges"></span>
-      </div>
-      <div class="tiles" id="vtiles" style="margin-top:12px"></div>
-    </div>
-    <div class="card">
-      <b>Per day</b> <span class="dim">· replays watched and different tables</span>
-      <div class="chart" id="vchart"></div>
-      <div class="legend"><span><i style="background:#8fc46a"></i>Replays watched</span><span><i style="background:#e0b252;height:3px;vertical-align:3px"></i>Different tables</span></div>
-      <p class="dim" id="vnote"></p>
-    </div>
-    <div class="card">
-      <b>Players whose replays were watched most</b> <span class="dim" id="toprange"></span>
-      <table class="players" id="top"></table>
-      <p class="dim">A replay counts for each of its players. Views: replays opened; tables: different tables of the player among them.</p>
-    </div>
-    <p class="dim" id="status"></p>
   </div>
 </main>
 <script>
@@ -139,9 +100,10 @@
   const get = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   const put = (v) => { try { sessionStorage.setItem(KEY, v); } catch (e) { /* kept for this page view only */ } };
 
-  const PAGES = [['replay', '#8fc46a'], ['fork', '#e0b252'], ['play', '#6aa9c4'], ['sandbox', '#b58fd0'], ['other', '#8a8f84']];
+  const PAGES = [['replay', '#00a888'], ['fork', '#d28e05'], ['play', '#338ced'], ['sandbox', '#e24d8b'], ['other', '#8d97a5']];
   const RANGES = [[6, '6 h'], [24, '24 h'], [72, '3 days'], [336, '14 days']];
-  let hours = 24, last = null;
+  let hours = 24, last = null, lastGames = null, lastStats = null;
+  const wide = (id) => Math.max(260, $(id).clientWidth), tall = (id) => Math.max(240, $(id).clientHeight);          // (a chart is drawn at the size of its panel: the text keeps its size; its own old drawing must be gone first)
   const NS = 'http://www.w3.org/2000/svg';
   const el = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; };
   const fmt = (t, withDay) => new Date(t).toLocaleString([], withDay ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
@@ -161,16 +123,17 @@
       const total = s.users || PAGES.reduce((n, [k]) => n + (s[k] || 0), 0);
       if (total > bars[i].users) bars[i] = { t: bars[i].t, users: total, at: s.at, ...Object.fromEntries(PAGES.map(([k]) => [k, s[k] || 0])) };
     }
-    const W = 720, H = 250, ml = 34, mr = 8, mt = 8, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
+    $('chart').replaceChildren();
+    const W = wide('chart'), H = tall('chart'), ml = 34, mr = 8, mt = 8, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
     const top = Math.max(1, ...bars.map((p) => p.users)), niceTop = top <= 4 ? 4 : Math.ceil(top / 4) * 4;
     const bw = pw / bars.length, gap = Math.min(4, bw * 0.25), y = (v) => mt + ph - (v / niceTop) * ph;
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'People online over time, busiest moment of each ' + slotName(slot) + ', by page' });
     for (let i = 0; i <= 4; i += 1) {
       const v = (niceTop / 4) * i;
-      svg.append(el('line', { x1: ml, x2: W - mr, y1: y(v), y2: y(v), stroke: '#38402f', 'stroke-width': 1 }), el('text', { x: ml - 6, y: y(v) + 4, 'text-anchor': 'end' }, String(Math.round(v))));
+      svg.append(el('line', { x1: ml, x2: W - mr, y1: y(v), y2: y(v), stroke: '#ffffff22', 'stroke-width': 1 }), el('text', { x: ml - 6, y: y(v) + 4, 'text-anchor': 'end' }, String(Math.round(v))));
     }
-    const every = Math.ceil(bars.length / 6);
-    bars.forEach((p, i) => { if (i % every === 0) svg.append(el('text', { x: ml + i * bw + bw / 2, y: H - 6, 'text-anchor': 'middle' }, fmt(p.t, hours > 24))); });
+    const every = Math.ceil(bars.length / Math.max(2, Math.floor(pw / (hours > 24 ? 125 : 85))));
+    bars.forEach((p, i) => { if (i % every === 0) { const right = ml + i * bw + bw / 2 > W - (hours > 24 ? 60 : 34); svg.append(el('text', { x: right ? W - 2 : ml + i * bw + bw / 2, y: H - 6, 'text-anchor': right ? 'end' : 'middle' }, fmt(p.t, hours > 24))); } });
     const R = 3;
     bars.forEach((p, i) => {
       const x0 = ml + i * bw + gap / 2, w = bw - gap;
@@ -183,7 +146,7 @@
         base += p[k] * f;
       });
     });
-    const band = el('rect', { y: mt, height: ph, width: bw, fill: '#e8e6d8', 'fill-opacity': 0.06, visibility: 'hidden' });
+    const band = el('rect', { y: mt, height: ph, width: bw, fill: '#f7f9ff', 'fill-opacity': 0.06, visibility: 'hidden' });
     const hit = el('rect', { x: ml, y: mt, width: pw, height: ph, fill: 'transparent' });
     svg.insertBefore(band, svg.firstChild);
     svg.append(hit);
@@ -211,16 +174,17 @@
   function draw(d) {
     last = d;
     $('now').textContent = d.online;
-    $('window').textContent = 'people active on a replay, fork or play page in the last ' + Math.round(d.window_s / 60) + ' minutes (anonymous heartbeats)';
-    $('pages').replaceChildren(...Object.entries(d.by_page).map(([k, n]) => { const div = document.createElement('div'); div.innerHTML = '<b>' + n + '</b><span class="dim">' + k + '</span>'; return div; }));
-    $('peak').textContent = '· peak in the last 24 h: ' + d.peak_24h;
+    $('window').textContent = 'people active in the last ' + Math.round(d.window_s / 60) + ' minutes, by page';
+    $('pages').replaceChildren(...PAGES.map(([k, color]) => { const li = document.createElement('li'), i = document.createElement('i'), n = document.createElement('b'); i.style.background = color; n.textContent = d.by_page[k] || 0; li.append(i, k, n); return li; }));
+    $('peak').textContent = 'Peak in the last 24 h: ' + d.peak_24h;
     timeline(d);
-    $('status').textContent = 'Updated ' + new Date().toLocaleTimeString() + ' · refreshes every 30 s while this tab is in focus';
+    $('status').textContent = 'Updated ' + new Date().toLocaleTimeString() + ' · every 30 s while this tab is in focus';
   }
 
   // ---- replays watched (GET /api/admin/stats: the replay pages send a view to the Worker; before that, Cloud Run's request logs) ----
   const VRANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [3650, 'All']];
   let vdays = 30, vseq = 0;
+  const strong = (text) => { const b = document.createElement('b'); b.textContent = text; return b; };
   const num = (n) => Number(n || 0).toLocaleString();
   const dayFmt = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
   function drawVRanges() {
@@ -239,21 +203,22 @@
     const from = Math.max(today - d.days + 1, firstRec);
     const pts = [];
     for (let k = from; k <= today; k += 1) { const r = byDay.get(k) || {}; pts.push({ start: k * DAY - off, views: r.views || 0, tables: r.tables || 0, viewers: r.viewers || 0, logged: r.logged || 0 }); }
-    const W = 720, H = 240, ml = 40, mr = 8, mt = 8, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
+    $('vchart').replaceChildren();
+    const W = wide('vchart'), H = tall('vchart'), ml = 40, mr = 8, mt = 8, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
     const top = Math.max(1, ...pts.map((p) => p.views)), step = niceStep(top), niceTop = Math.ceil(top / step) * step;
     const y = (v) => mt + ph - (v / niceTop) * ph;
-    const slot = pw / pts.length, bw = Math.max(1, Math.min(28, slot - 2)), x = (i) => ml + slot * i + slot / 2;
+    const slot = pw / pts.length, bw = Math.max(1, Math.min(36, slot - 2)), x = (i) => ml + slot * i + slot / 2;
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Replays watched per day' });
-    for (let v = 0; v <= niceTop; v += step) svg.append(el('line', { x1: ml, x2: W - mr, y1: y(v), y2: y(v), stroke: '#38402f', 'stroke-width': 1 }), el('text', { x: ml - 6, y: y(v) + 4, 'text-anchor': 'end' }, num(v)));
-    const every = Math.max(1, Math.ceil(pts.length / 7));
+    for (let v = 0; v <= niceTop; v += step) svg.append(el('line', { x1: ml, x2: W - mr, y1: y(v), y2: y(v), stroke: '#ffffff22', 'stroke-width': 1 }), el('text', { x: ml - 6, y: y(v) + 4, 'text-anchor': 'end' }, num(v)));
+    const every = Math.max(1, Math.ceil(pts.length / Math.max(2, Math.floor(pw / 80))));
     pts.forEach((p, i) => { if (i % every === 0) svg.append(el('text', { x: x(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : 'middle' }, dayFmt(p.start))); });
     pts.forEach((p, i) => {
       if (!p.views) return;
       const x0 = x(i) - bw / 2, y0 = y(p.views), yb = mt + ph, r = Math.min(4, bw / 2, yb - y0);
-      svg.append(el('path', { d: `M${x0},${yb}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + bw - r}Q${x0 + bw},${y0} ${x0 + bw},${y0 + r}V${yb}Z`, fill: '#8fc46a' }));
+      svg.append(el('path', { d: `M${x0},${yb}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + bw - r}Q${x0 + bw},${y0} ${x0 + bw},${y0 + r}V${yb}Z`, fill: '#00a888' }));
     });
-    if (pts.length > 1) svg.append(el('path', { d: pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.tables).toFixed(1)}`).join(''), fill: 'none', stroke: '#e0b252', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
-    const cursor = el('line', { y1: mt, y2: mt + ph, stroke: '#e8e6d8', 'stroke-width': 1, 'stroke-dasharray': '3 3', visibility: 'hidden' });
+    if (pts.length > 1) svg.append(el('path', { d: pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.tables).toFixed(1)}`).join(''), fill: 'none', stroke: '#d28e05', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+    const cursor = el('line', { y1: mt, y2: mt + ph, stroke: '#f7f9ff', 'stroke-width': 1, 'stroke-dasharray': '3 3', visibility: 'hidden' });
     const hit = el('rect', { x: ml, y: mt, width: pw, height: ph, fill: 'transparent' });
     svg.append(cursor, hit);
     const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true;
@@ -271,6 +236,7 @@
     $('vchart').replaceChildren(svg, tip);
   }
   function drawStats(d) {
+    lastStats = d;
     const label = vdays >= 3650 ? 'all time' : 'the last ' + vdays + ' days';
     const date = (t, y) => new Date(t).toLocaleDateString([], y ? { year: 'numeric', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' });
     $('vrange').textContent = 'In ' + label + (d.first_at ? ' · recorded since ' + date(d.first_at, true) : ' · nothing recorded yet');
@@ -278,12 +244,10 @@
       tile(num(d.range.views), 'replays watched', num(d.all_time.views) + ' all time'),
       tile(num(d.range.tables), 'different tables', num(d.all_time.tables) + ' all time'),
       tile(num(d.range.viewers), 'visitors', d.pages_from ? 'counted since ' + date(d.pages_from) : 'counted once the pages send views'));
-    vchart(d);
     const parts = [];
     if (d.logs_to) parts.push('Until ' + date(d.logs_to) + ' the views come from the server\'s request logs: a table opened again within 30 minutes is one view, and there is no visitor count.');
     if (d.pages_from) parts.push('Since ' + date(d.pages_from) + ' each replay page reports its view: the same visitor on the same table within 30 minutes is one view.');
     $('vnote').textContent = parts.join(' ');
-    $('toprange').textContent = '· ' + label;
     const max = Math.max(1, ...d.top_players.map((p) => p.views));
     const rows = d.top_players.map((p, i) => {
       const tr = document.createElement('tr');
@@ -291,11 +255,12 @@
       tr.children[0].textContent = String(i + 1);
       tr.querySelector('.name').textContent = p.name;
       tr.querySelector('.bar').style.width = (100 * p.views / max).toFixed(1) + '%';
-      tr.children[2].textContent = num(p.views) + (p.views === 1 ? ' view' : ' views') + ' · ' + num(p.tables) + (p.tables === 1 ? ' table' : ' tables');
+      tr.children[2].append(strong(num(p.views)), (p.views === 1 ? ' view' : ' views') + ' · ' + num(p.tables) + (p.tables === 1 ? ' table' : ' tables'));
       return tr;
     });
     if (!rows.length) { const tr = document.createElement('tr'); tr.innerHTML = '<td class="dim">No named views in this range yet.</td>'; rows.push(tr); }
     $('top').replaceChildren(...rows);
+    vchart(d);                                                            // (last: it fills the height the table beside it gives the row)
   }
   async function loadStats() {
     const secret = get();
@@ -310,7 +275,7 @@
   }
 
   // ---- games played (GET /api/admin/games: the live tables of the registry; the server keeps its rows 5 minutes) ----
-  const MODE_COLOR = { ark960: '#338ced', 'random-mirrored': '#e76624', original: '#00a888', 'free-select': '#d28e05', scavenging: '#e24d8b', 'custom-map': '#0aac23', other: '#8a8f84' };       // (a type keeps its colour whatever the range shows)
+  const MODE_COLOR = { ark960: '#338ced', 'random-mirrored': '#e76624', original: '#00a888', 'free-select': '#d28e05', scavenging: '#e24d8b', 'custom-map': '#0aac23', other: '#8d97a5' };       // (a type keeps its colour whatever the range shows)
   const HERE = '#338ced', BGA = '#e76624';
   let gdays = 30, gseq = 0;
   const cell = (tag, text, color) => { const n = document.createElement(tag); if (color) { const i = document.createElement('i'); i.style.background = color; n.append(i); } n.append(String(text)); return n; };
@@ -324,14 +289,15 @@
   function dayBars(boxId, pts, series, name) {
     const box = $(boxId), total = (p) => series.reduce((n, s) => n + (p.n[s.id] || 0), 0);
     if (!pts.some(total)) { const t = document.createElement('p'); t.className = 'dim'; t.textContent = 'No games in this range.'; box.replaceChildren(t); return; }
-    const W = 720, H = 220, ml = 40, mr = 8, mt = 8, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
+    box.replaceChildren();
+    const W = wide(boxId), H = tall(boxId), ml = 40, mr = 8, mt = 8, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
     const top = Math.max(1, ...pts.map(total)), step = niceStep(top), niceTop = Math.ceil(top / step) * step, y = (v) => mt + ph - (v / niceTop) * ph;
-    const slot = pw / pts.length, bw = Math.max(1, Math.min(28, slot - 2)), x = (i) => ml + slot * i + slot / 2;
+    const slot = pw / pts.length, bw = Math.max(1, Math.min(36, slot - 2)), x = (i) => ml + slot * i + slot / 2;
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': name });
-    for (let v = 0; v <= niceTop; v += step) svg.append(el('line', { x1: ml, x2: W - mr, y1: y(v), y2: y(v), stroke: '#38402f', 'stroke-width': 1 }), el('text', { x: ml - 6, y: y(v) + 4, 'text-anchor': 'end' }, num(v)));
-    const band = el('rect', { y: mt, height: ph, width: slot, fill: '#e8e6d8', 'fill-opacity': 0.06, visibility: 'hidden' });
+    for (let v = 0; v <= niceTop; v += step) svg.append(el('line', { x1: ml, x2: W - mr, y1: y(v), y2: y(v), stroke: '#ffffff22', 'stroke-width': 1 }), el('text', { x: ml - 6, y: y(v) + 4, 'text-anchor': 'end' }, num(v)));
+    const band = el('rect', { y: mt, height: ph, width: slot, fill: '#f7f9ff', 'fill-opacity': 0.06, visibility: 'hidden' });
     svg.append(band);
-    const every = Math.max(1, Math.ceil(pts.length / 7));
+    const every = Math.max(1, Math.ceil(pts.length / Math.max(2, Math.floor(pw / 80))));
     pts.forEach((p, i) => { if (i % every === 0) svg.append(el('text', { x: x(i), y: H - 6, 'text-anchor': i === 0 && slot < 60 ? 'start' : 'middle' }, dayFmt(p.start))); });
     pts.forEach((p, i) => {
       const parts = series.filter((s) => p.n[s.id]), x0 = x(i) - bw / 2;
@@ -358,8 +324,8 @@
     box.replaceChildren(svg, tip);
   }
   function drawGames(d) {
+    lastGames = d;
     const DAY = 86400e3, off = d.tz_min * 60e3, label = gdays >= 3650 ? 'all time' : 'the last ' + gdays + ' days', p = d.range.playground, t = d.range.tournament, all = d.all_time;
-    document.querySelectorAll('.gtime').forEach((n) => { n.textContent = '· ' + label; });
     $('grange').textContent = 'In ' + label + (d.first_at ? ' · first game ' + new Date(d.first_at).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : ' · no games yet');
     $('gtiles').replaceChildren(
       tile(num(p.played), 'playground games', num(all.playground.played) + ' all time'),
@@ -373,8 +339,10 @@
     for (let k = from; k <= today; k += 1) { const r = byDay.get(k) || {}; pts.push({ start: k * DAY - off, n: r.playground || {}, tour: { here: r.tournament || 0, bga: r.bga || 0 }, players: r.players || 0 }); }
     const modes = d.modes.map((m) => ({ id: m.id, label: m.label, color: MODE_COLOR[m.id] })), played = modes.filter((m) => pts.some((x) => x.n[m.id]));
     const tours = [{ id: 'here', label: 'Played here', color: HERE }, { id: 'bga', label: 'Played on BGA', color: BGA }];
-    dayBars('gplay', pts, played, 'Playground games per day, by type'); legendOf('gplaylegend', played);
-    dayBars('gtour', pts.map((x) => ({ start: x.start, n: x.tour })), tours, 'Tournament games per day, played here and on BGA'); legendOf('gtourlegend', tours);
+    legendOf('gplaylegend', played); legendOf('gtourlegend', tours);
+    $('gplay').replaceChildren(); $('gtour').replaceChildren();              // (both empty, the legends in place: the two panels of the row measure the same)
+    dayBars('gtour', pts.map((x) => ({ start: x.start, n: x.tour })), tours, 'Tournament games per day, played here and on BGA');
+    dayBars('gplay', pts, played, 'Playground games per day, by type');
     $('gmodes').replaceChildren(rowOf('th', ['Type', 'Playground', 'Tournament', 'Rated', 'Marine Worlds', 'Turns']),
       ...(d.modes.length ? d.modes.map((m) => rowOf('td', [[m.label, MODE_COLOR[m.id]], num(m.playground), num(m.tournament), num(m.rated), num(m.marine_worlds), m.avg_turns ?? '–'])) : [emptyRow('No games in this range.')]));
     $('gdays').replaceChildren(rowOf('th', ['Day', ...played.map((m) => m.label), 'Tournament', 'On BGA', 'Players']),
@@ -387,7 +355,7 @@
       tr.children[0].textContent = String(i + 1);
       tr.querySelector('.name').textContent = x.name;
       tr.querySelector('.bar').style.width = (100 * x.games / max).toFixed(1) + '%';
-      tr.children[2].textContent = num(x.games) + (x.games === 1 ? ' game' : ' games') + (x.tournament ? ' · ' + num(x.tournament) + ' in tournaments' : '');
+      tr.children[2].append(strong(num(x.games)), (x.games === 1 ? ' game' : ' games') + (x.tournament ? ' · ' + num(x.tournament) + ' in tournaments' : ''));
       return tr;
     }) : [emptyRow('No games in this range.')]));
   }
@@ -410,14 +378,16 @@
   async function load() {
     const secret = get();
     if (!secret) { $('login').hidden = false; $('view').hidden = true; return; }
+    const first = !last;
+    if (!first) { loadGames(); loadStats(); }                              // (side by side; the first time once the secret is known to be right)
     try {
       const res = await fetch('/api/admin/online?hours=' + hours, { headers: { 'X-Admin-Secret': secret }, cache: 'no-store' });
       if (res.status === 403) { put(''); $('loginerr').textContent = 'That is not the admin secret.'; $('login').hidden = false; $('view').hidden = true; return; }
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      draw(await res.json());
-      $('login').hidden = true; $('view').hidden = false;
-      loadGames();
-      loadStats();                                                          // (with the count, every 30 s while the tab is in focus; the Worker keeps its answer a minute)
+      const d = await res.json();
+      $('login').hidden = true; $('view').hidden = false;                   // (shown first: the charts measure their panels)
+      if (first) { loadGames(); loadStats(); }
+      draw(d);
     } catch (e) {
       $('view').hidden = false; $('status').textContent = 'Could not read the count (' + e.message + '). Trying again in 30 s.';
     }
@@ -434,6 +404,14 @@
   document.addEventListener('visibilitychange', resume);
   window.addEventListener('focus', resume);
   window.addEventListener('blur', () => { clearTimeout(timer); timer = null; });
+
+  // a new window size: the charts are drawn again at their new width
+  let width = window.innerWidth, later = null;
+  window.addEventListener('resize', () => {
+    if (window.innerWidth === width) return;
+    width = window.innerWidth; clearTimeout(later);
+    later = setTimeout(() => { if (last) timeline(last); if (lastGames) drawGames(lastGames); if (lastStats) vchart(lastStats); }, 150);
+  });
 
   $('form').addEventListener('submit', (e) => { e.preventDefault(); put($('secret').value.trim()); $('loginerr').textContent = ''; load(); });
   drawRanges();
