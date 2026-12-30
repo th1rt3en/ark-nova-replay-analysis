@@ -509,6 +509,21 @@ def create_app(settings: Settings | None = None, index: TableIndex | None = None
         except LiveError as e:
             return _error(502, "stats_unavailable", str(e))
 
+    from ark_nova.live.sitestats import SiteGames
+    app.state.site_games = SiteGames(getattr(live, "registry", None), getattr(getattr(app.state, "matches", None), "docs", None))
+
+    @app.get("/api/admin/games")
+    async def admin_games(request: Request, days: int = 30, tz: int = 0):
+        """The games played on the site (live/sitestats.py, web/site-stats.html): per day, by type, playground and tournament. Parameters and header as for `/api/admin/stats`."""
+        given = request.headers.get("x-admin-secret", "")
+        if not st.internal_secret or not hmac.compare_digest(given.encode(), st.internal_secret.encode()):
+            return _error(403, "forbidden", "Send the admin secret.")
+        try:
+            return JSONResponse(await run_in_threadpool(app.state.site_games.stats, max(1, min(days, 3650)), max(-900, min(tz, 900))), headers={"Cache-Control": "no-store"})
+        except Exception:                                                           # noqa: BLE001 (BigQuery or the tournament store is down: the rest of the page works)
+            log.exception("the statistics of the games could not be read")
+            return _error(502, "games_unavailable", "The games could not be read.")
+
     @app.get("/api/lookup")
     def lookup(q: str = ""):
         """Landing page: table id or BGA url -> what to do next (`ready` | `needs_log` | `not_indexed` | `unsupported` | `invalid`)."""

@@ -68,6 +68,7 @@ class Registry(Protocol):
     def append(self, row: dict) -> None: ...
     def latest(self, table_id: str) -> dict | None: ...
     def latest_many(self, table_ids: list[str]) -> dict[str, dict]: ...
+    def started(self) -> list[dict]: ...                       # (every table whose game started, for the statistics page: live/sitestats.py)
 
 
 class FakeRegistry:
@@ -93,6 +94,11 @@ class FakeRegistry:
 
     def latest_many(self, table_ids: list[str]) -> dict[str, dict]:
         return {table_id: row for table_id in table_ids if (row := self.latest(table_id)) is not None}
+
+    def started(self) -> list[dict]:
+        if self.down:
+            raise ConnectionError("BigQuery is down")
+        return [row for table_id in {t for t, _ in self.rows} if (row := self.latest(table_id)) and row.get("started_at")]
 
 
 class BigQueryRegistry:
@@ -123,6 +129,10 @@ class BigQueryRegistry:
         q = f"SELECT * FROM `{self.project}.{self.dataset}.{VIEW}` WHERE table_id IN UNNEST(@tables)"
         options = self.bq.QueryJobConfig(query_parameters=[self.bq.ArrayQueryParameter("tables", "STRING", table_ids)])
         return {row["table_id"]: dict(row) for row in self.client.query(q, job_config=options).result()}
+
+    def started(self) -> list[dict]:
+        q = f"SELECT table_id, status, started_at, player_names, marine_worlds, config, result FROM `{self.project}.{self.dataset}.{VIEW}` WHERE started_at IS NOT NULL"
+        return [dict(row) for row in self.client.query(q).result(timeout=30)]
 
     def ensure(self) -> None:
         """Create the dataset objects when they are missing (idempotent): the events table and the view."""
