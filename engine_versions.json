@@ -87,5 +87,21 @@
             "endgame: Cable Car scores at 6 rock icons (7 before), Polar Bear Exhibit gives 1 conservation at 3 bears and 2 at 6, Expert on Europe counts the occupied 1-size enclosures with their effective size (an enclosure next to the gate of map 2 / 2a counts as 3)",
             "the endgame live count (engine/endgame.py live_scoring) only reads the state: no rule changed"
         ]
+    },
+    {
+        "version": "0.3.0",
+        "code_hash": "a12cf1f77624a1da8245c0109c182f1ca3bca5d257df1abd88ec428e6e05b9ad",
+        "data_hash": "7b7eefbc9ed59825247f1dad44432ec32e512de4facd7024b1d41a3d01e79a00+30fe0aa63ef622242a37b6a201014204c2a506982077214ed056b95e36f536da",
+        "schema_version": 1,
+        "commit": "56b1adc7db200cc9cf4a38f801c747c6c35761a3",
+        "uncommitted_changes": false,
+        "date": "2026-12-31",
+        "notes": [
+            "game modes: Ark960 (random placement bonus layouts, study time, draft), custom maps, map pool options (Map Pack 1 / 2, alternative maps, the BDW maps), peaceful games, scavenging and turn-based games; tournament rule flags upgrade_order / no_upgrade",
+            "games played on the site: Animals must play an animal and an action card that can do nothing is not offered; Venom, Constriction, Sprint, Monkey Gang, Snapping, the Magnets, the map's card-take bonus and map 9's continent cube cannot be passed; Venom is paid in full",
+            "games played on the site: Pilfering is started by the animal's owner, then the victim gives a random card or 5 money; notepad tokens and the Commercial Harbor sale only on the player's own turn, no token during the break; Glide builds a kiosk only; the kept endgame cards are public after the final scoring; the starting hand can be chosen again until both players have chosen",
+            "rule fixes found in the BGA logs, among them Hypnosis, Constriction with a Multiplier, Hydrologist / Geologist, Iconic Animal, Venom, Archaeologist, reshuffling an empty draw pile, map 13's starting enclosure and centre, Anaconda's requirements; no more positions without a legal move",
+            "an animal is not tied to an enclosure any more: standard enclosures are empty or occupied, special ones hold a cube count"
+        ]
     }
 ]
