@@ -2,7 +2,7 @@
 
 What to check by hand in this PR. Everything marked "page" applies only to games played in the page (fork, sandbox, live play: `state.played(config)` = `confirm_turns` or `reveal_first`). Replays of BGA logs are meant to be unchanged apart from item 9: on the 43 sample logs the BGA problem list goes from 51 problems (develop) to 22 (this PR); the three map 13 games of item 9 are now clean, nothing new.
 
-## Rules (engine 0.3.0-dev, not released)
+## Rules (engine 0.3.0-dev then; released as 0.3.0 on 2026-12-31)
 
 1. **Animals must play an animal** (page; `game.legal_actions` / `animals_stopped`, `_has_moves_inner`, `animals_action.can_play_any`): the card is offered only when an animal can be played (level II at strength 5+ always); before the first animal, while none is playable, moves that cannot be taken back are refused and sent to the page as `blocked` (`replay/fork.py encode_actions`). Check: no position where the player has no legal move.
 2. **Order of a card's effects** (page; new `engine/order.py`, used by `game._legal_all`): a building's placement bonuses and what resolving an effect leads to come first (`focus`); a sponsor that places a building can be played only if it fits. Safety net in `_legal_all`: when the filters would leave no move, the unfiltered moves (and the skip of a sponsor's building with no place) are offered. Check for stuck states.
